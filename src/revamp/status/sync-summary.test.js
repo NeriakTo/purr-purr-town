@@ -1,9 +1,11 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
+import { error, fixture, scope, until } from '../sender/settlement-fixture.js'
 import {
   createOperations, listOperations, openQueueDatabase, saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../storage/queue-storage.js'
 import { EMPTY_SYNC_SUMMARY, readSyncSummary, summarizeSync } from './sync-summary.js'
+import { syncKind } from './sync-rules.js'
 
 const NOW = Date.UTC(2026, 10, 23, 1, 0)
 const ACCOUNT = 'account-a'
@@ -67,5 +69,95 @@ describe('同步摘要', () => {
     expect(summarizeSync({ ...base, sessionState: 'expired' }).login).toBe(true)
     expect(summarizeSync({ operations: [], needsAttention: [], sessionState: 'valid', now: 10 }))
       .toEqual({ ...EMPTY_SYNC_SUMMARY, checkedAt: 10 })
+  })
+})
+
+describe('從本機待送清單推算摘要', () => {
+  const summary = (head, tail = [{ status: 'queued' }, { status: 'queued' }], injected = {}) => summarizeSync({
+    operations: [head, ...tail].map((operation, index) => ({ client_seq: index + 1, createdAt: NOW, ...operation })),
+    needsAttention: [], sessionState: 'valid', now: NOW, ...injected,
+  })
+
+  it.each([
+    ['暫停', { status: 'paused' }],
+    ['待送退避', { status: 'queued', nextAttemptAt: NOW + 1 }],
+    ['等登入', { status: 'queued', lastCode: 'AUTH_REQUIRED' }],
+    ['等新權杖', { status: 'queued', lastCode: 'AUTH_EXPIRED' }],
+    ['失去班級權限', { status: 'queued', lastCode: 'CLASS_FORBIDDEN' }],
+    ['等轉送通行碼', { status: 'queued', lastCode: 'RELAY_FORBIDDEN' }],
+    ['放棄失敗過', { status: 'cancelling', cancelCode: 'CLASS_FORBIDDEN' }],
+  ])('首筆%s時顯示卡住 1 和其餘等候筆數', (_label, head) => {
+    expect(summary(head)).toMatchObject({ stuck: 1, wait: 2 })
+  })
+
+  it.each([
+    ['新待送', { status: 'queued' }],
+    ['送出中', { status: 'sending' }],
+    ['剛要求放棄', { status: 'cancelling' }],
+    ['退避到期', { status: 'queued', nextAttemptAt: NOW }],
+  ])('首筆%s與後面暫停都不算首筆卡住', (_label, head) => {
+    expect(summary(head, [{ status: 'paused' }])).toMatchObject({ stuck: 0, wait: 0, offline: false })
+  })
+
+  it('依排序號找首筆，建立時間仍獨立取最早', () => {
+    const operations = [
+      { status: 'paused', createdAt: 1, client_seq: 2 },
+      { status: 'queued', createdAt: 2, client_seq: 1 },
+    ]
+    expect(summarizeSync({ operations, needsAttention: [], sessionState: 'valid', now: NOW }))
+      .toMatchObject({ oldestCreatedAt: 1, stuck: 0, wait: 0 })
+  })
+
+  it('只從退避中的首筆回應遺失推算離線，放棄看自己的碼', () => {
+    const head = { status: 'queued', nextAttemptAt: NOW + 1 }
+    expect(summary({ ...head, lastCode: 'RESPONSE_LOST' }).offline).toBe(true)
+    expect(summary({ ...head, lastCode: 'INTERNAL_ERROR' }).offline).toBe(false)
+    expect(summary({ ...head, status: 'cancelling', lastCode: 'RESPONSE_LOST', cancelCode: 'INTERNAL_ERROR' }).offline).toBe(false)
+    expect(summary({ ...head, status: 'cancelling', lastCode: 'INTERNAL_ERROR', cancelCode: 'RESPONSE_LOST' }).offline).toBe(true)
+    expect(summary({ ...head, nextAttemptAt: NOW, lastCode: 'RESPONSE_LOST' }).offline).toBe(false)
+  })
+
+  it('離線取任一為真，卡住與後面等候分別取較大值', () => {
+    const head = { status: 'queued', nextAttemptAt: NOW + 1, lastCode: 'RESPONSE_LOST' }
+    expect(summary(head, [], { stuck: 2, wait: 4 })).toMatchObject({ offline: true, stuck: 2, wait: 4 })
+    expect(summary(head, [{ status: 'queued' }], { stuck: 0, wait: 0 })).toMatchObject({ offline: true, stuck: 1, wait: 1 })
+    expect(summary({ status: 'queued' }, [], { offline: true })).toMatchObject({ offline: true })
+  })
+
+  it('傳入非同步目標描述時改數合併後的則數', async () => {
+    const db = await openQueueDatabase({ factory: new IDBFactory() })
+    try {
+      await saveLocalLogin(db, login(new Date(NOW + 3_600_000).toISOString()))
+      const [first, second] = await addOperations(db, CLASS_A, [NOW, NOW + 1])
+      await saveNeedsAttention(db, CLASS_A, first, { reason: 'STALE_STATE' })
+      await saveNeedsAttention(db, CLASS_A, { ...second, expect: { after_op: first.op_id } }, { reason: 'STALE_STATE' })
+      const describeTargets = async () => {
+        await new Promise(resolve => setImmediate(resolve))
+        return { targets: [] }
+      }
+      expect((await readSyncSummary(db, CLASS_A, { now: NOW, describeTargets })).issues).toBe(1)
+      expect((await readSyncSummary(db, CLASS_A, { now: NOW })).issues).toBe(2)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('送出迴圈連續失敗到暫停，摘要可供頁首判為同步暫停', async () => {
+    const f = await fixture()
+    try {
+      const [head] = await f.create(3)
+      await updateOperation(f.db, scope, head.op_id, { sendIndividually: true })
+      f.context.transport.send.mockResolvedValue(error('INTERNAL_ERROR', 500))
+      f.start({ idlePollMs: 60_000 })
+      for (let attempts = 1; attempts <= 5; attempts++) {
+        await until(() => f.clock.sleeping() && f.context.transport.send.mock.calls.length === attempts)
+        if (attempts < 5) f.clock.advance()
+      }
+      const result = await readSyncSummary(f.peer, scope, { now: f.clock.now() })
+      expect(result).toMatchObject({ pause: true, stuck: 1, wait: 2, q: 3 })
+      expect(syncKind(result)).toBe('pause')
+    } finally {
+      await f.close()
+    }
   })
 })
