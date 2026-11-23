@@ -2,6 +2,57 @@ import { saveClassStateInTransaction } from '../storage/queue-storage.js'
 import { noTargets } from './registry.js'
 import { InvalidOperationInput, newEntityId, requireId, requireText } from './validation.js'
 
+const DEFAULT_SETTING_KEYS = ['currency', 'ruleCategories', 'shopMeta', 'taskTypes']
+const EVENT_RULE_CODES = ['submission.late', 'submission.missing', 'daily_quest.complete']
+const DEFAULT_RESOURCE_CODES = [
+  ['rule', ['rule_missing_hw', 'rule_good_speak', 'rule_attendance']],
+  ['job', ['job_class_leader', 'job_health_leader', 'job_line_leader']],
+  ['product', [
+    'prod_homework_off', 'prod_nap_free', 'prod_nap_read', 'prod_nap_game', 'prod_nap_camp', 'prod_nap_tablet',
+  ]],
+]
+// 與後端 class_default_id 使用同一個 UUID v5 命名空間。
+const OPERATION_UUID_NAMESPACE = Uint8Array.from(
+  '7d0f4c539a1e4b7a8f352c6e1b90a4d8'.match(/../g), hex => Number.parseInt(hex, 16),
+)
+
+async function defaultResourceTarget(classId, entity, code) {
+  const name = new TextEncoder().encode(`class.create:${classId}:${entity}:${code}`)
+  const input = new Uint8Array(OPERATION_UUID_NAMESPACE.length + name.length)
+  input.set(OPERATION_UUID_NAMESPACE)
+  input.set(name, OPERATION_UUID_NAMESPACE.length)
+  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-1', input))
+  bytes[6] = (bytes[6] & 0x0f) | 0x50
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes.subarray(0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
+  const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+  return { entity, key: { [entity + '_id']: id } }
+}
+
+async function describeClassResources({ class_id, student_ids, inherit_from_class_id }) {
+  const resourceCodes = [['rule', EVENT_RULE_CODES]]
+  // 繼承資源的鍵取決於後端受理時的來源班內容。
+  if (inherit_from_class_id == null) resourceCodes.push(...DEFAULT_RESOURCE_CODES)
+  const resources = await Promise.all(resourceCodes.flatMap(([entity, codes]) =>
+    codes.map(code => defaultResourceTarget(class_id, entity, code)),
+  ))
+  return {
+    targets: [
+      { entity: 'class', key: { class_id } },
+      ...student_ids.map(student_id => ({ entity: 'student', key: { student_id } })),
+      { entity: 'seating', key: { class_id } },
+      ...DEFAULT_SETTING_KEYS.map(key => ({ entity: 'setting', key: { key } })),
+      ...resources,
+    ],
+  }
+}
+
+function describeClass({ payload }) {
+  // 建班輸入在產生班級與學生鍵後才是可送出的操作。
+  if (typeof payload?.class_id !== 'string' || !Array.isArray(payload.student_ids)) return noTargets()
+  return describeClassResources(payload)
+}
+
 function prepareClass(input, { randomUUID }) {
   const { school_year, name, teacher_name, alias, student_count, inherit_from_class_id } = input
   requireText(name, 'name', 1, 100)
@@ -56,7 +107,7 @@ export const definitions = [{
   type: 'class.create',
   prepare: prepareClass,
   project: projectClass,
-  describeTargets: noTargets,
+  describeTargets: describeClass,
   requiresConnection: false,
   afterSaveInTransaction: (tx, scope, operation) =>
     saveClassStateInTransaction(tx, scope, { createOpId: operation.op_id }),

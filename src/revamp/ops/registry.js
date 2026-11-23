@@ -28,7 +28,7 @@ export function buildDescribeTargets(definitions) {
   return operation => (index.get(operation.type)?.describeTargets ?? noTargets)(operation)
 }
 
-function prepareInput(definition, input, scope, options) {
+async function prepareInput(definition, input, scope, options) {
   requireId(scope?.accountId, 'accountId')
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new InvalidOperationInput('input', '操作輸入須為物件')
@@ -39,7 +39,7 @@ function prepareInput(definition, input, scope, options) {
   const { classId = scope.classId, ...prepared } = definition.prepare(input, options)
   requireId(classId, 'classId')
   const { payload } = prepared
-  const { expectTarget, targets } = definition.describeTargets({ type: definition.type, payload })
+  const { expectTarget, targets } = await definition.describeTargets({ type: definition.type, payload })
   return {
     scope: { accountId: scope.accountId, classId },
     queueInput: { type: definition.type, expectTarget, targets, ...prepared },
@@ -76,25 +76,34 @@ export function buildCreateOperation(definitions) {
     const definition = index.get(type)
     if (!definition) return { kind: 'unknown_type', type }
 
+    let prepared
     try {
-      const prepared = prepareInput(definition, input, scope, options)
-      const { queueInput } = prepared
-      const { blocked } = splitSubmitBatches({
-        classId: prepared.scope.classId,
-        operations: [{ ...queueInput, v: 1, op_id: SIZE_PROBE_ID, client_seq: 1 }],
-      })
-      if (blocked) return { kind: blocked.reason }
+      prepared = await prepareInput(definition, input, scope, options)
+    } catch (error) {
+      if (error instanceof InvalidOperationInput) {
+        return { kind: 'invalid_input', field: error.field, message: error.message }
+      }
+      throw error
+    }
 
+    const { queueInput } = prepared
+    const { blocked } = splitSubmitBatches({
+      classId: prepared.scope.classId,
+      operations: [{ ...queueInput, v: 1, op_id: SIZE_PROBE_ID, client_seq: 1 }],
+    })
+    if (blocked) return { kind: blocked.reason }
+
+    try {
       if (definition.requiresConnection || definition.checkInTransaction || definition.afterSaveInTransaction) {
         return await createWithTransaction(db, prepared.scope, queueInput, definition, options)
       }
       const [operation] = await createOperations(db, prepared.scope, [queueInput], options)
       return { kind: 'created', operation }
     } catch (error) {
-      if (error instanceof InvalidOperationInput) {
-        return { kind: 'invalid_input', field: error.field, message: error.message }
+      if (error instanceof StorageError || error instanceof DOMException) {
+        return { kind: 'storage_error', code: error.code, error }
       }
-      return { kind: 'storage_error', code: error.code, error }
+      throw error
     }
   }
 }

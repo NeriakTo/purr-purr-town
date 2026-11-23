@@ -37,7 +37,7 @@ function projectStatus({ payload }, readValue) {
   const { status } = payload
   const current = readValue('submission', key)
   const rows = [{ entity: 'submission', key, value: { status, assignment_active: true } }]
-  if (current?.status !== status) {
+  if (current?.assignment_active !== true || current.status !== status) {
     rows.push({ entity: PROPOSAL_ENTITY, key, value: { proposed_status: null, op_id: null } })
   }
   return rows

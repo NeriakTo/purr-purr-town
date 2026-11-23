@@ -2,6 +2,8 @@ import { listConfirmedRowsByEntityInTransaction } from '../data/confirmed-data.j
 import { noTargets } from './registry.js'
 import { InvalidOperationInput, newEntityId, requireId } from './validation.js'
 
+const MAX_PRICE_POINTS = BigInt(Number.MAX_SAFE_INTEGER)
+
 function decimalParts(value) {
   const [mantissa, exponent = '0'] = String(value).split('e')
   const [whole, fraction = ''] = mantissa.split('.')
@@ -15,7 +17,7 @@ function integerRate(value) {
     return scale < 0 ? digits / 10n ** BigInt(-scale) : digits * 10n ** BigInt(scale)
   }
   if (typeof value === 'string') {
-    const prefix = /^\s*\+?([0-9]+)/.exec(value)
+    const prefix = /^[ \t\n\r\f\v]*\+?([0-9]+)/.exec(value)
     if (prefix) return BigInt(prefix[1])
   }
   return 0n
@@ -23,7 +25,7 @@ function integerRate(value) {
 
 export function productPricePoints({ price, price_unit }, currency) {
   if (!Number.isFinite(price) || price < 0) return undefined
-  if (price_unit === 'point') return price
+  if (price_unit === 'point') return price <= Number.MAX_SAFE_INTEGER ? price : undefined
   let rate
   if (price_unit === 'fish') rate = integerRate(currency?.tier1?.rate) || 100n
   else if (price_unit === 'cookie') rate = integerRate(currency?.tier2?.rate) || 1000n
@@ -31,8 +33,12 @@ export function productPricePoints({ price, price_unit }, currency) {
 
   // 先做十進位乘法，再轉回讀取介面使用的數字型別。
   const { digits, scale } = decimalParts(price)
-  const points = Number((digits * rate) + 'e' + scale)
-  return Number.isFinite(points) ? points : undefined
+  const product = digits * rate
+  // 用整數比較原始乘積，避免超界小數轉成 Number 後捨入到上限。
+  const exceedsLimit = scale < 0
+    ? product > MAX_PRICE_POINTS * 10n ** BigInt(-scale)
+    : product * 10n ** BigInt(scale) > MAX_PRICE_POINTS
+  return exceedsLimit ? undefined : Number(product + 'e' + scale)
 }
 
 function preparePurchase({ student_id, product_id, expect_price_points }, { randomUUID }) {
@@ -43,6 +49,12 @@ function preparePurchase({ student_id, product_id, expect_price_points }, { rand
   }
   const item_id = newEntityId(randomUUID, 'item_id')
   return { payload: { student_id, product_id, item_id, expect_price_points } }
+}
+
+function describePurchase({ payload }) {
+  // 購買輸入在產生道具鍵後才是可送出的操作。
+  if (typeof payload?.item_id !== 'string' || typeof payload.product_id !== 'string') return noTargets()
+  return { targets: [{ entity: 'product', key: { product_id: payload.product_id } }] }
 }
 
 async function checkPurchasePrice(tx, scope, { product_id, expect_price_points }) {
@@ -88,6 +100,7 @@ export const definitions = [{
   ...waitForReceipt,
   type: 'shop.purchase',
   prepare: preparePurchase,
+  describeTargets: describePurchase,
   checkInTransaction: checkPurchasePrice,
 }, {
   ...waitForReceipt,
