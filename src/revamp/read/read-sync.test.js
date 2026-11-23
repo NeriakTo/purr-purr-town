@@ -4,7 +4,7 @@ import { getDerivedState, listReadOperations, listStudentTransactions } from './
 import {
   connection, deferred, full, incremental, login, lost, now, operationPage, pages,
   scope, singlePage, state, testDatabase, transactionPage,
-} from './read-fixtures.js'
+} from './read-fixtures.test-helper.js'
 import { applyReadRowsInTransaction, listConfirmedRows } from '../data/confirmed-data.js'
 import { readProjectedRows } from '../data/predicted-data.js'
 import {
@@ -72,8 +72,8 @@ it('重讀覆寫同編號的兩種紀錄，列數也不增加', async () => {
   expect((await operationRows()).at(-1).type).toBe(changed.type)
 })
 
-it('從已套用序號讀增量並寫完兩個串流', async () => {
-  await saveClassState(db, scope, { seenSeq: 20, appliedSeq: 14 })
+it('從讀取同步序號讀增量並寫完兩個串流', async () => {
+  await saveClassState(db, scope, { seenSeq: 20, appliedSeq: 14, readSyncedSeq: 14 })
   const transport = connection(incremental)
   const onDataUpdated = vi.fn()
   expect(await reader(transport, { onDataUpdated }).readChanges(scope)).toEqual({ kind: 'success', mode: 'incremental', classSeq: incremental.class_seq })
@@ -108,7 +108,7 @@ it('增量寫入失敗時回滾先寫的列與串流，也不推序號或通知'
 })
 
 it('增量退回整班時直接用回應的游標續讀', async () => {
-  await saveClassState(db, scope, { appliedSeq: 3 })
+  await saveClassState(db, scope, { appliedSeq: 3, readSyncedSeq: 3 })
   const lastPage = deferred()
   const transport = connection(full, transactionPage, lastPage.promise)
   const read = reader(transport).readChanges(scope)
@@ -192,6 +192,51 @@ it('歷史效果依編號更新，發薪與批次整份替換，匯入交易保�
   await sync.readChanges(scope)
   expect(await getDerivedState(db, scope)).toMatchObject({ legacy_effects: [changed, kept], payroll: [], agent_batches: [] })
   expect(await transactionRows()).toMatchObject([imported])
+})
+
+it.each(['整班', '增量退回整班'])('%s移除後端未再回傳的歷史效果', async mode => {
+  const isFallback = mode === '增量退回整班'
+  const replacement = { ...(isFallback ? full : state), class_seq: state.class_seq + 1, legacy_effects: [] }
+  const sync = reader(connection(singlePage, replacement, ...pages))
+  await sync.readFull(scope)
+  expect((await getDerivedState(db, scope)).legacy_effects).not.toHaveLength(0)
+  const result = await (isFallback ? sync.readChanges(scope) : sync.readFull(scope))
+  expect(result).toMatchObject({ kind: 'success', mode: 'full' })
+  expect((await getDerivedState(db, scope)).legacy_effects).toEqual([])
+})
+
+it('增量退回整班時等串流完成才記首個回應的讀取同步序號', async () => {
+  const prior = 3
+  await saveClassState(db, scope, { appliedSeq: prior, readSyncedSeq: prior })
+  const finalPage = deferred()
+  const transport = connection(full, transactionPage, finalPage.promise)
+  const read = reader(transport).readChanges(scope)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(3))
+  const during = await getClassState(db, scope)
+  finalPage.resolve({ ...operationPage, class_seq: full.class_seq + 2 })
+  expect(await read).toMatchObject({ kind: 'success', mode: 'full' })
+  expect(during.readSyncedSeq).toBe(prior)
+  expect(await getClassState(db, scope)).toMatchObject({
+    appliedSeq: full.class_seq, readSyncedSeq: full.class_seq, seenSeq: full.class_seq + 2,
+  })
+})
+
+it('較舊的晚到回應不能覆寫衍生資料，已套用序號較高也不能阻擋有效讀取', async () => {
+  await saveClassState(db, scope, { appliedSeq: state.class_seq + 2 })
+  const old = deferred()
+  const fresh = { ...incremental, class_seq: state.class_seq + 1 }
+  const transport = connection(old.promise, fresh)
+  const sync = reader(transport)
+  const oldRead = sync.readFull(scope)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(1))
+  const freshResult = await sync.readChanges(scope)
+  old.resolve({ ...singlePage, legacy_effects: [], payroll: [], agent_batches: [] })
+  expect(await oldRead).toMatchObject({ kind: 'success' })
+  expect(freshResult).toMatchObject({ kind: 'success' })
+  expect(await getDerivedState(db, scope)).toMatchObject({
+    class_seq: fresh.class_seq, legacy_effects: fresh.legacy_effects,
+    payroll: fresh.payroll, agent_batches: fresh.agent_batches,
+  })
 })
 
 it.each([

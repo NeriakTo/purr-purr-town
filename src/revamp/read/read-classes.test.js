@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReadSync, isBackupOverdue } from './read-sync.js'
 import { listLocalClasses } from './read-queries.js'
-import { backup, beforeExport, classes, connection, now, requestError, http, scope, testDatabase } from './read-fixtures.js'
-import { getClassState, saveClassState } from '../storage/queue-storage.js'
+import { backup, beforeExport, classes, connection, deferred, login, now, requestError, http, scope, testDatabase } from './read-fixtures.test-helper.js'
+import { getClassState, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
 import { listConfirmedRows } from '../data/confirmed-data.js'
 
 let db
@@ -60,4 +60,59 @@ it('清單任一班級格式錯誤時都不寫入，並辨識錯誤樣本', asyn
   expect(await sync.readClasses(scope.accountId)).toEqual({ kind: 'invalid_response' })
   expect(await listLocalClasses(db, scope.accountId)).toEqual([])
   expect(await sync.readClasses(scope.accountId)).toEqual({ kind: 'invalid_response' })
+})
+
+it.each([null, '2026-11-22T15:00:00+08:00'])('較晚抵達的班級清單不蓋掉匯出時間 %s', async last_export_at => {
+  const [item] = classes.classes
+  const oldList = deferred()
+  const transport = connection(oldList.promise, backup)
+  const sync = createReadSync({ db, transport, now })
+  const pending = sync.readClasses(scope.accountId)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(1))
+  const exported = await sync.exportClass(scope)
+  oldList.resolve({ ...classes, classes: [{ ...item, last_export_at }] })
+  expect(await pending).toMatchObject({ kind: 'success' })
+  expect(exported).toMatchObject({ kind: 'success' })
+  expect((await getClassState(db, scope)).last_export_at).toBe(backup.exported_at)
+})
+
+it.each([
+  ['2026-11-21T08:00:00.000Z', 'success'],
+  ['測試無效時間', 'invalid_response'],
+])('舊的或無效的匯出回應不覆蓋時間 %s', async (exported_at, kind) => {
+  await saveClassState(db, scope, { last_export_at: backup.exported_at })
+  const sync = createReadSync({ db, transport: connection({ ...backup, exported_at }), now })
+  expect((await sync.exportClass(scope)).kind).toBe(kind)
+  expect((await getClassState(db, scope)).last_export_at).toBe(backup.exported_at)
+})
+
+it('可用不同時區格式更新到實際較晚的匯出時間', async () => {
+  const earlier = '2026-11-22T15:00:00+08:00'
+  await saveClassState(db, scope, { last_export_at: earlier })
+  const sync = createReadSync({ db, transport: connection(classes), now })
+  expect(await sync.readClasses(scope.accountId)).toMatchObject({ kind: 'success' })
+  expect((await getClassState(db, scope)).last_export_at).toBe(classes.classes[0].last_export_at)
+})
+
+it('班級清單不改動另一個帳號的同班與缺席班狀態', async () => {
+  const other = { ...scope, accountId: '另一個測試帳號' }
+  const missing = { ...other, classId: '測試缺席班' }
+  await saveLocalLogin(db, { ...login, accountId: other.accountId })
+  await saveClassState(db, other, { listedOnServer: true, appliedSeq: 11, readSyncedSeq: 9 })
+  await saveClassState(db, missing, { listedOnServer: true, appliedSeq: 8 })
+  const before = await listLocalClasses(db, other.accountId)
+  await saveLocalLogin(db, login)
+  const sync = createReadSync({ db, transport: connection(classes), now })
+  expect(await sync.readClasses(scope.accountId)).toMatchObject({ kind: 'success', missingClassIds: [] })
+  expect(await listLocalClasses(db, other.accountId)).toEqual(before)
+})
+
+it('未來的匯出時間不提醒，空字串提醒', () => {
+  expect(isBackupOverdue('2026-12-10T08:00:00.000Z', now())).toBe(false)
+  expect(isBackupOverdue('', now())).toBe(true)
+})
+
+it.each([undefined, NaN, Infinity, -Infinity, '0'])('現在時間必須是有限數字 %s', nowMs => {
+  expect(() => isBackupOverdue(backup.exported_at, nowMs)).toThrow(TypeError)
+  expect(() => isBackupOverdue(null, nowMs)).toThrow(TypeError)
 })

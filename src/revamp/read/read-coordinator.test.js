@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReadCoordinator } from './read-coordinator.js'
 import { createReadSync } from './read-sync.js'
-import { listStudentTransactions } from './read-queries.js'
+import { listReadOperations, listStudentTransactions } from './read-queries.js'
+import { applyReceiptInTransaction, listConfirmedRows, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import {
   connection, deferred, http, incremental, login, lost, now, operationPage,
   scope, singlePage, state, testDatabase, transactionPage,
-} from './read-fixtures.js'
+} from './read-fixtures.test-helper.js'
 import { getClassState, saveClassState, runStorageTransaction, requestResult } from '../storage/queue-storage.js'
 
 let db
@@ -68,13 +69,73 @@ it('同班連續三次要求只補讀一次，另一班可並行', async () => {
   ])
 })
 
-it.each([3, 5])('跳號通知使用本機當下的已套用序號 %i', async appliedSeq => {
-  await saveClassState(db, scope, { seenSeq: 20, appliedSeq })
+it.each([3, 5])('跳號通知使用本機當下的讀取同步序號 %i', async appliedSeq => {
+  await saveClassState(db, scope, { seenSeq: 20, appliedSeq, readSyncedSeq: appliedSeq })
   const transport = connection(incremental)
   setup(transport)
   coordinator.onReadNeeded({ ...scope, readSinceSeq: 3 })
   await waitStatus(scope, 'idle')
   expect(JSON.parse(transport.send.mock.calls[0][0].bodyText).since_seq).toBe(appliedSeq)
+})
+
+it.each([{}, { readSyncedSeq: 0 }])('收據先到時首讀整班，再從整班水位補回收據的串流 %#', async previous => {
+  const n = singlePage.class_seq
+  const row = incremental.rows[0]
+  const operations = [n + 1, n + 2].map(class_seq => ({ class_seq, op_id: `測試操作-${class_seq}` }))
+  const transaction = { ...state.transactions.items[0], transaction_id: '測試補回交易', class_seq: n + 1 }
+  const changes = {
+    ...incremental, class_seq: n + 2, operations, transactions: [transaction],
+    rows: [{ ...row, rev: row.rev + 1 }],
+  }
+  const transport = connection(singlePage, changes, changes)
+  const applyReceipt = (class_seq, rev) => runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx =>
+    applyReceiptInTransaction(tx, scope, {
+      status: 'committed', class_seq, changes: [{ ...row, prev_rev: rev - 1, rev, value: { balance: rev } }],
+    }))
+  await saveClassState(db, scope, { ...previous, appliedSeq: n - 1, createOpId: '測試建班操作' })
+  await applyReceipt(n, row.rev)
+  expect(await getClassState(db, scope)).toMatchObject({ appliedSeq: n })
+
+  setup(transport)
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'idle')
+  expect(transport.send.mock.calls[0][0].path).toBe('/api/v2/read/state')
+  expect(await getClassState(db, scope)).toMatchObject({ readSyncedSeq: n, createOpId: '測試建班操作' })
+
+  await applyReceipt(n + 1, row.rev + 1)
+  await applyReceipt(n + 2, row.rev + 2)
+  expect(await getClassState(db, scope)).toMatchObject({ appliedSeq: n + 2, readSyncedSeq: n })
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'idle')
+  const [request] = transport.send.mock.calls[1]
+  expect(request.path).toBe('/api/v2/read/changes')
+  expect(JSON.parse(request.bodyText).since_seq).toBe(n)
+  expect(await getClassState(db, scope)).toMatchObject({ appliedSeq: n + 2, readSyncedSeq: n + 2 })
+
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'idle')
+  expect(JSON.parse(transport.send.mock.calls[2][0].bodyText).since_seq).toBe(n + 2)
+  expect(await listReadOperations(db, scope)).toHaveLength(singlePage.operations.items.length + 2)
+  expect((await listReadOperations(db, scope)).slice(-2)).toMatchObject(operations)
+  expect((await listStudentTransactions(db, scope, transaction.student_id))
+    .filter(item => item.transaction_id === transaction.transaction_id)).toMatchObject([transaction])
+  expect(await listConfirmedRows(db, scope)).toContainEqual(expect.objectContaining({
+    entity: row.entity, key: row.key, rev: row.rev + 2, value: expect.objectContaining({ balance: row.rev + 2 }),
+  }))
+})
+
+it('退避期間的重讀要求由到期的重試一併處理', async () => {
+  const transport = connection(lost, singlePage, incremental)
+  const clock = setup(transport)
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'backoff')
+  coordinator.requestRead(scope)
+  coordinator.requestRead(scope)
+  clock.advance(1999)
+  expect(transport.send).toHaveBeenCalledTimes(1)
+  clock.advance(1)
+  await waitStatus(scope, 'idle')
+  expect(transport.send).toHaveBeenCalledTimes(2)
 })
 
 it('遺失及限流按各自期限重試', async () => {
