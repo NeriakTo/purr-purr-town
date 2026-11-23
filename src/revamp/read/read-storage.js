@@ -79,7 +79,8 @@ async function storeDerivedState(tx, scope, { class_seq, legacy_effects, payroll
 
 async function completeReadInTransaction(tx, scope, classSeq) {
   await advanceReadSequenceInTransaction(tx, scope, classSeq)
-  await saveClassStateInTransaction(tx, scope, { readSyncedSeq: classSeq })
+  const { readSyncedSeq = 0 } = await getClassStateInTransaction(tx, scope)
+  await saveClassStateInTransaction(tx, scope, { readSyncedSeq: Math.max(readSyncedSeq, classSeq) })
 }
 
 export function storeClassRead(db, scope, body, hasPages) {
