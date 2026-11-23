@@ -56,7 +56,7 @@ it.each(['committed', 'held'])('再試放棄取得原收據 %s 時留下已定�
   const original = { ...cancelOriginal.receipt, status, op_id: op.op_id }
   if (status === 'held') Object.assign(original, { code: 'HELD_FOR_TEACHER', class_seq: null, committed_at: null, changes: [] })
   f.context.transport.send.mockResolvedValue(cancel(original))
-  const result = await retry()
+  const result = await retryAttentionCancellation(f.context, { ...scope, token, relayPass }, op.op_id)
   expect(result).toMatchObject({ kind: 'settled', outcome: 'already_settled' })
   expect(await records()).toEqual([expect.objectContaining({
     reason: 'CANCEL_ALREADY_SETTLED', receipt: original, operation: before.operation,

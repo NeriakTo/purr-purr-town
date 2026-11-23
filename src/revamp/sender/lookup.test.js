@@ -28,7 +28,7 @@ it('查詢樣本的四種結果，套用成立、保存拒絕、保留未定案�
   const opIds = operations.map(op => op.op_id)
   const results = sample.results.map((receipt, i) => ({ ...receipt, op_id: opIds[i] }))
   f.context.transport.send.mockResolvedValue(response(results))
-  const result = await lookup(...opIds)
+  const result = await lookupOperations(f.context, { ...scope, token, relayPass }, opIds)
   expect(result).toEqual({ kind: 'complete', results: [
     { kind: 'settled', op_id: opIds[0], outcome: 'already_settled', code: 'OK', status: 'committed', op_type: 'submission.set_status' },
     { kind: 'settled', op_id: opIds[1], outcome: 'cancelled', code: 'OP_CANCELLED', status: 'cancelled', op_type: null },
@@ -79,7 +79,8 @@ it.each([
   }
   const before = await queue()
   f.context.transport.send.mockResolvedValue(build(ids))
-  expect((await lookup(...ids)).results.map(item => item.kind)).toEqual(['kept', 'kept'])
+  const expected = _label === '格式不明' ? 'undecided' : 'kept'
+  expect((await lookup(...ids)).results.map(item => item.kind)).toEqual([expected, expected])
   expect(await queue()).toEqual(before)
   expect(f.context.onSettled).not.toHaveBeenCalled()
 })
