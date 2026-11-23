@@ -1,3 +1,5 @@
+// 已確認資料的整班讀取用到全域的 IDBKeyRange，照既有測試的做法由 fake-indexeddb 補上。
+import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
 import { listConfirmedRowsByEntity } from '../data/confirmed-data.js'
