@@ -1,0 +1,128 @@
+/* 新版全站樣式變數：色值、字型、圓角、陰影、焦點框。
+ * src/revamp/ 底下只有這一個檔可以寫色碼，其他樣式一律用 var(--ppt-…)。
+ * 色值、圓角、陰影照設計稿 D-共用.css 開頭的變數段，一個都不改，名稱加 --ppt- 前綴。
+ * 設計稿的兩個浪紋圖（--wave-sea、--wave-band）含 SVG 命名空間網址，這裡不帶。
+ * 字型只用系統字型清單，不帶字型檔、不宣告自帶字型、不從外部載入。 */
+:root {
+  /* 海：深淺兩層 */
+  --ppt-sea: #DCEFF7;
+  --ppt-sea-2: #C9E5F1;
+  --ppt-sea-3: #B7DBEB;
+  --ppt-sea-shallow: #B4E0EE;
+  --ppt-sea-deep: #8EC6DE;
+  --ppt-sea-deep-2: #7AB8D3;
+  --ppt-shore: #668A9E;
+  /* 海洋藍：主要按鈕、選取、連結 */
+  --ppt-ocean: #1F6F9F;
+  --ppt-ocean-press: #17567D;
+  --ppt-ocean-tint: #E6F1F7;
+  /* 紙面與卡片 */
+  --ppt-paper: #FDFBF7;
+  --ppt-card: #FFFFFF;
+  --ppt-line: #D8D1C4;
+  --ppt-line-2: #E7E1D6;
+  /* 字 */
+  --ppt-text: #3F4A52;
+  --ppt-text-2: #6B7278;
+  --ppt-text-2-wood: #566067;
+  /* 島：草地、沙灘、提醒淺底，上面不放白字 */
+  --ppt-grass: #A8D8B9;
+  --ppt-grass-2: #7BC496;
+  --ppt-sand: #FFD6A5;
+  --ppt-sand-2: #FFBF69;
+  --ppt-pink: #FFADAD;
+  --ppt-pink-2: #FF8A8A;
+  --ppt-warn-tint: #FFE4E4;
+  /* 木頭 */
+  --ppt-wood: #C99A6B;
+  --ppt-wood-dark: #8B5E3C;
+  --ppt-wood-light: #EBD3AE;
+  --ppt-wood-pale: #F7EEDD;
+  --ppt-wood-line: #EADCC2;
+  --ppt-ink: #3A3F4B;
+  /* 達成率條 */
+  --ppt-bar: #2F6B43;
+  --ppt-track: #E8E8E8;
+  /* 繳交狀態八種與沒有這份作業：字與圖示同一個深色 */
+  --ppt-pend-fg: #3F4A52;
+  --ppt-pend-line: #7A848B;
+  --ppt-ok-bg: #E6F4EA;
+  --ppt-ok-fg: #2F6B43;
+  --ppt-late-bg: #FFF1DC;
+  --ppt-late-fg: #8A5A00;
+  --ppt-miss-bg: #FDE8E8;
+  --ppt-miss-fg: #B3261E;
+  --ppt-leave-bg: #E8EDF1;
+  --ppt-leave-fg: #4F5B66;
+  --ppt-ex-bg: #EFEDEA;
+  --ppt-ex-fg: #5E5A55;
+  --ppt-re-bg: #F0E9F8;
+  --ppt-re-fg: #6A3FA0;
+  --ppt-prop-bg: #FFF6CC;
+  --ppt-prop-fg: #6B5300;
+  --ppt-na-bg: #F1F2F3;
+  --ppt-na-fg: #5E656B;
+  /* 按鈕：次要、危險、停用 */
+  --ppt-btn-line: #9AA6AF;
+  --ppt-btn2-fg: #3F4A52;
+  --ppt-danger: #B3261E;
+  --ppt-dis-bg: #EEF0F1;
+  --ppt-dis-fg: #5F676D;
+  --ppt-dis-line: #9AA3AA;
+  /* 頭像底 */
+  --ppt-av-bg: #EAF4F7;
+  /* 圓角四級、陰影三級 */
+  --ppt-r-1: 6px;
+  --ppt-r-2: 10px;
+  --ppt-r-3: 14px;
+  --ppt-r-4: 20px;
+  --ppt-sh-1: 0 1px 0 rgba(58, 63, 75, .10);
+  --ppt-sh-2: 0 2px 0 rgba(58, 63, 75, .08), 0 4px 12px rgba(31, 63, 85, .10);
+  --ppt-sh-3: 0 8px 24px rgba(23, 46, 64, .26);
+
+  /* 以下是設計稿寫在規則裡、沒有變數名稱的值，補成變數（新增）：
+   * 海洋藍按鈕上的白字、視窗背後的遮罩、頁首白卡的框線。 */
+  --ppt-on-ocean: #FFFFFF;
+  --ppt-scrim: rgba(23, 46, 64, .42);
+  --ppt-box-line: #C5D3DB;
+
+  /* 字型：照設計稿 body 那一行 */
+  --ppt-font: "Noto Sans TC", "PingFang TC", "Heiti TC", "Microsoft JhengHei", system-ui, sans-serif;
+
+  /* 鍵盤焦點框（新增）：外圈深海藍描邊、內圈白色。
+   * 外圈對淺海底 6.66、對白卡片 7.88；內圈對海洋藍按鈕 5.48；內外圈之間 7.88。 */
+  --ppt-focus-outer: var(--ppt-ocean-press);
+  --ppt-focus-inner: var(--ppt-card);
+  --ppt-focus-width: 3px;
+  --ppt-focus-offset: 2px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--ppt-font);
+  color: var(--ppt-text);
+  background: var(--ppt-sea);
+  -webkit-text-size-adjust: 100%;
+}
+
+:focus-visible {
+  outline: var(--ppt-focus-width) solid var(--ppt-focus-outer);
+  outline-offset: var(--ppt-focus-offset);
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
