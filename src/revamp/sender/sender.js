@@ -4,8 +4,9 @@ import {
   getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import {
-  markSending, readAccountOperations, recoverOperations, requireAccount, resumePaused, writeReceipts,
+  accountChanged, markSending, readAccountOperations, recoverOperations, requireAccount, resumePaused, writeReceipts,
 } from './sender-storage.js'
+import { cancellationMoveReason, sendCancellation } from './cancellation.js'
 
 export const SENDER_LOCK_NAME = 'ppt-revamp-sender'
 export const DEFAULT_IDLE_POLL_MS = 3000
@@ -45,18 +46,26 @@ function notify(callback, value) {
   }
 }
 
-function classState(head, now, waitStatus) {
+function classState(head, now, accountStatus, wait) {
   const { classId, op_id: opId, status, nextAttemptAt } = head
   const base = { classId, opId }
   if (status === 'paused') return { ...base, status: 'paused' }
-  if (status === 'cancelling') return { ...base, status: 'waiting_cancel' }
+  if (status === 'cancelling') {
+    const cancelRetryAt = Math.max(nextAttemptAt ?? 0, wait?.retryAt ?? 0)
+    return {
+      ...base, status: 'waiting_cancel', cancelCode: head.cancelCode ?? null,
+      nextAttemptAt: cancelRetryAt > now ? cancelRetryAt : null,
+      canMoveToAttention: Boolean(cancellationMoveReason(head.cancelCode)),
+      waitingForTeacher: head.cancelCode === 'CLASS_FORBIDDEN' && nextAttemptAt === null &&
+        wait?.status === 'waiting_cancel' && wait.retryAt === undefined,
+    }
+  }
+  const waitStatus = accountStatus === 'running' ? wait?.status : accountStatus
   if (waitStatus) return { ...base, status: waitStatus }
   if (status === 'sending') return { ...base, status: 'sending' }
   if (nextAttemptAt > now) return { ...base, status: 'waiting_retry', nextAttemptAt }
   return { ...base, status: 'queued' }
 }
-
-const accountChanged = error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'
 
 export function createSender({
   db, transport, relayPassStore, locks, receiptApplier, clock = defaultClock,
@@ -101,23 +110,42 @@ export function createSender({
 
   function waitStatus(wait, login, relayPass) {
     if (!wait || wait.generation !== generation) return undefined
+    if (wait.retryAt !== undefined) return wait.retryAt > clock.now() ? wait.status : undefined
     if (wait.status === 'waiting_login') return wait.value === login.token ? wait.status : undefined
+    if (wait.status === 'waiting_cancel') {
+      return wait.token === login.token && wait.value === relayPass ? wait.status : undefined
+    }
     return wait.value === relayPass ? wait.status : undefined
   }
 
   function recordWaits(waits, actions, login, relayPass, sendGeneration) {
     for (const action of actions) {
       const forLogin = action.type === 'wait_for_login'
+      const forCancel = action.type === 'wait_for_cancel'
       const key = action.level === 'receipt' ? action.op_id : null
       waits.set(key, {
-        status: forLogin ? 'waiting_login' : 'waiting_relay_pass',
+        status: forLogin ? 'waiting_login' : forCancel ? 'waiting_cancel' : 'waiting_relay_pass',
         value: forLogin ? login.token : relayPass,
+        token: forCancel ? login.token : undefined,
+        cancelling: action.cancelling ?? false,
         generation: sendGeneration,
       })
     }
   }
 
   async function processClass({ scope, head, items, view, relayPass, waits, signal, roundGeneration }) {
+    if (view.status === 'waiting_cancel') {
+      if (head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
+      const { wait, login, read, retryAt } = await sendCancellation(
+        { db, transport, receiptApplier, clock }, scope, head.op_id, signal,
+      )
+      if (wait) recordWaits(waits, [wait], login, relayPass, roundGeneration)
+      if (retryAt !== undefined) {
+        waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt, generation })
+      }
+      if (read) notify(onReadNeeded, read)
+      return true
+    }
     if (view.status === 'sending') {
       const recovered = await recoverOperations(db, scope.accountId, scope.classId, clock.now)
       if (!recovered) publishClass({ ...view, status: 'error', reason: 'invalid_transition' })
@@ -204,20 +232,22 @@ export function createSender({
         if (accountId !== null) accountWaits.set(accountId, waits)
         const relayPass = login?.token && classes.size ? await relayPassStore.read() : undefined
         if (signal.aborted) break
-        const ids = new Set(operations.map(operation => operation.op_id))
+        const byId = new Map(operations.map(operation => [operation.op_id, operation]))
         for (const [id, wait] of waits) {
-          if ((id !== null && !ids.has(id)) || (login?.token && !waitStatus(wait, login, relayPass))) waits.delete(id)
+          const operation = byId.get(id)
+          const stale = id !== null && (!operation ||
+            wait.cancelling !== (operation.status === 'cancelling') ||
+            (wait.cancelling && wait.retryAt === undefined && operation.nextAttemptAt !== null))
+          if (stale || (login?.token && !waitStatus(wait, login, relayPass))) waits.delete(id)
         }
         const status = !login ? 'signed_out' : !login.token ? 'waiting_login' : waits.get(null)?.status ?? 'running'
-        const views = [...classes.values()].map(([head]) => classState(
-          head, clock.now(), status === 'running' ? waits.get(head.op_id)?.status : status,
-        ))
+        const views = [...classes.values()].map(([head]) => classState(head, clock.now(), status, waits.get(head.op_id)))
         publish({ hasLock: true, status, accountId, classes: views })
         if (status === 'running') {
           let changed = false
           for (const view of views) {
             if (signal.aborted || waits.has(null)) break
-            if (view.status === 'waiting_retry') deadline = Math.min(deadline, view.nextAttemptAt)
+            if (view.nextAttemptAt != null) deadline = Math.min(deadline, view.nextAttemptAt)
             const items = classes.get(view.classId)
             const scope = { accountId, classId: view.classId }
             const progress = await processClass({

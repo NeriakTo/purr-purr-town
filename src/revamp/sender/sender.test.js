@@ -142,6 +142,7 @@ function add(count = 1, { to = scope, connection = db, payload = { demo: '測試
 
 function setup({ connection = db, ...options } = {}) {
   const calls = []
+  const otherCalls = []
   const onStateChange = vi.fn()
   const onReadNeeded = vi.fn()
   const relayPassStore = createMemoryRelayPassStore(pass)
@@ -154,6 +155,10 @@ function setup({ connection = db, ...options } = {}) {
     db: connection, locks, clock, relayPassStore, receiptApplier, onStateChange, onReadNeeded,
     transport: { send(input) {
       const body = JSON.parse(input.bodyText)
+      if (input.path !== '/api/v2/ops') {
+        otherCalls.push({ ...input, body })
+        return Promise.resolve(lost)
+      }
       const response = deferred()
       calls.push({ ...input, ids: body.ops.map(op => op.op_id), response })
       return response.promise
@@ -161,7 +166,7 @@ function setup({ connection = db, ...options } = {}) {
     ...options,
   })
   const fixture = {
-    sender, calls, onStateChange, onReadNeeded, relayPassStore, receiptApplier,
+    sender, calls, otherCalls, onStateChange, onReadNeeded, relayPassStore, receiptApplier,
     call: index => until(() => calls[index]),
     state: (status, classId = scope.classId) => until(() =>
       sender.getState().classes.find(item => item.classId === classId && item.status === status)),
