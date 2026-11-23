@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import 'fake-indexeddb/auto'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import {
   deleteLocalLogin, getClassState, listOperations, openQueueDatabase, runStorageTransaction,
