@@ -116,7 +116,6 @@ beforeEach(async () => {
   fixtures = []
   await saveLocalLogin(db, { accountId: scope.accountId, token })
 })
-
 afterEach(async () => {
   const stopping = fixtures.map(({ sender }) => sender.stop())
   for (const { calls } of fixtures) for (const call of calls) call.response.resolve(lost)
@@ -124,19 +123,16 @@ afterEach(async () => {
   db.close()
   peer.close()
 })
-
 async function add(to = scope) {
   const [operation] = await createOperations(peer, to, [{ type: 'demo', payload: { value: '測試' } }])
   return operation.op_id
 }
-
 const queued = (to = scope) => listOperations(peer, to)
 const attention = () => listNeedsAttention(peer, scope)
 const settled = () => until(clock.sleeping)
 const teacherCancel = (id, wake) => requestCancellation({ db: peer, wake }, scope, id)
 const retryCancel = (id, wake) => retryCancellation({ db: peer, wake }, scope, id)
 const move = (id, wake) => moveForbiddenCancellation({ db: peer, clock, wake }, scope, id)
-
 function start(options = {}) {
   const calls = []
   const receiptApplier = {
@@ -160,7 +156,6 @@ function start(options = {}) {
   fixtures.push(fixture)
   return fixture
 }
-
 it.each(['queued', 'paused', 'sending'])('老師放棄 %s 時保留原碼並清除提交的等待', async status => {
   const id = await add()
   await updateOperation(peer, scope, id, { status, lastCode: '原始原因', nextAttemptAt: 300_000 })
@@ -170,7 +165,6 @@ it.each(['queued', 'paused', 'sending'])('老師放棄 %s 時保留原碼並清�
   expect(await queued()).toMatchObject([{ status: 'cancelling', lastCode: '原始原因', cancelSource: 'teacher', nextAttemptAt: 0 }])
   expect(wake).toHaveBeenCalledTimes(1)
 })
-
 it('重複選放棄維持程式錯誤來源，其他班、缺項或不同帳號回明確結果', async () => {
   const id = await add()
   const otherId = await add(another)
@@ -184,7 +178,6 @@ it('重複選放棄維持程式錯誤來源，其他班、缺項或不同帳號�
   expect(await queued()).toMatchObject([{ cancelSource: 'programmer_error', lastCode: 'BAD_ENVELOPE' }])
   expect(wake).not.toHaveBeenCalled()
 })
-
 it('放棄班級首筆時送原編號與權杖，確認放棄後才接著提交下一筆', async () => {
   const id = await add()
   const next = await add()
@@ -199,7 +192,6 @@ it('放棄班級首筆時送原編號與權杖，確認放棄後才接著提交�
   expect(await queued()).toMatchObject([{ op_id: next }])
   expect(await attention()).toEqual([])
 })
-
 it('放棄回應遺失時項目保留，退避到期才用同編號重送', async () => {
   const id = await add()
   await teacherCancel(id)
@@ -215,11 +207,10 @@ it('放棄回應遺失時項目保留，退避到期才用同編號重送', asyn
   clock.advance(2000)
   expect(await f.call(1)).toMatchObject({ path: cancelPath, body: call.body })
 })
-
 it('只有持鎖者送放棄，未持鎖分頁可改待送清單', async () => {
-  const id = await add()
   const held = start()
   await settled()
+  const id = await add()
   const follower = start({ db: peer })
   await teacherCancel(id, follower.sender.wake)
   clock.advance(3000)
@@ -227,7 +218,6 @@ it('只有持鎖者送放棄，未持鎖分頁可改待送清單', async () => {
   expect(follower.sender.getState().hasLock).toBe(false)
   expect(follower.calls).toEqual([])
 })
-
 it('放棄拿到已成立原收據，套用失敗會回滾且退避，成功後原子結清並通知缺口', async () => {
   const id = await add()
   const receipt = { ...cancelOriginal.receipt, op_id: id }
@@ -263,7 +253,6 @@ it('放棄拿到已成立原收據，套用失敗會回滾且退避，成功後�
   expect(await attention()).toMatchObject([{ reason: CANCEL_ALREADY_SETTLED, receipt }])
   expect(f.onReadNeeded.mock.calls).toEqual([[{ ...scope, readSinceSeq: 0 }]])
 })
-
 it('放棄拿到原拒絕收據時保留拒絕碼與完整操作', async () => {
   const id = await add()
   await teacherCancel(id)
@@ -278,7 +267,6 @@ it('放棄拿到原拒絕收據時保留拒絕碼與完整操作', async () => {
     reason: receipt.code, code: receipt.code, operation: original, current: receipt.current, receipt,
   }])
 })
-
 it('單筆信封錯誤先放棄，成立後依原碼留下程式錯誤紀錄', async () => {
   const id = await add()
   const f = start()
@@ -294,7 +282,6 @@ it('單筆信封錯誤先放棄，成立後依原碼留下程式錯誤紀錄', a
   expect(await queued()).toEqual([])
   expect(await attention()).toMatchObject([{ code: 'BAD_ENVELOPE', reason: 'BAD_ENVELOPE', programmerError: true }])
 })
-
 it.each(['OP_ID_REUSED', 'INVALID_OP_ID'])('放棄回 %s 時結清並留下程式錯誤紀錄', async code => {
   const id = await add()
   await teacherCancel(id)
@@ -305,7 +292,6 @@ it.each(['OP_ID_REUSED', 'INVALID_OP_ID'])('放棄回 %s 時結清並留下程�
   expect(await queued()).toEqual([])
   expect(await attention()).toMatchObject([{ reason: code, programmerError: true }])
 })
-
 it('放棄失權時停在原位，明確重試才再送且不越過首筆', async () => {
   const id = await add()
   const next = await add()
@@ -325,7 +311,6 @@ it('放棄失權時停在原位，明確重試才再送且不越過首筆', asyn
   clock.advance(3000)
   expect(await f.call(1)).toMatchObject({ path: cancelPath, body: call.body })
 })
-
 it('老師可將放棄失權的完整操作移入需要處理，後續項目恢復送出', async () => {
   const id = await add()
   const next = await add()
@@ -346,7 +331,6 @@ it('老師可將放棄失權的完整操作移入需要處理，後續項目恢�
     reason: CANCEL_CLASS_FORBIDDEN, code: 'CLASS_FORBIDDEN', originalCode: '原始原因', cancelSource: 'teacher', operation: original,
   }])
 })
-
 it('放棄等登入時暫停帳號，喚醒後逐字使用新權杖', async () => {
   const id = await add()
   await add(another)
