@@ -286,7 +286,7 @@ it('預設名單只收在學學生並依座號及編號排序，無座號排最�
   const rows = Object.freeze([
     student('c', { seat_number: 2 }), student('b'), student('a'),
     student('z', { seat_number: null }),
-    ...['homeschool', 'transferred', 'archived'].map(status => student(status, { enrollment_status: status })),
+    ...['home_study', 'transferred', 'archived'].map(status => student(status, { enrollment_status: status })),
   ])
   expect(defaultTaskAssigneeIds(rows)).toEqual(['a', 'b', 'c', 'z'])
   expect(defaultTaskAssigneeIds(rows.slice(-3))).toEqual([])
