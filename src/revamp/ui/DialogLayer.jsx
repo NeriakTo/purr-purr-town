@@ -7,16 +7,36 @@ import './ui.css'
 // 視窗層：照堆疊畫出每一層。只有最上層可以操作，下層與背景都加 inert。
 const BASE_LAYER = 50
 
-// 背景或下層的 inert 拿掉之後才拿得到焦點；還沒拿掉時等下一個畫格再試一次。
+// 試著把焦點放上去，真的放上去了才算數（已卸載、停用、隱藏、還在 inert 裡的元件都放不上去）。
+function tryFocus(element, options) {
+  if (!element?.isConnected) return false
+  element.focus(options)
+  return element.ownerDocument.activeElement === element
+}
+
+// 開啟它的元件回不去時的去處：下面還有一層就放到那一層的視窗本身；沒有下一層就放到頁面區目前那一頁，
+// 那一頁也不在時（例如錯誤畫面）放到頁面區本身。不放到頁首同步指示或橫幅按鈕，那兩處會隨同步狀態換掉。
+function fallbackFocusTarget() {
+  const below = dialogStack.getStack().at(-1)
+  if (below) return document.querySelector(`[data-ppt-dialog="${below.id}"]`)
+  return document.querySelector('section.ppt-page') ?? document.querySelector('main.ppt-pages')
+}
+
+// 去處是一整塊區域，放上焦點時不捲動畫面。
+const FALLBACK_FOCUS = Object.freeze({ preventScroll: true })
+
+// 關閉後還焦點：先還給開啟它的元件，放不上去就改放到 fallbackFocusTarget 那裡。
+// 背景或下層的 inert 拿掉之後才拿得到焦點；開啟者或去處還在 inert 裡時，等下一個畫格再試一次，
+// 那之間視窗又有開關就不搶（新的開關自己會處理焦點）。
 function restoreFocus(target) {
-  if (!target?.isConnected) return
-  if (target.closest('[inert]')) {
-    requestAnimationFrame(() => {
-      if (target.isConnected && !target.closest('[inert]')) target.focus()
-    })
-    return
-  }
-  target.focus()
+  if (tryFocus(target)) return
+  const openerWaitsForInert = Boolean(target?.isConnected && target.closest('[inert]'))
+  if (!openerWaitsForInert && tryFocus(fallbackFocusTarget(), FALLBACK_FOCUS)) return
+  const stackAtClose = dialogStack.getStack()
+  requestAnimationFrame(() => {
+    if (dialogStack.getStack() !== stackAtClose) return
+    if (!tryFocus(target)) tryFocus(fallbackFocusTarget(), FALLBACK_FOCUS)
+  })
 }
 
 function DialogFrame({ entry, isTop, depth }) {
@@ -67,9 +87,13 @@ export default function DialogLayer() {
     }
   }, [hasDialogs])
 
-  // 關閉後把焦點還給開啟它的元件。
+  // 關閉後把焦點還給開啟它的元件。只在真的有視窗關掉時才動焦點；開啟時焦點由新視窗自己拿。
+  const shownStack = useRef(stack)
   useLayoutEffect(() => {
-    restoreFocus(dialogStack.takePendingFocus())
+    const closedAny = shownStack.current.some(entry => !stack.includes(entry))
+    shownStack.current = stack
+    const target = dialogStack.takePendingFocus()
+    if (closedAny) restoreFocus(target)
   }, [stack])
 
   return (

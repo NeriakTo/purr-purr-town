@@ -56,10 +56,11 @@ function ClassChrome() {
 }
 
 // 一次只放目前那一頁的掛載點；頁面內容由各頁的元件決定。
+// 掛載點與頁面區都加 tabIndex={-1}：關閉視窗後開啟者已不在時，焦點放到這裡（只由程式放上，Tab 不會停）。
 function PageMount({ page }) {
   const { label, Slot } = PAGE_MOUNTS[page]
   return (
-    <section className="ppt-page" data-page={page} aria-label={label}>
+    <section className="ppt-page" data-page={page} aria-label={label} tabIndex={-1}>
       <ReadErrorBoundary key={page}>
         <Slot />
       </ReadErrorBoundary>
@@ -86,7 +87,7 @@ export default function App() {
             <header className="ppt-header" />
           </>
         )}
-        <main className="ppt-pages">
+        <main className="ppt-pages" tabIndex={-1}>
           {state.status === 'error' && (
             <p className="ppt-app-error" role="alert">打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理</p>
           )}
