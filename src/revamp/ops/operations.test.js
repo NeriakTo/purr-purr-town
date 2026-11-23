@@ -236,7 +236,7 @@ it('建班預估只產生班級、學生與帳戶', async () => {
   })
   studentIds.forEach((id, index) => {
     expect(rows.find(row => row.entity === 'student' && row.key.student_id === id)).toMatchObject({
-      value: { seat_number: index + 1, name: (index + 1) + '號村民', group_key: 'unassigned', enrollment_status: 'enrolled' },
+      value: { seat_number: index + 1, name: (index + 1) + '號村民', group_key: null, enrollment_status: 'enrolled' },
     })
     expect(rows.find(row => row.entity === 'account' && row.key.student_id === id)).toMatchObject({
       value: { balance: 0, total_earned: 0 },
