@@ -389,3 +389,51 @@ test('疊兩層時按住 Esc：第一下只關上層，瀏覽器重複送出的 
   await expect(opener).toBeFocused()
   expect(pageErrors).toEqual([])
 })
+
+// 頁面區只是關窗後焦點的落腳處，不能操作，不畫鍵盤焦點框；視窗裡的按鈕照常有焦點框。
+function focusRing(locator) {
+  return locator.evaluate(element => {
+    const style = getComputedStyle(element)
+    return { focusVisible: element.matches(':focus-visible'), outline: style.outlineStyle, boxShadow: style.boxShadow }
+  })
+}
+
+test('Esc 關窗後焦點落在頁面區時不畫焦點框，視窗裡按鈕的鍵盤焦點框照常', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  await enterDemoClass(page)
+  const indicator = page.locator('[data-sync-kind]')
+  const dialogs = page.locator('[role="dialog"]')
+
+  // 對照：視窗裡的按鈕用鍵盤拿到焦點時，外框與 box-shadow 焦點框都在。
+  // 這個視窗開啟時焦點不在任何元件上，沒有記下開啟者，關掉後焦點落到頁面區。
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  await expect(dialogs).toHaveCount(1)
+  await page.keyboard.press('Tab')
+  const close = dialogs.getByRole('button', { name: '關閉' })
+  await expect(close).toBeFocused()
+  const buttonRing = await focusRing(close)
+  expect(buttonRing.focusVisible).toBe(true)
+  expect(buttonRing.outline).not.toBe('none')
+  expect(buttonRing.boxShadow).not.toBe('none')
+
+  // Esc 關窗後焦點落到頁面區目前那一頁。
+  await page.keyboard.press('Escape')
+  await expect(dialogs).toHaveCount(0)
+  const mount = page.locator(PAGE_MOUNT)
+  await expect(mount).toBeFocused()
+  expect(await focusRing(mount)).toEqual({ focusVisible: true, outline: 'none', boxShadow: 'none' })
+
+  // 那一頁也不在時落到頁面區本身，同樣不畫焦點框。
+  await indicator.focus()
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  await expect(dialogs).toHaveCount(1)
+  await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
+  await expect(page.locator(PAGE_MOUNT)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialogs).toHaveCount(0)
+  const area = page.locator(PAGE_AREA)
+  await expect(area).toBeFocused()
+  expect(await focusRing(area)).toEqual({ focusVisible: true, outline: 'none', boxShadow: 'none' })
+  expect(pageErrors).toEqual([])
+})
