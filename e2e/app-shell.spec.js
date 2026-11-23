@@ -59,6 +59,84 @@ test('對外請求 0：未登入的入口開關視窗，請求全部是同一個
   expect(foreignRequests(urls, new URL(baseURL).origin)).toEqual([])
 })
 
+async function enterDemoClass(page) {
+  await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
+  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+}
+
+const navigate = (page, target) => page.evaluate(name => window.__pptTest.shell.navigate(name), target)
+
+test('四個整包寫入按鈕不出現：假資料班級的兩個頁面與「連線與待送」開著時', async ({ page }) => {
+  await openEntry(page)
+  await enterDemoClass(page)
+  await expectNoBulkWriteButtons(page)
+  await navigate(page, 'work')
+  await expect(page.locator('[data-page="work"]')).toHaveCount(1)
+  await expectNoBulkWriteButtons(page)
+  await page.locator('[data-sync-kind]').click()
+  await expect(page.locator('[role="dialog"] h2')).toHaveText('連線與待送')
+  await expectNoBulkWriteButtons(page)
+})
+
+test('對外請求 0：帶 ?demo=1 開頁、切換頁面、開關視窗，請求全部是同一個來源', async ({ page, baseURL }) => {
+  const urls = recordRequests(page)
+  const pageErrors = await openEntry(page, './?demo=1')
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await navigate(page, 'work')
+  await expect(page.locator('[data-page="work"]')).toHaveCount(1)
+  await navigate(page, 'map')
+  await expect(page.locator('[data-page="map"]')).toHaveCount(1)
+  await page.locator('[data-sync-kind]').click()
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  await page.locator('[role="dialog"]').getByRole('button', { name: '關閉' }).click()
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0)
+  expect(foreignRequests(urls, new URL(baseURL).origin)).toEqual([])
+  expect(pageErrors).toEqual([])
+})
+
+test('頁面切換：切到工作畫面再切回小鎮地圖，畫面上只有對應的掛載點，頁首與橫幅都還在', async ({ page }) => {
+  await openEntry(page)
+  await enterDemoClass(page)
+  await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
+  await expect(page.locator('[data-banner]')).toHaveCount(1)
+  await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'map')
+  for (const [target, label] of [['work', '工作畫面'], ['map', '小鎮地圖']]) {
+    await navigate(page, target)
+    await expect(page.locator('[data-page]')).toHaveCount(1)
+    await expect(page.locator('[data-page]')).toHaveAttribute('data-page', target)
+    await expect(page.getByRole('region', { name: label })).toHaveCount(1)
+    await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+    await expect(page.locator('[data-sync-kind]')).toHaveCount(1)
+    await expect(page.locator('[data-banner]')).toHaveCount(1)
+  }
+})
+
+async function horizontalOverflow(page) {
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+}
+
+for (const width of [1180, 820, 390]) {
+  test(`寬度 ${width}：整頁沒有水平捲動（橫幅、頁首、視窗）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await openEntry(page)
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    await enterDemoClass(page)
+    await page.evaluate(() => window.__pptTest.demoClass.createPending(128))
+    await page.evaluate(() => window.__pptTest.demoClass.expireLogin())
+    await expect(page.locator('[data-banner]')).toHaveAttribute('data-banner', 'login')
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
+    await expect(page.locator('[data-banner]')).toHaveAttribute('data-banner', 'offline')
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    await page.locator('[data-sync-kind]').click()
+    await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+  })
+}
+
 async function motionDurations(page) {
   return page.evaluate(() => {
     const seconds = value => value.split(',').map(part => parseFloat(part) || 0)
