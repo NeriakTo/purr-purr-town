@@ -50,6 +50,12 @@ it.each([
   expect(await queue.list()).toEqual([])
 })
 
+it('規則列的值為 null 時拒絕套用，不寫入待送清單', async () => {
+  await queue.seed({ ...rule, value: null })
+  expect(await queue.create('points.apply_rule', apply)).toEqual({ kind: 'rule_missing' })
+  expect(await queue.list()).toEqual([])
+})
+
 it('同一規則有未結清的異動時拒絕套用，移出後可建立', async () => {
   await queue.seed(rule)
   const [pending] = await createOperations(queue.db, scope, [{

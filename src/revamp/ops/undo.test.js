@@ -22,6 +22,48 @@ it('復原繳交保存操作編號，下一筆繳交接續復原的版本', asyn
   expect(next.operation.expect).toEqual({ after_op: result.operation.op_id })
 })
 
+const confirmation = {
+  op_id: '原確認操作', type: 'confirmation.confirm', payload: { confirmation_id: '測試提議' },
+}
+const submissionChange = {
+  ...submission, prev_rev: 2, prev_value: { status: 'pending', assignment_active: true },
+  last_op_id: confirmation.op_id,
+}
+
+it('從確認提議收據找到繳交列，下一筆改狀態接續復原的版本', async () => {
+  await queue.seed(submission)
+  const receipt = { changes: [submissionChange], result: { noop: false } }
+  const result = await createUndoOperation(queue.db, scope, confirmation, queue.options, receipt)
+  expect(result.kind).toBe('created')
+  expect(await resolveExpect(queue.db, scope, submission)).toEqual({ after_op: result.operation.op_id })
+  const next = await queue.create('submission.set_status', { ...submission.key, status: 'late' })
+  expect(next.kind).toBe('created')
+  expect(next.operation.expect).toEqual({ after_op: result.operation.op_id })
+})
+
+it.each([
+  ['原操作為同值提交', { changes: [{ ...submissionChange, prev_rev: submission.rev }], result: { noop: true } }],
+  ['收據變更清單為空', { changes: [], result: { noop: false } }],
+])('%s時復原不占用繳交列，改狀態沿用目前版本', async (_label, receipt) => {
+  await queue.seed(submission)
+  const result = await createUndoOperation(queue.db, scope, original, queue.options, receipt)
+  expect(result.kind).toBe('created')
+  expect(await resolveExpect(queue.db, scope, submission)).toEqual({ rev: submission.rev })
+  const next = await queue.create('submission.set_status', { ...submission.key, status: 'late' })
+  expect(next.kind).toBe('created')
+  expect(next.operation.expect).toEqual({ rev: submission.rev })
+})
+
+it('確認提議缺少原收據時拒絕復原，待送清單維持空白', async () => {
+  expect(await undo(confirmation)).toEqual({ kind: 'undo_targets_unknown', type: confirmation.type })
+  expect(await queue.list()).toEqual([])
+})
+
+it('原操作為 null 時回傳輸入錯誤，不寫入待送清單', async () => {
+  expect(await undo(null)).toMatchObject({ kind: 'invalid_input', field: 'originalOperation' })
+  expect(await queue.list()).toEqual([])
+})
+
 it('復原購買後商品可接續，復原手動加扣分不占用其他列', async () => {
   const product = { entity: 'product', key: { product_id: '測試商品' } }
   const purchase = await undo({
