@@ -94,7 +94,6 @@ it('建立新操作失敗時保留原紀錄', async () => {
 })
 
 it('真的目標描述讓後續操作接到重建的那一筆', async () => {
-  const create = () => createOperation(db, scope, 'submission.set_status', payload)
   const original = await create()
   await removeOperation(db, scope, original.op_id, { code: 'STALE_STATE', current })
   const { operation } = await reapplyAttention(context, scope, [original.op_id])
@@ -104,7 +103,7 @@ it('真的目標描述讓後續操作接到重建的那一筆', async () => {
 
 it('同一列尚有待送時仍要改接續該操作', async () => {
   const original = await add()
-  const head = await createOperation(db, scope, 'submission.set_status', payload)
+  const head = await create()
   const { operation } = await reapplyAttention(context, scope, [original.op_id])
   expect(operation.expect).toEqual({ after_op: head.op_id })
 })
