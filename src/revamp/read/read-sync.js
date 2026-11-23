@@ -1,0 +1,130 @@
+import {
+  getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+} from '../storage/queue-storage.js'
+import {
+  decodeReadResponse, invalidResponse, streams, validClasses, validClassRead, validCursorRead, validExport,
+} from './read-response.js'
+import { completeFullRead, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
+
+const READ_PATH = '/api/v2/read/'
+const DEFAULT_MAX_CURSOR_PAGES = 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export function isBackupOverdue(lastExportAt, nowMs) {
+  const exportedAt = typeof lastExportAt === 'string' ? Date.parse(lastExportAt) : NaN
+  return !Number.isFinite(exportedAt) || Math.floor((nowMs - exportedAt) / DAY_MS) > 7
+}
+
+export function notify(callback, event) {
+  // 呼叫端的通知失敗不會改變已完成的交易或中止協調器。
+  if (callback) void Promise.resolve().then(() => callback(event)).catch(() => {})
+}
+
+export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MAX_CURSOR_PAGES, onDataUpdated }) {
+  if (!Number.isSafeInteger(maxCursorPages) || maxCursorPages < 0) {
+    throw new RangeError('游標頁數上限須為非負安全整數')
+  }
+
+  function withRead(scope, work, signal) {
+    let sent = false
+
+    async function send(route, body, readSequence = false) {
+      // 增量起點與權杖一起讀取，避免拿先前通知或快取的值送出。
+      let login
+      if (readSequence) {
+        const snapshot = await runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', async tx => ({
+          login: await getLocalLoginInTransaction(tx),
+          state: await getClassStateInTransaction(tx, scope),
+        }))
+        login = snapshot.login
+        if (route === 'class') route = snapshot.state.appliedSeq === 0 ? 'state' : 'changes'
+        if (route === 'changes') body.since_seq = snapshot.state.appliedSeq
+      } else {
+        login = await getLocalLogin(db)
+      }
+      if (signal?.aborted) return { kind: 'stopped' }
+      if ((!login && sent) || (login && login.accountId !== scope.accountId)) return { kind: 'account_changed' }
+      if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) return { kind: 'login_required' }
+
+      let response
+      sent = true
+      try {
+        response = await transport.send({ path: READ_PATH + route, token: login.token, bodyText: JSON.stringify(body) })
+      } catch {
+        response = { kind: 'lost' }
+      }
+      // 錯誤回應也可能在切換帳號後才抵達，不能拿來更新目前帳號的狀態。
+      const current = await getLocalLogin(db)
+      if (signal?.aborted) return { kind: 'stopped' }
+      if (current?.accountId !== scope.accountId) return { kind: 'account_changed' }
+      const decoded = decodeReadResponse(response)
+      return decoded.kind === 'body' ? { ...decoded, route } : decoded
+    }
+
+    return work(send).catch(error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'
+      ? { kind: 'account_changed' }
+      : { kind: 'storage_error' })
+  }
+
+  async function followCursors(send, scope, body, signal) {
+    let pagesRead = 0
+    for (const stream of streams) {
+      const visited = new Set()
+      let cursor = body[stream].next
+      while (cursor !== null) {
+        if (pagesRead >= maxCursorPages || visited.has(cursor)) return invalidResponse()
+        visited.add(cursor)
+        pagesRead++
+        const page = await send('state', { class_id: scope.classId, cursor })
+        if (page.kind !== 'body') return page
+        if (!validCursorRead(page.body, stream) || visited.has(page.body.next)) return invalidResponse()
+        await storeCursorRead(db, scope, page.body)
+        cursor = page.body.next
+      }
+    }
+    if (signal?.aborted) return { kind: 'stopped' }
+    await completeFullRead(db, scope, body.class_seq)
+  }
+
+  function readClassFrom({ accountId, classId }, route, signal) {
+    const scope = { accountId, classId }
+    return withRead(scope, async send => {
+      const response = await send(route, { class_id: classId }, route !== 'state')
+      if (response.kind !== 'body') return response
+      const { body } = response
+      if (response.route === 'changes' && typeof body?.full !== 'boolean') return invalidResponse()
+      const hasPages = response.route === 'state' || body.full
+      if (!validClassRead(body, hasPages)) return invalidResponse()
+
+      await storeClassRead(db, scope, body, hasPages)
+      if (hasPages) {
+        const failure = await followCursors(send, scope, body, signal)
+        if (failure) return failure
+      }
+      if (signal?.aborted) return { kind: 'stopped' }
+      const mode = hasPages ? 'full' : 'incremental'
+      notify(onDataUpdated, { ...scope, mode })
+      return { kind: 'success', mode, classSeq: body.class_seq }
+    }, signal)
+  }
+
+  return {
+    readClass: (scope, { signal } = {}) => readClassFrom(scope, 'class', signal),
+    readFull: scope => readClassFrom(scope, 'state'),
+    readChanges: scope => readClassFrom(scope, 'changes'),
+    readClasses: accountId => withRead({ accountId }, async send => {
+      const response = await send('classes', {})
+      if (response.kind !== 'body') return response
+      if (!validClasses(response.body)) return invalidResponse()
+      const result = await storeClassList(db, accountId, response.body.classes, now())
+      return { kind: 'success', mode: 'classes', ...result }
+    }),
+    exportClass: ({ accountId, classId }) => withRead({ accountId, classId }, async send => {
+      const response = await send('export', { class_id: classId })
+      if (response.kind !== 'body') return response
+      if (!validExport(response.body, classId)) return invalidResponse()
+      await storeExportTime(db, { accountId, classId }, response.body)
+      return { kind: 'success', mode: 'export', backup: response.body }
+    }),
+  }
+}
