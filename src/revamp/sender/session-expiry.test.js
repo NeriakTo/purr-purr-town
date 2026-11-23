@@ -3,7 +3,7 @@ import cancelNew from '../../../docs/revamp/frontend-queue/samples/cancel-new.js
 import { getLocalSessionState } from '../session/session.js'
 import { getLocalLogin, listNeedsAttention, listOperations } from '../storage/queue-storage.js'
 import { requestCancellation } from './cancellation.js'
-import { error, fixture, http, newToken, now, relayPass, scope, signIn, token, until } from './settlement-fixture.js'
+import { error, fixture, http, newToken, now, relayPass, scope, signIn, token, until } from './settlement-fixtures.test-helper.js'
 
 let f
 let op

@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
-import { error, fixture, scope, until } from '../sender/settlement-fixture.js'
+import { error, fixture, scope, until } from '../sender/settlement-fixtures.test-helper.js'
 import {
   createOperations, listOperations, openQueueDatabase, saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../storage/queue-storage.js'

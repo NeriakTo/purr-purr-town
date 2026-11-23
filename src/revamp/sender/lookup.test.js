@@ -6,7 +6,7 @@ import { listConfirmedRows } from '../data/confirmed-data.js'
 import { getLocalSessionState } from '../session/session.js'
 import { getLocalLogin, listNeedsAttention, listOperations, removeOperation, updateOperation } from '../storage/queue-storage.js'
 import { lookupOperations } from './lookup.js'
-import { error, fixture, http, lost, newToken, now, relayPass, scope, signIn, token, until } from './settlement-fixture.js'
+import { error, fixture, http, lost, newToken, now, relayPass, scope, signIn, token, until } from './settlement-fixtures.test-helper.js'
 
 let f
 beforeEach(async () => {

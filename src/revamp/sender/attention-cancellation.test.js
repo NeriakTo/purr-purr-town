@@ -8,7 +8,7 @@ import {
   deleteNeedsAttention, getClassState, getLocalLogin, listNeedsAttention, listOperations, removeOperation, saveClassState,
 } from '../storage/queue-storage.js'
 import { retryAttentionCancellation } from './attention-cancellation.js'
-import { error, fixture, http, lost, newToken, now, relayPass, scope, signIn, token } from './settlement-fixture.js'
+import { error, fixture, http, lost, newToken, now, relayPass, scope, signIn, token } from './settlement-fixtures.test-helper.js'
 
 let f
 let op

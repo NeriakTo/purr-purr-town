@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers'
 import { IDBFactory } from 'fake-indexeddb'
 import { expect, vi } from 'vitest'
 import {
