@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import {
-  deleteLocalLogin, getClassState, listOperations, openQueueDatabase, runStorageTransaction,
+  createOperations, deleteLocalLogin, getClassState, listOperations, openQueueDatabase, runStorageTransaction,
   saveClassState, saveLocalLogin,
 } from '../storage/queue-storage.js'
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
@@ -297,4 +297,109 @@ it('三個彙整函式可加入額外定義', async () => {
   expect(buildDescribeTargets(extended)(extraOperation)).toEqual({ targets: [account] })
   expect(await buildCreateOperation(extended)(db, scope, extraDefinition.type, extraOperation.payload, options))
     .toMatchObject({ kind: 'created', operation: extraOperation })
+})
+
+const classEdit = (class_id) => ['class.update_info', { entity: 'class', key: { class_id } }]
+const seatingEdit = (class_id) => ['seating.save', { entity: 'seating', key: { class_id } }]
+const followUpEdits = [
+  classEdit,
+  (_classId, student_id) => ['student.update_profile', { entity: 'student', key: { student_id } }],
+  seatingEdit,
+  ...['currency', 'ruleCategories', 'shopMeta', 'taskTypes'].map(key =>
+    () => ['setting.set', { entity: 'setting', key: { key } }],
+  ),
+  () => ['rule.save', { entity: 'rule', key: { rule_id: '1524038d-f35c-5bc6-821a-b10c81a43099' } }],
+  () => ['rule.retire', { entity: 'rule', key: { rule_id: 'd12f2948-9da0-56bd-9c0e-7fc0a1ff0c02' } }],
+  () => ['job.save', { entity: 'job', key: { job_id: 'f04eb5ba-20fb-5d7c-b2ec-45c7d738a253' } }],
+  () => ['product.retire', { entity: 'product', key: { product_id: 'f6616562-6fb6-56cf-b37c-675029f591fe' } }],
+]
+
+it.each(followUpEdits.map(describe => describe(uuid(1), uuid(2))))(
+  '建班未結清時 %s 接續建班版本 %j', async (type, target) => {
+    const { classId, operation } = await createClass(db, scope, classInput, options)
+    expect(classId).toBe(uuid(1))
+    const [edit] = await createOperations(otherConnection, { ...scope, classId }, [
+      { type, payload: target.key, expect: 'auto', expectTarget: target, targets: [target] },
+    ], options)
+    expect(edit.expect).toEqual({ after_op: operation.op_id })
+  },
+)
+
+it('承接來源班時仍宣告事件規則，但不宣告空白建班專用的預設資源', async () => {
+  const { operation } = await createClass(db, scope, { ...classInput, inherit_from_class_id: '來源班' }, options)
+  const { targets } = await describeTargets(operation)
+  const resources = targets.filter(({ entity }) => ['rule', 'job', 'product'].includes(entity))
+  expect(resources.map(({ key }) => key.rule_id).sort()).toEqual([
+    '1524038d-f35c-5bc6-821a-b10c81a43099',
+    '458c05c9-a05f-5995-8d69-b6a19cb79c8c',
+    'ff7a03d7-3b96-5dd6-826c-9b147865f0a9',
+  ])
+})
+
+it('不參與時就算狀態相同，重新點收仍清除提議', async () => {
+  await seedSubmission(false)
+  await propose('late')
+  await setStatus('pending')
+  expect((await projected()).rows.find(row => row.entity === 'submission_proposal').value)
+    .toEqual({ proposed_status: null, op_id: null })
+})
+
+it.each([
+  ['空選項', null, TypeError],
+  ['無效時鐘', { now: () => NaN }, RangeError],
+])('%s 的程式錯誤原樣拋出', async (_label, patch, errorType) => {
+  const suppliedOptions = patch === null ? null : { ...options, ...patch }
+  await expect(createOperation(db, scope, 'points.adjust', inputs['points.adjust'], suppliedOptions))
+    .rejects.toBeInstanceOf(errorType)
+  expect(await listOperations(db, scope)).toEqual([])
+})
+
+it.each([
+  ['prepare', new TypeError('測試輸入準備錯誤')],
+  ['describeTargets', new ReferenceError('測試列描述錯誤')],
+  ['afterSaveInTransaction', new Error('測試寫入後的程式錯誤')],
+  ['prepare', null],
+  ['afterSaveInTransaction', '測試拋出字串'],
+])('保留 %s 拋出的原始值 %#', async (phase, error) => {
+  const definition = { ...extraDefinition, [phase]: () => { throw error } }
+  await expect(buildCreateOperation([definition])(db, scope, definition.type, {}, options)).rejects.toBe(error)
+  expect(await listOperations(db, scope)).toEqual([])
+})
+
+it('資料庫違反唯一鍵時保留 IndexedDB 錯誤', async () => {
+  await enqueue('points.adjust')
+  const result = await createOperation(db, scope, 'points.adjust', inputs['points.adjust'], {
+    ...options, randomUUID: makeUUID(),
+  })
+  expect(result).toMatchObject({ kind: 'storage_error', error: { name: 'ConstraintError' } })
+  expect(result.error).toBeInstanceOf(DOMException)
+  expect(await listOperations(db, scope)).toHaveLength(1)
+})
+
+it('班名長度用 Unicode 碼位計算', async () => {
+  expect(await create('class.create', { ...classInput, name: '🐈'.repeat(100) })).toMatchObject({ kind: 'created' })
+  expect(await create('class.create', { ...classInput, name: '🐈'.repeat(101) }))
+    .toMatchObject({ kind: 'invalid_input', field: 'name' })
+})
+
+it.each(['\0', '\uD800', '\uDC00'])('拒絕無法儲存為 JSONB 的文字 %#', async invalid => {
+  expect(await create('class.create', { ...classInput, name: '班' + invalid }))
+    .toMatchObject({ kind: 'invalid_input', field: 'name' })
+  expect(await create('inventory.use', { item_id: '物品' + invalid }))
+    .toMatchObject({ kind: 'invalid_input', field: 'item_id' })
+})
+
+it.each([
+  ['class', { class_id: uuid(1) }, { name: '已確認班級' }],
+  ['student', { student_id: uuid(2) }, { name: '已確認學生' }],
+  ['account', { student_id: uuid(2) }, { balance: 9 }],
+])('建班預估保留已確認的 %s', async (entity, rowKey, value) => {
+  const { classId } = await createClass(db, scope, classInput, options)
+  const newScope = { ...scope, classId }
+  await runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx =>
+    applyReadRowsInTransaction(tx, newScope, [{ entity, key: rowKey, rev: 1, value }]),
+  )
+  const { rows } = await readProjectedRows(db, newScope, projectors)
+  expect(rows.find(row => row.entity === entity && JSON.stringify(row.key) === JSON.stringify(rowKey)))
+    .toMatchObject({ value, pendingOperations: [] })
 })
