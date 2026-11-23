@@ -21,9 +21,17 @@ export function nextFocusIndex(count, current, backwards) {
   return (current + (backwards ? -1 : 1) + count) % count
 }
 
+// 停用的（含被停用的 fieldset 包住的）、在 inert 裡的、沒有版面矩形的、被 visibility 隱藏的都不算。
+// visibility 會往下繼承，看元件自己的計算值就涵蓋上層被隱藏的情況。
+function canTakeFocus(element) {
+  if (element.matches(':disabled') || element.closest('[inert]')) return false
+  if (element.getClientRects().length === 0) return false
+  const { visibility } = element.ownerDocument.defaultView.getComputedStyle(element)
+  return visibility !== 'hidden' && visibility !== 'collapse'
+}
+
 export function focusableIn(panel) {
-  return [...panel.querySelectorAll(FOCUSABLE)]
-    .filter(element => !element.closest('[inert]') && element.getClientRects().length > 0)
+  return [...panel.querySelectorAll(FOCUSABLE)].filter(canTakeFocus)
 }
 
 function topPanel(doc, dialogs) {
@@ -36,11 +44,17 @@ function block(event) {
   event.stopPropagation()
 }
 
+// 原生 Tab 已被攔下，所以 focus() 之後要確認焦點真的移過去；沒移過去就往同方向找下一個，
+// 最多繞一圈（繞回原本那一個也算，只有一個控制項時照舊停在它上面）。全部放不上去就放到視窗本身。
 function moveFocus(doc, panel, backwards) {
   const items = focusableIn(panel)
-  const index = nextFocusIndex(items.length, items.indexOf(doc.activeElement), backwards)
-  if (index < 0) panel.focus()
-  else items[index].focus()
+  let index = items.indexOf(doc.activeElement)
+  for (let tried = 0; tried < items.length; tried++) {
+    index = nextFocusIndex(items.length, index, backwards)
+    items[index].focus()
+    if (doc.activeElement === items[index]) return
+  }
+  panel.focus()
 }
 
 export function installDialogGuards(doc, dialogs) {
