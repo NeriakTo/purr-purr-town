@@ -86,6 +86,27 @@ it('從已套用序號讀增量並寫完兩個串流', async () => {
   expect(onDataUpdated.mock.calls).toEqual([[{ ...scope, mode: 'incremental' }]])
 })
 
+it('增量寫入失敗時回滾先寫的列與串流，也不推序號或通知', async () => {
+  await saveClassState(db, scope, { seenSeq: 14, appliedSeq: 14 })
+  const originalPut = IDBObjectStore.prototype.put
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (...args) {
+    if (this.name === 'derivedState') throw new Error('測試寫入失敗')
+    return originalPut.apply(this, args)
+  })
+  const onDataUpdated = vi.fn()
+  try {
+    const result = await reader(connection(incremental), { onDataUpdated }).readChanges(scope)
+    expect(result).toEqual({ kind: 'storage_error' })
+  } finally {
+    put.mockRestore()
+  }
+  expect(await listConfirmedRows(db, scope)).toEqual([])
+  expect(await operationRows()).toEqual([])
+  expect(await transactionRows()).toEqual([])
+  expect(await getClassState(db, scope)).toMatchObject({ seenSeq: 14, appliedSeq: 14 })
+  expect(onDataUpdated).not.toHaveBeenCalled()
+})
+
 it('增量退回整班時直接用回應的游標續讀', async () => {
   await saveClassState(db, scope, { appliedSeq: 3 })
   const lastPage = deferred()

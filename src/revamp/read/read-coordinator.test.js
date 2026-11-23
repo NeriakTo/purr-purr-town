@@ -77,7 +77,8 @@ it.each([3, 5])('跳號通知使用本機當下的已套用序號 %i', async app
 
 it('遺失及限流按各自期限重試', async () => {
   const transport = connection(lost, http({ error: { code: 'RATE_LIMITED', retry_after: 30 } }, 429), singlePage)
-  const clock = setup(transport)
+  const onStateChange = vi.fn()
+  const clock = setup(transport, { onStateChange })
   coordinator.requestRead(scope)
   await waitStatus(scope, 'backoff')
   expect(coordinator.getState(scope)).toMatchObject({ retryAt: now() + 2000 })
@@ -94,6 +95,9 @@ it('遺失及限流按各自期限重試', async () => {
   clock.advance(1)
   await waitStatus(scope, 'idle')
   expect(transport.send).toHaveBeenCalledTimes(3)
+  expect(onStateChange.mock.calls.map(([state]) => state.status)).toEqual([
+    'reading', 'backoff', 'reading', 'backoff', 'reading', 'idle',
+  ])
 })
 
 it.each([
