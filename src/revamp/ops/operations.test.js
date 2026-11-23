@@ -215,7 +215,9 @@ it.each([
 it.each(['put', 'add'])('資料庫 %s 失敗時回滾兩項建班寫入與排序號', async method => {
   const original = IDBObjectStore.prototype[method]
   const spy = vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(function (row, ...args) {
-    if (row.createOpId || row.type === 'class.create') throw new Error('測試建班寫入失敗')
+    if (row.createOpId || row.type === 'class.create') {
+      throw new DOMException('測試建班寫入失敗', 'QuotaExceededError')
+    }
     return original.call(this, row, ...args)
   })
   expect(await create('class.create')).toMatchObject({ kind: 'storage_error' })
