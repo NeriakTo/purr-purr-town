@@ -65,6 +65,48 @@ it('查詢 51 筆分兩次，回應遺失保留全部，略過不存在及其他
   expect(await queue()).toEqual(own)
 })
 
+it('查詢收據順序錯位時兩筆均未定案，原待送資料保留', async () => {
+  const operations = await f.create(2)
+  const ids = operations.map(op => op.op_id)
+  f.context.transport.send.mockResolvedValue(response([
+    { ...sample.results[0], op_id: ids[1] },
+    { ...sample.results[0], op_id: ids[0] },
+  ]))
+  expect(await lookup(...ids)).toEqual({
+    kind: 'complete',
+    results: ids.map(op_id => expect.objectContaining({ op_id, kind: 'undecided' })),
+  })
+  expect(JSON.parse(f.context.transport.send.mock.calls[0][0].bodyText).op_ids).toEqual(ids)
+  expect(await queue()).toEqual(operations)
+  expect(f.context.receiptApplier.applyReceipt).not.toHaveBeenCalled()
+  expect(f.context.onSettled).not.toHaveBeenCalled()
+})
+
+it('查詢第二批送出期間換帳號，保留第一批 50 筆結清結果', async () => {
+  const operations = await f.create(51)
+  const ids = operations.map(op => op.op_id)
+  const firstBatch = ids.slice(0, 50)
+  const lastId = ids[50]
+  const committed = op_id => ({ ...sample.results[0], op_id })
+  f.context.transport.send.mockResolvedValueOnce(response(firstBatch.map(committed)))
+    .mockImplementationOnce(async () => {
+      await signIn(f.peer, newToken, '另一測試帳號')
+      return response([committed(lastId)])
+    })
+  expect(await lookup(...ids)).toEqual({
+    kind: 'account_mismatch',
+    results: firstBatch.map(op_id => ({
+      op_id, kind: 'settled', outcome: 'already_settled',
+      code: 'OK', status: 'committed', op_type: 'submission.set_status',
+    })),
+  })
+  expect(f.context.transport.send.mock.calls.map(([call]) => JSON.parse(call.bodyText).op_ids))
+    .toEqual([firstBatch, [lastId]])
+  expect(await queue()).toEqual([operations[50]])
+  expect(f.context.receiptApplier.applyReceipt.mock.calls.map(([, , receipt]) => receipt.op_id)).toEqual(firstBatch)
+  expect(f.context.onSettled.mock.calls.map(([notice]) => notice.op_id)).toEqual(firstBatch)
+})
+
 it.each([
   ['查無', ids => response(ids.map(op_id => ({ op_id, status: 'unknown' })))],
   ['回應遺失', () => lost],

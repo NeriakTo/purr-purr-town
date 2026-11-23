@@ -142,6 +142,23 @@ describe('從本機待送清單推算摘要', () => {
     }
   })
 
+  it.each([
+    ['拒絕', () => Promise.reject(new Error('測試目標描述失敗'))],
+    ['含無效列鍵', () => ({ subject: { entity: 'student', key: { student_id: undefined } } })],
+  ])('單筆描述%s時，同步摘要仍計入兩筆需要處理', async (_label, describeBroken) => {
+    const db = await openQueueDatabase({ factory: new IDBFactory() })
+    try {
+      await saveLocalLogin(db, login(new Date(NOW + 3_600_000).toISOString()))
+      const [first, second] = await addOperations(db, CLASS_A, [NOW, NOW + 1])
+      await saveNeedsAttention(db, CLASS_A, first, { reason: 'STALE_STATE' })
+      await saveNeedsAttention(db, CLASS_A, { ...second, expect: { after_op: first.op_id } }, { reason: 'STALE_STATE' })
+      const describeTargets = op => op.op_id === second.op_id ? describeBroken() : { subject: '測試學生' }
+      await expect(readSyncSummary(db, CLASS_A, { now: NOW, describeTargets })).resolves.toMatchObject({ issues: 2 })
+    } finally {
+      db.close()
+    }
+  })
+
   it('送出迴圈連續失敗到暫停，摘要可供頁首判為同步暫停', async () => {
     const f = await fixture()
     try {

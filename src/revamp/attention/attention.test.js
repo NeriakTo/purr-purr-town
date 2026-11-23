@@ -165,6 +165,32 @@ it('同列點收提議依目標合併，固定原因各自保留', async () => {
   expect(await list()).toHaveLength(4)
 })
 
+it.each([
+  ['描述同步拋錯', () => { throw new Error('測試目標描述失敗') }],
+  ['描述非同步拒絕', () => Promise.reject(new Error('測試目標描述失敗'))],
+  ['目標列鍵含 undefined', op => ({
+    ...describeTargets(op), subject: { ...target, key: { ...target.key, student_id: undefined } },
+  })],
+])('%s 時獨立分組，仍可單筆知道了', async (_label, describeBroken) => {
+  const normal = await add()
+  const [normalGroup] = await readAttentionGroups(context, scope)
+  expect(normalGroup.actions).toEqual(['acknowledge', 'reapply'])
+
+  const broken = await add({ expect: { after_op: normal.op_id } })
+  context.describeTargets = op => op.op_id === broken.op_id ? describeBroken(op) : describeTargets(op)
+  const groups = await readAttentionGroups(context, scope)
+  expect(groups).toEqual([normalGroup, {
+    members: [expect.objectContaining({ op_id: broken.op_id })],
+    latest: expect.objectContaining({ op_id: broken.op_id }),
+    count: 1,
+    actions: ['acknowledge'],
+    describeFailed: true,
+  }])
+  expect(await acknowledgeAttention(context, scope, ids(groups[1].members)))
+    .toEqual({ kind: 'acknowledged', count: 1 })
+  expect(await readAttentionGroups(context, scope)).toEqual([normalGroup])
+})
+
 it('本機換帳號後無法處置舊帳號資料', async () => {
   const op = await add()
   await saveLocalLogin(db, { accountId: '另一個測試帳號', token: '另一個假權杖' })
