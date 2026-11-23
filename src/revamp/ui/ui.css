@@ -184,7 +184,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
-  min-height: 56px;
+  /* 有沒有按鈕都同高（按鈕 44 加上下內距與框線），換成另一條時頁面不跳動 */
+  min-height: 60px;
   padding: 6px 8px 6px 16px;
   border: 2px solid var(--ppt-miss-fg);
   border-radius: var(--ppt-r-3);
