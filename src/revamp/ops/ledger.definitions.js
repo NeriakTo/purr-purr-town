@@ -16,7 +16,7 @@ function prepareRuleApplication({ student_id, rule_id, rule_version }) {
 async function checkRuleApplication(tx, scope, { rule_id, rule_version }) {
   const rules = await listConfirmedRowsByEntityInTransaction(tx, scope, 'rule')
   const row = rules.find(rule => rule.key.rule_id === rule_id)
-  if (!row) return { kind: 'rule_missing' }
+  if (row?.value == null) return { kind: 'rule_missing' }
   if (row.value.disabled === true) return { kind: 'rule_disabled' }
   if (row.value.kind !== 'manual') return { kind: 'rule_not_manual' }
   if (row.rev !== rule_version) {

@@ -10,10 +10,22 @@ export function canUndoOperationType(type) {
   return undoableTypes.has(type)
 }
 
-export async function createUndoOperation(db, scope, originalOperation, options) {
+export async function createUndoOperation(db, scope, originalOperation, options, originalReceipt) {
+  if (!originalOperation || typeof originalOperation !== 'object' || Array.isArray(originalOperation)) {
+    return { kind: 'invalid_input', field: 'originalOperation', message: '原操作須為物件' }
+  }
   const { op_id: target_op_id, type } = originalOperation
   if (!canUndoOperationType(type)) return { kind: 'undo_type_unsupported', type }
 
-  const { targets } = await describeTargets(originalOperation)
+  let targets
+  if (originalReceipt == null) {
+    if (type === 'confirmation.confirm') return { kind: 'undo_targets_unknown', type }
+    const described = await describeTargets(originalOperation)
+    targets = described.targets
+  } else {
+    targets = originalReceipt.result?.noop === true ? [] : originalReceipt.changes
+      .filter(({ prev_rev, rev }) => prev_rev !== rev)
+      .map(({ entity, key }) => ({ entity, key }))
+  }
   return createOperation(db, scope, 'op.undo', { target_op_id, targets }, options)
 }
