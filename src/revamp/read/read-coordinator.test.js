@@ -1,0 +1,168 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createReadCoordinator } from './read-coordinator.js'
+import { createReadSync } from './read-sync.js'
+import {
+  connection, deferred, http, incremental, login, lost, now, scope, singlePage, testDatabase,
+} from './read-fixtures.js'
+import { getClassState, saveClassState, runStorageTransaction, requestResult } from '../storage/queue-storage.js'
+
+let db
+let coordinator
+beforeEach(async () => { db = await testDatabase() })
+afterEach(async () => {
+  await coordinator?.stop()
+  coordinator = undefined
+  db.close()
+})
+
+function fakeClock() {
+  let time = now()
+  const timers = new Map()
+  return {
+    now: () => time,
+    setTimeout: (callback, delay) => {
+      const id = Symbol()
+      timers.set(id, { callback, at: time + delay })
+      return id
+    },
+    clearTimeout: id => timers.delete(id),
+    advance: delay => {
+      time += delay
+      for (const [id, timer] of timers) {
+        if (time < timer.at) continue
+        timers.delete(id)
+        timer.callback()
+      }
+    },
+  }
+}
+
+function setup(transport, options) {
+  const clock = fakeClock()
+  coordinator = createReadCoordinator({ db, transport, ...clock, ...options })
+  coordinator.start()
+  return clock
+}
+
+function waitStatus(target, status) {
+  return vi.waitFor(() => expect(coordinator.getState(target).status).toBe(status))
+}
+
+it('同班連續三次要求只補讀一次，另一班可並行', async () => {
+  const first = deferred()
+  const other = { ...scope, classId: '另一個測試班級' }
+  const transport = connection(first.promise, singlePage, incremental)
+  setup(transport)
+  coordinator.requestRead(scope)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(1))
+  for (let i = 0; i < 3; i++) coordinator.requestRead(scope)
+  coordinator.requestRead(other)
+  await waitStatus(other, 'idle')
+  expect(transport.send).toHaveBeenCalledTimes(2)
+  first.resolve(singlePage)
+  await waitStatus(scope, 'idle')
+  expect(transport.send.mock.calls.map(([request]) => [request.path, JSON.parse(request.bodyText).class_id])).toEqual([
+    ['/api/v2/read/state', scope.classId], ['/api/v2/read/state', other.classId], ['/api/v2/read/changes', scope.classId],
+  ])
+})
+
+it.each([3, 5])('跳號通知使用本機當下的已套用序號 %i', async appliedSeq => {
+  await saveClassState(db, scope, { seenSeq: 20, appliedSeq })
+  const transport = connection(incremental)
+  setup(transport)
+  coordinator.onReadNeeded({ ...scope, readSinceSeq: 3 })
+  await waitStatus(scope, 'idle')
+  expect(JSON.parse(transport.send.mock.calls[0][0].bodyText).since_seq).toBe(appliedSeq)
+})
+
+it('遺失及限流按各自期限重試', async () => {
+  const transport = connection(lost, http({ error: { code: 'RATE_LIMITED', retry_after: 30 } }, 429), singlePage)
+  const clock = setup(transport)
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'backoff')
+  expect(coordinator.getState(scope)).toMatchObject({ retryAt: now() + 2000 })
+  clock.advance(1999)
+  await Promise.resolve()
+  expect(transport.send).toHaveBeenCalledTimes(1)
+  clock.advance(1)
+  await vi.waitFor(() => expect(coordinator.getState(scope)).toMatchObject({
+    status: 'backoff', result: { kind: 'rate_limited', retryAfterSeconds: 30 },
+  }))
+  clock.advance(29999)
+  await Promise.resolve()
+  expect(transport.send).toHaveBeenCalledTimes(2)
+  clock.advance(1)
+  await waitStatus(scope, 'idle')
+  expect(transport.send).toHaveBeenCalledTimes(3)
+})
+
+it.each([
+  ['AUTH_EXPIRED', http({ error: { code: 'AUTH_EXPIRED' } }, 401), 'login_required'],
+  ['RELAY_FORBIDDEN', { kind: 'gas_error', via: 'gas', code: 'RELAY_FORBIDDEN' }, 'relay_pass_required'],
+  ['CLASS_FORBIDDEN', http({ error: { code: 'CLASS_FORBIDDEN' } }, 403), 'class_forbidden'],
+])('%s 暫停至喚醒，不被定時或重複要求解除', async (_code, response, kind) => {
+  const transport = connection(response, singlePage)
+  const clock = setup(transport, { pollIntervalMs: 1000 })
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'paused')
+  expect(coordinator.getState(scope).result).toEqual({ kind })
+  coordinator.requestRead(scope)
+  clock.advance(600000)
+  await Promise.resolve()
+  expect(transport.send).toHaveBeenCalledTimes(1)
+  coordinator.wake(scope)
+  await waitStatus(scope, 'idle')
+  expect(transport.send).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  http({ error: { code: 'SERVER_BUSY' } }, 503),
+  http({ error: { code: 'INTERNAL_ERROR' } }, 500),
+  { kind: 'gas_error', via: 'gas', code: 'UPSTREAM_UNREACHABLE' },
+])('暫時後端或轉送故障可重試 %#', async response => {
+  const transport = connection(response, singlePage)
+  const clock = setup(transport)
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'backoff')
+  clock.advance(2000)
+  await waitStatus(scope, 'idle')
+  expect(transport.send).toHaveBeenCalledTimes(2)
+})
+
+it('定時重讀只在設定後生效，停止會取消待跑計時', async () => {
+  const transport = connection(singlePage, incremental)
+  const clock = setup(transport, { pollIntervalMs: 3000 })
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'idle')
+  clock.advance(2999)
+  expect(transport.send).toHaveBeenCalledTimes(1)
+  clock.advance(1)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(2))
+  await coordinator.stop()
+  clock.advance(3000)
+  expect(transport.send).toHaveBeenCalledTimes(2)
+})
+
+it('錯誤內容與登入資訊不進通知、狀態或班級資料', async () => {
+  const relayPass = '測試假通行碼'
+  const transport = connection(singlePage, http({ error: { code: login.token, message: relayPass } }, 400))
+  transport.send.mockRejectedValueOnce(new Error(login.token + relayPass))
+  const onStateChange = vi.fn()
+  const onDataUpdated = vi.fn()
+  const clock = setup(transport, { onStateChange, onDataUpdated })
+  coordinator.requestRead({ ...scope, token: login.token, relayPass })
+  await waitStatus(scope, 'backoff')
+  clock.advance(2000)
+  await waitStatus(scope, 'idle')
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'idle')
+  const snapshots = await runStorageTransaction(db,
+    ['confirmedRows', 'readOperations', 'readTransactions', 'derivedState'], 'readonly',
+    tx => Promise.all([...tx.objectStoreNames].map(name => requestResult(tx.objectStore(name).getAll()))))
+  const output = JSON.stringify([onStateChange.mock.calls, onDataUpdated.mock.calls,
+    coordinator.getState(scope), await getClassState(db, scope), snapshots])
+  expect(output).not.toContain(login.token)
+  expect(output).not.toContain(relayPass)
+  db.close()
+  expect(await createReadSync({ db, transport, now }).readFull(scope)).toEqual({ kind: 'storage_error' })
+})
