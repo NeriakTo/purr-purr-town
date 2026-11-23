@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import held from '../../../docs/revamp/frontend-queue/samples/agent-held.json'
 import cancelNew from '../../../docs/revamp/frontend-queue/samples/cancel-new.json'
 import cancelOriginal from '../../../docs/revamp/frontend-queue/samples/cancel-original.json'
 import submitCommitted from '../../../docs/revamp/frontend-queue/samples/submit-committed.json'
@@ -397,4 +398,136 @@ it.each(['暫時型', '成立'])('提交還在路上時老師選放棄，提交�
     expect(await queued()).toEqual([])
     expect(f.calls).toHaveLength(1)
   }
+})
+
+const gasError = code => ({ kind: 'gas_error', via: 'gas', code })
+const cancellationRejections = [
+  ['HTTP 請求 BAD_ENVELOPE', 'BAD_ENVELOPE', () => http({ error: { code: 'BAD_ENVELOPE' } }, 400)],
+  ['GAS BAD_ENVELOPE', 'BAD_ENVELOPE', () => gasError('BAD_ENVELOPE')],
+  ['GAS ROUTE_NOT_ALLOWED', 'ROUTE_NOT_ALLOWED', () => gasError('ROUTE_NOT_ALLOWED')],
+  ['逐筆 BAD_ENVELOPE', 'BAD_ENVELOPE', id => cancelResult(id, temporary(id, 'BAD_ENVELOPE'))],
+]
+
+it.each(cancellationRejections)('放棄收到 %s 時依放棄次數自動退避', async (_, code, response) => {
+  const id = await add()
+  const next = await add()
+  await updateOperation(peer, scope, id, { attempts: 8 })
+  await teacherCancel(id)
+  const f = start()
+  const first = await f.call(0)
+  first.response.resolve(response(id))
+  await settled()
+  expect(await queued()).toMatchObject([
+    { op_id: id, status: 'cancelling', cancelCode: code },
+    { op_id: next, status: 'queued' },
+  ])
+  expect((await queued())[0].nextAttemptAt).toBe(clock.now() + 2000)
+  clock.advance(1999)
+  expect(f.calls).toHaveLength(1)
+  clock.advance(1)
+  const retried = await f.call(1)
+  expect(retried).toMatchObject({ path: cancelPath, body: first.body })
+  retried.response.resolve(response(id))
+  await settled()
+  expect(await queued()).toMatchObject([
+    { op_id: id, cancelAttempts: 2, nextAttemptAt: clock.now() + 4000 },
+    { op_id: next, status: 'queued' },
+  ])
+})
+
+it.each(cancellationRejections)('放棄收到 %s 後，退避中可移入需要處理', async (_, code, response) => {
+  const id = await add()
+  const next = await add()
+  await updateOperation(peer, scope, id, { lastCode: '原始原因' })
+  await teacherCancel(id)
+  const f = start()
+  ;(await f.call(0)).response.resolve(response(id))
+  await settled()
+  const [view] = f.sender.getState().classes
+  const [original] = await queued()
+  expect(await move(id, f.sender.wake)).toEqual({ kind: 'moved' })
+  expect(view).toMatchObject({
+    status: 'waiting_cancel', cancelCode: code, nextAttemptAt: clock.now() + 2000,
+    waitingForTeacher: false, canMoveToAttention: true,
+  })
+  expect(await attention()).toMatchObject([{
+    reason: 'CANCEL_REQUEST_REJECTED', code, originalCode: '原始原因', cancelSource: 'teacher',
+  }])
+  expect((await attention())[0].operation).toEqual(original)
+  expect(await f.call(1)).toMatchObject({
+    path: submitPath, body: { ops: [expect.objectContaining({ op_id: next })] },
+  })
+})
+
+it.each([
+  ['HTTP AUTH_REQUIRED', http({ error: { code: 'AUTH_REQUIRED' } }, 401)],
+  ['HTTP AUTH_EXPIRED', expired],
+  ['GAS AUTH_REQUIRED', gasError('AUTH_REQUIRED')],
+  ['GAS RELAY_FORBIDDEN', gasError('RELAY_FORBIDDEN')],
+])('放棄收到 %s 時等待對應憑證更新', async (_, response) => {
+  const id = await add()
+  let relayPass = '測試用假通行碼'
+  const relay = response.code === 'RELAY_FORBIDDEN'
+  await teacherCancel(id)
+  const f = start({ relayPassStore: { read: async () => relayPass } })
+  ;(await f.call(0)).response.resolve(response)
+  await settled()
+  expect((await queued())[0].nextAttemptAt).toBeNull()
+  expect(f.sender.getState().status).toBe(relay ? 'waiting_relay_pass' : 'waiting_login')
+  expect(await move(id)).toEqual({ kind: 'not_forbidden' })
+  clock.advance(600_000)
+  await until(() => clock.sleeping() || f.calls.length > 1)
+  expect(f.calls).toHaveLength(1)
+  if (relay) relayPass = '另一組測試用假通行碼'
+  else await saveLocalLogin(peer, { accountId: scope.accountId, token: newToken })
+  clock.advance(3000)
+  expect(await f.call(1)).toMatchObject({ path: cancelPath, token: relay ? token : newToken, body: { op_id: id } })
+})
+
+it.each([
+  ['HTTP CLASS_FORBIDDEN', () => forbidden],
+  ['逐筆 CLASS_FORBIDDEN', id => cancelResult(id, temporary(id, 'CLASS_FORBIDDEN'))],
+])('放棄收到 %s 時停在原位並提供老師移出', async (_, response) => {
+  const id = await add()
+  await teacherCancel(id)
+  const f = start()
+  ;(await f.call(0)).response.resolve(response(id))
+  await settled()
+  expect(f.sender.getState().classes[0].canMoveToAttention).toBe(true)
+  expect(f.sender.getState().classes).toMatchObject([{
+    status: 'waiting_cancel', cancelCode: 'CLASS_FORBIDDEN', nextAttemptAt: null,
+    waitingForTeacher: true,
+  }])
+  expect(await move(id, f.sender.wake)).toEqual({ kind: 'moved' })
+  expect(await attention()).toMatchObject([{ reason: CANCEL_CLASS_FORBIDDEN, code: 'CLASS_FORBIDDEN' }])
+})
+
+it.each([
+  ['已成立', committedReceipt, true],
+  ['暫緩', id => ({ ...held, op_id: id }), true],
+  ['拒絕', rejectReceipt, false],
+])('選放棄後晚到的提交收據為%s時，依結果套用並留下紀錄', async (_, makeReceipt, shouldApply) => {
+  const id = await add()
+  const f = start()
+  const submit = await f.call(0)
+  expect(submit.path).toBe(submitPath)
+  expect(await teacherCancel(id, f.sender.wake)).toEqual({ kind: 'updated' })
+  const [original] = await queued()
+  const receipt = makeReceipt(id)
+  submit.response.resolve(submitResult(receipt))
+  await settled()
+  expect(await queued()).toEqual([])
+  expect(f.calls).toHaveLength(1)
+  if (shouldApply) {
+    expect(f.receiptApplier.applyReceipt).toHaveBeenCalledTimes(1)
+    expect(f.receiptApplier.applyReceipt).toHaveBeenCalledWith(expect.anything(), scope, receipt)
+  } else {
+    expect(f.receiptApplier.applyReceipt).not.toHaveBeenCalled()
+  }
+  expect(await attention()).toMatchObject([{
+    reason: shouldApply ? CANCEL_ALREADY_SETTLED : receipt.code,
+    code: receipt.code, programmerError: false, receipt,
+    ...(shouldApply ? {} : { current: receipt.current }),
+  }])
+  expect((await attention())[0].operation).toEqual(original)
 })
