@@ -34,7 +34,6 @@ function deferred() {
   const promise = new Promise(done => { resolve = done })
   return { promise, resolve }
 }
-
 function fakeLocks() {
   let owner
   const waiting = []
@@ -68,7 +67,6 @@ function fakeLocks() {
     },
   }
 }
-
 function fakeClock() {
   let time = 1000
   const timers = new Map()
@@ -91,7 +89,6 @@ function fakeClock() {
     sleeping: () => timers.size > 0,
   }
 }
-
 async function until(check) {
   for (let turn = 0; turn < 1000; turn++) {
     const value = await check()
@@ -100,7 +97,6 @@ async function until(check) {
   }
   throw new Error('迴圈未到達預期進度')
 }
-
 let db
 let peer
 let locks
@@ -333,13 +329,17 @@ it('老師可將放棄失權的完整操作移入需要處理，後續項目恢�
 })
 it('放棄等登入時暫停帳號，喚醒後逐字使用新權杖', async () => {
   const id = await add()
-  await add(another)
   await teacherCancel(id)
   const f = start()
   const first = await f.call(0)
+  expect(first.path).toBe(cancelPath)
+  await add(another)
   first.response.resolve(expired)
   await settled()
-  expect(f.sender.getState()).toMatchObject({ status: 'waiting_login', classes: [{ status: 'waiting_cancel' }, {}] })
+  expect(f.sender.getState()).toMatchObject({ status: 'waiting_login', classes: expect.arrayContaining([
+    expect.objectContaining({ classId: scope.classId, status: 'waiting_cancel' }),
+    expect.objectContaining({ classId: another.classId, status: 'waiting_login' }),
+  ]) })
   clock.advance(600_000)
   await settled()
   expect(f.calls).toHaveLength(1)
