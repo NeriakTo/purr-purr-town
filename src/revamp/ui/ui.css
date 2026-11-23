@@ -138,3 +138,84 @@
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ---------- 頁首同步指示 ---------- */
+.ppt-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+
+.ppt-sync:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-sync__glyph {
+  display: inline-block;
+  min-width: 1em;
+  text-align: center;
+}
+
+.ppt-sync--offline .ppt-sync__glyph,
+.ppt-sync--login .ppt-sync__glyph,
+.ppt-sync--pause .ppt-sync__glyph,
+.ppt-sync--stuck .ppt-sync__glyph,
+.ppt-sync--issue .ppt-sync__glyph {
+  color: var(--ppt-miss-fg);
+}
+
+/* ---------- 最上方橫幅 ---------- */
+.ppt-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 56px;
+  padding: 6px 8px 6px 16px;
+  border: 2px solid var(--ppt-miss-fg);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-warn-tint);
+  box-shadow: var(--ppt-sh-1);
+  color: var(--ppt-text);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.ppt-banner__glyph {
+  color: var(--ppt-miss-fg);
+  font-weight: 700;
+}
+
+.ppt-banner__title,
+.ppt-banner__extra {
+  font-weight: 700;
+}
+
+.ppt-banner__detail {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+
+.ppt-banner__action:first-of-type {
+  margin-left: auto;
+}
+
+@container ppt-shell (max-width: 599px) {
+  .ppt-banner__detail {
+    flex-basis: 100%;
+  }
+}

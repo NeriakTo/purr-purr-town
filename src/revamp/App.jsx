@@ -1,9 +1,13 @@
 import { PAGES } from './app/app-store.js'
+import { openConnectionDialog } from './app/connection-dialog.js'
 import ReadErrorBoundary from './app/ReadErrorBoundary.jsx'
 import MapSlot from './app/slots/MapSlot.jsx'
 import WorkSlot from './app/slots/WorkSlot.jsx'
-import { useAppState, useDialogStack } from './app/use-app.js'
+import { useAppState, useConfirmedRows, useDialogStack, useSyncSummary } from './app/use-app.js'
+import { syncBanners } from './status/sync-rules.js'
 import DialogLayer from './ui/DialogLayer.jsx'
+import SyncBanner from './ui/SyncBanner.jsx'
+import SyncIndicator from './ui/SyncIndicator.jsx'
 import './app/app.css'
 
 // 新版入口骨架：由上到下是橫幅區、頁首區、頁面區，另有一個視窗層。
@@ -15,6 +19,40 @@ const PAGE_MOUNTS = Object.freeze({
 
 function isInClass({ status, login, scope }) {
   return status === 'ready' && login !== null && scope !== null && login.accountId === scope.accountId
+}
+
+function openConnection(opener) {
+  openConnectionDialog({ returnFocus: opener })
+}
+
+// 橫幅區與頁首區：同一份同步摘要算出頁首指示與最多一條橫幅。頁首只放班名與同步指示。
+function ClassChrome() {
+  const { scope, reloginAction } = useAppState()
+  const summary = useSyncSummary()
+  const classRows = useConfirmedRows('class')
+  const className = classRows?.find(row => row.key.class_id === scope.classId)?.value?.name ?? ''
+  const banners = summary ? syncBanners(summary, summary.checkedAt) : []
+
+  function handleBannerAction(actionId, button) {
+    if (actionId === 'relogin') reloginAction()
+    else openConnection(button)
+  }
+
+  return (
+    <>
+      <div className="ppt-banners">
+        {banners.map(banner => <SyncBanner key={banner.kind} banner={banner} onAction={handleBannerAction} />)}
+      </div>
+      <header className="ppt-header">
+        <div className="ppt-header-band">
+          <div className="ppt-brand">
+            <div className="ppt-class-name">{className}</div>
+            {summary && <SyncIndicator summary={summary} onOpen={openConnection} />}
+          </div>
+        </div>
+      </header>
+    </>
+  )
 }
 
 // 一次只放目前那一頁的掛載點；頁面內容由各頁的元件決定。
@@ -33,12 +71,21 @@ export default function App() {
   const state = useAppState()
   const hasDialogs = useDialogStack().length > 0
   const inClass = isInClass(state)
+  const classKey = inClass ? `${state.scope.accountId}:${state.scope.classId}` : 'none'
 
   return (
     <div className="ppt-app" data-app-status={state.status}>
       <div className="ppt-shell" inert={hasDialogs}>
-        <div className="ppt-banners" />
-        <header className="ppt-header" />
+        {inClass ? (
+          <ReadErrorBoundary key={classKey}>
+            <ClassChrome />
+          </ReadErrorBoundary>
+        ) : (
+          <>
+            <div className="ppt-banners" />
+            <header className="ppt-header" />
+          </>
+        )}
         <main className="ppt-pages">
           {state.status === 'error' && (
             <p className="ppt-app-error" role="alert">打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理</p>

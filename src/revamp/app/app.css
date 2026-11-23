@@ -58,3 +58,34 @@
   font-size: 15px;
   line-height: 1.5;
 }
+
+/* ---------- 頁首：這一包只放班名與同步指示 ---------- */
+.ppt-header-band {
+  padding: 10px;
+  border: 1px solid var(--ppt-shore);
+  border-radius: var(--ppt-r-4);
+  background: var(--ppt-sea-2);
+}
+
+.ppt-brand {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-sh-1);
+}
+
+.ppt-class-name {
+  max-width: 100%;
+  color: var(--ppt-text);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
