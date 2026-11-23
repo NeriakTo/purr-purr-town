@@ -212,7 +212,7 @@ it.each([
 it('預估免交同時比對類型與非空關鍵字，標題比對忽略大小寫', async () => {
   const taskType = createInput.task_type
   await seed(
-    student('學生甲', { exempt_rules: [{ keyword: '不符合', taskType }, { keyword: 'abc', taskType }] }),
+    student('學生甲', { exempt_rules: [{ keyword: '不符合', taskType }, { keyword: 'AbC', taskType }] }),
     student('學生乙', { exempt_rules: [{ keyword: 'ABC', taskType: '其他類型' }] }),
     student('學生丙', { exempt_rules: [{ keyword: '', taskType }] }),
     student('學生丁', { exempt_rules: [{ keyword: '不符合', taskType }] }),
