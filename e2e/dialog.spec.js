@@ -130,3 +130,66 @@ for (const width of [1180, 390]) {
     await expect(indicator).toBeFocused()
   })
 }
+
+const FUNCTION_CODES = [
+  ['tasks', '任務總覽'], ['history', '村莊歷史'], ['shop', '橘喵商店'], ['wealth', '財富榜'], ['tools', '課堂法寶'],
+  ['seating', '座位表'], ['squads', '小隊管理'], ['comments', '評語助手'], ['settings', '村莊設定'],
+]
+
+test('九個功能代號各開一次：視窗標題等於功能名稱，關閉後焦點回到原入口', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  await enterDemoClass(page)
+  const indicator = page.locator('[data-sync-kind]')
+  const dialogs = page.locator('[role="dialog"]')
+  for (const [index, [code, name]] of FUNCTION_CODES.entries()) {
+    await indicator.focus()
+    await page.evaluate(value => window.__pptTest.shell.openFunction(value), code)
+    await expect(dialogs).toHaveCount(1)
+    await expect(dialogs.locator('h2')).toHaveText(name)
+    if (index % 2 === 0) await page.keyboard.press('Escape')
+    else await dialogs.getByRole('button', { name: '關閉' }).click()
+    await expect(dialogs).toHaveCount(0)
+    await expect(indicator, name).toBeFocused()
+  }
+  expect(pageErrors).toEqual([])
+})
+
+test('「進入小鎮」切到工作畫面，「返回列表」離開目前班級', async ({ page }) => {
+  await openEntry(page)
+  await enterDemoClass(page)
+  await page.evaluate(() => window.__pptTest.shell.openFunction('enter-town'))
+  await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
+  await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
+  await expect(page.locator('[data-page]')).toHaveCount(0)
+  await expect(page.locator('[data-sync-kind]')).toHaveCount(0)
+})
+
+const TEST_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="teal"/></svg>'
+
+test('共用小圖示：圖片被攔下時格子寬高不變、沒有破圖、旁邊的文字還在', async ({ page }) => {
+  await page.route('**/test-icon-*.svg', route => (route.request().url().includes('blocked')
+    ? route.abort()
+    : route.fulfill({ contentType: 'image/svg+xml', body: TEST_ICON })))
+  await openEntry(page)
+  const dialogs = page.locator('[role="dialog"]')
+  const cell = dialogs.locator('.ppt-icon')
+
+  // 對照組：圖載得到時看得到圖，格子 24 見方。
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog({ iconSrc: '/test-icon-ok.svg' }))
+  await expect(cell.locator('img')).toBeVisible()
+  await expect.poll(() => cell.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0)
+  const loaded = await cell.boundingBox()
+  expect([loaded.width, loaded.height]).toEqual([24, 24])
+  await page.keyboard.press('Escape')
+  await expect(dialogs).toHaveCount(0)
+
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog({ iconSrc: '/test-icon-blocked.svg' }))
+  await expect(dialogs).toHaveCount(1)
+  await expect(cell.locator('img')).toHaveCount(0)
+  const blocked = await cell.boundingBox()
+  expect([blocked.width, blocked.height]).toEqual([loaded.width, loaded.height])
+  await expect(dialogs.getByText('測試圖示文字')).toBeVisible()
+  const brokenImages = await page.evaluate(() => [...document.images]
+    .filter(image => image.complete && image.naturalWidth === 0 && image.getClientRects().length > 0).length)
+  expect(brokenImages).toBe(0)
+})
