@@ -1,0 +1,86 @@
+import { appStore } from '../../app/app-store.js'
+import {
+  createOperations, getLocalLogin, listOperations, saveLocalLogin, saveNeedsAttention, updateOperation,
+} from '../../storage/queue-storage.js'
+import { DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+
+// 測試入口：寫入假資料班級並進入該班，建立待送、需要處理，把待送標成暫停，把登入紀錄改成到期。
+// 寫進真的本機資料庫，畫面走真的讀取路徑；每次寫完發一次資料變更通知。
+// 測試建置開頁時網址帶 ?demo=1，就自動寫入假資料班級並進入該班。
+export const name = 'demoClass'
+
+const TEST_OPERATION_TYPE = '測試用操作'
+
+function requireCount(count) {
+  if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
+}
+
+async function enter() {
+  const db = await appStore.whenDatabaseReady()
+  await seedDemoClass(db, { now: Date.now() })
+  appStore.setCurrentClass(DEMO_SCOPE)
+  appStore.notifyDataChanged()
+  return DEMO_SCOPE
+}
+
+// ageMs：建立時間往前推多少毫秒（驗「有待送放超過 7 天」用）。
+async function createPending(count = 1, { ageMs = 0 } = {}) {
+  requireCount(count)
+  const db = await appStore.whenDatabaseReady()
+  const createdAt = Date.now() - ageMs
+  const inputs = Array.from({ length: count }, (_, index) => ({ type: TEST_OPERATION_TYPE, payload: { index } }))
+  const saved = await createOperations(db, DEMO_SCOPE, inputs, { now: () => createdAt })
+  appStore.notifyDataChanged()
+  return saved.map(operation => operation.op_id)
+}
+
+// 「需要處理」的原操作不在待送清單裡（送出端把它移出清單時才記這一筆），這裡直接造一筆同班的原操作。
+async function createNeedsAttention(count = 1) {
+  requireCount(count)
+  const db = await appStore.whenDatabaseReady()
+  const now = Date.now()
+  for (let index = 0; index < count; index++) {
+    const operation = {
+      ...DEMO_SCOPE, op_id: globalThis.crypto.randomUUID(), v: 1, batch_id: null, client_seq: 0, createdAt: now,
+      client_time: new Date(now).toISOString(), type: TEST_OPERATION_TYPE, payload: { index }, status: 'queued',
+    }
+    await saveNeedsAttention(db, DEMO_SCOPE, operation, {
+      reason: 'TEST_REJECTED', code: 'TEST_REJECTED', programmerError: false, level: 'receipt', via: 'direct', movedAt: now,
+    })
+  }
+  appStore.notifyDataChanged()
+}
+
+// 把最前面一筆待送標成暫停；沒有待送時先建一筆。
+async function pauseOnePending() {
+  const db = await appStore.whenDatabaseReady()
+  let [first] = await listOperations(db, DEMO_SCOPE)
+  if (!first) {
+    await createPending(1)
+    ;[first] = await listOperations(db, DEMO_SCOPE)
+  }
+  await updateOperation(db, DEMO_SCOPE, first.op_id, { status: 'paused' })
+  appStore.notifyDataChanged()
+  return first.op_id
+}
+
+async function expireLogin() {
+  const db = await appStore.whenDatabaseReady()
+  const login = await getLocalLogin(db)
+  if (!login) throw new Error('本機沒有登入紀錄，先呼叫 enter()')
+  await saveLocalLogin(db, { ...login, expiresAt: new Date(Date.now() - 60_000).toISOString() })
+  appStore.notifyDataChanged()
+}
+
+function wantsDemo() {
+  const search = globalThis.location?.search
+  return typeof search === 'string' && new URLSearchParams(search).get('demo') === '1'
+}
+
+export function create() {
+  const api = Object.freeze({ enter, createPending, createNeedsAttention, pauseOnePending, expireLogin })
+  if (wantsDemo()) {
+    enter().catch(error => console.error('寫入假資料班級失敗', error))
+  }
+  return api
+}

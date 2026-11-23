@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test'
 
-// 新版入口頁的佔位標題；入口頁改版時一起改。
-const PLACEHOLDER_HEADING = '呼嚕嚕小鎮新版'
+// 新版入口就緒的判斷：入口開完本機資料庫後，外框標上 data-app-status="ready"。
+const APP_READY = '.ppt-app[data-app-status="ready"]'
 
 async function openEntry(context, pageErrors) {
   const page = await context.newPage()
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.goto('./')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(PLACEHOLDER_HEADING)
+  await page.locator(APP_READY).waitFor({ state: 'attached' })
   await page.waitForFunction(() => Boolean(window.__pptTest?.idbProbe))
   return page
 }

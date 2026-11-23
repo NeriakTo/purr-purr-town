@@ -1,0 +1,238 @@
+/* 新版共用元件的樣式。類別名稱一律加 ppt- 前綴；色值、圓角、陰影、字型只用 tokens.css 的變數。
+ * 寬度切換看容器（@container），不看視窗寬度。 */
+
+/* ---------- 按鈕 ---------- */
+.ppt-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-btn2-fg);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+
+.ppt-button:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-button:disabled,
+.ppt-button:disabled:hover {
+  border-style: dashed;
+  border-color: var(--ppt-dis-line);
+  background: var(--ppt-dis-bg);
+  color: var(--ppt-dis-fg);
+  cursor: not-allowed;
+}
+
+/* ---------- 共用視窗 ---------- */
+.ppt-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--ppt-scrim);
+  container-type: inline-size;
+  animation: ppt-fade-in .16s ease-out;
+}
+
+.ppt-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  border: 2px solid var(--ppt-ocean-press);
+  border-radius: var(--ppt-r-4);
+  background: var(--ppt-paper);
+  box-shadow: var(--ppt-sh-3);
+  color: var(--ppt-text);
+  animation: ppt-rise-in .18s ease-out;
+}
+
+.ppt-dialog:focus,
+.ppt-dialog:focus-visible {
+  outline: none;
+  box-shadow: var(--ppt-sh-3);
+}
+
+/* 寬度三級；容器 1024 以下 M、L 用整個可用寬度 */
+.ppt-dialog--s { max-width: 32rem; }
+.ppt-dialog--m { max-width: 48rem; }
+.ppt-dialog--l { max-width: 64rem; }
+
+@container (max-width: 1023px) {
+  .ppt-dialog--m,
+  .ppt-dialog--l {
+    max-width: none;
+  }
+}
+
+.ppt-dialog__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 20px;
+  border-bottom: 1px solid var(--ppt-line-2);
+}
+
+.ppt-dialog__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-dialog__close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ppt-r-2);
+  background: transparent;
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+
+.ppt-dialog__close:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+@keyframes ppt-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ppt-rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- 頁首同步指示 ---------- */
+.ppt-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+
+.ppt-sync:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-sync__glyph {
+  display: inline-block;
+  min-width: 1em;
+  text-align: center;
+}
+
+.ppt-sync--offline .ppt-sync__glyph,
+.ppt-sync--login .ppt-sync__glyph,
+.ppt-sync--pause .ppt-sync__glyph,
+.ppt-sync--stuck .ppt-sync__glyph,
+.ppt-sync--issue .ppt-sync__glyph {
+  color: var(--ppt-miss-fg);
+}
+
+/* ---------- 最上方橫幅 ---------- */
+.ppt-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  /* 有沒有按鈕都同高（按鈕 44 加上下內距與框線），換成另一條時頁面不跳動 */
+  min-height: 60px;
+  padding: 6px 8px 6px 16px;
+  border: 2px solid var(--ppt-miss-fg);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-warn-tint);
+  box-shadow: var(--ppt-sh-1);
+  color: var(--ppt-text);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.ppt-banner__glyph {
+  color: var(--ppt-miss-fg);
+  font-weight: 700;
+}
+
+.ppt-banner__title,
+.ppt-banner__extra {
+  font-weight: 700;
+}
+
+.ppt-banner__detail {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+
+.ppt-banner__action:first-of-type {
+  margin-left: auto;
+}
+
+@container ppt-shell (max-width: 599px) {
+  .ppt-banner__detail {
+    flex-basis: 100%;
+  }
+}
+
+/* ---------- 共用小圖示：固定尺寸的格子，圖載不到時格子照常 ---------- */
+.ppt-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ppt-icon > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
