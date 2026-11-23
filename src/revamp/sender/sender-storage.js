@@ -6,7 +6,8 @@ import {
 
 const QUEUE_STORE = 'queuedOps'
 export const QUEUE_WRITE_STORES = ['localLogin', QUEUE_STORE]
-const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention']
+export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention']
+export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
 
 function readRequest(request) {
   return new Promise((resolve, reject) => {
@@ -20,6 +21,8 @@ export function requireAccount(login, accountId) {
   const code = login ? 'ACCOUNT_MISMATCH' : 'LOGIN_REQUIRED'
   throw Object.assign(new Error('本機登入帳號已變更'), { code })
 }
+
+export const accountChanged = error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'
 
 export function readAccountOperations(tx, accountId) {
   return readRequest(tx.objectStore(QUEUE_STORE).index('byAccount').getAll(accountId))
@@ -109,6 +112,9 @@ function retryPatch(operation, action, status, now) {
     case 'retry_single':
       patch.sendIndividually = true
       break
+    case 'start_cancel':
+      patch.cancelSource = CANCEL_SOURCE_PROGRAMMER_ERROR
+      break
     case 'undecided':
     case 'keep':
     case 'keep_cancelling':
@@ -119,6 +125,13 @@ function retryPatch(operation, action, status, now) {
       }
   }
   return patch
+}
+
+export function attentionForAction(action, now, reason = action.code) {
+  const { code, programmerError, level, via, receipt, current } = action
+  const attention = { reason, code, programmerError, level, via, receipt, movedAt: now() }
+  if (current !== undefined) attention.current = current
+  return attention
 }
 
 export function writeReceipts(db, scope, decision, applier, now) {
@@ -152,9 +165,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
         }
       }
       if (action.type === 'needs_attention') {
-        const { code, programmerError, level, via, receipt, current } = action
-        attention = { reason: code, code, programmerError, level, via, receipt, movedAt: now() }
-        if (current !== undefined) attention.current = current
+        attention = attentionForAction(action, now)
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
       if (removed && action.type === 'remove_and_read') read ??= { ...scope }
