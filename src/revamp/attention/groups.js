@@ -13,15 +13,27 @@ export function canReapply(record) {
 
 function subjectKey(type, subject) {
   if (subject == null) return undefined
-  if (typeof subject === 'string') return JSON.stringify([type, subject])
-  return JSON.stringify([type, subject.entity, serializeEntityKey(subject.key)])
+  try {
+    if (typeof subject === 'string') return JSON.stringify([type, subject])
+    return JSON.stringify([type, subject.entity, serializeEntityKey(subject.key)])
+  } catch {
+    return undefined
+  }
 }
 
 export async function describeAttention(records, describeTargets) {
-  return Promise.all(records.map(async record => ({
-    record,
-    description: isolated(record.reason) ? undefined : await describeTargets(record.operation),
-  })))
+  return Promise.all(records.map(async record => {
+    if (isolated(record.reason)) return { record, description: undefined }
+    const failed = { record, description: undefined, describeFailed: true }
+    try {
+      const description = await describeTargets(record.operation)
+      const subject = description?.subject
+      const key = subjectKey(record.operation.type, subject)
+      return subject != null && key === undefined ? failed : { record, description, key }
+    } catch {
+      return failed
+    }
+  }))
 }
 
 // 版本前置與同目標是兩種可相連的關係，合併後仍依操作排序號呈現。
@@ -39,11 +51,10 @@ export function groupAttention(described) {
     return index
   }
 
-  for (const [index, { record, description }] of sorted.entries()) {
-    if (isolated(record.reason)) continue
+  for (const [index, { record, key, describeFailed }] of sorted.entries()) {
+    if (isolated(record.reason) || describeFailed) continue
     const { operation, op_id: opId } = record
     const predecessor = previous.get(operation.expect?.after_op)
-    const key = subjectKey(operation.type, description?.subject)
     const sameSubject = subjects.get(key)
     if (predecessor !== undefined) parents[index] = root(predecessor)
     if (sameSubject !== undefined) parents[root(index)] = root(sameSubject)
@@ -59,9 +70,11 @@ export function groupAttention(described) {
   }
   return [...groups.values()].map(entries => {
     const members = entries.map(({ record }) => record)
-    const { record: latest, description } = entries.at(-1)
+    const { record: latest, description, describeFailed } = entries.at(-1)
     const actions = requiresCancellation(latest.reason) ? ['retry_cancellation'] : ['acknowledge']
     if (canReapply(latest) && description?.expectTarget) actions.push('reapply')
-    return { members, latest, count: members.length, actions }
+    const group = { members, latest, count: members.length, actions }
+    if (describeFailed) group.describeFailed = true
+    return group
   })
 }
