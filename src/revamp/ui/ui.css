@@ -219,3 +219,19 @@
     flex-basis: 100%;
   }
 }
+
+/* ---------- 共用小圖示：固定尺寸的格子，圖載不到時格子照常 ---------- */
+.ppt-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ppt-icon > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
