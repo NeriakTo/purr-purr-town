@@ -1,0 +1,60 @@
+/* 入口骨架的版面：由上到下是橫幅區、頁首區、頁面區，視窗層另外疊在最上面。
+ * 版面切換看 .ppt-shell 這個容器的寬度（@container ppt-shell），不看視窗寬度。 */
+.ppt-app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.ppt-shell {
+  container: ppt-shell / inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ppt-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 0;
+}
+
+.ppt-banners:empty {
+  display: none;
+}
+
+.ppt-header {
+  padding: 12px 16px 0;
+}
+
+.ppt-header:empty {
+  display: none;
+}
+
+.ppt-pages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 16px 16px;
+}
+
+.ppt-page {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ppt-read-error,
+.ppt-app-error {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--ppt-miss-fg);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-warn-tint);
+  color: var(--ppt-text);
+  font-size: 15px;
+  line-height: 1.5;
+}
