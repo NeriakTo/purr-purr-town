@@ -89,7 +89,7 @@ export function markSending(db, scope, ids, now, signal) {
   })
 }
 
-const removalActions = new Set(['remove', 'needs_attention', 'remove_and_read'])
+export const removalActions = new Set(['remove', 'needs_attention', 'remove_and_read'])
 const events = {
   retry: 'retry',
   pause: 'pause',
@@ -133,6 +133,49 @@ export function attentionForAction(action, now, reason = action.code) {
   const attention = { reason, code, programmerError, level, via, receipt, movedAt: now() }
   if (current !== undefined) attention.current = current
   return attention
+}
+
+export function queueDecisionItem(operation) {
+  return {
+    op_id: operation.op_id, state: operation.status,
+    internalErrors: operation.consecutiveInternalErrors ?? 0, attempts: operation.attempts ?? 0,
+  }
+}
+
+export async function prepareSettlement(tx, scope, action, applier, now, cancellation) {
+  if (!removalActions.has(action.type)) return
+  if (action.type === 'needs_attention') {
+    return {
+      attention: attentionForAction(action, now),
+      outcome: action.programmerError ? 'programmer_error' : 'rejected',
+    }
+  }
+  if (action.type === 'remove_and_read') {
+    const attention = cancellation?.retainRereadRejection
+      ? attentionForAction({ ...action, programmerError: false, current: action.receipt.current }, now)
+      : undefined
+    return { attention, read: { ...scope }, outcome: 'rejected' }
+  }
+
+  const { receipt } = action
+  if (receipt.status === 'cancelled') {
+    if (cancellation && cancellation.cancelSource !== 'teacher') {
+      const code = cancellation.originalCode ?? 'CANCEL_SOURCE_UNKNOWN'
+      const attention = attentionForAction({ ...action, code, programmerError: true }, now)
+      return { attention, outcome: 'programmer_error' }
+    }
+    return { outcome: 'cancelled' }
+  }
+
+  let read
+  if (receipt.status === 'committed') {
+    const applied = await applier.applyReceipt(tx, scope, receipt)
+    if (applied.sequence === 'gap') read = { ...scope, readSinceSeq: applied.readSinceSeq }
+  }
+  const attention = cancellation
+    ? attentionForAction({ ...action, programmerError: false }, now, CANCEL_ALREADY_SETTLED)
+    : undefined
+  return { attention, read, outcome: 'already_settled' }
 }
 
 export function writeReceipts(db, scope, decision, applier, now) {

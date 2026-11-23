@@ -5,7 +5,7 @@ import submitRejected from '../../../docs/revamp/frontend-queue/samples/submit-r
 import { acknowledgeAttention } from '../attention/attention.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
-  deleteNeedsAttention, getLocalLogin, listNeedsAttention, listOperations, removeOperation, saveClassState,
+  deleteNeedsAttention, getClassState, getLocalLogin, listNeedsAttention, listOperations, removeOperation, saveClassState,
 } from '../storage/queue-storage.js'
 import { retryAttentionCancellation } from './attention-cancellation.js'
 import { error, fixture, http, lost, newToken, now, relayPass, scope, signIn, token } from './settlement-fixture.js'
@@ -19,7 +19,8 @@ const retry = () => retryAttentionCancellation(f.context, scope, op.op_id)
 const cancelled = () => cancel(cancelNew.receipt)
 const cancel = receipt => http({ ...cancelNew, receipt: { ...receipt, op_id: op.op_id } })
 async function seed(reason = 'CANCEL_CLASS_FORBIDDEN', cancelSource = 'teacher') {
-  ;[op] = await f.create()
+  const [operation] = await f.create()
+  op = operation
   await removeOperation(f.db, scope, op.op_id, {
     reason, code: 'CLASS_FORBIDDEN', originalCode: 'BAD_ENVELOPE', cancelSource, movedAt: now,
   })
@@ -108,12 +109,15 @@ it('一般紀錄不發放棄請求', async () => {
 it('收據套用用同一交易，失敗則回滾且不通知、不洩漏憑證', async () => {
   await seed()
   f.context.transport.send.mockResolvedValue(cancel(cancelOriginal.receipt))
+  let inSettlementTransaction
   f.context.receiptApplier.applyReceipt.mockImplementation(async (tx, targetScope, receipt) => {
-    expect(tx.objectStore('needsAttention').transaction).toBe(tx)
+    inSettlementTransaction = tx.objectStoreNames.contains('needsAttention')
     await tx.objectStore('classState').put({ ...targetScope, appliedSeq: receipt.class_seq })
     throw new Error(token + relayPass)
   })
   expect(await retry()).toEqual({ kind: 'storage_error' })
+  expect(inSettlementTransaction).toBe(true)
+  expect((await getClassState(f.db, scope)).appliedSeq).toBe(0)
   expect(await records()).toEqual([before])
   expect(f.context.onReadNeeded).not.toHaveBeenCalled()
   expect(f.context.onSettled).not.toHaveBeenCalled()

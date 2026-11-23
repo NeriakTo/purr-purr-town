@@ -3,8 +3,9 @@ import {
   listNeedsAttentionInTransaction, resolveExpectInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import {
-  canReapply, compareAttentionOrder, describeAttention, groupAttention, requiresCancellation,
+  canReapply, compareAttentionOrder, describeAttention, groupAttention,
 } from './groups.js'
+import { requiresCancellation } from '../sender/cancellation.js'
 
 const ATTENTION_STORES = ['localLogin', 'needsAttention']
 const REAPPLY_STORES = [...ATTENTION_STORES, 'classState', 'queueCounters', 'queuedOps', 'queuedTargets', 'confirmedRows']

@@ -1,10 +1,5 @@
 import { serializeEntityKey } from '../storage/queue-storage.js'
-import {
-  CANCEL_ALREADY_SETTLED, CANCEL_CLASS_FORBIDDEN, CANCEL_REQUEST_REJECTED,
-} from '../sender/cancellation.js'
-
-export const requiresCancellation = reason =>
-  reason === CANCEL_CLASS_FORBIDDEN || reason === CANCEL_REQUEST_REJECTED
+import { CANCEL_ALREADY_SETTLED, requiresCancellation } from '../sender/cancellation.js'
 
 const isolated = reason => reason === CANCEL_ALREADY_SETTLED || requiresCancellation(reason)
 export const compareAttentionOrder = (left, right) => left.operation.client_seq - right.operation.client_seq
