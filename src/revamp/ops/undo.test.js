@@ -59,6 +59,36 @@ it('確認提議缺少原收據時拒絕復原，待送清單維持空白', asyn
   expect(await queue.list()).toEqual([])
 })
 
+it.each([
+  ['查不到原操作', { op_id: original.op_id, status: 'unknown' }],
+  ['收據是字串', 'invalid'],
+  ['收據是 null', null],
+  ['收據是陣列', Object.assign([], { changes: [] })],
+  ['變更清單是 null', { changes: null }],
+  ['變更項目是 null', { changes: [null] }],
+  ['收據已遭拒絕', { status: 'rejected', result: { noop: true } }],
+  ['已提供的狀態是 undefined', { status: undefined, changes: [] }],
+  ['缺少新舊版本', { changes: [{ entity: submission.entity, key: submission.key }] }],
+  ['舊版本不是整數', { changes: [{ ...submissionChange, prev_rev: 2.5 }] }],
+  ['新版本不是整數', { changes: [{ ...submissionChange, rev: '3' }] }],
+  ['變更項目是陣列', { changes: [Object.assign([], submissionChange)] }],
+  ['實體不是字串', { changes: [{ ...submissionChange, entity: 1 }] }],
+  ['列鍵是陣列', { changes: [{ ...submissionChange, key: [] }] }],
+])('%s時回傳收據輸入錯誤，待送清單維持空白', async (_label, receipt) => {
+  expect(await createUndoOperation(queue.db, scope, original, queue.options, receipt)).toEqual({
+    kind: 'invalid_input', field: 'originalReceipt', message: expect.stringMatching(/\p{Script=Han}/u),
+  })
+  expect(await queue.list()).toEqual([])
+})
+
+it('已提交的同值收據缺少變更清單時，仍可建立不占用繳交列的復原', async () => {
+  await queue.seed(submission)
+  const receipt = { status: 'committed', result: { noop: true } }
+  const result = await createUndoOperation(queue.db, scope, original, queue.options, receipt)
+  expect(result.kind).toBe('created')
+  expect(await resolveExpect(queue.db, scope, submission)).toEqual({ rev: submission.rev })
+})
+
 it('原操作為 null 時回傳輸入錯誤，不寫入待送清單', async () => {
   expect(await undo(null)).toMatchObject({ kind: 'invalid_input', field: 'originalOperation' })
   expect(await queue.list()).toEqual([])
