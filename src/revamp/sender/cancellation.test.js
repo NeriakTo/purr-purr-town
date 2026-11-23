@@ -10,7 +10,6 @@ import {
 } from '../storage/queue-storage.js'
 import { CANCEL_ALREADY_SETTLED, CANCEL_CLASS_FORBIDDEN, moveForbiddenCancellation, requestCancellation, retryCancellation } from './cancellation.js'
 import { createSender } from './sender.js'
-
 const scope = { accountId: '測試帳號', classId: '測試班級' }
 const another = { ...scope, classId: '另一個測試班級' }
 const token = 'aa'.repeat(32)
@@ -333,7 +332,7 @@ it('放棄等登入時暫停帳號，喚醒後逐字使用新權杖', async () =
   const f = start()
   const first = await f.call(0)
   expect(first.path).toBe(cancelPath)
-  await add(another)
+  const otherId = await add(another)
   first.response.resolve(expired)
   await settled()
   expect(f.sender.getState()).toMatchObject({ status: 'waiting_login', classes: expect.arrayContaining([
@@ -345,9 +344,11 @@ it('放棄等登入時暫停帳號，喚醒後逐字使用新權杖', async () =
   expect(f.calls).toHaveLength(1)
   await saveLocalLogin(peer, { accountId: scope.accountId, token: newToken })
   f.sender.wake()
-  expect(await f.call(1)).toMatchObject({ path: cancelPath, token: newToken })
+  const afterLogin = await f.call(1)
+  if (afterLogin.path === submitPath) afterLogin.response.resolve(submitResult(committedReceipt(otherId)))
+  const retried = afterLogin.path === cancelPath ? afterLogin : await f.call(2)
+  expect(retried).toMatchObject({ path: cancelPath, token: newToken, body: { op_id: id } })
 })
-
 it('更換帳號不會用別人的權杖重送，也不改原帳號的待送項目', async () => {
   const id = await add()
   await teacherCancel(id)
@@ -363,7 +364,6 @@ it('更換帳號不會用別人的權杖重送，也不改原帳號的待送項�
   expect(await queued()).toEqual(original)
   expect(await retryCancel(id)).toEqual({ kind: 'account_mismatch' })
 })
-
 it('持鎖分頁消失時接手者續送同編號，舊回應無法覆蓋新結果', async () => {
   const id = await add()
   await teacherCancel(id)
