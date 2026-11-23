@@ -1,15 +1,22 @@
+import { IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import sample from '../../../docs/revamp/frontend-queue/samples/lookup.json'
 import committedSample from '../../../docs/revamp/frontend-queue/samples/submit-committed.json'
 import { listConfirmedRows } from '../data/confirmed-data.js'
 import { getLocalSessionState } from '../session/session.js'
-import { getLocalLogin, listNeedsAttention, listOperations, updateOperation } from '../storage/queue-storage.js'
+import { getLocalLogin, listNeedsAttention, listOperations, removeOperation, updateOperation } from '../storage/queue-storage.js'
 import { lookupOperations } from './lookup.js'
 import { error, fixture, http, lost, newToken, now, relayPass, scope, signIn, token, until } from './settlement-fixture.js'
 
 let f
-beforeEach(async () => { f = await fixture() })
-afterEach(async () => f.close())
+beforeEach(async () => {
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  f = await fixture()
+})
+afterEach(async () => {
+  await f.close()
+  vi.unstubAllGlobals()
+})
 
 const queue = () => listOperations(f.db, scope)
 const records = () => listNeedsAttention(f.db, scope)
@@ -161,8 +168,6 @@ it('晚到或重複查詢的定案只結清一次，保留伺服器提供的種�
   const original = { ...sample.results[1], op_id: id, op_type: 'demo' }
   const originalRemoved = { ...original, op_id: removedBeforeResponse.op_id }
   f.context.transport.send.mockImplementationOnce(async () => {
-    await updateOperation(f.peer, scope, removedBeforeResponse.op_id, { status: 'cancelling' })
-    const { removeOperation } = await import('../storage/queue-storage.js')
     await removeOperation(f.peer, scope, removedBeforeResponse.op_id)
     return response([original, original, originalRemoved])
   })

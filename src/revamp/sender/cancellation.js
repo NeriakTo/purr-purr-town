@@ -174,7 +174,7 @@ export async function sendCancellation({
   if (signal.aborted) return {}
   try {
     const written = await writeCancellation(db, scope, sent, action, receiptApplier, clock.now)
-    if (written.wait) rememberWait(written.wait, login.token)
+    if (written.wait) rememberWait?.(written.wait, login.token)
     return written
   } catch (error) {
     if (accountChanged(error)) throw error
