@@ -299,7 +299,7 @@ it('放棄失權時停在原位，明確重試才再送且不越過首筆', asyn
   const f = start()
   const call = await f.call(0)
   call.response.resolve(forbidden)
-  await settled()
+  await until(() => clock.sleeping() || f.calls.length > 1)
   expect(await queued()).toMatchObject([{ op_id: id, status: 'cancelling' }, { op_id: next, status: 'queued' }])
   expect(f.sender.getState().classes).toMatchObject([{
     status: 'waiting_cancel', cancelCode: 'CLASS_FORBIDDEN', nextAttemptAt: null, waitingForTeacher: true,
