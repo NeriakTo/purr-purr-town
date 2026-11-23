@@ -1,3 +1,4 @@
+import { describeAttention, groupAttention } from '../attention/groups.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
   getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, runStorageTransaction,
@@ -11,30 +12,34 @@ import {
 // - oldestCreatedAt 是最早一筆待送的建立時間（毫秒），沒有待送時是 null；checkedAt 是算這份摘要用的時間（毫秒）。
 // 數的是目前這個班，不是整個帳號。
 //
-// 給之後接真資料的包：
-// 1. 筆數一律從存放層讀（listOperations、listNeedsAttention），不從送出迴圈的狀態數。
-// 2. 送出迴圈的狀態（createSender 的 getState、onStateChange）只有在 hasLock 是 true 時才拿來補細節，
-//    例如哪一筆卡住、後面幾筆在等、目前離線。
-// 3. hasLock 是 false 的分頁（等送出權的分頁）classes 是空陣列、accountId 是 null，
-//    不得因為 classes 是空的就顯示「已同步」；這種分頁的筆數照樣從存放層讀。
-// 4. 離線、卡住筆數、後面在等的筆數，已併入的介面還沒有提供；現在由呼叫端注入，預設沒有離線、0、0。
-// 5. 「需要處理」現在數筆數；同一位學生同一份作業合併成一則的數法由之後的包定。
+// 各分頁從存放層讀同一份資料，無論是否持有送出權都能算出筆數。
+// 首筆的狀態與退避時間決定是否卡住、後面有幾筆等候。首筆退避中的回應遺失也算離線。
+// 呼叫端可補上其他已知的離線或卡住情況。傳入目標描述函式時，「需要處理」數合併後的則數。
 
 export const EMPTY_SYNC_SUMMARY = Object.freeze({
   offline: false, login: false, pause: false, stuck: 0, wait: 0, issues: 0, q: 0, oldestCreatedAt: null,
 })
 
 const SUMMARY_STORES = ['localLogin', 'queuedOps', 'needsAttention']
+const WAITING_CODES = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED', 'CLASS_FORBIDDEN', 'RELAY_FORBIDDEN'])
 
 // 純函式：由已經讀出來的待送、需要處理與登入狀態算摘要。
 export function summarizeSync({ operations, needsAttention, sessionState, now, offline = false, stuck = 0, wait = 0 }) {
   const createdTimes = operations.map(operation => operation.createdAt)
+  const head = operations.reduce((first, operation) =>
+    operation.client_seq < first.client_seq ? operation : first, operations[0])
+  const cancelling = head?.status === 'cancelling'
+  const queued = head?.status === 'queued'
+  const backingOff = (queued || cancelling) && head.nextAttemptAt > now
+  const lastCode = cancelling ? head.cancelCode : head?.lastCode
+  const headStuck = head?.status === 'paused' || (queued && (backingOff || WAITING_CODES.has(lastCode))) ||
+    (cancelling && Boolean(lastCode))
   return {
-    offline,
+    offline: offline || (backingOff && lastCode === 'RESPONSE_LOST'),
     login: sessionState === 'expired',
     pause: operations.some(operation => operation.status === 'paused'),
-    stuck,
-    wait,
+    stuck: Math.max(stuck, Number(headStuck)),
+    wait: Math.max(wait, headStuck ? operations.length - 1 : 0),
     issues: needsAttention.length,
     q: operations.length,
     oldestCreatedAt: createdTimes.length ? Math.min(...createdTimes) : null,
@@ -42,15 +47,17 @@ export function summarizeSync({ operations, needsAttention, sessionState, now, o
   }
 }
 
-// 在同一個唯讀交易裡讀目前班級的待送、需要處理與本機登入紀錄，算出摘要。
-export function readSyncSummary(db, scope, { now, offline = false, stuck = 0, wait = 0 } = {}) {
+// 同一個唯讀交易取得快照，等交易完成才描述目標和分組。
+export function readSyncSummary(db, scope, { now, offline = false, stuck = 0, wait = 0, describeTargets } = {}) {
   if (!Number.isFinite(now)) throw new TypeError('readSyncSummary 需要 now（毫秒）')
-  return runStorageTransaction(db, SUMMARY_STORES, 'readonly', async tx => {
-    const [operations, needsAttention, login] = await Promise.all([
+  return runStorageTransaction(db, SUMMARY_STORES, 'readonly', tx =>
+    Promise.all([
       listOperationsInTransaction(tx, scope),
       listNeedsAttentionInTransaction(tx, scope),
       getLocalLoginInTransaction(tx),
-    ])
+    ]),
+  ).then(async ([operations, records, login]) => {
+    const needsAttention = describeTargets ? groupAttention(await describeAttention(records, describeTargets)) : records
     return summarizeSync({
       operations, needsAttention, sessionState: getLocalSessionState(login, now), now, offline, stuck, wait,
     })
