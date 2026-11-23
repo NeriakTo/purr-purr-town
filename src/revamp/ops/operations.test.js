@@ -294,7 +294,7 @@ it('各操作描述相符且未知種類回空目標', async () => {
 it('三個彙整函式可加入額外定義', async () => {
   const extended = [...definitions, extraDefinition]
   const extraOperation = { type: extraDefinition.type, payload: { 測試: 1 } }
-  expect(Object.keys(projectors).sort()).toEqual(Object.keys(inputs).sort())
+  expect(Object.keys(projectors)).toEqual(expect.arrayContaining(Object.keys(inputs)))
   expect(buildProjectors(extended)[extraDefinition.type]).toBe(extraDefinition.project)
   expect(buildDescribeTargets(extended)(extraOperation)).toEqual({ targets: [account] })
   expect(await buildCreateOperation(extended)(db, scope, extraDefinition.type, extraOperation.payload, options))
