@@ -47,6 +47,9 @@
   min-width: 0;
 }
 
+/* 頁面區只是關閉視窗後焦點的落腳處，不能操作，不畫鍵盤焦點框 */
+.ppt-page:focus-visible, .ppt-pages:focus-visible { outline: none; box-shadow: none; }
+
 .ppt-read-error,
 .ppt-app-error {
   margin: 0;
