@@ -193,3 +193,199 @@ test('共用小圖示：圖片被攔下時格子寬高不變、沒有破圖、�
     .filter(image => image.complete && image.naturalWidth === 0 && image.getClientRects().length > 0).length)
   expect(brokenImages).toBe(0)
 })
+
+// 關閉後焦點回不去開啟它的元件時的去處：下面還有一層就放到那一層的視窗本身；
+// 沒有下一層就放到頁面區目前那一頁，那一頁也不在時放到頁面區本身。不放到頁首指示或橫幅按鈕。
+const PAGE_MOUNT = 'section.ppt-page'
+const PAGE_AREA = 'main.ppt-pages'
+
+async function closeWith(page, dialog, how) {
+  if (how === 'Esc') await page.keyboard.press('Escape')
+  else await dialog.getByRole('button', { name: '關閉' }).click()
+}
+
+for (const how of ['Esc', '關閉鈕']) {
+  test(`開啟鈕在視窗開著時卸載（橫幅從「需要處理」換成「登入已到期」），按${how}關閉後焦點落到頁面區目前那一頁`, async ({ page }) => {
+    const pageErrors = await openEntry(page)
+    await enterDemoClass(page)
+    const dialogs = page.locator('[role="dialog"]')
+    await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(1))
+    await expect(page.locator('[data-banner]')).toHaveAttribute('data-banner', 'issue')
+    // 視窗開著時背景加了 inert，按角色找不到背景的按鈕，所以背景一律用 CSS 選擇器找。
+    const view = page.locator('[data-banner] button', { hasText: '查看' })
+    await view.click()
+    await expect(dialogs).toHaveCount(1)
+    await expect(dialogs.locator('h2')).toHaveText('連線與待送')
+
+    await page.evaluate(() => window.__pptTest.demoClass.expireLogin())
+    await expect(page.locator('[data-banner="login"]')).toHaveCount(1)
+    await expect(view).toHaveCount(0)
+
+    await closeWith(page, dialogs, how)
+    await expect(dialogs).toHaveCount(0)
+    await expect(page.locator(PAGE_MOUNT)).toBeFocused()
+    expect(pageErrors).toEqual([])
+  })
+
+  test(`疊兩層：第一層裡的開啟鈕在第二層開著時消失，按${how}關第二層後焦點落到第一層視窗本身`, async ({ page }) => {
+    const pageErrors = await openEntry(page)
+    const dialogs = page.locator('[role="dialog"]')
+    await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+    await dialogs.first().getByRole('button', { name: '開第二層' }).click()
+    await expect(dialogs).toHaveCount(2)
+    await dialogs.first().locator('button', { hasText: '開第二層' }).evaluate(button => button.remove())
+
+    await closeWith(page, dialogs.last(), how)
+    await expect(dialogs).toHaveCount(1)
+    await expect(dialogs.first()).toContainText('測試視窗')
+    await expect(dialogs.first()).toBeFocused()
+    expect(pageErrors).toEqual([])
+  })
+}
+
+test('開啟鈕還在但已經拿不到焦點（被停用），關閉後焦點落到頁面區目前那一頁', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  await enterDemoClass(page)
+  const indicator = page.locator('[data-sync-kind]')
+  const dialogs = page.locator('[role="dialog"]')
+  await indicator.focus()
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  await expect(dialogs).toHaveCount(1)
+  await indicator.evaluate(button => { button.disabled = true })
+
+  await page.keyboard.press('Escape')
+  await expect(dialogs).toHaveCount(0)
+  await expect(page.locator(PAGE_MOUNT)).toBeFocused()
+  expect(pageErrors).toEqual([])
+})
+
+test('開啟鈕與頁面區目前那一頁都不在了（視窗開著時離開班級），關閉後焦點落到頁面區本身', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  await enterDemoClass(page)
+  const indicator = page.locator('[data-sync-kind]')
+  const dialogs = page.locator('[role="dialog"]')
+  await indicator.focus()
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  await expect(dialogs).toHaveCount(1)
+  await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
+  await expect(indicator).toHaveCount(0)
+  await expect(page.locator(PAGE_MOUNT)).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await expect(dialogs).toHaveCount(0)
+  await expect(page.locator(PAGE_AREA)).toBeFocused()
+  expect(pageErrors).toEqual([])
+})
+
+// 只有標題與關閉鈕的功能視窗裡，在關閉鈕後面接上一個中間元件與「確認」鈕（都是測試自己放的，不歸 React 管）：
+// input 是一般輸入框；fieldset 是 fieldset 包住的輸入框；refuse 是呼叫 focus() 也拿不到焦點的按鈕。
+async function openWithConfirm(page, middleKind) {
+  const dialog = page.locator('[role="dialog"]')
+  await page.evaluate(() => window.__pptTest.shell.openFunction('tasks'))
+  await expect(dialog).toHaveCount(1)
+  await dialog.evaluate((panel, kind) => {
+    const make = (tag, props = {}) => Object.assign(document.createElement(tag), props)
+    const input = make('input', { type: 'text', name: 'middle' })
+    input.setAttribute('aria-label', '中間的輸入框')
+    let middle = input
+    if (kind === 'fieldset') {
+      middle = make('fieldset')
+      middle.append(input)
+    } else if (kind === 'refuse') {
+      middle = make('button', { type: 'button', textContent: '拿不到焦點' })
+      middle.focus = () => {}
+    }
+    panel.append(middle, make('button', { type: 'button', textContent: '確認' }))
+  }, middleKind)
+  return {
+    dialog,
+    close: dialog.getByRole('button', { name: '關閉' }),
+    middle: dialog.locator('input[name="middle"]'),
+    confirm: dialog.locator('button', { hasText: '確認' }),
+  }
+}
+
+// 正向 Tab 從關閉走到確認、反向 Shift+Tab 從確認走到關閉，各走兩輪，不得卡在原地。
+async function expectTabSkipsMiddle(page, { close, confirm }) {
+  for (let round = 1; round <= 2; round++) {
+    await close.focus()
+    await page.keyboard.press('Tab')
+    await expect(confirm, `第 ${round} 輪：Tab 從關閉`).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(close, `第 ${round} 輪：Shift+Tab 從確認`).toBeFocused()
+  }
+}
+
+test('視窗裡的輸入框被停用的 fieldset 包住：Tab 從關閉走到確認、Shift+Tab 從確認走到關閉', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  const controls = await openWithConfirm(page, 'fieldset')
+  // 對照：fieldset 還沒停用時，Tab 從關閉會走到中間的輸入框。
+  await controls.close.focus()
+  await page.keyboard.press('Tab')
+  await expect(controls.middle).toBeFocused()
+
+  await controls.dialog.locator('fieldset').evaluate(fieldset => { fieldset.disabled = true })
+  await expect(controls.middle).toBeDisabled()
+  await expectTabSkipsMiddle(page, controls)
+  expect(pageErrors).toEqual([])
+})
+
+test('視窗裡的控制項被隱藏但仍有版面矩形（visibility:hidden）：Tab 與 Shift+Tab 都跳過它', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  const controls = await openWithConfirm(page, 'input')
+  await controls.close.focus()
+  await page.keyboard.press('Tab')
+  await expect(controls.middle).toBeFocused()
+
+  await controls.middle.evaluate(input => { input.style.visibility = 'hidden' })
+  expect(await controls.middle.evaluate(input => input.getClientRects().length)).toBeGreaterThan(0)
+  await expectTabSkipsMiddle(page, controls)
+  expect(pageErrors).toEqual([])
+})
+
+test('視窗裡的控制項呼叫 focus() 也拿不到焦點時，Tab 與 Shift+Tab 往同方向找下一個', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  const controls = await openWithConfirm(page, 'refuse')
+  await expectTabSkipsMiddle(page, controls)
+  expect(pageErrors).toEqual([])
+})
+
+test('視窗裡的控制項全部拿不到焦點、焦點又不在視窗裡時，按 Tab 焦點放到視窗本身', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  const controls = await openWithConfirm(page, 'refuse')
+  await controls.dialog.evaluate(panel => {
+    for (const control of panel.querySelectorAll('button, input')) control.focus = () => {}
+    document.activeElement?.blur()
+  })
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+
+  await page.keyboard.press('Tab')
+  await expect(controls.dialog).toBeFocused()
+  expect(pageErrors).toEqual([])
+})
+
+test('疊兩層時按住 Esc：第一下只關上層，瀏覽器重複送出的 Esc 被攔下、不再關下層', async ({ page }) => {
+  const pageErrors = await openEntry(page)
+  const dialogs = page.locator('[role="dialog"]')
+  // 記下每一次 Esc 的 repeat，確認第二下真的是重複送出的按鍵（不是兩次分開的按鍵）。
+  await page.evaluate(() => {
+    window.__escapeRepeats = []
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape') window.__escapeRepeats.push(event.repeat)
+    }, true)
+  })
+  await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  const opener = dialogs.first().getByRole('button', { name: '開第二層' })
+  await opener.click()
+  await expect(dialogs).toHaveCount(2)
+
+  await page.keyboard.down('Escape')
+  await page.keyboard.down('Escape')
+  await page.keyboard.up('Escape')
+  expect(await page.evaluate(() => window.__escapeRepeats)).toEqual([false, true])
+  await page.waitForTimeout(100)
+  await expect(dialogs).toHaveCount(1)
+  await expect(dialogs.first()).toContainText('測試視窗')
+  await expect(opener).toBeFocused()
+  expect(pageErrors).toEqual([])
+})
