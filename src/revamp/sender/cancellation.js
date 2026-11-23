@@ -5,12 +5,13 @@ import {
   requestResult, runStorageTransaction, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 import {
-  accountChanged, attentionForAction, CANCEL_SOURCE_PROGRAMMER_ERROR, QUEUE_WRITE_STORES,
+  accountChanged, attentionForAction, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, QUEUE_WRITE_STORES,
   requireAccount, SETTLE_STORES, transition,
 } from './sender-storage.js'
 
+export { CANCEL_ALREADY_SETTLED }
 export const CANCEL_CLASS_FORBIDDEN = 'CANCEL_CLASS_FORBIDDEN'
-export const CANCEL_ALREADY_SETTLED = 'CANCEL_ALREADY_SETTLED'
+const CANCEL_REQUEST_REJECTED = 'CANCEL_REQUEST_REJECTED'
 const TEACHER_SOURCE = 'teacher'
 const CANCEL_PATH = '/api/v2/ops/cancel'
 
@@ -56,12 +57,18 @@ export function retryCancellation(context, scope, opId) {
   })
 }
 
+export function cancellationMoveReason(code) {
+  if (code === 'CLASS_FORBIDDEN') return CANCEL_CLASS_FORBIDDEN
+  if (code === 'BAD_ENVELOPE' || code === 'ROUTE_NOT_ALLOWED') return CANCEL_REQUEST_REJECTED
+}
+
 export function moveForbiddenCancellation(context, scope, opId) {
   return changeCancellation(context, scope, opId, SETTLE_STORES, async (tx, operation) => {
     if (operation.status !== 'cancelling') return 'not_cancelling'
-    if (operation.cancelCode !== 'CLASS_FORBIDDEN') return 'not_forbidden'
+    const reason = cancellationMoveReason(operation.cancelCode)
+    if (!reason) return 'not_forbidden'
     const removed = await removeOperationInTransaction(tx, scope, opId, {
-      reason: CANCEL_CLASS_FORBIDDEN,
+      reason,
       code: operation.cancelCode,
       originalCode: operation.lastCode ?? null,
       cancelSource: cancellationSource(operation),
@@ -87,11 +94,16 @@ function cancelCode(action) {
 }
 
 function cancellationWait(action) {
-  let type = 'wait_for_cancel'
-  if (action.code === 'AUTH_REQUIRED' || action.code === 'AUTH_EXPIRED') type = 'wait_for_login'
-  if (action.code === 'RELAY_FORBIDDEN') type = 'wait_for_relay_pass'
-  // 失權只停該班。等待登入或通行碼則沿用提交的請求層級範圍。
-  return { ...action, type, level: type === 'wait_for_cancel' ? 'receipt' : action.level, cancelling: true }
+  const wait = { ...action, cancelling: true }
+  switch (action.code) {
+    case 'AUTH_REQUIRED':
+    case 'AUTH_EXPIRED':
+      return { ...wait, type: 'wait_for_login' }
+    case 'RELAY_FORBIDDEN':
+      return { ...wait, type: 'wait_for_relay_pass' }
+    case 'CLASS_FORBIDDEN':
+      return { ...wait, type: 'wait_for_cancel', level: 'receipt' }
+  }
 }
 
 function writeCancellation(db, scope, sent, action, applier, now) {
@@ -102,15 +114,16 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     if (operation?.status !== 'cancelling' || operation.cancelAttempts !== sent.cancelAttempts) return {}
 
     if (action.type === 'keep_cancelling' || action.type === 'undecided') {
-      const seconds = action.type === 'undecided' ? retryDelaySeconds(sent.cancelAttempts) : action.waitSeconds
       const status = transition(operation, 'keep_cancelling')
       if (!status) return {}
+      const wait = action.type === 'keep_cancelling' && action.waitSeconds === undefined
+        ? cancellationWait(action) : undefined
       const updated = await updateOperationInTransaction(tx, scope, sent.op_id, {
         status,
         cancelCode: cancelCode(action),
-        nextAttemptAt: seconds === undefined ? null : now() + seconds * 1000,
+        nextAttemptAt: wait ? null : now() + (action.waitSeconds ?? retryDelaySeconds(sent.cancelAttempts)) * 1000,
       })
-      return updated && seconds === undefined ? { wait: cancellationWait(action) } : {}
+      return updated && wait ? { wait } : {}
     }
 
     if (!transition(operation, 'settled')) return {}

@@ -8,6 +8,7 @@ const QUEUE_STORE = 'queuedOps'
 export const QUEUE_WRITE_STORES = ['localLogin', QUEUE_STORE]
 export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention']
 export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
+export const CANCEL_ALREADY_SETTLED = 'CANCEL_ALREADY_SETTLED'
 
 function readRequest(request) {
   return new Promise((resolve, reject) => {
@@ -163,8 +164,11 @@ export function writeReceipts(db, scope, decision, applier, now) {
         if (applied.sequence === 'gap') {
           read = { ...scope, readSinceSeq: Math.min(read?.readSinceSeq ?? Infinity, applied.readSinceSeq) }
         }
-      }
-      if (action.type === 'needs_attention') {
+        const receiptStatus = action.receipt.status
+        if (operation.status === 'cancelling' && (receiptStatus === 'committed' || receiptStatus === 'held')) {
+          attention = attentionForAction({ ...action, programmerError: false }, now, CANCEL_ALREADY_SETTLED)
+        }
+      } else if (action.type === 'needs_attention') {
         attention = attentionForAction(action, now)
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)

@@ -6,7 +6,7 @@ import {
 import {
   accountChanged, markSending, readAccountOperations, recoverOperations, requireAccount, resumePaused, writeReceipts,
 } from './sender-storage.js'
-import { sendCancellation } from './cancellation.js'
+import { cancellationMoveReason, sendCancellation } from './cancellation.js'
 
 export const SENDER_LOCK_NAME = 'ppt-revamp-sender'
 export const DEFAULT_IDLE_POLL_MS = 3000
@@ -55,6 +55,7 @@ function classState(head, now, accountStatus, wait) {
     return {
       ...base, status: 'waiting_cancel', cancelCode: head.cancelCode ?? null,
       nextAttemptAt: cancelRetryAt > now ? cancelRetryAt : null,
+      canMoveToAttention: Boolean(cancellationMoveReason(head.cancelCode)),
       waitingForTeacher: head.cancelCode === 'CLASS_FORBIDDEN' && nextAttemptAt === null &&
         wait?.status === 'waiting_cancel' && wait.retryAt === undefined,
     }
