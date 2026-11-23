@@ -4,7 +4,7 @@ import {
   createOperations, deleteLocalLogin, removeOperation, saveClassState, saveLocalLogin,
 } from '../storage/queue-storage.js'
 import { describeTargets, projectors } from './index.js'
-import { account, scope, student_id, useQueue } from './ledger-test-support.js'
+import { account, scope, setupQueue, student_id } from './ledger-test-support.js'
 
 const rule = {
   entity: 'rule', key: { rule_id: '測試規則' }, rev: 3,
@@ -14,7 +14,7 @@ const apply = { student_id, ...rule.key, rule_version: 3 }
 const reverse = { transaction_id: '測試根交易', expect_effective_amount: 10 }
 const correct = { ...reverse, new_amount: 7 }
 const undo = { target_op_id: '測試原操作' }
-const queue = useQueue()
+const queue = setupQueue()
 const marker = operation => ({ op_id: operation.op_id, status: 'queued' })
 const accountRow = ({ rows }) => rows.find(row => row.entity === 'account')
 

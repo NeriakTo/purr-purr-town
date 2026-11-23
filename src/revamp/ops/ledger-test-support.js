@@ -12,7 +12,7 @@ export const scope = { accountId: '測試帳號', classId: '測試班級' }
 export const student_id = '測試學生'
 export const account = { entity: 'account', key: { student_id }, rev: 2, value: { balance: 10, total_earned: 20 } }
 
-export function useQueue() {
+export function setupQueue() {
   const queue = {
     create: (type, input) => createOperation(queue.db, scope, type, input, queue.options),
     list: () => listOperations(queue.db, scope),

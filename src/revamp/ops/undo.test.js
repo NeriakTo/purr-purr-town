@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest'
 import { createOperations, resolveExpect } from '../storage/queue-storage.js'
-import { account, scope, student_id, useQueue } from './ledger-test-support.js'
+import { account, scope, setupQueue, student_id } from './ledger-test-support.js'
 import { canUndoOperationType, createUndoOperation } from './undo.js'
 import { pendingUndos } from './ledger-state.js'
 
-const queue = useQueue()
+const queue = setupQueue()
 const submission = {
   entity: 'submission', key: { task_id: '測試作業', student_id },
   rev: 3, value: { status: 'on_time', assignment_active: true },
@@ -17,8 +17,9 @@ it('復原繳交保存操作編號，下一筆繳交接續復原的版本', asyn
   const result = await undo(original)
   expect(result.kind).toBe('created')
   expect(result.operation.payload).toEqual({ target_op_id: original.op_id })
-  expect(await queue.create('submission.set_status', { ...submission.key, status: 'late' }))
-    .toMatchObject({ kind: 'created', operation: { expect: { after_op: result.operation.op_id } } })
+  const next = await queue.create('submission.set_status', { ...submission.key, status: 'late' })
+  expect(next.kind).toBe('created')
+  expect(next.operation.expect).toEqual({ after_op: result.operation.op_id })
 })
 
 it('復原購買後商品可接續，復原手動加扣分不占用其他列', async () => {
