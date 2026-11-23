@@ -372,9 +372,16 @@ test('疊兩層時按住 Esc：第一下只關上層，瀏覽器重複送出的 
     window.__escapeRepeats = []
     window.addEventListener('keydown', event => {
       if (event.key === 'Escape') window.__escapeRepeats.push(event.repeat)
+      if (event.key === 'Escape' && event.repeat) window.__repeatedEscape = event
     }, true)
   })
   await page.evaluate(() => window.__pptTest.shell.openTestDialog())
+  await dialogs.first().evaluate(panel => {
+    window.__lowerPanelRepeatedEscapes = 0
+    panel.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && event.repeat) window.__lowerPanelRepeatedEscapes++
+    }, true)
+  })
   const opener = dialogs.first().getByRole('button', { name: '開第二層' })
   await opener.click()
   await expect(dialogs).toHaveCount(2)
@@ -383,6 +390,8 @@ test('疊兩層時按住 Esc：第一下只關上層，瀏覽器重複送出的 
   await page.keyboard.down('Escape')
   await page.keyboard.up('Escape')
   expect(await page.evaluate(() => window.__escapeRepeats)).toEqual([false, true])
+  expect.soft(await page.evaluate(() => window.__repeatedEscape?.defaultPrevented)).toBe(true)
+  expect.soft(await page.evaluate(() => window.__lowerPanelRepeatedEscapes)).toBe(0)
   await page.waitForTimeout(100)
   await expect(dialogs).toHaveCount(1)
   await expect(dialogs.first()).toContainText('測試視窗')
