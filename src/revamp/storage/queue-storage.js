@@ -13,7 +13,8 @@ const DRAFT_STORE = 'checkInDrafts'
 const DEVICE_SETTINGS_STORE = 'deviceSettings'
 const ACCOUNT_SETTINGS_STORE = 'accountSettings'
 const CREATE_STORES = [LOGIN_STORE, CLASS_STATE_STORE, 'queueCounters', QUEUE_STORE, ...EXPECT_STORES]
-const SEND_FIELDS = ['status', 'attempts', 'nextAttemptAt', 'consecutiveInternalErrors', 'lastCode', 'sendIndividually']
+const SEND_FIELDS = ['status', 'attempts', 'nextAttemptAt', 'consecutiveInternalErrors', 'lastCode', 'sendIndividually',
+  'cancelSource', 'cancelAttempts', 'cancelCode']
 const QUEUE_STATUSES = ['queued', 'sending', 'paused', 'cancelling']
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const INITIAL_CLASS_STATE = { notCreated: false, seenSeq: 0, appliedSeq: 0 }
