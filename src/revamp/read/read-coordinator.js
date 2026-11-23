@@ -1,0 +1,154 @@
+import { retryDelaySeconds } from '../queue/queue-rules.js'
+import { createReadSync, notify } from './read-sync.js'
+
+const MAX_TIMER_DELAY = 2147483647
+
+function isTemporary(result) {
+  return result.kind === 'unreachable' || result.kind === 'rate_limited' ||
+    (result.kind === 'server_error' && ['SERVER_BUSY', 'INTERNAL_ERROR'].includes(result.code))
+}
+
+const waitsForWake = result => ['login_required', 'relay_pass_required', 'class_forbidden'].includes(result.kind)
+
+export function createReadCoordinator({
+  db, transport, now, setTimeout, clearTimeout, onStateChange, onDataUpdated, maxCursorPages, pollIntervalMs = 0,
+}) {
+  if (!Number.isSafeInteger(pollIntervalMs) || pollIntervalMs < 0 || pollIntervalMs > MAX_TIMER_DELAY) {
+    throw new RangeError('重讀間隔須為計時器可接受的非負整數毫秒')
+  }
+  const sync = createReadSync({ db, transport, now, maxCursorPages, onDataUpdated })
+  const classes = new Map()
+  let running = false
+  let pollTimer
+
+  const keyOf = ({ accountId, classId }) => JSON.stringify([accountId, classId])
+
+  function getState(scope) {
+    const entry = classes.get(keyOf(scope))
+    return {
+      accountId: scope.accountId,
+      classId: scope.classId,
+      status: running ? entry?.status ?? 'idle' : 'stopped',
+      pending: entry?.pending ?? false,
+      retryAt: entry?.retryAt ?? null,
+      result: entry?.result ? { ...entry.result } : null,
+    }
+  }
+
+  function publish(entry) {
+    notify(onStateChange, getState(entry.scope))
+  }
+
+  function scheduleRetry(entry) {
+    const delay = Math.min(MAX_TIMER_DELAY, Math.max(0, entry.retryAt - now()))
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined
+      if (!running) return
+      if (now() < entry.retryAt) {
+        scheduleRetry(entry)
+        return
+      }
+      launch(entry)
+      publish(entry)
+    }, delay)
+  }
+
+  function launch(entry) {
+    entry.status = 'reading'
+    entry.retryAt = null
+    entry.controller = new AbortController()
+    entry.task = sync.readClass(entry.scope, { signal: entry.controller.signal }).then(result => {
+      entry.task = undefined
+      entry.controller = undefined
+      entry.result = result
+      if (running && isTemporary(result)) {
+        const delay = retryDelaySeconds(++entry.attempts, result.retryAfterSeconds)
+        entry.status = 'backoff'
+        entry.retryAt = now() + delay * 1000
+        scheduleRetry(entry)
+      } else {
+        entry.attempts = 0
+        entry.status = waitsForWake(result) ? 'paused' : 'idle'
+        pump(entry)
+      }
+      publish(entry)
+    })
+  }
+
+  function pump(entry) {
+    if (running && entry.status === 'idle' && entry.pending) {
+      entry.pending = false
+      launch(entry)
+    }
+  }
+
+  function requestRead({ accountId, classId }) {
+    const scope = { accountId, classId }
+    const key = keyOf(scope)
+    let entry = classes.get(key)
+    if (!entry) {
+      entry = { scope, status: 'idle', pending: false, attempts: 0 }
+      classes.set(key, entry)
+    }
+    if (entry.pending || entry.status === 'paused') return
+    entry.pending = true
+    pump(entry)
+    publish(entry)
+  }
+
+  function wake(scope) {
+    const entries = scope ? [classes.get(keyOf(scope))] : classes.values()
+    for (const entry of entries) {
+      if (entry?.status !== 'paused') continue
+      entry.status = 'idle'
+      entry.pending = true
+      pump(entry)
+      publish(entry)
+    }
+  }
+
+  function schedulePoll() {
+    if (!pollIntervalMs) return
+    pollTimer = setTimeout(() => {
+      if (!running) return
+      for (const entry of classes.values()) {
+        if (entry.status === 'idle') requestRead(entry.scope)
+      }
+      schedulePoll()
+    }, pollIntervalMs)
+  }
+
+  function start() {
+    if (running) return
+    running = true
+    for (const entry of classes.values()) {
+      pump(entry)
+      publish(entry)
+    }
+    schedulePoll()
+  }
+
+  async function stop() {
+    running = false
+    if (pollTimer !== undefined) clearTimeout(pollTimer)
+    pollTimer = undefined
+    const active = []
+    for (const entry of classes.values()) {
+      if (entry.timer !== undefined) clearTimeout(entry.timer)
+      entry.timer = undefined
+      entry.retryAt = null
+      entry.attempts = 0
+      entry.pending = false
+      if (entry.status === 'backoff') entry.status = 'idle'
+      if (entry.task) {
+        entry.controller.abort()
+        active.push(entry.task)
+      }
+      publish(entry)
+    }
+    await Promise.all(active)
+  }
+
+  // 送出端的起點只是提示，實際起點由讀取請求重新取得。
+  return { start, stop, wake, requestRead, onReadNeeded: requestRead, getState }
+}
