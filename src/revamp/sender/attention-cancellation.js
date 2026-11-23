@@ -16,7 +16,8 @@ async function findRecord(tx, scope, opId) {
 
 export async function retryAttentionCancellation({
   db, transport, receiptApplier, clock, markRequiresLogin, onReadNeeded, onSettled,
-}, scope, opId) {
+}, { accountId, classId }, opId) {
+  const scope = { accountId, classId }
   try {
     const pending = await runStorageTransaction(db, ATTENTION_STORES, 'readonly', async tx => {
       const login = await getLocalLoginInTransaction(tx)

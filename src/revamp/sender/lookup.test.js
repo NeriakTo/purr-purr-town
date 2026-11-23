@@ -69,7 +69,7 @@ it.each([
   ['查無', ids => response(ids.map(op_id => ({ op_id, status: 'unknown' })))],
   ['回應遺失', () => lost],
   ['格式不明', () => http({ server_time: sample.server_time, results: [] })],
-])('%s時待送與暫停的欄位逐一保留', async (_label, build) => {
+])('%s時待送與暫停的欄位逐一保留', async (label, build) => {
   const operations = await f.create(2)
   const ids = operations.map(op => op.op_id)
   for (const [index, status] of ['queued', 'paused'].entries()) {
@@ -79,7 +79,7 @@ it.each([
   }
   const before = await queue()
   f.context.transport.send.mockResolvedValue(build(ids))
-  const expected = _label === '格式不明' ? 'undecided' : 'kept'
+  const expected = label === '格式不明' ? 'undecided' : 'kept'
   expect((await lookup(...ids)).results.map(item => item.kind)).toEqual([expected, expected])
   expect(await queue()).toEqual(before)
   expect(f.context.onSettled).not.toHaveBeenCalled()

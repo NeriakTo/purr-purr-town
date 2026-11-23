@@ -51,7 +51,8 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
         continue
       }
       if (!removalActions.has(action.type)) {
-        results.push({ op_id: opId, kind: 'kept', ...metadata })
+        const kind = action.type === 'undecided' ? 'undecided' : 'kept'
+        results.push({ op_id: opId, kind, ...metadata })
         continue
       }
       if (!transition(operation, 'settled')) {
@@ -72,7 +73,8 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
   })
 }
 
-export async function lookupOperations(context, scope, opIds) {
+export async function lookupOperations(context, { accountId, classId }, opIds) {
+  const scope = { accountId, classId }
   const { db, transport, markRequiresLogin, onReadNeeded, onSettled } = context
   const results = []
   try {
