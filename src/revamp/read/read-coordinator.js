@@ -54,6 +54,7 @@ export function createReadCoordinator({
   }
 
   function launch(entry) {
+    entry.pending = false
     entry.status = 'reading'
     entry.retryAt = null
     entry.controller = new AbortController()
@@ -77,7 +78,6 @@ export function createReadCoordinator({
 
   function pump(entry) {
     if (running && entry.status === 'idle' && entry.pending) {
-      entry.pending = false
       launch(entry)
     }
   }

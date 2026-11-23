@@ -13,8 +13,19 @@ export function writeReadTransaction(db, stores, scope, work) {
     writeClassDataInTransaction(tx, scope, () => work(tx)))
 }
 
-async function observeSequence(tx, scope, classSeq, patch) {
-  const { seenSeq } = await getClassStateInTransaction(tx, scope)
+function latestExportTime(current, incoming) {
+  const previousMs = Date.parse(current)
+  const incomingMs = Date.parse(incoming)
+  return Number.isFinite(incomingMs) && (!Number.isFinite(previousMs) || incomingMs > previousMs)
+    ? incoming
+    : current ?? null
+}
+
+async function storeClassObservation(tx, scope, classSeq, patch) {
+  const { seenSeq, last_export_at } = await getClassStateInTransaction(tx, scope)
+  if (patch && Object.hasOwn(patch, 'last_export_at')) {
+    patch = { ...patch, last_export_at: latestExportTime(last_export_at, patch.last_export_at) }
+  }
   if (patch || classSeq > seenSeq) {
     await saveClassStateInTransaction(tx, scope, { ...patch, seenSeq: Math.max(seenSeq, classSeq) })
   }
@@ -31,7 +42,7 @@ export function storeClassList(db, accountId, classes, readAt) {
     for (const item of classes) {
       const scope = { accountId, classId: item.class_id }
       present.add(scope.classId)
-      await observeSequence(tx, scope, item.class_seq, {
+      await storeClassObservation(tx, scope, item.class_seq, {
         classSummary: item.value,
         classSummaryRev: item.rev,
         last_export_at: item.last_export_at,
@@ -56,12 +67,19 @@ async function storeStream(tx, scope, stream, items) {
   for (const item of items) await requestResult(store.put({ ...item, ...scope }))
 }
 
-async function storeDerivedState(tx, scope, { legacy_effects, payroll, agent_batches }) {
+async function storeDerivedState(tx, scope, { class_seq, legacy_effects, payroll, agent_batches }, hasPages) {
   const store = tx.objectStore('derivedState')
   const current = await requestResult(store.get([scope.accountId, scope.classId]))
-  const effects = new Map(current?.legacy_effects.map(effect => [effect.effect_id, effect]))
+  if (class_seq < current?.class_seq) return
+  const previousEffects = hasPages ? [] : current?.legacy_effects ?? []
+  const effects = new Map(previousEffects.map(effect => [effect.effect_id, effect]))
   for (const effect of legacy_effects) effects.set(effect.effect_id, effect)
-  await requestResult(store.put({ ...scope, legacy_effects: [...effects.values()], payroll, agent_batches }))
+  await requestResult(store.put({ ...scope, class_seq, legacy_effects: [...effects.values()], payroll, agent_batches }))
+}
+
+async function completeReadInTransaction(tx, scope, classSeq) {
+  await advanceReadSequenceInTransaction(tx, scope, classSeq)
+  await saveClassStateInTransaction(tx, scope, { readSyncedSeq: classSeq })
 }
 
 export function storeClassRead(db, scope, body, hasPages) {
@@ -69,25 +87,25 @@ export function storeClassRead(db, scope, body, hasPages) {
     await applyReadRowsInTransaction(tx, scope, body.rows)
     await storeStream(tx, scope, 'transactions', hasPages ? body.transactions.items : body.transactions)
     await storeStream(tx, scope, 'operations', hasPages ? body.operations.items : body.operations)
-    await storeDerivedState(tx, scope, body)
-    if (hasPages) await observeSequence(tx, scope, body.class_seq)
-    else await advanceReadSequenceInTransaction(tx, scope, body.class_seq)
+    await storeDerivedState(tx, scope, body, hasPages)
+    if (hasPages) await storeClassObservation(tx, scope, body.class_seq)
+    else await completeReadInTransaction(tx, scope, body.class_seq)
   })
 }
 
 export function storeCursorRead(db, scope, { stream, items, class_seq }) {
   return writeReadTransaction(db, [...STATE_STORES, STREAM_STORES[stream]], scope, async tx => {
     await storeStream(tx, scope, stream, items)
-    await observeSequence(tx, scope, class_seq)
+    await storeClassObservation(tx, scope, class_seq)
   })
 }
 
 export function completeFullRead(db, scope, classSeq) {
   return runStorageTransaction(db, STATE_STORES, 'readwrite', tx =>
-    advanceReadSequenceInTransaction(tx, scope, classSeq))
+    completeReadInTransaction(tx, scope, classSeq))
 }
 
 export function storeExportTime(db, scope, { class_seq, exported_at }) {
   return writeReadTransaction(db, STATE_STORES, scope, tx =>
-    observeSequence(tx, scope, class_seq, { last_export_at: exported_at }))
+    storeClassObservation(tx, scope, class_seq, { last_export_at: exported_at }))
 }

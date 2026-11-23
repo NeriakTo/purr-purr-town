@@ -11,6 +11,7 @@ const DEFAULT_MAX_CURSOR_PAGES = 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export function isBackupOverdue(lastExportAt, nowMs) {
+  if (!Number.isFinite(nowMs)) throw new TypeError('目前時間須為有限數字毫秒')
   const exportedAt = typeof lastExportAt === 'string' ? Date.parse(lastExportAt) : NaN
   return !Number.isFinite(exportedAt) || Math.floor((nowMs - exportedAt) / DAY_MS) > 7
 }
@@ -37,8 +38,9 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
           state: await getClassStateInTransaction(tx, scope),
         }))
         login = snapshot.login
-        if (route === 'class') route = snapshot.state.appliedSeq === 0 ? 'state' : 'changes'
-        if (route === 'changes') body.since_seq = snapshot.state.appliedSeq
+        const { readSyncedSeq = 0 } = snapshot.state
+        if (route === 'class') route = readSyncedSeq === 0 ? 'state' : 'changes'
+        if (route === 'changes') body.since_seq = readSyncedSeq
       } else {
         login = await getLocalLogin(db)
       }
