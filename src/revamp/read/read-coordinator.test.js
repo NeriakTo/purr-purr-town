@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReadCoordinator } from './read-coordinator.js'
 import { createReadSync } from './read-sync.js'
+import { listStudentTransactions } from './read-queries.js'
 import {
-  connection, deferred, http, incremental, login, lost, now, scope, singlePage, testDatabase,
+  connection, deferred, http, incremental, login, lost, now, operationPage,
+  scope, singlePage, state, testDatabase, transactionPage,
 } from './read-fixtures.js'
 import { getClassState, saveClassState, runStorageTransaction, requestResult } from '../storage/queue-storage.js'
 
@@ -145,6 +147,22 @@ it('定時重讀只在設定後生效，停止會取消待跑計時', async () =
   await coordinator.stop()
   clock.advance(3000)
   expect(transport.send).toHaveBeenCalledTimes(2)
+})
+
+it('停止時丟掉晚到的游標頁，也不再請求後續頁', async () => {
+  const page = deferred()
+  const transport = connection(state, page.promise, operationPage)
+  const onDataUpdated = vi.fn()
+  setup(transport, { onDataUpdated })
+  coordinator.requestRead(scope)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(2))
+  const stop = coordinator.stop()
+  page.resolve(transactionPage)
+  await stop
+  expect(transport.send).toHaveBeenCalledTimes(2)
+  expect(await getClassState(db, scope)).toMatchObject({ appliedSeq: 0, seenSeq: state.class_seq })
+  expect(await listStudentTransactions(db, scope, state.transactions.items[0].student_id)).toHaveLength(1)
+  expect(onDataUpdated).not.toHaveBeenCalled()
 })
 
 it('錯誤內容與登入資訊不進通知、狀態或班級資料', async () => {
