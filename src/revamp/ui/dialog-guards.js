@@ -1,5 +1,5 @@
 // 共用視窗開著時的鍵盤與點擊規則（掛在 document 的捕獲階段，比 React 先收到事件）：
-// - Esc 只關最上面那一層；Tab 與 Shift+Tab 只在最上層視窗裡循環。
+// - Esc 只關最上面那一層，按住不放時重複送出的 Esc 不再關；Tab 與 Shift+Tab 只在最上層視窗裡循環。
 // - 最上層視窗以外（背景與下層視窗）的點擊、按鍵一律攔下，程式派發的點擊也一樣。
 // - 焦點跑到最上層視窗以外時拉回視窗。背景另外由視窗層加上 inert，拿不到焦點。
 
@@ -62,8 +62,9 @@ export function installDialogGuards(doc, dialogs) {
     const panel = topPanel(doc, dialogs)
     if (!panel) return
     if (event.key === 'Escape') {
+      // 按住 Esc 時瀏覽器會重複送出按下事件（repeat 為真）：照樣攔下，但不再關視窗，免得一次長按連關好幾層。
       block(event)
-      dialogs.closeTop({ viaEscape: true })
+      if (!event.repeat) dialogs.closeTop({ viaEscape: true })
     } else if (event.key === 'Tab') {
       block(event)
       moveFocus(doc, panel, event.shiftKey)
