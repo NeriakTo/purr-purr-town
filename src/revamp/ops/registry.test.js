@@ -37,3 +37,67 @@ it('建班存在新班並使用描述函式的目標列', async () => {
     expect(await resolveExpect(queue.db, newScope, target)).toEqual({ after_op: operation.op_id })
   }
 })
+
+const otherScope = { ...scope, classId: '測試另一班' }
+const classDefinition = {
+  type,
+  prepare: input => ({ payload: {}, classId: input.classId, expect: 'auto' }),
+  describeTargets: async ({ classId }) => {
+    const target = classTarget(classId)
+    return { targets: [target], expectTarget: target }
+  },
+}
+
+it('一般操作班級不符時兩班皆無寫入，班級相同時照常建立', async () => {
+  const create = buildCreateOperation([classDefinition])
+  const result = await create(queue.db, scope, type, { classId: otherScope.classId }, queue.options)
+  expect(result).toEqual({ kind: 'class_mismatch' })
+  for (const context of [scope, otherScope]) {
+    expect(await listOperations(queue.db, context)).toEqual([])
+    expect(await resolveExpect(queue.db, context, classTarget(context.classId))).toEqual({ rev: 0 })
+    const matching = await create(queue.db, context, type, { classId: context.classId }, queue.options)
+    expect(matching.operation).toMatchObject({ client_seq: 1, classId: context.classId })
+  }
+})
+
+it('帶建班標記的定義可用自訂班級', async () => {
+  const create = buildCreateOperation([{ ...classDefinition, assignsClassId: true }])
+  const result = await create(queue.db, scope, type, { classId: otherScope.classId }, queue.options)
+  expect(result.operation.classId).toBe(otherScope.classId)
+  expect(await queue.list()).toEqual([])
+  expect(await listOperations(queue.db, otherScope)).toEqual([result.operation])
+})
+
+it('建立當下描述函式能用班級編號讓版本接續', async () => {
+  const create = buildCreateOperation([classDefinition])
+  const target = classTarget(scope.classId)
+  await queue.seed({ ...target, rev: 2, value: {} })
+  const first = await create(queue.db, scope, type, {}, queue.options)
+  const second = await create(queue.db, scope, type, {}, queue.options)
+  expect(first.operation.expect).toEqual({ rev: 2 })
+  expect(second.operation.expect).toEqual({ after_op: first.operation.op_id })
+})
+
+it('準備結果有未定義的目標列欄位時仍優先於描述結果', async () => {
+  const create = buildCreateOperation([{
+    ...classDefinition,
+    prepare: () => ({ payload: {}, targets: undefined, expectTarget: undefined }),
+  }])
+  const result = await create(queue.db, scope, type, {}, queue.options)
+  expect(result.kind).toBe('created')
+  expect(await resolveExpect(queue.db, scope, classTarget(scope.classId))).toEqual({ rev: 0 })
+})
+
+it.each([
+  ['type', 'test.other', type],
+  ['status', 'sending', 'queued'],
+  ['client_seq', 90, 1],
+])('準備結果不能覆寫 %s', async (field, override, stored) => {
+  const create = buildCreateOperation([{
+    type,
+    prepare: () => ({ payload: {}, [field]: override }),
+    describeTargets: () => ({ targets: [] }),
+  }])
+  const result = await create(queue.db, scope, type, {}, queue.options)
+  expect(result.operation[field]).toBe(stored)
+})
