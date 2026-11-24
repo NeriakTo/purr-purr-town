@@ -14,6 +14,12 @@ async function storedAccount(client, classId, studentId) {
   return row.account
 }
 
+async function connectInNewYork(database) {
+  const client = await connectAsRole(database, 'ppt_owner')
+  await client.query("SET TIME ZONE 'America/New_York'")
+  return client
+}
+
 describeDatabase('匯入點數帳本', () => {
   const database = useTestDatabase()
   let owner
@@ -83,5 +89,39 @@ describeDatabase('匯入點數帳本', () => {
       WHERE t.class_id = $1 AND t.transaction_id = $2
     `, [result.class_id, transaction.id])
     expect(rows).toEqual([{ reason: expectedReason, import_notices: expect.arrayContaining([notice]) }])
+  })
+  it.each([
+    ['2026-03-01', '2026-02-28T16:00:00.000Z'],
+    ['2026-07-31T20:00:00', '2026-07-31T12:00:00.000Z', '114-2'],
+    ['2026-03-01T10:00:00Z', '2026-03-01T10:00:00.000Z'],
+    ['2026-03-01T10:00:00+09:00', '2026-03-01T01:00:00.000Z'],
+  ])('紐約連線匯入 %s 時保留交易瞬間與學期', async (date, instant, semester) => {
+    const client = await connectInNewYork(database())
+    const converted = convertForImport(singleTransactionSource({ date, reason: '【虛構理由】' }))
+    const result = await importConvertedClass(client, converted, importOptions)
+    expect(result.status).toBe('imported')
+    const [transaction] = converted.rows.transactions
+    const { rows: [stored] } = await client.query(`
+      SELECT occurred_at, semester FROM ppt.transactions WHERE class_id = $1 AND transaction_id = $2
+    `, [result.class_id, transaction.id])
+    expect(stored.occurred_at.toISOString()).toBe(instant)
+    expect(stored.semester).toBe(semester ?? transaction.semester)
+  })
+
+  it('紐約連線保留期初調整瞬間及更正的根交易歸屬時間', async () => {
+    const client = await connectInNewYork(database())
+    const converted = convertForImport(ledgerSource())
+    const result = await importConvertedClass(client, converted, importOptions)
+    expect(result.status).toBe('imported')
+    const { rows } = await client.query(`
+      SELECT transaction_id, kind, root_transaction_id, occurred_at, effective_at
+      FROM ppt.transactions WHERE class_id = $1
+    `, [result.class_id])
+    const opening = rows.find(row => row.kind === 'migration_opening_adjustment')
+    expect(opening.occurred_at.toISOString()).toBe('2026-11-14T16:00:00.000Z')
+    const correction = rows.find(row => row.kind === 'correction')
+    const root = rows.find(row => row.transaction_id === correction.root_transaction_id)
+    expect(correction.effective_at.toISOString()).toBe(root.occurred_at.toISOString())
+    expect(correction.effective_at.toISOString()).not.toBe(correction.occurred_at.toISOString())
   })
 })
