@@ -92,3 +92,26 @@
 提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。SQL 例外也先退回再向呼叫端拋出。
 
 交易表只能新增，含點數交易的匯入提交後只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`。
+
+## 小組與公告
+
+兩張表的 `class_id` 都取同班編號，`rev` 是 1，`last_op_id` 是 SQL NULL。本版批次的 `importer_version` 為 `v2-import-r2`。
+
+| 目標表 | 欄位 | 來源或固定值 |
+| --- | --- | --- |
+| `groups` | `group_key` | `rows.groups[].group_key`。略過 `unassigned`，學生所屬但沒有別名的組也不補列。 |
+| | `name` | `.raw` 去除前後空白後仍非空的字串照存原值，其餘用 `<鍵> 小隊`。 |
+| | `leader_student_id` | SQL NULL。 |
+| `announcements` | `announcement_id` | `rows.announcements[].id`，64 字元。 |
+| | `text`、`color`、`rotation` | `.raw.text`、`.raw.color`、`.raw.rotate`。顏色及角度缺值存 SQL NULL。 |
+| | `removed` | false。 |
+
+| 程度 | 診斷碼 | 條件 |
+| --- | --- | --- |
+| 提示 | `GROUP_UNASSIGNED_SKIPPED` | 略過未分組。 |
+| 提示 | `GROUP_NAME_DEFAULTED` | 別名不是非空白字串，使用預設名稱。 |
+| 提示 | `GROUP_KEY_TOO_LONG`、`GROUP_NAME_TOO_LONG` | 小組鍵超過 50 字或名稱超過 100 字。 |
+| 錯誤 | `INVALID_ANNOUNCEMENT_TEXT`、`INVALID_ANNOUNCEMENT_COLOR` | 文字缺值或非字串，或有提供的顏色非字串。 |
+| 錯誤 | `INVALID_ANNOUNCEMENT_ROTATION` | 有提供的角度非有限數字。 |
+| 提示 | `ANNOUNCEMENT_TEXT_EMPTY`、`ANNOUNCEMENT_TEXT_TOO_LONG` | 文字為空字串或超過 500 字。 |
+| 提示 | `ANNOUNCEMENT_COLOR_TOO_LONG`、`ANNOUNCEMENT_ROTATION_OUT_OF_RANGE` | 顏色超過 30 字或角度超出 −360 至 360。 |

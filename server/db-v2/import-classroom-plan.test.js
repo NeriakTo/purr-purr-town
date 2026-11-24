@@ -1,0 +1,21 @@
+import { expect, it } from 'vitest'
+import { planImport } from './import/plan.js'
+import { classroomSource } from './test-support/import-classroom-fixtures.js'
+import { convertForImport, importOptions } from './test-support/import-fixtures.js'
+
+it('純對照保留別名的前後空白與公告缺值', () => {
+  const source = classroomSource()
+  source.data.settings.groupAliases.測試01 = ' 【虛構小組】 '
+  source.data.settings.announcements = [{ text: '【虛構公告】', color: null, rotate: null }]
+  const converted = convertForImport(source)
+  const plan = planImport(converted, importOptions)
+  expect(plan.errors).toEqual([])
+  expect(plan.groups).toEqual([{
+    class_id: plan.class_id, group_key: '測試01', name: ' 【虛構小組】 ',
+    leader_student_id: null, rev: 1, last_op_id: null,
+  }])
+  expect(plan.announcements).toEqual([{
+    class_id: plan.class_id, announcement_id: converted.rows.announcements[0].id,
+    text: '【虛構公告】', color: null, rotation: null, removed: false, rev: 1, last_op_id: null,
+  }])
+})

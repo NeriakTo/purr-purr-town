@@ -1,0 +1,50 @@
+function issue(code, path, value = null) {
+  return { code, path, value }
+}
+
+function mapGroup(row, notices) {
+  const { class_id, group_key, raw, source_path: path } = row
+  if (group_key === 'unassigned') {
+    notices.push(issue('GROUP_UNASSIGNED_SKIPPED', path, group_key))
+    return null
+  }
+  let name = raw
+  if (typeof name !== 'string' || !name.trim()) {
+    name = group_key + ' 小隊'
+    notices.push(issue('GROUP_NAME_DEFAULTED', path, raw))
+  }
+  if ([...group_key].length > 50) notices.push(issue('GROUP_KEY_TOO_LONG', path, group_key))
+  if ([...name].length > 100) notices.push(issue('GROUP_NAME_TOO_LONG', path, name))
+  return { class_id, group_key, name, leader_student_id: null, rev: 1, last_op_id: null }
+}
+
+export function mapGroups(rows, notices) {
+  return rows.map(row => mapGroup(row, notices)).filter(row => row !== null)
+}
+
+function mapAnnouncement(row, errors, notices) {
+  const { class_id, id, raw, source_path: path } = row
+  const { text, color = null, rotate: rotation = null } = raw
+  if (typeof text !== 'string') {
+    errors.push(issue('INVALID_ANNOUNCEMENT_TEXT', path + '/text', text))
+  } else if (!text.length) {
+    notices.push(issue('ANNOUNCEMENT_TEXT_EMPTY', path + '/text', text))
+  } else if ([...text].length > 500) {
+    notices.push(issue('ANNOUNCEMENT_TEXT_TOO_LONG', path + '/text', text))
+  }
+  if (color !== null && typeof color !== 'string') {
+    errors.push(issue('INVALID_ANNOUNCEMENT_COLOR', path + '/color', color))
+  } else if (color !== null && [...color].length > 30) {
+    notices.push(issue('ANNOUNCEMENT_COLOR_TOO_LONG', path + '/color', color))
+  }
+  if (rotation !== null && !Number.isFinite(rotation)) {
+    errors.push(issue('INVALID_ANNOUNCEMENT_ROTATION', path + '/rotate', rotation))
+  } else if (rotation < -360 || rotation > 360) {
+    notices.push(issue('ANNOUNCEMENT_ROTATION_OUT_OF_RANGE', path + '/rotate', rotation))
+  }
+  return { class_id, announcement_id: id, text, color, rotation, removed: false, rev: 1, last_op_id: null }
+}
+
+export function mapAnnouncements(rows, errors, notices) {
+  return rows.map(row => mapAnnouncement(row, errors, notices))
+}

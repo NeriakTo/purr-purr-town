@@ -62,6 +62,32 @@ async function insertAccounts(client, accounts) {
   return count
 }
 
+async function insertGroups(client, groups) {
+  let count = 0
+  for (const row of groups) {
+    const result = await client.query(`
+      INSERT INTO ppt.groups (class_id, group_key, name, leader_student_id, rev, last_op_id)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [row.class_id, row.group_key, row.name, row.leader_student_id, row.rev, row.last_op_id])
+    count += result.rowCount
+  }
+  return count
+}
+
+async function insertAnnouncements(client, announcements) {
+  let count = 0
+  for (const row of announcements) {
+    const result = await client.query(`
+      INSERT INTO ppt.announcements (class_id, announcement_id, text, color, rotation, removed, rev, last_op_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `, [
+      row.class_id, row.announcement_id, row.text, row.color, row.rotation, row.removed, row.rev, row.last_op_id,
+    ])
+    count += result.rowCount
+  }
+  return count
+}
+
 async function findExistingClass(client, classId) {
   const { rows } = await client.query(`
     SELECT batches.batch_id FROM ppt.classes AS classes
@@ -140,6 +166,8 @@ export async function writeImport(client, plan) {
     const batches = await insertBatch(client, plan.batch)
     const students = await insertStudents(client, plan.students)
     const accounts = await insertAccounts(client, plan.accounts)
+    const groups = await insertGroups(client, plan.groups)
+    const announcements = await insertAnnouncements(client, plan.announcements)
     const errors = await checkWrittenClass(client, plan)
     if (errors.length) {
       await client.query('ROLLBACK')
@@ -153,6 +181,8 @@ export async function writeImport(client, plan) {
       migration_batches: batches.rowCount,
       students,
       accounts,
+      groups,
+      announcements,
     })
   } catch (error) {
     await client.query('ROLLBACK')
