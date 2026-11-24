@@ -1,0 +1,1262 @@
+{
+  "generator": "scripts/revamp/make-avatar-images.py",
+  "pillow": "12.2.0",
+  "resample": "Lanczos，一次縮到目標尺寸",
+  "format": "WebP 無失真",
+  "sizes": [
+    40
+  ],
+  "totalBytes": 497882,
+  "avatars": [
+    {
+      "key": "cat",
+      "source": {
+        "file": "cat.png",
+        "sha256": "2fbd338152fd8b3b62bf107f8598988613b263bf7b514fc93b83662c08bbe7b3"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "cat-40.webp",
+          "bytes": 2810,
+          "sha256": "3fb66171f0e54a5f760086f04e37a29c68dbb6333967a6f42ba100afe82e2593"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "cat-80.webp",
+          "bytes": 8352,
+          "sha256": "c65cc1a5a97065231e03771f059b3b4b0e3330d2da8fe76d6adf62288ba358cd"
+        }
+      ]
+    },
+    {
+      "key": "fox",
+      "source": {
+        "file": "fox.png",
+        "sha256": "2f602d6cb92d71bb14547c5cd143ed5ed333a38d371296a9e006e2f3b71995e5"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "fox-40.webp",
+          "bytes": 2784,
+          "sha256": "c470ca476260587c841d9008d8bffcec380d24403eaa5df1253c86892918cad7"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "fox-80.webp",
+          "bytes": 8378,
+          "sha256": "907da260cf93bf771316d74fc25abfe0aae9220afa9ebaef5df85d8b68e937bb"
+        }
+      ]
+    },
+    {
+      "key": "lion",
+      "source": {
+        "file": "lion.png",
+        "sha256": "c53ea417ce764eeea99903d8234ccc243faff1055a79d966349031603618950a"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "lion-40.webp",
+          "bytes": 3256,
+          "sha256": "7f771e461b6d7d260d6104bb0d05c58327c97e9e7f3f109a9a0136ae3faf527d"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "lion-80.webp",
+          "bytes": 9892,
+          "sha256": "2cf2de9a9392b6f598ff2e222ad305ef6e13da91f91963bf28919f865714ac52"
+        }
+      ]
+    },
+    {
+      "key": "rabbit",
+      "source": {
+        "file": "rabbit.png",
+        "sha256": "e3d21260053bab584ade47227c511d75832f44479321c6c0948a6544063d15f5"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "rabbit-40.webp",
+          "bytes": 2302,
+          "sha256": "8a3f4a93fa82209c2a7fd4b6ab9297002a68f6bc87355dc56a075b0db2cce3f0"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "rabbit-80.webp",
+          "bytes": 6860,
+          "sha256": "d389c24bfe1c9b53d9fea1b7a69e95775f05cc442cb14b16d33c143e7fa70721"
+        }
+      ]
+    },
+    {
+      "key": "dog",
+      "source": {
+        "file": "dog.png",
+        "sha256": "d74003a891c889bd9d3522e616752a46a76d8ec3aba2306c79ac45499f5ab142"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "dog-40.webp",
+          "bytes": 2608,
+          "sha256": "2fef2cc3cb1575a4e5ef085e4eb1a05d9288e6a214160db510c47df6c0a506df"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "dog-80.webp",
+          "bytes": 7684,
+          "sha256": "49bbb2c09014aaa2a7fa50205886fc1871cc8902d21eae66a8d5b90005539d2b"
+        }
+      ]
+    },
+    {
+      "key": "bear",
+      "source": {
+        "file": "bear.png",
+        "sha256": "e50b0b98c3fb3704ae8ef6f75d952a03317a4b386d5e9739bdd9988b8cdd3bcd"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "bear-40.webp",
+          "bytes": 2616,
+          "sha256": "ee9fcf8e1943d1a658c5d084b9ce2279a04c9562436731a8b5ab8cc95dc8d2c4"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "bear-80.webp",
+          "bytes": 8062,
+          "sha256": "20f8830f3604b8d87deeedb451a1e63ffbf89b8bbd47ed86c9e88d0e0e0563b2"
+        }
+      ]
+    },
+    {
+      "key": "owl",
+      "source": {
+        "file": "owl.png",
+        "sha256": "b9ca7a3663871c1f3b5ca0c9a14264ab882382934b1b104f328dd3be31008f51"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "owl-40.webp",
+          "bytes": 2548,
+          "sha256": "0e3274ef5a4dede24e0f566b8447957a39378d80314a0adb2126da0c5675c681"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "owl-80.webp",
+          "bytes": 8292,
+          "sha256": "39e3e07a73b563aed3ee69d6b26cb6c4caee1718afd82457dfe7c69dbacb3191"
+        }
+      ]
+    },
+    {
+      "key": "giraffe",
+      "source": {
+        "file": "giraffe.png",
+        "sha256": "bf43052c2602741bcf4e7812659e92c04670baeb497fca74835421d26bfaafc6"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "giraffe-40.webp",
+          "bytes": 2796,
+          "sha256": "8523f217e52b39880280891c0c40ce1b8d82884d455efa66c225967d43bd54ec"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "giraffe-80.webp",
+          "bytes": 8416,
+          "sha256": "67c55a724f23aa9bac2a40062263e8be1d347e43f2ae99c8b4b3517f92262371"
+        }
+      ]
+    },
+    {
+      "key": "elephant",
+      "source": {
+        "file": "elephant.png",
+        "sha256": "519615edfd654dda6b36609b185d0c90bea03b73d92d34535fe7ff5693b1da09"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "elephant-40.webp",
+          "bytes": 2312,
+          "sha256": "fa2ce57f7ad3e7e9b73a29a1a5da701107aa3b71a5de8b06bcbb67fbaf3f4ebe"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "elephant-80.webp",
+          "bytes": 7172,
+          "sha256": "f3dc1b8b4fc190e256794dd75c8fe0fad39b6d86616b97ac6ba6092a6dfd8633"
+        }
+      ]
+    },
+    {
+      "key": "panda",
+      "source": {
+        "file": "panda.png",
+        "sha256": "c718f471886d443ffcaf75543085f8e9c8ffd8b84f3c3ad7d69b9d415b0f4185"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "panda-40.webp",
+          "bytes": 2294,
+          "sha256": "36284c5b48ecd91573ae1016b8876e83cdbbee020fe58909a62b626e593050f0"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "panda-80.webp",
+          "bytes": 6806,
+          "sha256": "2cc2fa65397dea2a70e059013b49b61cb1509164bea53e4bfedb21a88e6f88b4"
+        }
+      ]
+    },
+    {
+      "key": "koala",
+      "source": {
+        "file": "koala.png",
+        "sha256": "5dcacd767ee3418fc47ad78d6ee0aac629f76422fc7f732ac6ecd463dbbeb5ed"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "koala-40.webp",
+          "bytes": 2422,
+          "sha256": "11401de2b95b79462f4cbcf98fe6cd77e15ff484964d9a6320551f00f90dbd12"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "koala-80.webp",
+          "bytes": 7718,
+          "sha256": "79dfa5efcd46ecf795703785a553d82674958e3de77d2008b132b94681cab586"
+        }
+      ]
+    },
+    {
+      "key": "tiger",
+      "source": {
+        "file": "tiger.png",
+        "sha256": "524b0adab40f7a01bd4c430ed05eb6ac8f9a43233e3ffd854288217886e89886"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "tiger-40.webp",
+          "bytes": 3230,
+          "sha256": "1459b76fbafe976bc21fd69d1a2ec1419c949f133d0a76bd6e51b15b25a270bf"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "tiger-80.webp",
+          "bytes": 10138,
+          "sha256": "50982d07736fae9dc6adfad9d9e61a9cf981009444dd84fe5a8501ffbf7c0c1c"
+        }
+      ]
+    },
+    {
+      "key": "hamster",
+      "source": {
+        "file": "hamster.png",
+        "sha256": "a4f1d083c90358910c7bb35b80eeed14ccbb6203afec62e69532d126b5ebab08"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "hamster-40.webp",
+          "bytes": 2640,
+          "sha256": "b26fc41fc3ac807f14c0889e159a8f58980581d64a9d8a3cff86ccbfbe8c3527"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "hamster-80.webp",
+          "bytes": 8004,
+          "sha256": "eea1ebe69cce773b9089d39cc110dc35a907c57d6b1befe1fd65eecaf2cd915f"
+        }
+      ]
+    },
+    {
+      "key": "cow",
+      "source": {
+        "file": "cow.png",
+        "sha256": "bea70f54ee34bec864fc9a6033919a3fc81aa88591771db9033a51ea33e9146a"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "cow-40.webp",
+          "bytes": 2516,
+          "sha256": "8dc0b1394a2c02329766c513c27e5f1023fa897180f7414f8493fe5b17a1f1d2"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "cow-80.webp",
+          "bytes": 7124,
+          "sha256": "ddf0e110998cbc9f934f97718df3866ba3f6b544d513215156058ef4610ffcc4"
+        }
+      ]
+    },
+    {
+      "key": "frog",
+      "source": {
+        "file": "frog.png",
+        "sha256": "45c04f4d59d120f7e7c70089f797ae6fcc2f46afc1bdcf3b384deb14b2369e6c"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "frog-40.webp",
+          "bytes": 2176,
+          "sha256": "df5bd03bac74508d65f8e013f3a437ba7937e1c317a64e0ca74833bf966eb359"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "frog-80.webp",
+          "bytes": 6216,
+          "sha256": "a9c394516fd566ef4ae7ed2a2189162b5818b668b04a5b0b48e816a44d302458"
+        }
+      ]
+    },
+    {
+      "key": "chicken",
+      "source": {
+        "file": "chicken.png",
+        "sha256": "73c8a808385af557dc6034c64c23a66f32bd0188187225e1ab0715e701a389d6"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "chicken-40.webp",
+          "bytes": 2646,
+          "sha256": "1164fe9a8641d208389582c40238182e11fe93a55ad8cf35ee4ce1972c3d97ac"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "chicken-80.webp",
+          "bytes": 7778,
+          "sha256": "7fbd70d41964317eab9af970609c14c9717d0460ba916b17f4472804e9d67ade"
+        }
+      ]
+    },
+    {
+      "key": "unicorn",
+      "source": {
+        "file": "unicorn.png",
+        "sha256": "36e0adba56d54ddece939e822af5a511baf387da41a0e9f5706527d00143bcd7"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "unicorn-40.webp",
+          "bytes": 2330,
+          "sha256": "400f263f85bbad0205ed2823f0e76542674e587ea57943e38b719a99d68411c4"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "unicorn-80.webp",
+          "bytes": 6660,
+          "sha256": "452bb8cbaae7be63791d0cb004fadb1ab8aaedff69bf306871f8bd0455b88c86"
+        }
+      ]
+    },
+    {
+      "key": "wolf",
+      "source": {
+        "file": "wolf.png",
+        "sha256": "9b707f77b155941bc4f6d23fa4abb4b13d6e7a426d72088aec87abf9953ff18d"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "wolf-40.webp",
+          "bytes": 2410,
+          "sha256": "5af44e0d7f178752fa695d8894b4ff1f37229d4b1e02e7656d7bcf0925e9dd18"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "wolf-80.webp",
+          "bytes": 7378,
+          "sha256": "9de4c6267a779ca2732e91130085972d0ebc4b1a2b6f6046a3ae4c6b0df4fa40"
+        }
+      ]
+    },
+    {
+      "key": "horse",
+      "source": {
+        "file": "horse.png",
+        "sha256": "9aed8c3f45e49b2a5fe4a695d92ed038e52015940dc40671ba17fa86ca2a986b"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "horse-40.webp",
+          "bytes": 2286,
+          "sha256": "b59a3ae289b50ca28cedb40229b4d09972e3c0429cb1f4a146a2c85c4f3784d3"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "horse-80.webp",
+          "bytes": 6542,
+          "sha256": "50604129d27ae46dfabb0e33925cd5c8e41f5ff100841a48ec248addc7f08a24"
+        }
+      ]
+    },
+    {
+      "key": "zebra",
+      "source": {
+        "file": "zebra.png",
+        "sha256": "38fbd7d1d3522575fe9609507c40b87c4eebc3b7672ae02670aea805d2ae0dfd"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "zebra-40.webp",
+          "bytes": 2392,
+          "sha256": "a0c1b0ad0b94eae0b41b37f6465060b61634a8ffbf0e8c75b5fac017050b1100"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "zebra-80.webp",
+          "bytes": 7212,
+          "sha256": "ba85765040dc18bdb4b27104576049e0032ed2c8465b8e3fdc53473517c4519d"
+        }
+      ]
+    },
+    {
+      "key": "hedgehog",
+      "source": {
+        "file": "hedgehog.png",
+        "sha256": "beac99cb4c964a81d74db691f94961b54258f34e92e18222ce333977113875db"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "hedgehog-40.webp",
+          "bytes": 2808,
+          "sha256": "314a88376351807b606346181e46acc4b2c56cf1ae2bb80172ab7362e6684f59"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "hedgehog-80.webp",
+          "bytes": 9340,
+          "sha256": "15d91de0be5ba4ace4af94799c6d89152becae1ddd7350ab9c591dad93f3a9b2"
+        }
+      ]
+    },
+    {
+      "key": "otter",
+      "source": {
+        "file": "otter.png",
+        "sha256": "23fe3f853c90432585d535d91480cd9a46960646d807d30b13267fcf422652c4"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "otter-40.webp",
+          "bytes": 2296,
+          "sha256": "46584c36515c08b65f71522688f3c0cbedc2ea26623349a2d9c519e72a95adc7"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "otter-80.webp",
+          "bytes": 7340,
+          "sha256": "7424aa9d94cef0dcc247daa27646b57915b257ae5eaa519d812c394fbe5397e3"
+        }
+      ]
+    },
+    {
+      "key": "duck",
+      "source": {
+        "file": "duck.png",
+        "sha256": "476e27816d93e5935126208dc66379a7ddee8c5e86c72b1517b4fcac5b4ae6ee"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "duck-40.webp",
+          "bytes": 2164,
+          "sha256": "2e5b2b859eda4c432ff8558b24c02aa5341633a33b9e34ea714d82458128e2c3"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "duck-80.webp",
+          "bytes": 6234,
+          "sha256": "46f04bb2af9e2cc52048a1b7f3a01bc39d5619fa31ca7e772d506db326415a0a"
+        }
+      ]
+    },
+    {
+      "key": "eagle",
+      "source": {
+        "file": "eagle.png",
+        "sha256": "c06ec5de231319696c91fcf9e34b934cefb0ac314cb6b827fe71e31543738e86"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "eagle-40.webp",
+          "bytes": 2900,
+          "sha256": "5e9136e2806915fc6005e137bdcc874d559b782531975ce69cd575cc55ea143d"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "eagle-80.webp",
+          "bytes": 8700,
+          "sha256": "0f47d4f0e6745ded3d828a9386ad0bbc4f68c926a90037a22c6eb01b2661808d"
+        }
+      ]
+    },
+    {
+      "key": "deer",
+      "source": {
+        "file": "deer.png",
+        "sha256": "f04a325f1ce5917a2b7945045e785de3a2327b7a7c68cf3653f10f43b8cb853e"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "deer-40.webp",
+          "bytes": 2594,
+          "sha256": "efd0e282100d25a16166b7019aab5a401672d940418b0e62219917053d6e1dd8"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "deer-80.webp",
+          "bytes": 8096,
+          "sha256": "49cd6dd04cc1ddfca232b5df38acd86a379e0c5d9f13693d6a919c1473568baf"
+        }
+      ]
+    },
+    {
+      "key": "raccoon",
+      "source": {
+        "file": "raccoon.png",
+        "sha256": "364b29c542b99e3c9c431f61c3bd05cbbbfa4e406be5793b01af178dd1b999e4"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "raccoon-40.webp",
+          "bytes": 2620,
+          "sha256": "dec4ab415b738d97f48fe9e8eb1bfec9d937cfbe8d651c0d107b3895903e6560"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "raccoon-80.webp",
+          "bytes": 8434,
+          "sha256": "05d0f9c40c1f9d71cb1aa31ac2436942564e8afd1ff3337a524ad217bed1d694"
+        }
+      ]
+    },
+    {
+      "key": "sheep",
+      "source": {
+        "file": "sheep.png",
+        "sha256": "7312b9b8b97ecf6ae479ce5122566ee1a00d5de6df3e870cbd516d0957dc29c6"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "sheep-40.webp",
+          "bytes": 2406,
+          "sha256": "d6e6617e466502fbe84e7322100c3732206cc2d161f0ae80dfd856c248d91123"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "sheep-80.webp",
+          "bytes": 6958,
+          "sha256": "67eee09a930ebf0fedf1e4dedb2870bc3f19d401c573f829abdde96959addbdb"
+        }
+      ]
+    },
+    {
+      "key": "hippo",
+      "source": {
+        "file": "hippo.png",
+        "sha256": "1e397f93170bf8bf04c296d394874b2295d4943f4fc853cf7933bf1c18478792"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "hippo-40.webp",
+          "bytes": 2362,
+          "sha256": "2656f93b483797f64016f0f527e581369c618aed6e073fec6d3adf0dc8bf1c27"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "hippo-80.webp",
+          "bytes": 7024,
+          "sha256": "599cc81de171290e4239be05b441f4b4480f4100cc3cc0ea1471d00c15bc6ba2"
+        }
+      ]
+    },
+    {
+      "key": "parrot",
+      "source": {
+        "file": "parrot.png",
+        "sha256": "0764fda80248620de85130dccf8a767648b0d42d6655b8eaa1b709448d8873ea"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "parrot-40.webp",
+          "bytes": 2966,
+          "sha256": "f362cee096db9eda1389574275785556a99c79d43de905bcbb19074640bab783"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "parrot-80.webp",
+          "bytes": 8978,
+          "sha256": "14a45226b60eb26e75ec2f5cb087b22f88cd366aa0bf867864a7b0ff62f90018"
+        }
+      ]
+    },
+    {
+      "key": "monkey_soft",
+      "source": {
+        "file": "monkey_soft.png",
+        "sha256": "54fabf5bc9e1482d3387f32da566b4bab396550ffb1a72607618b39c8e4f7d39"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "monkey_soft-40.webp",
+          "bytes": 2446,
+          "sha256": "41795c753aaba02f178b850ed2f5243a6c60cf3badb2a764f5f0389d6beaa865"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "monkey_soft-80.webp",
+          "bytes": 7196,
+          "sha256": "4245ec3d85ee73c505d29afc6fbe5989975ed4c7c3afe632cb08799cbd4c613e"
+        }
+      ]
+    },
+    {
+      "key": "monkey_squirrel",
+      "source": {
+        "file": "monkey_squirrel.png",
+        "sha256": "5a6d5758fee55dde57502c5ee81ee9b96ee934eecd758f8e1c4c6e933ce08cee"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "monkey_squirrel-40.webp",
+          "bytes": 2494,
+          "sha256": "2cc97414b0388cca751ab4935f11e56d2b08bcb8d8624e4fbd51c8e523676af2"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "monkey_squirrel-80.webp",
+          "bytes": 7360,
+          "sha256": "6a213dbea1698c24d4469bf0553d5c438a27628212b236952e0677f9ad0d12ca"
+        }
+      ]
+    },
+    {
+      "key": "goat",
+      "source": {
+        "file": "goat.png",
+        "sha256": "78340e6003faa2b12739e3823916ba711e8515dddfbdcba3a3460df364e8967a"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "goat-40.webp",
+          "bytes": 2276,
+          "sha256": "1869eb820167cedee636e29f3f751dbae4d2b5892ec1722cb99142044b120d2e"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "goat-80.webp",
+          "bytes": 6592,
+          "sha256": "4181ae8e23432900243a8216d19339f539e3f785cf75833cf72e09bab61cf39b"
+        }
+      ]
+    },
+    {
+      "key": "rhino",
+      "source": {
+        "file": "rhino.png",
+        "sha256": "88102645d8557da8e43a7d43eccc1dc7a22a434cbe3e2c1f5d4c358453316cd6"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "rhino-40.webp",
+          "bytes": 2530,
+          "sha256": "344165d207e0fc79c0b88a2ef7f86a2249608971d916403091efaad672a59449"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "rhino-80.webp",
+          "bytes": 7726,
+          "sha256": "c7aeb99cb99e0bf9bbe2ad1199c841c0b21121d2b8589982b8c6f8e2965fe55a"
+        }
+      ]
+    },
+    {
+      "key": "water_buffalo",
+      "source": {
+        "file": "water_buffalo.png",
+        "sha256": "ff2e7223ac930710adc7dc410b64ecc816a64836fc3bad5c3bc24651e21bd8b9"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "water_buffalo-40.webp",
+          "bytes": 2280,
+          "sha256": "d5396e450284f4ed04d945fc9d09b2bc0104b38e24eb06a05272cc9fc7767224"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "water_buffalo-80.webp",
+          "bytes": 6668,
+          "sha256": "773c1a4587223c2d159a62c7f1ad2706c950e1e7ee1f00afbe02d2e8e9be7e05"
+        }
+      ]
+    },
+    {
+      "key": "polar_bear",
+      "source": {
+        "file": "polar_bear.png",
+        "sha256": "d5a01a3f229c5da6ae2e0e1cbabf66b7b96b3bb8d1d35391374b5de8a12f84b3"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "polar_bear-40.webp",
+          "bytes": 2106,
+          "sha256": "af98ad2d0b6b5e572b3a6331601c678ae31419f1c7ce45febacdd2ba5a73c3fc"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "polar_bear-80.webp",
+          "bytes": 6384,
+          "sha256": "94005d47dc55230ba697cecb6d3a92524f848e8f737974e506ee7a0f69da44bf"
+        }
+      ]
+    },
+    {
+      "key": "capybara",
+      "source": {
+        "file": "capybara.png",
+        "sha256": "49d72237ac8d2290247a86f72381ccd7166daea30004784a3b9f10f05e7f67d5"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "capybara-40.webp",
+          "bytes": 2248,
+          "sha256": "d7b8e41649080c92231de18baffa239e0a57d5a6425837a20d5f8e172ba6c3bd"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "capybara-80.webp",
+          "bytes": 7462,
+          "sha256": "f951ce1513b78ae6d2c84cf0c190ebc4b4741240e6c2053095900ed1f8e8e30d"
+        }
+      ]
+    },
+    {
+      "key": "platypus",
+      "source": {
+        "file": "platypus.png",
+        "sha256": "96c502bcfce10e3ed46a5905762a813ab86ac8826f083d0d591e25e0f1676b63"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "platypus-40.webp",
+          "bytes": 2178,
+          "sha256": "e6994f1bd1b5d9cdc8dde612771bab9c27908bbb9ebafbac1917c2d0da551ed5"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "platypus-80.webp",
+          "bytes": 7054,
+          "sha256": "5920acfacf7d81866bbf0f66e40a49906eac047658489ebe05367abe0e4416df"
+        }
+      ]
+    },
+    {
+      "key": "dolphin",
+      "source": {
+        "file": "dolphin.png",
+        "sha256": "7edbf88a37cf18d7b8e4030a0875b7f94fc8053cb6a2cb79f900e4680a38c64f"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "dolphin-40.webp",
+          "bytes": 1658,
+          "sha256": "e74f8f1836f9f6f8428ab4671462c0bc50d5ee3a052137f28274fcd2f6e18b8b"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "dolphin-80.webp",
+          "bytes": 4894,
+          "sha256": "a7e592205622e02a7691b36b6794aed74ad550d8cb13456a83079091d45e6d7b"
+        }
+      ]
+    },
+    {
+      "key": "flamingo",
+      "source": {
+        "file": "flamingo.png",
+        "sha256": "b27810253a5758ee95672c4918e989f30115ce5de958a5b567fb6490179cd273"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "flamingo-40.webp",
+          "bytes": 2248,
+          "sha256": "50e75df3dae46f8896797294e3288b4efe1cdf817c09202d21196ff43fd1ca56"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "flamingo-80.webp",
+          "bytes": 6574,
+          "sha256": "48f88f63c8d6665cd3069224596e2be4a805dfc73d2d003100cb3a7966676093"
+        }
+      ]
+    },
+    {
+      "key": "toucan",
+      "source": {
+        "file": "toucan.png",
+        "sha256": "4ae7ab1c319f0fb1048fd11fbf5de13252327c06dc8b8e250f7fc37ac5052ba4"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "toucan-40.webp",
+          "bytes": 2562,
+          "sha256": "11de34a925574efe73b7eba3e27780c4280504f4c8ced672fd6c3c04fe195b39"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "toucan-80.webp",
+          "bytes": 7282,
+          "sha256": "a0c8160d4097871696c18656a0bd8646d54164cb435b2544ee12da92855c419f"
+        }
+      ]
+    },
+    {
+      "key": "pangolin",
+      "source": {
+        "file": "pangolin.png",
+        "sha256": "bc419d770f3eca2c5f43cd87b3df5953bc0e087c8f19d7af4cd398632a4ec338"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "pangolin-40.webp",
+          "bytes": 2602,
+          "sha256": "ba7edec4ac1424bbe67036a54e04a9aac28d9594e5b427f451105159ffb220ac"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "pangolin-80.webp",
+          "bytes": 7766,
+          "sha256": "9a779d1df222fe10aa0b11716a944509ba98462ee25ef5c06866da13160ccde2"
+        }
+      ]
+    },
+    {
+      "key": "goose",
+      "source": {
+        "file": "goose.png",
+        "sha256": "f77e9593f06e9fabff6524329296fa3f704bb2b286857875a585a5a7a85b28be"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "goose-40.webp",
+          "bytes": 2318,
+          "sha256": "1c988ae83576abc3a4571d1cb93cf75239594e6bc2adf5786aa90267c0a6f499"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "goose-80.webp",
+          "bytes": 6702,
+          "sha256": "fbdf255f8abe12ec41e15aa591518e18143d780020733b4c59db89b5582a588e"
+        }
+      ]
+    },
+    {
+      "key": "donkey",
+      "source": {
+        "file": "donkey.png",
+        "sha256": "b5f62519ce4609207957d7cdf4fef41cc93ae61551f79ee95c5908fc6cc14bc9"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "donkey-40.webp",
+          "bytes": 2108,
+          "sha256": "18c86dfe940be8e5605a44ac55fac81967b6496c71106be8321031d0c5781901"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "donkey-80.webp",
+          "bytes": 6360,
+          "sha256": "70146aef13c9a60a0e57e7437a90bd1658f1608882386a10a1c0d7804c959667"
+        }
+      ]
+    },
+    {
+      "key": "arctic_fox",
+      "source": {
+        "file": "arctic_fox.png",
+        "sha256": "04d060847233fbb06932fb06220b1f8889c0e719ece1ee1c98f71f2d389c2734"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "arctic_fox-40.webp",
+          "bytes": 2346,
+          "sha256": "6c54989e966838e57ed6e0fee52bb659c444d8169014d652d7bd3c0bbc3416d3"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "arctic_fox-80.webp",
+          "bytes": 7294,
+          "sha256": "cbadf59d067832f5e4d8c83d60a4ba55af8f04528ccc3ba95dd661c85dbaeeb5"
+        }
+      ]
+    },
+    {
+      "key": "emperor_penguin",
+      "source": {
+        "file": "emperor_penguin.png",
+        "sha256": "6fd7af0cf5d82a9bff90896102b8fcda1eaab9721ab540d895b319b61c705c47"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "emperor_penguin-40.webp",
+          "bytes": 2072,
+          "sha256": "cee1256d19976c1f0f8a40e6be3776be7ae5d0f7684b8204437fde0960863d78"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "emperor_penguin-80.webp",
+          "bytes": 5806,
+          "sha256": "5e773e66782424f132f16f5a6ca0436389d1ab353c4ef0723bea93bda48a625d"
+        }
+      ]
+    },
+    {
+      "key": "lynx",
+      "source": {
+        "file": "lynx.png",
+        "sha256": "fd6bbb45081b4677e72d3f34c663c8dbf2c1ed6c1dc41c3cf6d7b620517bea6f"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "lynx-40.webp",
+          "bytes": 2582,
+          "sha256": "edb4aae75449de48771bcc51b99d6f4bffa426e03b55fbb1db33f3553dfe0ebd"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "lynx-80.webp",
+          "bytes": 8300,
+          "sha256": "4c8e68b492ee860a923eea2861ca83a44f7d0fd3a5ad4202bba93e6e061734bc"
+        }
+      ]
+    },
+    {
+      "key": "tuxedo_cat",
+      "source": {
+        "file": "tuxedo_cat.png",
+        "sha256": "87bfa895cb3c2fb2b839c60b8bc8d612f8b04e0c235fbc48a7aba90d305e2e82"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "tuxedo_cat-40.webp",
+          "bytes": 2524,
+          "sha256": "0501ca981c649e0e8c66fbe3afcc6cd2416c5cc336095683d0c25d721f3ebee5"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "tuxedo_cat-80.webp",
+          "bytes": 7266,
+          "sha256": "91ec8f285192892397aed7f3f48e813c146468764853a9c37bbf02d602b1b1a6"
+        }
+      ]
+    },
+    {
+      "key": "golden_retriever",
+      "source": {
+        "file": "golden_retriever.png",
+        "sha256": "e999692155804962ada5913690912d116c07f4e1a4ecf070ba0b01544b86a0d0"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "golden_retriever-40.webp",
+          "bytes": 2740,
+          "sha256": "823be74a862b78ad097672c523f4741b8e44056eee7c3534da669e4181f47f2e"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "golden_retriever-80.webp",
+          "bytes": 8174,
+          "sha256": "5a94903052b0300135d791faebcd0ecabec507345ced37a0b2cd060c2f1ceaa4"
+        }
+      ]
+    },
+    {
+      "key": "labrador",
+      "source": {
+        "file": "labrador.png",
+        "sha256": "15586e526596ca28086c85b5659d6ade686dbcdd3b0a4d27efa8618de2b789ea"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "labrador-40.webp",
+          "bytes": 2092,
+          "sha256": "c6c98e3db6cdbccc467dc01266f7de002bf066bc14689d49ec513aa5bb060be7"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "labrador-80.webp",
+          "bytes": 6146,
+          "sha256": "fb9816d51bb116833c5be5e1845f6c150c1a2f98ffd39b9b40985bdd65c29005"
+        }
+      ]
+    },
+    {
+      "key": "leopard_cat",
+      "source": {
+        "file": "leopard_cat.png",
+        "sha256": "455c454987f958ba00ecd42c3b9b73c3659667ae341a7cb5e9bd91d681c09339"
+      },
+      "files": [
+        {
+          "size": 40,
+          "scale": 1,
+          "pixels": 40,
+          "file": "leopard_cat-40.webp",
+          "bytes": 2934,
+          "sha256": "30bad274772d23e9dc940073cba6843993bf63aa3f6353ae545bff95c7f95ab1"
+        },
+        {
+          "size": 40,
+          "scale": 2,
+          "pixels": 80,
+          "file": "leopard_cat-80.webp",
+          "bytes": 9254,
+          "sha256": "2c93539b92ccaff029f76ed241a405ddf47c392c81f655cda165ea66be7c8c72"
+        }
+      ]
+    }
+  ]
+}
