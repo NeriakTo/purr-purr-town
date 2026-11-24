@@ -1,0 +1,135 @@
+import { expect, test } from '@playwright/test'
+
+// 工作畫面窄的時候不破版：容器 1024 以下三欄由上到下排成一欄；頁首放不下一行時十一顆鈕整列換到下一列靠右，
+// 再窄時鈕自己換行。整頁沒有水平捲動（有橫幅、有視窗開著時也一樣），每段字不小於 12 像素。
+// 這些寬度的樣子沒有定稿，之後中寬與手機兩包重做；這裡只驗不破版。
+const READY = '.ppt-app[data-app-status="ready"]'
+const HEADER = '.ppt-work-topbar'
+const CARD = '.ppt-work-topbar__card'
+const BUTTONS = '.ppt-work-topbar__nav > button'
+const PAGE = '.ppt-work-page'
+const col = n => `${PAGE} > [data-ppt-work-col="${n}"]`
+
+async function openWorkPage(page, width, height = 844) {
+  await page.setViewportSize({ width, height })
+  const pageErrors = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  await page.goto('./')
+  await page.locator(READY).waitFor({ state: 'attached' })
+  await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.shell))
+  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.locator('[data-page="work"]')).toHaveCount(1)
+  return pageErrors
+}
+
+const box = (page, selector) => page.locator(selector).first().evaluate(element => {
+  const rect = element.getBoundingClientRect()
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom }
+})
+const boxes = (page, selector) => page.locator(selector).evaluateAll(elements => elements.map(element => {
+  const rect = element.getBoundingClientRect()
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom }
+}))
+
+for (const width of [1000, 820, 390]) {
+  test(`寬度 ${width}：三欄由上到下排成一欄，順序是第一、二、三欄，寬度都是整個頁面區`, async ({ page }) => {
+    await openWorkPage(page, width)
+    const container = await box(page, PAGE)
+    const [first, second, third] = await Promise.all([1, 2, 3].map(n => box(page, col(n))))
+    expect(second.y).toBeGreaterThanOrEqual(first.bottom)
+    expect(third.y).toBeGreaterThanOrEqual(second.bottom)
+    for (const item of [first, second, third]) {
+      expect(item.x).toBeCloseTo(container.x, 1)
+      expect(item.width).toBeCloseTo(container.width, 1)
+    }
+  })
+}
+
+async function headerInner(page) {
+  return page.locator(HEADER).evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    const left = rect.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+    const right = rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+    return { left, right }
+  })
+}
+
+for (const width of [1024, 820]) {
+  test(`頁首換行（寬度 ${width}）：白卡在第一列，十一顆鈕整列在下一列、靠右、同一排`, async ({ page }) => {
+    await openWorkPage(page, width)
+    const card = await box(page, CARD)
+    const buttons = await boxes(page, BUTTONS)
+    const inner = await headerInner(page)
+    expect(buttons).toHaveLength(11)
+    for (const button of buttons) {
+      expect(button.y).toBeGreaterThanOrEqual(card.bottom)
+      expect(button.y).toBeCloseTo(buttons[0].y, 1)
+      expect(button.height).toBeCloseTo(60, 1)
+    }
+    expect(buttons.at(-1).right).toBeCloseTo(inner.right, 1)
+    expect(card.x).toBeCloseTo(inner.left, 1)
+    expect(card.height).toBeCloseTo(60, 1)
+  })
+}
+
+test('頁首換行（寬度 390）：十一顆鈕排在白卡下面，自己換成幾排，都在頁首裡', async ({ page }) => {
+  await openWorkPage(page, 390)
+  const card = await box(page, CARD)
+  const header = await box(page, HEADER)
+  const buttons = await boxes(page, BUTTONS)
+  const rows = new Set(buttons.map(button => Math.round(button.y)))
+  expect(rows.size).toBeGreaterThan(1)
+  for (const button of buttons) {
+    expect(button.y).toBeGreaterThanOrEqual(card.bottom)
+    expect(button.x).toBeGreaterThanOrEqual(header.x)
+    expect(button.right).toBeLessThanOrEqual(header.right)
+    expect(button.bottom).toBeLessThanOrEqual(header.bottom)
+  }
+  expect(card.right).toBeLessThanOrEqual(header.right)
+})
+
+async function horizontalOverflow(page) {
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+}
+
+async function textBelow12(page) {
+  return page.evaluate(() => {
+    const small = []
+    let checked = 0
+    for (const root of document.querySelectorAll('.ppt-header, .ppt-pages')) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const node = walker.currentNode
+        if (!node.textContent.trim() || !node.parentElement.getClientRects().length) continue
+        checked++
+        const size = parseFloat(getComputedStyle(node.parentElement).fontSize)
+        if (size < 12) small.push(`${node.textContent.trim()}：${size}px`)
+      }
+    }
+    return { checked, small }
+  })
+}
+
+for (const width of [1440, 1180, 1024, 820, 390]) {
+  test(`寬度 ${width}：整頁沒有水平捲動（平常、有橫幅、視窗開著），工作畫面每段字不小於 12 像素`, async ({ page }) => {
+    const pageErrors = await openWorkPage(page, width)
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    const text = await textBelow12(page)
+    expect(text.checked).toBeGreaterThan(12)
+    expect(text.small).toEqual([])
+    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
+    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    await page.locator(BUTTONS).first().click()
+    await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    await page.keyboard.press('Escape')
+    await page.locator(BUTTONS).nth(9).click()
+    await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+    expect(pageErrors).toEqual([])
+  })
+}
