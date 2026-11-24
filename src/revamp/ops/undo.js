@@ -1,4 +1,4 @@
-import { createOperation, describeTargets } from './index.js'
+import { createOperation, createOperationBatch, describeTargets } from './index.js'
 
 const undoableTypes = new Set([
   'points.adjust', 'points.apply_rule', 'submission.set_status', 'tx.correct', 'shop.purchase', 'inventory.use',
@@ -47,4 +47,37 @@ export async function createUndoOperation(db, scope, originalOperation, options,
     }
   }
   return createOperation(db, scope, 'op.undo', { target_op_id, targets }, options)
+}
+
+export async function createUndoOperations(db, scope, items, options) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { kind: 'invalid_input', field: 'items', message: '須提供非空的復原項目陣列' }
+  }
+
+  const undoItems = []
+  for (const [index, item] of items.entries()) {
+    if (!isObject(item)) {
+      return { kind: 'invalid_input', field: 'items', message: '復原項目須為物件', index }
+    }
+    const { originalOperation, originalReceipt } = item
+    if (!isObject(originalOperation)) {
+      return { kind: 'invalid_input', field: 'originalOperation', message: '原操作須為物件', index }
+    }
+    const { type, op_id: target_op_id } = originalOperation
+    if (!canUndoOperationType(type)) return { kind: 'undo_type_unsupported', type, index }
+
+    let targets
+    if (originalReceipt === undefined) {
+      if (type === 'confirmation.confirm') return { kind: 'undo_targets_unknown', type, index }
+      const described = await describeTargets(originalOperation)
+      targets = described.targets
+    } else {
+      targets = getReceiptTargets(originalReceipt)
+      if (targets === null) {
+        return { kind: 'invalid_input', field: 'originalReceipt', message: '原操作收據格式或狀態不符。', index }
+      }
+    }
+    undoItems.push({ type: 'op.undo', input: { target_op_id, targets } })
+  }
+  return createOperationBatch(db, scope, undoItems, options)
 }
