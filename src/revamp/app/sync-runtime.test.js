@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
 import { listConfirmedRows } from '../data/confirmed-data.js'
 import { requestCancellation } from '../sender/cancellation.js'
 import { lookupOperations } from '../sender/lookup.js'
@@ -31,11 +32,16 @@ async function prepareExpired({ select = false } = {}) {
 }
 
 it('未設定時保留待送且不取鎖、不發請求', async () => {
-  f = await fixture({ backendOrigin: '' })
-  await saveLocalLogin(f.db, { ...scope, token })
-  f.store.notifyDataChanged()
-  await until(() => f.store.getState().login)
-  const operation = await f.enqueue()
+  const factory = new IDBFactory()
+  const configured = await fixture({ factory })
+  let operation
+  try {
+    await configured.signIn()
+    operation = await configured.enqueue()
+  } finally {
+    await configured.close()
+  }
+  f = await fixture({ factory, backendOrigin: '' })
   f.store.setCurrentClass(scope)
   f.runtime.start()
   f.runtime.start()
