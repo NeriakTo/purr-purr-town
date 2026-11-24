@@ -186,7 +186,7 @@ export function createSyncRuntime({
       status = appStatus === 'error' ? 'database_error' : 'waiting_for_database'
     } else if (pausedForLogout) {
       status = 'stopped'
-    } else if (!login || (login.token && !isToken(login.token))) {
+    } else if (!login || !isToken(login.token)) {
       status = 'signed_out'
     } else if (stopping) {
       wakeAfterStop ||= identityChanged
