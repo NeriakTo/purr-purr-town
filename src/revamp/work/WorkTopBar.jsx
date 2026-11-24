@@ -4,6 +4,8 @@ import { FUNCTIONS, openFunction } from '../app/functions.js'
 import { FUNCTION_ICONS } from '../map/map-icons.js'
 import Icon from '../ui/Icon.jsx'
 import SyncIndicator from '../ui/SyncIndicator.jsx'
+import { NO_TASKS, ratePercent } from './completion-rate.js'
+import { useCompletionRate } from './use-completion-rate.js'
 import { BACK_TO_LIST_LARGE_ICON, MAP_BUTTON_ICON, STUDENT_CHECKIN_ICON } from './work-icons.js'
 import '../map/band.css'
 import './work-topbar.css'
@@ -13,6 +15,7 @@ import './work-topbar.css'
 // 中間留一段小島的空位；右邊十一顆鈕：九個功能、學生點收、返回列表。
 // 九個功能與返回列表都呼叫 openFunction(代號, { returnFocus })，不自己開視窗、不自己切頁。
 // 鈴鐺的位置是白卡裡 [data-ppt-bell-slot] 那個空容器，鈴鐺那一包把鈴鐺放進去。
+// 達成率讀到之前不畫百分比與填色（格子照留），不先閃 0%。
 const DIALOG_FUNCTIONS = FUNCTIONS.filter(item => item.kind === 'dialog')
 
 function openFrom(code) {
@@ -25,6 +28,8 @@ function openStudentCheckin(event) {
 }
 
 export default function WorkTopBar({ classroomName, summary, onOpenConnection }) {
+  const rate = useCompletionRate()
+  const loaded = rate !== undefined
   return (
     <div className="ppt-band ppt-work-topbar">
       <div className="ppt-band-card ppt-work-topbar__card">
@@ -35,11 +40,13 @@ export default function WorkTopBar({ classroomName, summary, onOpenConnection })
         <div className="ppt-work-topbar__mid">
           <div className="ppt-work-topbar__name-col">
             <div className="ppt-class-name" title={classroomName || undefined}>{classroomName}</div>
-            <div className="ppt-work-topbar__bar" aria-hidden="true" />
+            <div className="ppt-work-topbar__bar" aria-hidden="true">
+              {loaded && <i className="ppt-work-topbar__fill" style={{ width: `${rate === NO_TASKS ? 0 : rate * 100}%` }} />}
+            </div>
           </div>
           <div className="ppt-work-topbar__rate">
             <span className="ppt-work-topbar__rate-label">達成率</span>
-            <span className="ppt-work-topbar__rate-value" />
+            <span className="ppt-work-topbar__rate-value">{loaded ? `${ratePercent(rate)}%` : ''}</span>
           </div>
         </div>
         <div className="ppt-work-topbar__status">
