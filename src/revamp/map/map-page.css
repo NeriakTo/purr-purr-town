@@ -12,11 +12,31 @@
   gap: 12px;
 }
 
+/* 1024 以下：沒有可點的地圖，換成高 96 的裝飾帶位置（不能點、沒有字） */
+.ppt-map-mapcard {
+  display: none;
+}
+
+.ppt-map-deco {
+  height: 96px;
+  border: 1px solid var(--ppt-shore);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-sea-deep);
+}
+
 @container ppt-shell (min-width: 1024px) {
   .ppt-map-body {
     flex-direction: row;
     align-items: flex-start;
     gap: 16px;
+  }
+
+  .ppt-map-deco {
+    display: none;
+  }
+
+  .ppt-map-mapcard {
+    display: block;
   }
 
   .ppt-map-list {

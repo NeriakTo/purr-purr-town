@@ -206,7 +206,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await openMapPage(page, { width })
     expect(await smallClickables(page)).toEqual([])
     const text = await textBelow12(page)
-    expect(text.checked).toBeGreaterThan(20)
+    // 對照組：頂列 6 段、清單 10 段、進班開關 1 段；寬的時候另有地圖上的 10 個名牌
+    expect(text.checked).toBeGreaterThanOrEqual(width >= 1024 ? 27 : 17)
     expect(text.small).toEqual([])
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     // 有橫幅時也一樣
