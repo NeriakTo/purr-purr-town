@@ -137,3 +137,75 @@ export function buildCreateOperation(definitions) {
     }
   }
 }
+
+const invalidItems = { kind: 'invalid_input', field: 'items', message: '須提供非空的操作項目陣列' }
+const isBatchItem = item => item !== null && typeof item === 'object' && !Array.isArray(item) &&
+  typeof item.type === 'string' && Object.hasOwn(item, 'input')
+
+export function buildCreateOperationBatch(definitions) {
+  const definitionsByType = indexDefinitions(definitions)
+  return async (db, scope, items, options = {}) => {
+    if (!Array.isArray(items) || items.length === 0) return { ...invalidItems }
+
+    let batchScope
+    const preparedItems = []
+    for (const [index, item] of items.entries()) {
+      if (!isBatchItem(item)) return { ...invalidItems, index }
+      const { type, input } = item
+      const definition = definitionsByType.get(type)
+      if (!definition) return { kind: 'unknown_type', type, index }
+      if (definition.requiresConnection || definition.afterSaveInTransaction) {
+        return { kind: 'unsupported_in_batch', type, index }
+      }
+      const prepared = await prepareResult(definition, input, scope, options)
+      if (prepared.problem) return { ...prepared.problem, index }
+      batchScope ??= prepared.scope
+      if (prepared.scope.classId !== batchScope.classId) return { kind: 'mixed_class', index }
+      preparedItems.push({ definition, queueInput: prepared.queueInput })
+    }
+
+    const inputs = preparedItems.map(({ queueInput }) => queueInput)
+    const { blocked } = splitSubmitBatches({
+      classId: batchScope.classId,
+      operations: inputs.map((input, index) => ({
+        ...input, v: 1, op_id: SIZE_PROBE_ID, client_seq: index + 1,
+        batch_id: inputs.length > 1 ? SIZE_PROBE_ID : null,
+      })),
+    })
+    if (blocked) return { kind: blocked.reason, index: blocked.clientSeq - 1 }
+
+    let checkProblem
+    let itemIndex
+    try {
+      return await runStorageTransaction(db, CREATE_STORES, 'readwrite', async tx => {
+        await checkClassInTransaction(tx, batchScope, async () => {
+          for (const [index, { definition, queueInput }] of preparedItems.entries()) {
+            if (!definition.checkInTransaction) continue
+            itemIndex = index
+            const problem = await definition.checkInTransaction(tx, batchScope, queueInput.payload)
+            if (problem) {
+              checkProblem = { ...problem, index }
+              throw checkProblem
+            }
+          }
+        })
+        itemIndex = undefined
+        let writesStarted = 0
+        const { randomUUID } = options
+        const operations = await createOperationsInTransaction(tx, batchScope, inputs, {
+          ...options,
+          randomUUID: () => {
+            itemIndex = writesStarted++
+            return randomUUID()
+          },
+        })
+        itemIndex = undefined
+        return { kind: 'created', operations, batchId: operations[0].batch_id }
+      })
+    } catch (error) {
+      if (error === checkProblem && checkProblem !== undefined) return checkProblem
+      const result = storageErrorResult(error)
+      return itemIndex === undefined ? result : { ...result, index: itemIndex }
+    }
+  }
+}
