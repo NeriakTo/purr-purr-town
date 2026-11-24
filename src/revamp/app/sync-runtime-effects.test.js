@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { markSessionRequiresLogin } from '../session/session.js'
 import { getLocalLogin } from '../storage/queue-storage.js'
 import {
-  authError, deferred, fixture, flush, gasUrl, http, newToken, relayError,
+  authError, deferred, fixture, flush, gasUrl, http, newToken, relayError, relayHttp,
   routes, scope, token, until,
 } from './sync-runtime.test-helper.js'
 
@@ -168,10 +168,11 @@ it.each([401, 500])('判定離線會安排補讀，HTTP %i 使連線恢復', asy
   expect(offline()).toBe(true)
   expect(isReady()).toBe(false)
 
-  // 讓上次成功的選路到期，再由直連取得 HTTP 回應。
-  f.setHandler(() => http({}, status))
-  await f.clock.advance(5 * 60_000)
-  expect(await sendProbe('/probe')).toMatchObject({ kind: 'http', status })
+  f.setHandler(request => {
+    if (request.via === 'direct') throw new Error('測試直連失敗')
+    return relayHttp(http({}, status))
+  })
+  expect(await sendProbe('/probe')).toMatchObject({ kind: 'http', via: 'gas', status })
   expect(offline()).toBe(false)
   expect(isReady()).toBe(true)
   expect(await sendProbe('格式錯誤')).toMatchObject({ kind: 'lost', reason: 'invalid_path' })

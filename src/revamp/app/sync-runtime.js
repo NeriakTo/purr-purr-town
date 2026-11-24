@@ -4,7 +4,9 @@ import { describeTargets } from '../ops/index.js'
 import { createReadCoordinator } from '../read/read-coordinator.js'
 import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
-import { createIndexedDbRelayPassStore, markSessionRequiresLogin, trackRelaySession } from '../session/session.js'
+import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
+import { getLocalLogin } from '../storage/queue-storage.js'
+import { connectDataChanges, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
 const receiptApplier = Object.freeze({
   stores: RECEIPT_APPLY_STORES,
@@ -19,7 +21,10 @@ function subscribeTo(listeners, listener) {
   return () => listeners.delete(listener)
 }
 
-export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, clock, randomUUID, report = defaultReport }) {
+export function createSyncRuntime({
+  store, backendOrigin, gasUrl, fetch, locks, clock, randomUUID, report = defaultReport,
+  openChannel, onlineEvents, visibility, foregroundPollMs = 30_000,
+}) {
   const listeners = new Set()
   const settledListeners = new Set()
   const readListeners = new Set()
@@ -33,6 +38,44 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
   let pausedForLogout = false
   let previousLogin
   let previousScope
+  let connectionReady
+  let queriedToken
+  const isConnectionReady = () => connectionReady === true
+  const requestCurrentRead = () => requestRead(previousScope)
+  const polling = createForegroundPolling({
+    clock, visibility, interval: foregroundPollMs,
+    canRead: () => active && Boolean(previousScope) && previousScope.accountId === previousLogin?.accountId,
+    requestRead: requestCurrentRead,
+  })
+
+  function updateConnection(ready) {
+    if (connectionReady === ready) return
+    connectionReady = ready
+    store.setSyncInputs({ offline: !ready })
+    if (!ready) requestCurrentRead()
+  }
+
+  async function checkReadSession({ accountId, status: readStatus, result }, db, transport) {
+    if (!active || readStatus !== 'paused' || result?.kind !== 'login_required') return
+    const current = await getLocalLogin(db)
+    if (current?.accountId !== accountId || current.requiresLogin || !isToken(current.token) ||
+        queriedToken === current.token) return
+
+    const outcome = await querySession({
+      db, clock,
+      transport: {
+        send(request) {
+          // 查詢會重讀登入紀錄。若這時已換權杖，交給新登入的讀取流程處理。
+          if (!active || request.token !== current.token || queriedToken === request.token) {
+            return { kind: 'lost', via: 'direct', reason: 'invalid_request' }
+          }
+          queriedToken = request.token
+          return transport.send(request)
+        },
+      },
+    })
+    if (outcome.kind === 'requires_login') store.notifyDataChanged()
+  }
 
   function publish() {
     const sender = parts?.sender.getState() ?? null
@@ -63,14 +106,20 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
         if (request.token != null && !isToken(request.token)) {
           return { kind: 'lost', via: 'direct', reason: 'invalid_request' }
         }
-        return trackedTransport.send(request)
+        const result = await trackedTransport.send(request)
+        observeConnection(result, updateConnection)
+        return result
       },
     })
     const read = createReadCoordinator({
       db, transport, ...clock,
       onDataUpdated: store.notifyDataChanged,
       onStateChange(readState) {
-        for (const listener of [...readListeners]) notify(listener, readState)
+        const snapshot = Object.freeze({
+          ...readState, result: readState.result && Object.freeze(readState.result),
+        })
+        for (const listener of [...readListeners]) notify(listener, snapshot)
+        return checkReadSession(snapshot, db, transport)
       },
     })
     function onReadNeeded(scope) {
@@ -103,6 +152,7 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
     if (!active) return stopping ?? Promise.resolve()
     active = false
     // 先設停止標記。兩個元件停下來時都可能同步通知訂閱者。
+    polling.update()
     const pending = Promise.resolve().then(() => Promise.all([parts.sender.stop(), parts.read.stop()]))
     stopping = pending.then(() => {
       stopping = undefined
@@ -153,6 +203,7 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
           requestRead(scope)
         }
       }
+      polling.update()
       publish()
       return
     }
@@ -167,6 +218,9 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
       report('未設定新版同步的後端位址')
       return
     }
+    connectDataChanges(store, openChannel)
+    onlineEvents?.addEventListener('online', requestCurrentRead)
+    polling.start()
     store.subscribe(reconcile)
     reconcile()
   }
@@ -204,7 +258,7 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
   }
 
   return Object.freeze({
-    start, stopAndWait, wake, requestRead, saveRelayPass,
+    start, stopAndWait, wake, requestRead, saveRelayPass, isConnectionReady,
     getState: () => state,
     subscribe: listener => subscribeTo(listeners, listener),
     subscribeSettled: listener => subscribeTo(settledListeners, listener),
@@ -214,7 +268,7 @@ export function createSyncRuntime({ store, backendOrigin, gasUrl, fetch, locks, 
     getRequestContext: () => assemble()?.requestContext ?? null,
     getCancellationContext,
     getAttentionContext,
-    operationOptions: Object.freeze({ randomUUID, now: clock.now, isConnectionReady: () => false }),
+    operationOptions: Object.freeze({ randomUUID, now: clock.now, isConnectionReady }),
     retryPaused: (scope, opId) => parts?.sender.retryPaused(scope, opId) ?? Promise.resolve(false),
   })
 }

@@ -12,6 +12,10 @@ export function startSyncRuntime({ backendOrigin, gasUrl }) {
     store: appStore, backendOrigin, gasUrl,
     fetch: (...args) => globalThis.fetch(...args),
     locks: globalThis.navigator?.locks,
+    openChannel: typeof globalThis.BroadcastChannel === 'function'
+      ? name => new globalThis.BroadcastChannel(name) : undefined,
+    onlineEvents: globalThis.window,
+    visibility: globalThis.document,
     clock: {
       now: Date.now,
       setTimeout: (callback, delay) => globalThis.setTimeout(callback, delay),
