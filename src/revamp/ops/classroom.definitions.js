@@ -105,6 +105,7 @@ function projectClass({ payload }, readValue) {
 
 export const definitions = [{
   type: 'class.create',
+  assignsClassId: true,
   prepare: prepareClass,
   project: projectClass,
   describeTargets: describeClass,

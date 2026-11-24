@@ -1,6 +1,6 @@
-import { buildCreateOperation, buildDescribeTargets, buildProjectors } from './registry.js'
+import { buildCreateOperation, buildCreateOperationBatch, buildDescribeTargets, buildProjectors } from './registry.js'
 
-export { buildCreateOperation, buildDescribeTargets, buildProjectors }
+export { buildCreateOperation, buildCreateOperationBatch, buildDescribeTargets, buildProjectors }
 export { PROPOSAL_ENTITY } from './schoolwork.definitions.js'
 export { productPricePoints, shopOperationProgress } from './shop.definitions.js'
 
@@ -13,6 +13,7 @@ export const definitions = Object.values(import.meta.glob('./*.definitions.js', 
 export const projectors = buildProjectors(definitions)
 export const describeTargets = buildDescribeTargets(definitions)
 export const createOperation = buildCreateOperation(definitions)
+export const createOperationBatch = buildCreateOperationBatch(definitions)
 
 const createEntry = type => (db, scope, input, options) => createOperation(db, scope, type, input, options)
 
