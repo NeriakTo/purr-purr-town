@@ -48,3 +48,23 @@ it('舊免交規則的欄位須能組成交叉陣列', () => {
     value: { keywords: '詞', taskTypes: ['作業'] },
   })
 })
+
+it('重複座號逐組列出整數及學生來源路徑', () => {
+  const source = importSource([
+    importStudent('005'), importStudent('5', { inactive: true }), importStudent(5),
+    importStudent(2), importStudent('02'), importStudent(null), importStudent(null),
+  ])
+  const plan = planImport(convertForImport(source), importOptions)
+  expect(plan.errors).toEqual([
+    {
+      code: 'DUPLICATE_SEAT_NUMBER',
+      path: '/data/students',
+      value: { seat_number: 5, student_paths: ['/data/students/0', '/data/students/1', '/data/students/2'] },
+    },
+    {
+      code: 'DUPLICATE_SEAT_NUMBER',
+      path: '/data/students',
+      value: { seat_number: 2, student_paths: ['/data/students/3', '/data/students/4'] },
+    },
+  ])
+})

@@ -3,6 +3,8 @@ import { importConvertedClass } from './import/index.js'
 import { IMPORTER_VERSION, planImport } from './import/plan.js'
 import { writeImport } from './import/write.js'
 import { classSnapshot } from './test-support/checks.js'
+import { updateStudentProfile } from './test-support/class-student-group.js'
+import { submit } from './test-support/operations.js'
 import { connectAsRole } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 import { convertForImport, importOptions, importSource, importStudent } from './test-support/import-fixtures.js'
@@ -279,5 +281,63 @@ describeDatabase('舊班匯入', () => {
     const result = await importConvertedClass(owner, converted, importOptions)
     expect(result).toMatchObject({ status: 'rejected', errors: [{ code: 'LEDGER_NOT_SUPPORTED' }], counts: {} })
     await expectNoClassRows(owner, converted.rows.classes[0].id)
+  })
+
+  it.each([
+    ['兩位在學同號', 5, 5, false],
+    ['在學與在家自學同號', 5, 5, true],
+    ['字串前導零正規化後同號', '5', '05', false],
+  ])('%s 時拒絕並維持零列', async (_name, first, second, inactive) => {
+    const source = importSource([importStudent(first), importStudent(second, { inactive })])
+    const converted = convertForImport(source)
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result).toMatchObject({
+      status: 'rejected', counts: {},
+      errors: [{
+        code: 'DUPLICATE_SEAT_NUMBER',
+        path: '/data/students',
+        value: { seat_number: 5, student_paths: ['/data/students/0', '/data/students/1'] },
+      }],
+    })
+    await expectNoClassRows(owner, converted.rows.classes[0].id)
+  })
+
+  it('略過對照檢查後由 SQL 擋下重複座號並回復整班', async () => {
+    const source = importSource([importStudent(1), importStudent(2, { inactive: true })])
+    const plan = planImport(convertForImport(source), importOptions)
+    plan.students[1].seat_number = 1
+    const result = await writeImport(owner, plan)
+    expect(result).toMatchObject({
+      status: 'rejected', counts: {},
+      errors: [{
+        code: 'DUPLICATE_SEAT_NUMBER',
+        path: '/data/students',
+        value: { seat_number: 1, student_paths: ['/data/students/0', '/data/students/1'] },
+      }],
+    })
+    await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it.each(['缺帳戶', '餘額不符', '累計不符'])('SQL 發現%s時回復整班', async (fault) => {
+    const plan = planImport(convertForImport(importSource([importStudent(1)])), importOptions)
+    if (fault === '缺帳戶') plan.accounts.pop()
+    if (fault === '餘額不符') plan.accounts[0].balance = 1
+    if (fault === '累計不符') plan.accounts[0].total_earned = 1
+    const result = await writeImport(owner, plan)
+    expect(result).toMatchObject({
+      status: 'rejected', counts: {},
+      errors: [{ code: 'ACCOUNT_TOTAL_MISMATCH', path: '/data/students/0/bank' }],
+    })
+    await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it('OP-05 以 rev 1 修改已匯入學生時擋下重複座號', async () => {
+    const converted = convertForImport(importSource([importStudent(1), importStudent(2)]))
+    const { class_id: classId } = await importConvertedClass(owner, converted, importOptions)
+    const studentId = converted.rows.students[1].id
+    const before = await classSnapshot(owner, classId)
+    const receipt = await submit(owner, updateStudentProfile({ classId, studentId }, { seat_number: 1 }, { rev: 1 }))
+    expect(receipt).toMatchObject({ status: 'rejected', code: 'INVALID_PAYLOAD' })
+    expect(await classSnapshot(owner, classId)).toBe(before)
   })
 })

@@ -191,6 +191,26 @@ function mapStudents(rows, errors, notices) {
   return rows.students.map(row => mapStudent(row, byStudent.get(row.id) ?? [], errors, notices))
 }
 
+export function duplicateSeatIssue(seatNumber, studentPaths) {
+  return issue('DUPLICATE_SEAT_NUMBER', '/data/students', {
+    seat_number: seatNumber,
+    student_paths: studentPaths,
+  })
+}
+
+function findDuplicateSeatIssues(students) {
+  const pathsByNumber = new Map()
+  for (const row of students) {
+    if (row.seat_number === null || !['enrolled', 'home_study'].includes(row.enrollment_status)) continue
+    const paths = pathsByNumber.get(row.seat_number) ?? []
+    paths.push(row.source_path)
+    pathsByNumber.set(row.seat_number, paths)
+  }
+  return [...pathsByNumber]
+    .filter(([, paths]) => paths.length > 1)
+    .map(([number, paths]) => duplicateSeatIssue(number, paths))
+}
+
 function mapAccounts(students, rows, errors) {
   const accounts = new Map(rows.accounts.map(row => [row.student_id, row]))
   const transactions = new Map(rows.transactions.map(row => [row.student_id, row]))
@@ -236,6 +256,7 @@ export function planImport(converted, options = {}) {
   const importNotices = []
   const classRow = mapClass(rows.classes[0], options, batch.cutover_date, errors, importNotices)
   const students = mapStudents(rows, errors, importNotices)
+  errors.push(...findDuplicateSeatIssues(students))
   const accounts = mapAccounts(students, rows, errors)
   return {
     ...plan,

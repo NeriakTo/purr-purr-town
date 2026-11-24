@@ -1,4 +1,4 @@
-import { importResult } from './plan.js'
+import { duplicateSeatIssue, importResult } from './plan.js'
 
 async function insertClass(client, row) {
   return client.query(`
@@ -78,6 +78,53 @@ function existingClassResult(plan, existing) {
   ])
 }
 
+async function findDuplicateSeats(client, classId) {
+  const { rows } = await client.query(`
+    SELECT seat_number, array_agg(student_id) AS student_ids
+    FROM ppt.students
+    WHERE class_id = $1 AND seat_number IS NOT NULL
+      AND enrollment_status IN ('enrolled', 'home_study')
+    GROUP BY seat_number HAVING count(*) > 1
+    ORDER BY seat_number
+  `, [classId])
+  return rows
+}
+
+async function findAccountMismatches(client, classId) {
+  const { rows } = await client.query(`
+    WITH totals AS (
+      SELECT class_id, student_id, sum(amount) AS balance, sum(earned_delta) AS earned
+      FROM ppt.transactions WHERE class_id = $1
+      GROUP BY class_id, student_id
+    )
+    SELECT s.student_id FROM ppt.students AS s
+    LEFT JOIN ppt.accounts AS a USING (class_id, student_id)
+    LEFT JOIN totals AS t USING (class_id, student_id)
+    WHERE s.class_id = $1
+      AND (a.balance IS DISTINCT FROM coalesce(t.balance, 0)
+        OR a.total_earned IS DISTINCT FROM coalesce(t.earned, 0))
+    ORDER BY s.student_id
+  `, [classId])
+  return rows
+}
+
+async function checkWrittenClass(client, plan) {
+  const duplicateSeats = await findDuplicateSeats(client, plan.class_id)
+  const mismatches = await findAccountMismatches(client, plan.class_id)
+  if (!duplicateSeats.length && !mismatches.length) return []
+
+  const paths = new Map(plan.students.map(row => [row.student_id, row.source_path]))
+  return [
+    ...duplicateSeats.map(({ seat_number, student_ids }) =>
+      duplicateSeatIssue(seat_number, student_ids.map(id => paths.get(id)).sort())),
+    ...mismatches.map(({ student_id }) => ({
+      code: 'ACCOUNT_TOTAL_MISMATCH',
+      path: paths.get(student_id) + '/bank',
+      value: student_id,
+    })),
+  ]
+}
+
 export async function writeImport(client, plan) {
   await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
   try {
@@ -93,6 +140,12 @@ export async function writeImport(client, plan) {
     const batches = await insertBatch(client, plan.batch)
     const students = await insertStudents(client, plan.students)
     const accounts = await insertAccounts(client, plan.accounts)
+    const errors = await checkWrittenClass(client, plan)
+    if (errors.length) {
+      await client.query('ROLLBACK')
+      return importResult(plan, 'rejected', errors)
+    }
+
     await client.query('COMMIT')
     return importResult(plan, 'imported', [], {
       classes: classes.rowCount,
