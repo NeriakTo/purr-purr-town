@@ -46,7 +46,9 @@ function foreignRequests(urls, origin) {
   return urls.filter(url => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin)
 }
 
-function readCells(page) {
+// 視窗開啟的動畫跑完才量位置（動畫期間視窗會位移）。
+async function readCells(page) {
+  await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
   return page.evaluate(selector => [...document.querySelectorAll(selector)].map(cell => {
     const box = element => {
       const rect = element.getBoundingClientRect()
