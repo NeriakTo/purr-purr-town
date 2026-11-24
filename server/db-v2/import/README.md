@@ -149,3 +149,9 @@
 | `motto` | `INVALID_COMMENT_MOTTO` | 超過 200 字回 `COMMENT_MOTTO_TOO_LONG`。 |
 
 匯入後可用 `expect: { rev: 1 }` 編輯這些列。OP-09、OP-40、OP-42、OP-44 寫入不同值時，收據列出 `prev_rev: 1` 與 `rev: 2`。OP-40 更新既有公告時接受匯入的 64 字元編號。
+
+## 匯入後核對
+
+`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對九張匯入表，批次的 `imported_at` 除外。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
+
+其他結果回 `{ ok, checked, mismatches }`。`checked` 以表名為鍵，計算雙方都有且進行欄位比對的列，包含零筆。差異項目為 `{ table, key, field, kind }`，`key` 是定位該列的鍵值物件。`kind` 為 `missing`（少列）、`extra`（多列）或 `different`（欄位不同），少列或多列時 `field` 為 `null`。
