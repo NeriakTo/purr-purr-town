@@ -115,3 +115,15 @@
 | 錯誤 | `INVALID_ANNOUNCEMENT_ROTATION` | 有提供的角度非有限數字。 |
 | 提示 | `ANNOUNCEMENT_TEXT_EMPTY`、`ANNOUNCEMENT_TEXT_TOO_LONG` | 文字為空字串或超過 500 字。 |
 | 提示 | `ANNOUNCEMENT_COLOR_TOO_LONG`、`ANNOUNCEMENT_ROTATION_OUT_OF_RANGE` | 顏色超過 30 字或角度超出 −360 至 360。 |
+
+## 座位
+
+每班寫一列 `seating`，`class_id` 取同班編號、`rev` 為 1、`last_op_id` 為 SQL NULL。來源設定取 `rows.settings_entries` 裡 `key` 為 `seatingChart` 的 `raw`。整張座位表缺少時，使用建班預設列（6 列、8 欄、`teacher`、兩個空物件及一個空陣列），無提示。
+
+| 欄位 | 來源或固定值 | 拒絕條件 |
+| --- | --- | --- |
+| `rows`、`cols` | `.rows`、`.cols`。 | 缺值或非 1 至 50 的整數，分別回 `INVALID_SEATING_ROWS`、`INVALID_SEATING_COLS`。 |
+| `view` | `.perspective`，缺值存 `teacher`。 | 非 1 至 20 字的字串回 `INVALID_SEATING_VIEW`。 |
+| `seats` | `rows.seats` 的座標對應已轉換的學生編號。 | 同一學生出現於多格回 `DUPLICATE_SEATED_STUDENT`，路徑指向重複的座標。 |
+| `objects` | `.objects`，缺值存空物件。 | 有值且非物件時回 `INVALID_SEATING_OBJECTS`。 |
+| `custom_objects` | 已通過轉換器驗證的 `.customObjects` 陣列，省略存空陣列。 | |

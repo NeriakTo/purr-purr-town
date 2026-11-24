@@ -1,8 +1,8 @@
 import { beforeAll, expect, it } from 'vitest'
 import { importConvertedClass } from './import/index.js'
-import { announcementRow } from './test-support/announcement-seating.js'
+import { announcementRow, seatingRow } from './test-support/announcement-seating.js'
 import { groupRow } from './test-support/class-student-group.js'
-import { classroomSource, expectNoClassRows } from './test-support/import-classroom-fixtures.js'
+import { classroomSource, expectNoClassRows, seatingSource } from './test-support/import-classroom-fixtures.js'
 import { convertForImport, importOptions, importStudent } from './test-support/import-fixtures.js'
 import { connectAsRole } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
@@ -109,5 +109,61 @@ describeDatabase('舊班教室資料匯入', () => {
     await expectStoredNotice(result, code, '/data/settings/announcements/0/' + field)
     expect(await announcementRow(owner, result.class_id, converted.rows.announcements[0].id))
       .toMatchObject({ [column]: stored })
+  })
+
+  it('寫入來源座位六欄、學生新編號及初始版本', async () => {
+    const converted = convertForImport(seatingSource())
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result).toMatchObject({ status: 'imported', counts: { seating: 1 } })
+    expect(await seatingRow(owner, result.class_id)).toEqual({
+      class_id: result.class_id, rows: 5, cols: 7, view: 'student',
+      seats: { '0-0': converted.rows.students[0].id }, objects: { '1-1': '測試01' },
+      custom_objects: [{ id: '測試01', label: '【虛構物件】' }], rev: 1, last_op_id: null,
+    })
+  })
+
+  it('缺座位表時寫入建班預設列且沒有提示', async () => {
+    const result = await importSource(classroomSource())
+    expect(result).toMatchObject({ status: 'imported', counts: { seating: 1 }, notices: [] })
+    expect(await seatingRow(owner, result.class_id)).toEqual({
+      class_id: result.class_id, rows: 6, cols: 8, view: 'teacher',
+      seats: {}, objects: {}, custom_objects: [], rev: 1, last_op_id: null,
+    })
+  })
+
+  it('省略座位視角、物件與自訂物件時寫入各欄預設值', async () => {
+    const source = seatingSource()
+    const chart = source.data.settings.seatingChart
+    delete chart.perspective
+    delete chart.objects
+    delete chart.customObjects
+    const result = await importSource(source)
+    expect(result.status).toBe('imported')
+    expect(await seatingRow(owner, result.class_id)).toMatchObject({
+      rows: 5, cols: 7, view: 'teacher', objects: {}, custom_objects: [],
+    })
+  })
+
+  it.each([
+    ['列為零', 'rows', 0, 'INVALID_SEATING_ROWS'],
+    ['欄超界', 'cols', 51, 'INVALID_SEATING_COLS'],
+    ['列為小數', 'rows', 1.5, 'INVALID_SEATING_ROWS'],
+    ['列為字串', 'rows', '6', 'INVALID_SEATING_ROWS'],
+    ['缺少列數', 'rows', undefined, 'INVALID_SEATING_ROWS'],
+    ['視角空字串', 'perspective', '', 'INVALID_SEATING_VIEW'],
+    ['視角超長', 'perspective', '字'.repeat(21), 'INVALID_SEATING_VIEW'],
+    ['物件為陣列', 'objects', [], 'INVALID_SEATING_OBJECTS'],
+  ])('座位%s時整班零列', async (_label, field, value, code) => {
+    const source = seatingSource()
+    const chart = source.data.settings.seatingChart
+    if (value === undefined) delete chart[field]
+    else chart[field] = value
+    await expectRejected(source, code)
+  })
+
+  it('同一位學生占兩格時整班零列', async () => {
+    const source = seatingSource()
+    source.data.settings.seatingChart.grid['0-1'] = source.data.students[0].id
+    await expectRejected(source, 'DUPLICATE_SEATED_STUDENT')
   })
 })

@@ -48,3 +48,41 @@ function mapAnnouncement(row, errors, notices) {
 export function mapAnnouncements(rows, errors, notices) {
   return rows.map(row => mapAnnouncement(row, errors, notices))
 }
+
+function isSeatingDimension(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 50
+}
+
+function mapSeatedStudents(rows, errors) {
+  const seen = new Set()
+  for (const { student_id, source_path, raw } of rows) {
+    if (seen.has(student_id)) errors.push(issue('DUPLICATE_SEATED_STUDENT', source_path, raw))
+    seen.add(student_id)
+  }
+  return Object.fromEntries(rows.map(row => [row.coordinate, row.student_id]))
+}
+
+export function mapSeating(classId, settings, seatRows, errors) {
+  const chart = settings.find(row => row.key === 'seatingChart')
+  const base = { class_id: classId, rev: 1, last_op_id: null }
+  if (!chart) {
+    return { ...base, rows: 6, cols: 8, view: 'teacher', seats: {}, objects: {}, custom_objects: [] }
+  }
+
+  const { raw, source_path: path } = chart
+  const { rows, cols } = raw
+  const view = raw.perspective ?? 'teacher'
+  const objects = raw.objects ?? {}
+  if (!isSeatingDimension(rows)) errors.push(issue('INVALID_SEATING_ROWS', path + '/rows', rows))
+  if (!isSeatingDimension(cols)) errors.push(issue('INVALID_SEATING_COLS', path + '/cols', cols))
+  if (typeof view !== 'string' || !view.length || [...view].length > 20) {
+    errors.push(issue('INVALID_SEATING_VIEW', path + '/perspective', view))
+  }
+  if (typeof objects !== 'object' || Array.isArray(objects)) {
+    errors.push(issue('INVALID_SEATING_OBJECTS', path + '/objects', objects))
+  }
+  return {
+    ...base, rows, cols, view, objects, custom_objects: raw.customObjects ?? [],
+    seats: mapSeatedStudents(seatRows, errors),
+  }
+}

@@ -88,6 +88,16 @@ async function insertAnnouncements(client, announcements) {
   return count
 }
 
+async function insertSeating(client, row) {
+  return client.query(`
+    INSERT INTO ppt.seating (class_id, rows, cols, view, seats, objects, custom_objects, rev, last_op_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  `, [
+    row.class_id, row.rows, row.cols, row.view, JSON.stringify(row.seats),
+    JSON.stringify(row.objects), JSON.stringify(row.custom_objects), row.rev, row.last_op_id,
+  ])
+}
+
 async function findExistingClass(client, classId) {
   const { rows } = await client.query(`
     SELECT batches.batch_id FROM ppt.classes AS classes
@@ -168,6 +178,7 @@ export async function writeImport(client, plan) {
     const accounts = await insertAccounts(client, plan.accounts)
     const groups = await insertGroups(client, plan.groups)
     const announcements = await insertAnnouncements(client, plan.announcements)
+    const seating = await insertSeating(client, plan.seating)
     const errors = await checkWrittenClass(client, plan)
     if (errors.length) {
       await client.query('ROLLBACK')
@@ -183,6 +194,7 @@ export async function writeImport(client, plan) {
       accounts,
       groups,
       announcements,
+      seating: seating.rowCount,
     })
   } catch (error) {
     await client.query('ROLLBACK')

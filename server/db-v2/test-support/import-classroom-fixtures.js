@@ -10,6 +10,17 @@ export function classroomSource() {
   return source
 }
 
+export function seatingSource() {
+  const source = classroomSource()
+  source.data.settings.seatingChart = {
+    rows: 5, cols: 7, perspective: 'student',
+    grid: { '0-0': source.data.students[0].id },
+    objects: { '1-1': '測試01' },
+    customObjects: [{ id: '測試01', label: '【虛構物件】' }],
+  }
+  return source
+}
+
 export async function expectNoClassRows(client, classId) {
   const { rows: tables } = await client.query(`
     SELECT format('%I.%I', schemaname, tablename) AS qualified
