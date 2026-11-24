@@ -2,9 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import { startApp } from './app/app-store.js'
+import { startSyncRuntime } from './app/sync-runtime-browser.js'
 import './ui/tokens.css'
 
 startApp()
+startSyncRuntime({ backendOrigin: __PPT_BACKEND_ORIGIN__, gasUrl: __PPT_GAS_URL__ })
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

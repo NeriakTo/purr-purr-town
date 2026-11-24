@@ -1,3 +1,9 @@
+// prepare 回傳 payload，以及選用的 expect、classId、targets、expectTarget。
+// 目標欄位以 prepare 自有的鍵為準，缺少的鍵才取 describeTargets 的結果。
+// 建立時以 scope.classId 為準，其他班級會被拒絕。只有 assignsClassId 能指定新班。
+// describeTargets 在建立時收到定案的班級編號，和讀取已保存操作時一致。
+// 批次共用本機交易，多筆共用歸組編號並取得連續序號。送出端另按請求上限分批，伺服器逐筆定案。
+
 import { splitSubmitBatches } from '../net/batches.js'
 import {
   createOperations, createOperationsInTransaction, getClassStateInTransaction, runStorageTransaction,
@@ -36,23 +42,57 @@ async function prepareInput(definition, input, scope, options) {
   if (typeof options.randomUUID !== 'function' || typeof options.now !== 'function') {
     throw new InvalidOperationInput('options', '須提供編號產生函式及時鐘')
   }
-  const { classId = scope.classId, ...prepared } = definition.prepare(input, options)
+  const prepared = definition.prepare(input, options)
+  const { classId = scope.classId, payload, expect } = prepared
+  if (definition.assignsClassId !== true && classId !== scope.classId) {
+    return { problem: { kind: 'class_mismatch' } }
+  }
   requireId(classId, 'classId')
-  const { payload } = prepared
-  const { expectTarget, targets } = await definition.describeTargets({ type: definition.type, payload })
+  const { type } = definition
+  const described = await definition.describeTargets({ type, payload, classId })
   return {
     scope: { accountId: scope.accountId, classId },
-    queueInput: { type: definition.type, expectTarget, targets, ...prepared },
+    queueInput: {
+      type,
+      payload,
+      expect,
+      expectTarget: Object.hasOwn(prepared, 'expectTarget') ? prepared.expectTarget : described.expectTarget,
+      targets: Object.hasOwn(prepared, 'targets') ? prepared.targets : described.targets,
+    },
   }
+}
+
+async function prepareResult(definition, input, scope, options) {
+  try {
+    return await prepareInput(definition, input, scope, options)
+  } catch (error) {
+    if (error instanceof InvalidOperationInput) {
+      return { problem: { kind: 'invalid_input', field: error.field, message: error.message } }
+    }
+    throw error
+  }
+}
+
+function checkClassInTransaction(tx, scope, check) {
+  return writeClassDataInTransaction(tx, scope, async () => {
+    if ((await getClassStateInTransaction(tx, scope)).notCreated) {
+      throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
+    }
+    return check()
+  })
+}
+
+function storageErrorResult(error) {
+  if (error instanceof StorageError || error instanceof DOMException) {
+    return { kind: 'storage_error', code: error.code, error }
+  }
+  throw error
 }
 
 async function createWithTransaction(db, scope, queueInput, definition, options) {
   return runStorageTransaction(db, CREATE_STORES, 'readwrite', async tx => {
     if (definition.requiresConnection || definition.checkInTransaction) {
-      const problem = await writeClassDataInTransaction(tx, scope, async () => {
-        if ((await getClassStateInTransaction(tx, scope)).notCreated) {
-          throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
-        }
+      const problem = await checkClassInTransaction(tx, scope, () => {
         if (definition.requiresConnection) {
           try {
             if (options.isConnectionReady?.() !== true) return { kind: 'connection_required' }
@@ -76,15 +116,8 @@ export function buildCreateOperation(definitions) {
     const definition = index.get(type)
     if (!definition) return { kind: 'unknown_type', type }
 
-    let prepared
-    try {
-      prepared = await prepareInput(definition, input, scope, options)
-    } catch (error) {
-      if (error instanceof InvalidOperationInput) {
-        return { kind: 'invalid_input', field: error.field, message: error.message }
-      }
-      throw error
-    }
+    const prepared = await prepareResult(definition, input, scope, options)
+    if (prepared.problem) return prepared.problem
 
     const { queueInput } = prepared
     const { blocked } = splitSubmitBatches({
@@ -100,10 +133,82 @@ export function buildCreateOperation(definitions) {
       const [operation] = await createOperations(db, prepared.scope, [queueInput], options)
       return { kind: 'created', operation }
     } catch (error) {
-      if (error instanceof StorageError || error instanceof DOMException) {
-        return { kind: 'storage_error', code: error.code, error }
+      return storageErrorResult(error)
+    }
+  }
+}
+
+const invalidItems = { kind: 'invalid_input', field: 'items', message: '須提供非空的操作項目陣列' }
+const isBatchItem = item => item !== null && typeof item === 'object' && !Array.isArray(item) &&
+  typeof item.type === 'string' && Object.hasOwn(item, 'input')
+
+export function buildCreateOperationBatch(definitions) {
+  const definitionsByType = indexDefinitions(definitions)
+  return async (db, scope, items, options = {}) => {
+    if (!Array.isArray(items) || items.length === 0) return { ...invalidItems }
+
+    let batchScope
+    const preparedItems = []
+    for (const [index, item] of items.entries()) {
+      if (!isBatchItem(item)) return { ...invalidItems, index }
+      const { type, input } = item
+      const definition = definitionsByType.get(type)
+      if (!definition) return { kind: 'unknown_type', type, index }
+      if (definition.requiresConnection || definition.afterSaveInTransaction) {
+        return { kind: 'unsupported_in_batch', type, index }
       }
-      throw error
+      const prepared = await prepareResult(definition, input, scope, options)
+      if (prepared.problem) return { ...prepared.problem, index }
+      batchScope ??= prepared.scope
+      if (prepared.scope.classId !== batchScope.classId) return { kind: 'mixed_class', index }
+      preparedItems.push({ definition, queueInput: prepared.queueInput })
+    }
+
+    const inputs = preparedItems.map(({ queueInput }) => queueInput)
+    const { blocked } = splitSubmitBatches({
+      classId: batchScope.classId,
+      operations: inputs.map((input, index) => ({
+        ...input, v: 1, op_id: SIZE_PROBE_ID, client_seq: index + 1,
+        batch_id: inputs.length > 1 ? SIZE_PROBE_ID : null,
+      })),
+    })
+    if (blocked) return { kind: blocked.reason, index: blocked.clientSeq - 1 }
+
+    let checkProblem
+    let itemIndex
+    try {
+      const stores = [...CREATE_STORES, ...(options.extraStores ?? [])]
+      return await runStorageTransaction(db, stores, 'readwrite', async tx => {
+        await checkClassInTransaction(tx, batchScope, async () => {
+          for (const [index, { definition, queueInput }] of preparedItems.entries()) {
+            if (!definition.checkInTransaction) continue
+            itemIndex = index
+            const problem = await definition.checkInTransaction(tx, batchScope, queueInput.payload)
+            if (problem) {
+              checkProblem = { ...problem, index }
+              throw checkProblem
+            }
+          }
+        })
+        itemIndex = undefined
+        let writesStarted = 0
+        const { randomUUID } = options
+        const operations = await createOperationsInTransaction(tx, batchScope, inputs, {
+          ...options,
+          randomUUID: () => {
+            itemIndex = writesStarted++
+            return randomUUID()
+          },
+        })
+        itemIndex = undefined
+        // 掛鉤只能接續同一個交易的 IndexedDB 請求，等待其他工作會讓交易提前完成。
+        await options.afterCreateInTransaction?.(tx, batchScope, operations)
+        return { kind: 'created', operations, batchId: operations[0].batch_id }
+      })
+    } catch (error) {
+      if (error === checkProblem && checkProblem !== undefined) return checkProblem
+      const result = storageErrorResult(error)
+      return itemIndex === undefined ? result : { ...result, index: itemIndex }
     }
   }
 }

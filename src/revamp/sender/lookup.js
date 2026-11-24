@@ -1,0 +1,109 @@
+import { chunkLookupIds } from '../queue/queue-rules.js'
+import { decideReceipts } from '../queue/receipts.js'
+import {
+  getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction, runStorageTransaction,
+} from '../storage/queue-storage.js'
+import { markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
+import {
+  prepareSettlement, QUEUE_WRITE_STORES, queueDecisionItem, removalActions, requireAccount, SETTLE_STORES, transition,
+} from './sender-storage.js'
+
+const LOOKUP_PATH = '/api/v2/ops/lookup'
+
+function readBatch(db, scope, ids) {
+  return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    const denied = requireRequestLogin(login, scope.accountId)
+    if (denied) return denied
+    const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
+    return { token: login.token, items: ids.filter(id => operations.has(id)).map(id => queueDecisionItem(operations.get(id))) }
+  })
+}
+
+const missing = op_id => ({ op_id, kind: 'not_found' })
+
+function resultMetadata(action) {
+  const metadata = { code: action.code ?? action.reason ?? null }
+  if (action.receipt) metadata.status = action.receipt.status
+  if (action.receipt && Object.hasOwn(action.receipt, 'op_type')) metadata.op_type = action.receipt.op_type
+  return metadata
+}
+
+function earliestRead(current, proposed) {
+  if (!current || (proposed?.readSinceSeq ?? Infinity) < (current.readSinceSeq ?? Infinity)) return proposed
+  return current
+}
+
+function writeLookup({ db, receiptApplier, clock }, scope, actions) {
+  const stores = [...new Set([...SETTLE_STORES, ...receiptApplier.stores])]
+  return runStorageTransaction(db, stores, 'readwrite', async tx => {
+    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+    const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
+    const results = []
+    let read
+    for (const action of actions) {
+      const { op_id: opId } = action
+      const operation = operations.get(opId)
+      const metadata = resultMetadata(action)
+      if (!operation) {
+        const { op_type } = metadata
+        results.push(op_type === undefined ? missing(opId) : { ...missing(opId), op_type })
+        continue
+      }
+      if (!removalActions.has(action.type)) {
+        const kind = action.type === 'undecided' ? 'undecided' : 'kept'
+        results.push({ op_id: opId, kind, ...metadata })
+        continue
+      }
+      if (!transition(operation, 'settled')) {
+        results.push({ op_id: opId, kind: 'invalid_transition', ...metadata })
+        continue
+      }
+
+      const cancellation = operation.status === 'cancelling'
+        ? { cancelSource: operation.cancelSource, originalCode: operation.lastCode }
+        : undefined
+      const settled = await prepareSettlement(tx, scope, action, receiptApplier, clock.now, cancellation)
+      await removeOperationInTransaction(tx, scope, opId, settled.attention)
+      operations.delete(opId)
+      read = earliestRead(read, settled.read)
+      results.push({ op_id: opId, kind: 'settled', outcome: settled.outcome, ...metadata })
+    }
+    return { results, read }
+  })
+}
+
+export async function lookupOperations(context, { accountId, classId }, opIds) {
+  const scope = { accountId, classId }
+  const { db, transport, markRequiresLogin, onReadNeeded, onSettled } = context
+  const results = []
+  try {
+    for (const ids of chunkLookupIds(opIds)) {
+      const batch = await readBatch(db, scope, ids)
+      if (!batch.items) return { ...batch, results }
+      if (!batch.items.length) {
+        results.push(...ids.map(missing))
+        continue
+      }
+
+      const requested = batch.items.map(item => item.op_id)
+      const bodyText = JSON.stringify({ class_id: scope.classId, op_ids: requested })
+      const result = await sendOperationRequest(transport, LOOKUP_PATH, batch.token, bodyText)
+      const { actions } = decideReceipts({ endpoint: 'lookup', items: batch.items, single: false, result })
+      await markExpiredRequest(markRequiresLogin, actions, batch.token)
+      const written = await writeLookup(context, scope, actions)
+
+      if (written.read) notify(onReadNeeded, written.read)
+      for (const item of written.results) {
+        if (item.outcome) notify(onSettled, { ...scope, op_id: item.op_id, outcome: item.outcome })
+      }
+      let index = 0
+      for (const id of ids) {
+        results.push(id === written.results[index]?.op_id ? written.results[index++] : missing(id))
+      }
+    }
+    return { kind: 'complete', results }
+  } catch (error) {
+    return { ...requestFailure(error), results }
+  }
+}

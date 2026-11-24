@@ -7,6 +7,7 @@ import {
   accountChanged, markSending, readAccountOperations, recoverOperations, requireAccount, resumePaused, writeReceipts,
 } from './sender-storage.js'
 import { cancellationMoveReason, sendCancellation } from './cancellation.js'
+import { markExpiredRequest, notify } from './request-effects.js'
 
 export const SENDER_LOCK_NAME = 'ppt-revamp-sender'
 export const DEFAULT_IDLE_POLL_MS = 3000
@@ -37,15 +38,6 @@ function readSnapshot(db) {
   })
 }
 
-function notify(callback, value) {
-  try {
-    // 通知是交易完成後的副作用，呼叫端出錯不能讓已提交的回應再寫一次。
-    void Promise.resolve(callback?.(value)).catch(() => {})
-  } catch {
-    // 通知失敗留給呼叫端自行處理。
-  }
-}
-
 function classState(head, now, accountStatus, wait) {
   const { classId, op_id: opId, status, nextAttemptAt } = head
   const base = { classId, opId }
@@ -69,7 +61,7 @@ function classState(head, now, accountStatus, wait) {
 
 export function createSender({
   db, transport, relayPassStore, locks, receiptApplier, clock = defaultClock,
-  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange,
+  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, markRequiresLogin,
 }) {
   let state = { hasLock: false, status: 'stopped', accountId: null, classes: [] }
   let active
@@ -136,14 +128,15 @@ export function createSender({
   async function processClass({ scope, head, items, view, relayPass, waits, signal, roundGeneration }) {
     if (view.status === 'waiting_cancel') {
       if (head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
-      const { wait, login, read, retryAt } = await sendCancellation(
-        { db, transport, receiptApplier, clock }, scope, head.op_id, signal,
+      const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, roundGeneration)
+      const { read, retryAt, outcome } = await sendCancellation(
+        { db, transport, receiptApplier, clock, markRequiresLogin, rememberWait }, scope, head.op_id, signal,
       )
-      if (wait) recordWaits(waits, [wait], login, relayPass, roundGeneration)
       if (retryAt !== undefined) {
         waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt, generation })
       }
       if (read) notify(onReadNeeded, read)
+      if (outcome) notify(onSettled, { ...scope, op_id: head.op_id, outcome })
       return true
     }
     if (view.status === 'sending') {
@@ -182,10 +175,11 @@ export function createSender({
       publishClass({ classId: scope.classId, status: 'sending', opId: head.op_id })
       if (signal.aborted) return false
       const result = await transport.send({ path: SUBMIT_PATH, token: login.token, bodyText })
-      if (signal.aborted) return false
 
       const { items: sent } = marked
       const decision = decideReceipts({ endpoint: 'submit', items: sent, single: sent.length === 1, result })
+      await markExpiredRequest(markRequiresLogin, decision.actions, login.token)
+      if (signal.aborted) return false
       const written = await writeReceipts(db, scope, decision, receiptApplier, clock.now)
       recordWaits(waits, written.waiting, login, relayPass, roundGeneration)
       if (written.invalidIds.length) {

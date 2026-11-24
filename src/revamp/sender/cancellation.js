@@ -5,15 +5,19 @@ import {
   requestResult, runStorageTransaction, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 import {
-  accountChanged, attentionForAction, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, QUEUE_WRITE_STORES,
+  accountChanged, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, prepareSettlement, QUEUE_WRITE_STORES,
   requireAccount, SETTLE_STORES, transition,
 } from './sender-storage.js'
+import { markExpiredRequest, sendOperationRequest } from './request-effects.js'
 
 export { CANCEL_ALREADY_SETTLED }
 export const CANCEL_CLASS_FORBIDDEN = 'CANCEL_CLASS_FORBIDDEN'
-const CANCEL_REQUEST_REJECTED = 'CANCEL_REQUEST_REJECTED'
+export const CANCEL_REQUEST_REJECTED = 'CANCEL_REQUEST_REJECTED'
 const TEACHER_SOURCE = 'teacher'
-const CANCEL_PATH = '/api/v2/ops/cancel'
+export const CANCEL_PATH = '/api/v2/ops/cancel'
+
+export const requiresCancellation = reason =>
+  reason === CANCEL_CLASS_FORBIDDEN || reason === CANCEL_REQUEST_REJECTED
 
 function cancellationSource(operation) {
   return operation.cancelSource === TEACHER_SOURCE ? TEACHER_SOURCE : CANCEL_SOURCE_PROGRAMMER_ERROR
@@ -127,28 +131,12 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     }
 
     if (!transition(operation, 'settled')) return {}
-    let attention
-    let read
-    if (action.type === 'needs_attention') {
-      attention = attentionForAction(action, now)
-    } else if (action.type === 'remove_and_read') {
-      read = { ...scope }
-    } else if (action.type === 'remove') {
-      if (action.receipt.status === 'cancelled') {
-        if (cancellationSource(operation) === CANCEL_SOURCE_PROGRAMMER_ERROR) {
-          const originalCode = operation.lastCode ?? 'CANCEL_SOURCE_UNKNOWN'
-          attention = attentionForAction({ ...action, code: originalCode, programmerError: true }, now)
-        }
-      } else {
-        const applied = await applier.applyReceipt(tx, scope, action.receipt)
-        if (applied.sequence === 'gap') read = { ...scope, readSinceSeq: applied.readSinceSeq }
-        attention = attentionForAction({ ...action, programmerError: false }, now, CANCEL_ALREADY_SETTLED)
-      }
-    } else {
-      return {}
-    }
-    const removed = await removeOperationInTransaction(tx, scope, sent.op_id, attention)
-    return removed && read ? { read } : {}
+    const settled = await prepareSettlement(tx, scope, action, applier, now, {
+      cancelSource: cancellationSource(operation), originalCode: operation.lastCode,
+    })
+    if (!settled) return {}
+    const removed = await removeOperationInTransaction(tx, scope, sent.op_id, settled.attention)
+    return removed ? { read: settled.read, outcome: settled.outcome } : {}
   })
 }
 
@@ -164,7 +152,9 @@ function deferCancellation(db, scope, sent, action, retryAt) {
   })
 }
 
-export async function sendCancellation({ db, transport, receiptApplier, clock }, scope, opId, signal) {
+export async function sendCancellation({
+  db, transport, receiptApplier, clock, markRequiresLogin, rememberWait,
+}, scope, opId, signal) {
   const sent = await markCancelAttempt(db, scope, opId, clock.now, signal)
   if (!sent || signal.aborted) return {}
   const login = await getLocalLogin(db)
@@ -172,13 +162,7 @@ export async function sendCancellation({ db, transport, receiptApplier, clock },
   if (!login.token || signal.aborted) return {}
 
   const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
-  let result
-  try {
-    result = await transport.send({ path: CANCEL_PATH, token: login.token, bodyText })
-  } catch {
-    result = { kind: 'lost', reason: 'fetch_failed' }
-  }
-  if (signal.aborted) return {}
+  const result = await sendOperationRequest(transport, CANCEL_PATH, login.token, bodyText)
   const { actions: [action] } = decideReceipts({
     endpoint: 'cancel', single: true, result,
     items: [{
@@ -186,8 +170,12 @@ export async function sendCancellation({ db, transport, receiptApplier, clock },
       internalErrors: sent.consecutiveInternalErrors ?? 0, attempts: sent.cancelAttempts,
     }],
   })
+  await markExpiredRequest(markRequiresLogin, [action], login.token)
+  if (signal.aborted) return {}
   try {
-    return { ...await writeCancellation(db, scope, sent, action, receiptApplier, clock.now), login }
+    const written = await writeCancellation(db, scope, sent, action, receiptApplier, clock.now)
+    if (written.wait) rememberWait?.(written.wait, login.token)
+    return written
   } catch (error) {
     if (accountChanged(error)) throw error
     const retryAt = clock.now() + retryDelaySeconds(sent.cancelAttempts) * 1000

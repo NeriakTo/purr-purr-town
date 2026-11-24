@@ -40,6 +40,7 @@ it('整班拼齊兩個串流並原樣傳游標', async () => {
     legacy_effects: state.legacy_effects, payroll: state.payroll, agent_batches: state.agent_batches,
   })
   expect(await getClassState(db, scope)).toMatchObject({ seenSeq: state.class_seq, appliedSeq: state.class_seq })
+  expect((await getClassState(db, scope)).readSyncedSeq).toBe(state.class_seq)
   expect(transport.send.mock.calls.slice(1).map(([request]) => JSON.parse(request.bodyText))).toEqual([
     { class_id: scope.classId, cursor: state.transactions.next }, { class_id: scope.classId, cursor: state.operations.next },
   ])
@@ -237,6 +238,7 @@ it('較舊的晚到回應不能覆寫衍生資料，已套用序號較高也不�
     class_seq: fresh.class_seq, legacy_effects: fresh.legacy_effects,
     payroll: fresh.payroll, agent_batches: fresh.agent_batches,
   })
+  expect((await getClassState(db, scope)).readSyncedSeq).toBe(fresh.class_seq)
 })
 
 it.each([

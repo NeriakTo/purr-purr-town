@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { version } from './package.json'
 import { BASE_PATH_ENV, resolveBasePath } from './config/base-path.js'
+import { BACKEND_ORIGIN_ENV, GAS_URL_ENV, resolveBackendOrigin, resolveGasUrl } from './config/revamp-endpoints.js'
 
 // 新版網頁的獨立入口：src/revamp/index.html。現行網頁仍用 vite.config.js，兩邊互不影響。
 // --mode test 的建置才帶只供測試的操作入口，產物放 dist-revamp-test/；
@@ -21,6 +22,8 @@ export default defineConfig(({ mode }) => ({
   define: {
     __APP_VERSION__: JSON.stringify(version),
     __PPT_TEST_HOOKS__: JSON.stringify(mode === 'test'),
+    __PPT_BACKEND_ORIGIN__: JSON.stringify(resolveBackendOrigin(process.env[BACKEND_ORIGIN_ENV])),
+    __PPT_GAS_URL__: JSON.stringify(resolveGasUrl(process.env[GAS_URL_ENV])),
   },
   build: {
     outDir: fromRepo(mode === 'test' ? './dist-revamp-test/' : './dist-revamp/'),

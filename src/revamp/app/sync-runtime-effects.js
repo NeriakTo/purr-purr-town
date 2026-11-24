@@ -1,0 +1,67 @@
+export const DATA_CHANGED_CHANNEL = 'ppt-revamp-data-changed'
+
+export function connectDataChanges(store, openChannel) {
+  if (!openChannel) return
+  let channel
+  try {
+    channel = openChannel(DATA_CHANGED_CHANNEL)
+  } catch {
+    return
+  }
+  let receiving = false
+  channel.addEventListener('message', event => {
+    if (event.data !== null) return
+    receiving = true
+    try {
+      store.notifyDataChanged()
+    } finally {
+      receiving = false
+    }
+  })
+  store.subscribeDataChanged(() => {
+    if (!receiving) channel.postMessage(null)
+  })
+}
+
+const NOT_SENT = new Set(['invalid_path', 'invalid_request', 'invalid_url', 'relay_pass_failed'])
+
+export function observeConnection(result, update) {
+  if (result.kind === 'http') update(true)
+  if ((result.kind === 'lost' && !NOT_SENT.has(result.reason)) ||
+      (result.kind === 'gas_error' && result.code === 'UPSTREAM_UNREACHABLE')) update(false)
+}
+
+export function createForegroundPolling({ clock, visibility, interval, canRead, requestRead }) {
+  if (!Number.isSafeInteger(interval) || interval <= 0 || interval > 2147483647) {
+    throw new RangeError('定時重讀間隔須為計時器可接受的正整數毫秒')
+  }
+
+  const isVisible = () => !visibility || visibility.visibilityState === 'visible'
+  let visible = isVisible()
+  let timer
+
+  function update() {
+    if (!visible || !canRead()) {
+      if (timer !== undefined) clock.clearTimeout(timer)
+      timer = undefined
+    } else if (timer === undefined) {
+      timer = clock.setTimeout(() => {
+        timer = undefined
+        if (isVisible() && canRead()) requestRead()
+        visible = isVisible()
+        update()
+      }, interval)
+    }
+  }
+
+  function start() {
+    visibility?.addEventListener('visibilitychange', () => {
+      const returning = !visible && isVisible()
+      visible = isVisible()
+      if (returning && canRead()) requestRead()
+      update()
+    })
+  }
+
+  return { start, update }
+}

@@ -1,0 +1,65 @@
+import { decideReceipts } from '../queue/receipts.js'
+import {
+  deleteNeedsAttentionInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
+  runStorageTransaction, saveNeedsAttentionInTransaction,
+} from '../storage/queue-storage.js'
+import { CANCEL_PATH, requiresCancellation } from './cancellation.js'
+import { markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
+import { prepareSettlement, queueDecisionItem, requireAccount } from './sender-storage.js'
+
+const ATTENTION_STORES = ['localLogin', 'needsAttention']
+
+async function findRecord(tx, scope, opId) {
+  const records = await listNeedsAttentionInTransaction(tx, scope)
+  return records.find(record => record.op_id === opId)
+}
+
+export async function retryAttentionCancellation({
+  db, transport, receiptApplier, clock, markRequiresLogin, onReadNeeded, onSettled,
+}, { accountId, classId }, opId) {
+  const scope = { accountId, classId }
+  try {
+    const pending = await runStorageTransaction(db, ATTENTION_STORES, 'readonly', async tx => {
+      const login = await getLocalLoginInTransaction(tx)
+      const denied = requireRequestLogin(login, scope.accountId)
+      if (denied) return denied
+      const record = await findRecord(tx, scope, opId)
+      if (!record) return { kind: 'not_found' }
+      if (!requiresCancellation(record.reason)) return { kind: 'not_retryable', reason: record.reason }
+      return { token: login.token, record }
+    })
+    if (!pending.record) return pending
+
+    const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
+    const result = await sendOperationRequest(transport, CANCEL_PATH, pending.token, bodyText)
+    const { actions: [action] } = decideReceipts({
+      endpoint: 'cancel', single: true, result, items: [queueDecisionItem(pending.record.operation)],
+    })
+    await markExpiredRequest(markRequiresLogin, [action], pending.token)
+
+    const { result: written, read } = await runStorageTransaction(
+      db, [...new Set([...ATTENTION_STORES, ...receiptApplier.stores])], 'readwrite', async tx => {
+        requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+        const record = await findRecord(tx, scope, opId)
+        if (!record) return { result: { kind: 'not_found' } }
+        if (!requiresCancellation(record.reason)) return { result: { kind: 'not_retryable', reason: record.reason } }
+        const settled = await prepareSettlement(tx, scope, action, receiptApplier, clock.now, {
+          cancelSource: record.cancelSource, originalCode: record.originalCode, retainRereadRejection: true,
+        })
+        const code = action.code ?? action.reason
+        if (!settled) return { result: { kind: 'kept', code } }
+        if (settled.attention) {
+          await saveNeedsAttentionInTransaction(tx, scope, record.operation, settled.attention)
+        } else {
+          await deleteNeedsAttentionInTransaction(tx, scope, opId)
+        }
+        return { result: { kind: 'settled', code, outcome: settled.outcome }, read: settled.read }
+      },
+    )
+    if (read) notify(onReadNeeded, read)
+    if (written.outcome) notify(onSettled, { ...scope, op_id: opId, outcome: written.outcome })
+    return written
+  } catch (error) {
+    return requestFailure(error)
+  }
+}

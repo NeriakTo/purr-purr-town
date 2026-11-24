@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { readSyncSummary } from '../status/sync-summary.js'
 import { appStore } from './app-store.js'
+import { readCurrentSyncSummary } from './current-sync-summary.js'
 import { dataAccess, NO_PROJECTORS } from './data-access.js'
 import { dialogStack } from './dialog-stack.js'
 
@@ -67,6 +67,6 @@ export function useSyncSummary() {
     const timer = setInterval(() => setTick(value => value + 1), SUMMARY_REFRESH_MS)
     return () => clearInterval(timer)
   }, [])
-  const read = useCallback(() => readSyncSummary(db, scope, { now: Date.now(), ...syncInputs }), [db, scope, syncInputs])
+  const read = useCallback(() => readCurrentSyncSummary(db, scope, { now: Date.now(), ...syncInputs }), [db, scope, syncInputs])
   return useScopedRead(scopeKeyOf(state, ['summary']), `${dataVersion}:${tick}`, read)
 }
