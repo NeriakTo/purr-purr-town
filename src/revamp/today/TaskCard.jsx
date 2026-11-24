@@ -1,0 +1,31 @@
+import { useId } from 'react'
+import LineIcon from '../plaza/LineIcon.jsx'
+
+// 任務卡：左側一條任務總覽屋頂色窄條（畫在框線裡面），主體是一顆按鈕（兩行：作業名、「截止今天｜待收 N｜完成 c/t」），
+// 右邊「更多」。作業名只顯示一行，太長用省略號；完整的作業名與第二行在主體的按鈕名稱裡。
+// 有還沒送到的變更時，作業名那一行最右邊有待送標記。
+// card 是 today-model.js 的 buildTodayTasks 算出來的卡；onOpen(card, 主體) 與 onToggleMenu(card, 「更多」) 由使用的畫面決定。
+export default function TaskCard({ card, menuOpen, onOpen, onToggleMenu }) {
+  const moreId = useId()
+  return (
+    <li className="ppt-today-card" data-ppt-task={card.taskId}>
+      <button type="button" className="ppt-today-btn ppt-today-card__body" aria-label={card.label} onClick={event => onOpen(card, event.currentTarget)}>
+        <span className="ppt-today-card__head">
+          <span className="ppt-today-card__name">{card.title}</span>
+          {card.queued && <span className="ppt-today-card__queued" title="待送"><LineIcon name="up" /></span>}
+        </span>
+        <span className="ppt-today-card__detail">{card.detail}</span>
+      </button>
+      <button
+        type="button"
+        id={moreId}
+        className="ppt-today-btn ppt-today-card__more"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={event => onToggleMenu(card, event.currentTarget)}
+      >
+        更多
+      </button>
+    </li>
+  )
+}
