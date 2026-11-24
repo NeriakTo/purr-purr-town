@@ -235,6 +235,13 @@ export function createSyncRuntime({
     return done
   }
 
+  // 取消登出時呼叫。依目前的登入紀錄恢復同步，登出後仍維持停止。
+  function resume() {
+    if (!started || !backendOrigin) return
+    pausedForLogout = false
+    reconcile()
+  }
+
   function getCancellationContext() {
     const { db } = store.getState()
     return db && { db, clock, wake: () => { if (active) parts.sender.wake() } }
@@ -258,7 +265,7 @@ export function createSyncRuntime({
   }
 
   return Object.freeze({
-    start, stopAndWait, wake, requestRead, saveRelayPass, isConnectionReady,
+    start, stopAndWait, resume, wake, requestRead, saveRelayPass, isConnectionReady,
     getState: () => state,
     subscribe: listener => subscribeTo(listeners, listener),
     subscribeSettled: listener => subscribeTo(settledListeners, listener),
