@@ -1,20 +1,22 @@
 import { PAGES } from './app/app-store.js'
 import { openConnectionDialog } from './app/connection-dialog.js'
 import ReadErrorBoundary from './app/ReadErrorBoundary.jsx'
+import MapHeader from './app/slots/MapHeader.jsx'
 import MapSlot from './app/slots/MapSlot.jsx'
+import WorkHeader from './app/slots/WorkHeader.jsx'
 import WorkSlot from './app/slots/WorkSlot.jsx'
 import { useAppState, useConfirmedRows, useDialogStack, useSyncSummary } from './app/use-app.js'
 import { syncBanners } from './status/sync-rules.js'
 import DialogLayer from './ui/DialogLayer.jsx'
 import SyncBanner from './ui/SyncBanner.jsx'
-import SyncIndicator from './ui/SyncIndicator.jsx'
 import './app/app.css'
 
 // 新版入口骨架：由上到下是橫幅區、頁首區、頁面區，另有一個視窗層。
 // 沒有本機登入紀錄或沒有目前班級時，不顯示頁首指示與橫幅，頁面區是空的。
+// 每一頁有自己的頁面元件（Slot）與頁首元件（Header），兩頁各改各的檔。
 const PAGE_MOUNTS = Object.freeze({
-  [PAGES.map]: { label: '小鎮地圖', Slot: MapSlot },
-  [PAGES.work]: { label: '工作畫面', Slot: WorkSlot },
+  [PAGES.map]: { label: '小鎮地圖', Slot: MapSlot, Header: MapHeader },
+  [PAGES.work]: { label: '工作畫面', Slot: WorkSlot, Header: WorkHeader },
 })
 
 function isInClass({ status, login, scope }) {
@@ -25,13 +27,14 @@ function openConnection(opener) {
   openConnectionDialog({ returnFocus: opener })
 }
 
-// 橫幅區與頁首區：同一份同步摘要算出頁首指示與最多一條橫幅。頁首只放班名與同步指示。
+// 橫幅區與頁首區：同一份同步摘要算出頁首指示與最多一條橫幅。頁首裡面由目前那一頁的頁首元件畫。
 function ClassChrome() {
-  const { scope, reloginAction } = useAppState()
+  const { scope, page, reloginAction } = useAppState()
   const summary = useSyncSummary()
   const classRows = useConfirmedRows('class')
   const className = classRows?.find(row => row.key.class_id === scope.classId)?.value?.name ?? ''
   const banners = summary ? syncBanners(summary, summary.checkedAt) : []
+  const { Header } = PAGE_MOUNTS[page]
 
   function handleBannerAction(actionId, button) {
     if (actionId === 'relogin') reloginAction()
@@ -44,12 +47,7 @@ function ClassChrome() {
         {banners.map(banner => <SyncBanner key={banner.kind} banner={banner} onAction={handleBannerAction} />)}
       </div>
       <header className="ppt-header">
-        <div className="ppt-header-band">
-          <div className="ppt-brand">
-            <div className="ppt-class-name">{className}</div>
-            {summary && <SyncIndicator summary={summary} onOpen={openConnection} />}
-          </div>
-        </div>
+        <Header classroomName={className} summary={summary} onOpenConnection={openConnection} />
       </header>
     </>
   )
