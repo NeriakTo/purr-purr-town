@@ -172,7 +172,7 @@ async function seedForPlaces(page) {
     await t.workPage.setSubmissionStatus({ taskId: past.tasks[0].key.task_id, studentId: past.students[0].key.student_id, status: 'missing' })
     await t.plaza.addConfirmation({ seat: 1, taskId: today.key.task_id })
     await t.plaza.updateStudent(2, { name: '測試名字長達十二個字的人' })
-    await t.plaza.updateStudent(3, { name: '王小明明' })
+    await t.plaza.updateStudent(3, { name: '測試小明' })
     for (const [seat, balance] of [[5, 90], [6, 10000], [7, 100000], [8, 1000000]]) await t.plaza.setBalance(seat, balance)
   })
   await expect(page.locator('.ppt-plaza-card[aria-label^="8號 "] .ppt-plaza-card__balance')).toHaveText('1000🍪')
@@ -200,7 +200,7 @@ for (const width of [1440, 1180, 1163]) {
 
     // 四個字不截斷；十二個字用省略號、卡片名稱裡有完整姓名
     const short = await cardParts(page, 3)
-    expect(short.name.text).toBe('王小明明')
+    expect(short.name.text).toBe('測試小明')
     expect(short.name.scrollWidth).toBeLessThanOrEqual(short.name.clientWidth)
     const long = await cardParts(page, 2)
     expect(long.name.scrollWidth).toBeGreaterThan(long.name.clientWidth)
