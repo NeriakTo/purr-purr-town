@@ -1,0 +1,24 @@
+/* 頭像總表（只供測試）：寬的時候一排 10 格，方便照名單編號對；容器窄時自動減少欄數。 */
+.ppt-avatar-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 12px 8px;
+  max-width: calc(10 * 72px + 9 * 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ppt-avatar-sheet__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ppt-avatar-sheet__caption {
+  color: var(--ppt-text);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}

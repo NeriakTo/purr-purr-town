@@ -1,0 +1,17 @@
+/* 頭像格：固定尺寸（寬高由元件依尺寸表給），淺海色底，和頭像圖裡畫好的淺藍底貼近、看不出方框。
+ * 圖填滿格子、不裁圓角：圖的四角有畫到動物身體的，裁了會缺角，也和已核准的縮圖不同。
+ * 圓角只在沒有圖的空格看得到。沒有動畫與轉場。 */
+.ppt-avatar {
+  display: inline-block;
+  flex: none;
+  vertical-align: bottom;
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-sea);
+}
+
+.ppt-avatar > picture,
+.ppt-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
