@@ -1,0 +1,240 @@
+import { expect, test } from '@playwright/test'
+import { DEFAULT_TASK_TYPES, nextDay } from '../src/revamp/today/today-model.js'
+
+// 今日任務的「發布新任務」與就地展開的表單：鈕的外觀、三種按法展開、五個欄位與提示、預設值、「發布」停用、
+// 「取消」收起與焦點、展開與收起時第三欄不動；全程不產生待送。表單展開時欄位結構與欄內捲動照舊成立。
+const READY = '.ppt-app[data-app-status="ready"]'
+const COL = '.ppt-work-page > [data-ppt-work-col="2"]'
+const CARD = '.ppt-today-card'
+const PUBLISH = '.ppt-today__publish'
+const FORM = '.ppt-today-form'
+const PRESSES = ['滑鼠', 'Enter', '空白鍵']
+const NAME_HINT = '寫座號，不寫姓名或綽號'
+
+async function openWorkPage(page, { width = 1180, height = 820 } = {}) {
+  await page.setViewportSize({ width, height })
+  const pageErrors = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  await page.goto('./')
+  await page.locator(READY).waitFor({ state: 'attached' })
+  await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.today && window.__pptTest?.workPage && window.__pptTest?.plaza))
+  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.locator('.ppt-plaza-card').first()).toBeVisible()
+  await expect(page.locator(PUBLISH)).toBeEnabled()
+  await page.mouse.move(0, 0)
+  return pageErrors
+}
+
+async function press(page, locator, how) {
+  if (how === '滑鼠') return locator.click()
+  await locator.focus()
+  return page.keyboard.press(how === 'Enter' ? 'Enter' : 'Space')
+}
+
+const rectOf = (page, selector) => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().toJSON())
+
+function resolveVars(page, pairs) {
+  return page.evaluate(entries => {
+    const probe = document.createElement('div')
+    document.body.append(probe)
+    const out = {}
+    for (const [property, value] of entries) {
+      probe.style.cssText = `border-style: solid; border-width: 1px; ${property}: ${value}`
+      out[`${property}|${value}`] = getComputedStyle(probe).getPropertyValue(property)
+    }
+    probe.remove()
+    return out
+  }, pairs)
+}
+
+async function expectStyle(page, selector, want, label) {
+  const resolved = await resolveVars(page, Object.entries(want).filter(([, value]) => value.includes('var(')))
+  const actual = await page.locator(selector).first().evaluate((element, names) => {
+    const style = getComputedStyle(element)
+    return Object.fromEntries(names.map(name => [name, style.getPropertyValue(name)]))
+  }, Object.keys(want))
+  for (const [property, value] of Object.entries(want)) {
+    expect(actual[property], `${label} 的 ${property}`).toBe(value.includes('var(') ? resolved[`${property}|${value}`] : value)
+  }
+}
+
+// 欄框裡面的寬度（扣掉框線與內距）。
+const columnInner = page => page.locator(COL).evaluate(element => {
+  const rect = element.getBoundingClientRect()
+  const style = getComputedStyle(element)
+  return { left: rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) }
+})
+
+// 表單現在的樣子：每一欄的標籤、輸入元件的種類與值、提示。
+const formFields = page => page.locator(`${FORM} .ppt-today-form__field`).evaluateAll(fields => fields.map(field => {
+  const control = field.querySelector('input, select')
+  return {
+    label: field.querySelector('.ppt-today-form__label').textContent,
+    kind: control ? (control.tagName === 'SELECT' ? 'select' : control.type) : null,
+    value: control ? control.value : field.querySelector('.ppt-today-form__value').textContent,
+    hint: field.querySelector('.ppt-today-form__hint')?.textContent ?? null,
+    name: control ? control.labels[0]?.querySelector('.ppt-today-form__label').textContent : null,
+    described: control?.getAttribute('aria-describedby') ? document.getElementById(control.getAttribute('aria-describedby'))?.textContent : null,
+  }
+}))
+
+// 這台裝置的今天（YYYY-MM-DD，照本地日期）。
+const deviceToday = page => page.evaluate(() => {
+  const day = new Date()
+  return [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-')
+})
+
+for (const width of [1180, 1440, 390]) {
+  test(`發布新任務與表單（寬度 ${width}）：鈕整欄寬、外觀照指定值；三種按法展開與收起；五個欄位與提示、預設值；「發布」停用；「取消」收起、焦點回到鈕、再展開回到預設值；第三欄不動；不產生待送`, async ({ page }) => {
+    const pageErrors = await openWorkPage(page, { width, height: 900 })
+    const sync = page.locator('.ppt-work-topbar [data-sync-kind]')
+    const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
+    const publish = page.locator(PUBLISH)
+
+    // 鈕：整欄寬、外觀
+    const inner = await columnInner(page)
+    const button = await rectOf(page, PUBLISH)
+    expect(button.left).toBeCloseTo(inner.left, 1)
+    expect(button.right).toBeCloseTo(inner.right, 1)
+    expect(button.height).toBeGreaterThanOrEqual(44)
+    await expect(publish).toHaveText('發布新任務')
+    expect(await publish.locator('.ppt-line-icon').evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 16, height: 16 })
+    await expectStyle(page, PUBLISH, {
+      'margin-top': '8px', 'min-height': '44px', 'font-weight': '700', 'font-size': '14px', color: 'var(--ppt-ocean)', 'border-top-color': 'var(--ppt-ocean)',
+      'border-top-width': '1px', 'background-color': 'var(--ppt-card)', 'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': '0 2px 0 var(--ppt-ocean)',
+    }, '發布新任務')
+    await expect(publish).toHaveAttribute('aria-expanded', 'false')
+
+    // 三種按法展開與收起
+    // 第三欄第一張村民卡在整頁上的位置（加上捲動量，按鈕被捲進視窗時也比得準）
+    const firstVillager = () => page.locator('.ppt-plaza-card').first().evaluate(element => {
+      const rect = element.getBoundingClientRect()
+      return { x: rect.x + window.scrollX, y: rect.y + window.scrollY, width: rect.width, height: rect.height }
+    })
+    const villagerBefore = await firstVillager()
+    for (const how of PRESSES) {
+      await press(page, publish, how)
+      await expect(publish, `${how} 展開`).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.locator(FORM)).toHaveCount(1)
+      if (width >= 1024) expect(await firstVillager(), `${how} 展開時第三欄第一張村民卡`).toEqual(villagerBefore)
+      await press(page, publish, how)
+      await expect(publish, `${how} 收起`).toHaveAttribute('aria-expanded', 'false')
+      await expect(page.locator(FORM)).toHaveCount(0)
+      expect(await firstVillager(), `${how} 收起後第三欄第一張村民卡`).toEqual(villagerBefore)
+    }
+
+    // 展開：表單在鈕正下方（間距 8）、只在第二欄；五個欄位依序，標籤在上、輸入框整欄寬
+    await publish.click()
+    const form = await rectOf(page, FORM)
+    const buttonOpen = await rectOf(page, PUBLISH)
+    expect(form.top - buttonOpen.bottom).toBeCloseTo(8, 1)
+    expect(form.left).toBeCloseTo(inner.left, 1)
+    expect(form.right).toBeCloseTo(inner.right, 1)
+    await expect(publish).toHaveAttribute('aria-controls', await page.locator(FORM).getAttribute('id'))
+    const today = await deviceToday(page)
+    expect(await formFields(page)).toEqual([
+      { label: '任務名稱', kind: 'text', value: '', hint: NAME_HINT, name: '任務名稱', described: NAME_HINT },
+      { label: '任務類型', kind: 'select', value: '作業', hint: null, name: '任務類型', described: null },
+      { label: '頁碼', kind: 'text', value: '', hint: NAME_HINT, name: '頁碼', described: NAME_HINT },
+      { label: '截止日', kind: 'date', value: nextDay(today), hint: '今日發布，可調整截止日期', name: '截止日', described: '今日發布，可調整截止日期' },
+      { label: '指派對象', kind: null, value: '全班 25 人', hint: null, name: null, described: null },
+    ])
+    await expect(page.locator(`${FORM} select option`)).toHaveText([...DEFAULT_TASK_TYPES])
+    await expect(page.locator(`${FORM} [placeholder]`)).toHaveCount(0)
+    const formInner = await page.locator(FORM).evaluate(element => {
+      const rect = element.getBoundingClientRect()
+      const style = getComputedStyle(element)
+      return { left: rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) }
+    })
+    for (const control of await page.locator(`${FORM} input, ${FORM} select`).evaluateAll(list => list.map(element => element.getBoundingClientRect().toJSON()))) {
+      expect(control.left).toBeCloseTo(formInner.left, 1)
+      expect(control.right).toBeCloseTo(formInner.right, 1)
+      expect(control.height).toBeGreaterThanOrEqual(44)
+    }
+    await expectStyle(page, FORM, {
+      'padding-top': '8px', 'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-v4-line)', 'border-top-width': '1px',
+      'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'var(--ppt-v4-sh-card)',
+    }, '表單外框')
+    await expectStyle(page, `${FORM} .ppt-today-form__label`, { 'font-size': '12px', 'font-weight': '700', color: 'var(--ppt-text)' }, '標籤')
+    await expectStyle(page, `${FORM} .ppt-today-form__hint`, { 'font-size': '12px', color: 'var(--ppt-text-2)' }, '提示')
+    for (const selector of [`${FORM} input[type="text"]`, `${FORM} select`, `${FORM} input[type="date"]`]) {
+      await expectStyle(page, selector, {
+        'min-height': '44px', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-left-radius': 'var(--ppt-r-2)',
+        'padding-left': '10px', 'padding-right': '10px', color: 'var(--ppt-text)',
+      }, selector)
+    }
+
+    // 底部靠右「取消」「發布」，間距 6；「發布」是主要按鈕、停用
+    const cancel = page.locator(FORM).getByRole('button', { name: '取消', exact: true })
+    const submit = page.locator(FORM).getByRole('button', { name: '發布', exact: true })
+    await expect(submit).toBeDisabled()
+    const [cancelBox, submitBox] = [await cancel.evaluate(element => element.getBoundingClientRect().toJSON()), await submit.evaluate(element => element.getBoundingClientRect().toJSON())]
+    expect(submitBox.left - cancelBox.right).toBeCloseTo(6, 1)
+    expect(submitBox.right).toBeCloseTo(formInner.right, 1)
+    for (const rect of [cancelBox, submitBox]) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(44)
+    await expectStyle(page, `${FORM} .ppt-today-btn--primary`, {
+      'border-top-style': 'dashed', 'border-top-color': 'var(--ppt-dis-line)', 'background-color': 'var(--ppt-dis-bg)', color: 'var(--ppt-dis-fg)', 'font-weight': '700',
+    }, '停用的發布')
+    await expectStyle(page, `${FORM} .ppt-today-btn:not(.ppt-today-btn--primary)`, {
+      'border-top-color': 'var(--ppt-btn-line)', 'background-color': 'var(--ppt-card)', color: 'var(--ppt-btn2-fg)', 'box-shadow': 'var(--ppt-v4-sh-btn)',
+    }, '取消')
+    await submit.click({ force: true })
+    await page.locator(`${FORM} input[type="text"]`).first().fill('數學習作')
+    await page.keyboard.press('Enter')
+    await expect(page.locator(CARD)).toHaveCount(0)
+
+    // 預設值跟著資料：寫入另一組任務類型後第一項跟著變；一位改成在家自學後全班少一人
+    await page.evaluate(() => window.__pptTest.today.setTaskTypes(['考試', '作業', '通知單']))
+    await expect(page.locator(`${FORM} select option`)).toHaveText(['考試', '作業', '通知單'])
+    await expect(page.locator(`${FORM} select`)).toHaveValue('考試')
+    await page.evaluate(() => window.__pptTest.plaza.updateStudent(25, { enrollment_status: 'home_study' }))
+    await expect(page.locator(`${FORM} .ppt-today-form__value`)).toHaveText('全班 24 人')
+
+    // 改過之後按「取消」：收起、焦點回到鈕；再展開時欄位是預設值
+    await page.locator(`${FORM} select`).selectOption('通知單')
+    await page.locator(`${FORM} input[type="text"]`).nth(1).fill('p.14')
+    await page.locator(`${FORM} input[type="date"]`).fill(today)
+    await cancel.click()
+    await expect(page.locator(FORM)).toHaveCount(0)
+    await expect(publish).toBeFocused()
+    await expect(publish).toHaveAttribute('aria-expanded', 'false')
+    expect(await firstVillager(), '取消後第三欄第一張村民卡').toEqual(villagerBefore)
+    await publish.click()
+    expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', nextDay(today), '全班 24 人'])
+
+    expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()], '頁首同步指示不變（沒有產生待送）').toEqual(syncBefore)
+    expect(pageErrors).toEqual([])
+  })
+}
+
+for (const [width, height] of [[1180, 820], [1440, 900]]) {
+  test(`表單展開時的欄位結構與欄內捲動（${width}×${height}）：表單接在發布新任務下面、不在捲動區裡；捲到欄固定後欄不超出視窗、清單捲得到最後一張`, async ({ page }) => {
+    await openWorkPage(page, { width, height })
+    await page.evaluate(() => window.__pptTest.workPage.seedTodayTasks(Array.from({ length: 12 }, () => ({}))))
+    await expect(page.locator(CARD)).toHaveCount(12)
+    await page.locator(PUBLISH).click()
+    const children = await page.locator(COL).evaluate(column => [...column.children].map(child => child.className))
+    expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-today-form', 'ppt-work-scroll ppt-today__list'])
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(async () => Math.round((await rectOf(page, COL)).y)).toBe(16)
+    const column = await rectOf(page, COL)
+    expect(column.bottom).toBeLessThanOrEqual(height)
+    for (const selector of ['.ppt-today__title', PUBLISH, FORM]) {
+      const rect = await rectOf(page, selector)
+      expect(rect.y, selector).toBeGreaterThanOrEqual(0)
+      expect(rect.bottom, selector).toBeLessThanOrEqual(height)
+    }
+    const list = await page.locator('.ppt-today__list').evaluate(area => {
+      area.scrollTop = area.scrollHeight
+      return { overflowY: getComputedStyle(area).overflowY, top: area.scrollTop, max: area.scrollHeight - area.clientHeight, bottom: area.getBoundingClientRect().bottom }
+    })
+    expect(list.overflowY).toBe('auto')
+    expect(list.max).toBeGreaterThan(0)
+    expect(list.top).toBe(list.max)
+    const last = await page.locator(CARD).last().evaluate(card => card.getBoundingClientRect().bottom)
+    expect(last).toBeLessThanOrEqual(list.bottom)
+    expect(last).toBeLessThanOrEqual(column.bottom)
+  })
+}
