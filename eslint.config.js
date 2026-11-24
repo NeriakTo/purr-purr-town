@@ -38,7 +38,10 @@ export default defineConfig([
   {
     files: ['src/revamp/**/*.{js,jsx}'],
     languageOptions: {
-      globals: { __APP_VERSION__: 'readonly', __PPT_TEST_HOOKS__: 'readonly' },
+      globals: {
+        __APP_VERSION__: 'readonly', __PPT_TEST_HOOKS__: 'readonly',
+        __PPT_BACKEND_ORIGIN__: 'readonly', __PPT_GAS_URL__: 'readonly',
+      },
     },
   },
   // 建置設定、瀏覽器測試設定與端到端腳本（Node 環境）

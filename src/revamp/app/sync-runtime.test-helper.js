@@ -29,9 +29,9 @@ const submission = submit.receipts[1].changes[0]
 export const submissionKey = submission.key
 export const http = (body, status = 200) => new Response(JSON.stringify(body), { status })
 export const authError = () => http({ ...requestError, error: { code: 'AUTH_EXPIRED' } }, 401)
-export const relayError = code => http({ ok: false, code })
+export const relayError = code => http({ v: 1, http_status: 0, gas_error: code })
 export const relayHttp = async response => http({
-  ok: true, status: response.status, body_b64: Buffer.from(await response.text()).toString('base64'),
+  v: 1, http_status: response.status, body_text: await response.text(),
 })
 
 export async function flush() {
@@ -97,8 +97,8 @@ export async function fixture(overrides = {}) {
         return http({ ...submit, class_seq: seq, receipts: body.ops.map(op => receipt(op.op_id, seq)) })
       case routes.state:
         return http({ ...read, class_id: body.class_id, class_seq: seq,
-          transactions: { ...read.transactions, items: [], next_cursor: null, has_more: false },
-          operations: { ...read.operations, items: [], next_cursor: null, has_more: false },
+          transactions: { ...read.transactions, next: null },
+          operations: { ...read.operations, next: null },
         })
       case routes.changes:
         return http({ ...changes, class_id: body.class_id, class_seq: seq })
@@ -106,7 +106,7 @@ export async function fixture(overrides = {}) {
         return http({ ...cancel, receipt: { ...cancel.receipt, op_id: body.op_id } })
       case routes.lookup:
         return http({ ...lookup, class_seq: seq, results: body.op_ids.map(id => ({
-          status: 'found', op_id: id, receipt: receipt(id, seq),
+          ...receipt(id, seq), op_type: 'submission.set_status',
         })) })
       default:
         throw new Error('未設定測試回應')
