@@ -1,0 +1,52 @@
+import Avatar from '../avatar/Avatar.jsx'
+import Icon from '../ui/Icon.jsx'
+import LineIcon from './LineIcon.jsx'
+import { HOME_STUDY_ICON } from './plaza-icons.js'
+
+// 村民卡（平常）：卡高 93，頭像格 59 裡放 40 見方的頭像（貼底、水平置中）；
+// 左上座號、右上標記、左下餘額徽章、右下完成數或打勾，都在頭像上層；頭像格下面是姓名，太長用省略號。
+// 卡片是一顆按鈕，名稱由 card.label 承載（「N號 姓名」開頭，接標記短名稱、完成數與餘額）；四角的小東西只給提示文字。
+// card 是 plaza-model.js 的 buildPlaza 算出來的卡；onOpen(card, 按鈕) 由使用的畫面決定要開什麼。
+
+// 標記照這個順序排：欠交、在家自學、待送、學生點收待確認。
+const MARKS = Object.freeze([
+  { key: 'overdue', tone: 'overdue', name: '欠交', icon: () => <LineIcon name="warn" /> },
+  { key: 'homeStudy', tone: 'home', name: '在家自學', icon: () => <Icon src={HOME_STUDY_ICON.src} src2x={HOME_STUDY_ICON.src2x} size={HOME_STUDY_ICON.size} /> },
+  { key: 'pending', tone: 'pending', name: '待送', icon: () => <LineIcon name="up" /> },
+  { key: 'proposal', tone: 'proposal', name: '學生點收待確認', icon: () => <LineIcon name="prop" /> },
+])
+
+function Progress({ progress }) {
+  if (progress.complete) {
+    return <span className="ppt-plaza-card__done ppt-plaza-card__done--all" title="今天的作業完成數"><LineIcon name="ok" /></span>
+  }
+  return <span className="ppt-plaza-card__done" title="今天的作業完成數">{`${progress.done}/${progress.total}`}</span>
+}
+
+export default function VillagerCard({ card, onOpen }) {
+  const marks = MARKS.filter(mark => card.markers[mark.key])
+  return (
+    <button
+      type="button"
+      className={card.inactive ? 'ppt-plaza-card ppt-plaza-card--inactive' : 'ppt-plaza-card'}
+      data-ppt-flag={card.flag}
+      data-ppt-student={card.studentId}
+      title="開村民護照"
+      aria-label={card.label}
+      onClick={event => onOpen(card, event.currentTarget)}
+    >
+      <span className="ppt-plaza-card__cell">
+        <span className="ppt-plaza-card__pic"><Avatar value={card.avatar} size={40} /></span>
+        {card.seat !== null && <span className="ppt-plaza-card__seat">{card.seat}</span>}
+        {marks.length > 0 && (
+          <span className="ppt-plaza-card__marks">
+            {marks.map(mark => <span key={mark.key} className={`ppt-plaza-mark ppt-plaza-mark--${mark.tone}`} title={mark.name}>{mark.icon()}</span>)}
+          </span>
+        )}
+        {card.balance !== null && <span className="ppt-plaza-card__balance" title="餘額">{card.balance}</span>}
+        {card.progress !== null && <Progress progress={card.progress} />}
+      </span>
+      <span className="ppt-plaza-card__name">{card.name}</span>
+    </button>
+  )
+}

@@ -169,16 +169,26 @@ test('圖片請求被攔下：每格寬高與位置都和載得到時相同，�
   expect(pageErrors).toEqual([])
 })
 
-test('帶 ?demo=1 開頁、進班、切換兩頁：沒有任何頭像圖的請求', async ({ page }) => {
+test('帶 ?demo=1 開頁、進班：停在地圖頁時沒有頭像圖的請求；切到工作畫面後只有村民卡用到的那幾種、同一種像素比的檔、不內嵌', async ({ page, baseURL }) => {
+  const origin = new URL(baseURL).origin
   const urls = recordRequests(page)
   const pageErrors = await openEntry(page, './?demo=1')
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-  for (const target of ['work', 'map']) {
-    await page.evaluate(name => window.__pptTest.shell.navigate(name), target)
-    await expect(page.locator(`[data-page="${target}"]`)).toHaveCount(1)
-  }
+  await expect(page.locator('[data-page="map"]')).toHaveCount(1)
+  // 第一段：進班後停在地圖頁，頭像請求是 0（頭像模組沒有預先抓圖）
   expect(urls.length).toBeGreaterThan(0)
   expect(avatarRequests(urls)).toEqual([])
+
+  // 第二段：切到工作畫面，等村民卡的頭像都載完，請求的種類恰好是畫面上村民卡用到的頭像代號，都是 1 倍的獨立檔
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  const cardImages = page.locator('.ppt-plaza-card .ppt-avatar img')
+  await expect(cardImages.first()).toBeVisible()
+  await page.waitForFunction(() => [...document.querySelectorAll('.ppt-plaza-card .ppt-avatar img')].every(img => img.complete))
+  const used = await page.locator('.ppt-plaza-card .ppt-avatar[data-avatar]').evaluateAll(cells => [...new Set(cells.map(cell => cell.dataset.avatar))].sort())
+  const requested = avatarRequests(urls)
+  expect(used.length).toBeGreaterThan(0)
+  for (const url of requested) expect(url).toMatch(new RegExp(`^${escapeRegExp(origin)}/assets/[a-z_]+-${SIZE}-[\\w-]+\\.webp$`))
+  expect([...new Set(requested.map(url => /\/assets\/([a-z_]+)-\d+-/.exec(url)[1]))].sort()).toEqual(used)
   expect(pageErrors).toEqual([])
 })
 
