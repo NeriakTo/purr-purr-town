@@ -1,5 +1,7 @@
-// 第二欄的掛載點：今日任務（標題列、發布新任務、任務卡、訂正追蹤）放這裡。
-// 現在是空的；今日任務那一包把這個元件換成真正的內容，其他檔不用改。
+import TodayTasks from '../../today/TodayTasks.jsx'
+
+// 第二欄的掛載點：今日任務（標題列、發布新任務、任務卡與「更多」）。內容都在 src/revamp/today/。
+// 稿上第二欄下半的訂正追蹤不在這裡，由訂正那一包接。
 export default function TodayTasksSlot() {
-  return null
+  return <TodayTasks />
 }

@@ -1,0 +1,330 @@
+/* 今日任務（工作畫面第二欄）：標題列、發布新任務與表單、任務卡、「更多」選單。
+ * 值一律經 tokens.css 的變數，不寫色碼、不加顏色變數；版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。
+ * 字級照設計稿：沒寫明的都是 14（設計稿的按鈕與輸入框沿用 14 的內文）。沒有動畫、轉場與滑過放大。
+ * 全站焦點框會換掉整個陰影，所以有硬底陰影的鈕拿到焦點時，把焦點內圈接在最前面、硬底陰影照留。 */
+
+/* ---------- 一般按鈕：白底、次要按鈕框、硬底陰影；滑過淺海色 ---------- */
+.ppt-today-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-sh-btn);
+  color: var(--ppt-btn2-fg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ppt-today-btn:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-today-btn:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn);
+}
+
+/* 主要按鈕（表單的「發布」）：海洋藍底白字，滑過深一階 */
+.ppt-today-btn--primary {
+  border-color: var(--ppt-ocean);
+  background: var(--ppt-ocean);
+  color: var(--ppt-on-ocean);
+  font-weight: 700;
+}
+
+.ppt-today-btn--primary:hover {
+  border-color: var(--ppt-ocean-press);
+  background: var(--ppt-ocean-press);
+}
+
+/* 停用：虛線框、灰底灰字，滑過不變 */
+.ppt-today-btn:disabled,
+.ppt-today-btn:disabled:hover {
+  border-style: dashed;
+  border-color: var(--ppt-dis-line);
+  background: var(--ppt-dis-bg);
+  color: var(--ppt-dis-fg);
+  cursor: not-allowed;
+}
+
+/* ---------- 標題列：左邊立體小圖加「今日任務」，右邊投影模式鈕 ---------- */
+.ppt-today__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.ppt-today__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ppt-text);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.ppt-today__projection {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+/* ---------- 發布新任務：整欄寬，海洋藍字與框，硬底陰影也是海洋藍；字前面是 16×16 加號 ---------- */
+.ppt-today__publish {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0 0;
+  padding: 0 10px;
+  border: 1px solid var(--ppt-ocean);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: 0 2px 0 var(--ppt-ocean);
+  color: var(--ppt-ocean);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ppt-today__publish:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-today__publish:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), 0 2px 0 var(--ppt-ocean);
+}
+
+/* 讀到資料之前停用 */
+.ppt-today__publish:disabled,
+.ppt-today__publish:disabled:hover {
+  border-style: dashed;
+  border-color: var(--ppt-dis-line);
+  background: var(--ppt-dis-bg);
+  box-shadow: var(--ppt-v4-sh-btn);
+  color: var(--ppt-dis-fg);
+  cursor: not-allowed;
+}
+
+.ppt-today__publish > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- 發布表單：白底、淺海框、卡片的硬底陰影；標籤在上、輸入框整欄寬 ---------- */
+.ppt-today-form {
+  flex: none;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-sh-card);
+  color: var(--ppt-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.ppt-today-form__field,
+.ppt-today-form__control {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ppt-today-form__field {
+  margin-top: 8px;
+}
+
+.ppt-today-form__label {
+  color: var(--ppt-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ppt-today-form__input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.ppt-today-form__hint {
+  color: var(--ppt-text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ppt-today-form__value {
+  color: var(--ppt-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ppt-today-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* ---------- 任務卡清單：欄內捲動區（類別 ppt-work-scroll 由欄框決定伸縮）；下內距 2 留給最後一張卡的硬底陰影 ---------- */
+.ppt-today__list {
+  margin: 0;
+  padding: 0 0 2px;
+  list-style: none;
+}
+
+/* 任務卡：左側 4 像素任務總覽屋頂色窄條畫在框線裡面（主體從卡內 7 像素開始，碰不到），後面接卡片的硬底陰影。
+ * 窄條在卡片本身，裡面的鈕拿到焦點時照留。屋頂色只用在窄條，上面不壓字。 */
+.ppt-today-card {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card);
+}
+
+/* 主體：佔滿剩下寬度，兩行直排靠左，行距 2 */
+.ppt-today-card__body {
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.ppt-today-card__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ppt-today-card__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ppt-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ppt-today-card__detail {
+  max-width: 100%;
+  color: var(--ppt-text-2);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+/* 待送標記：16×16 方角，白底、主文字色的框與箭頭（同村民卡的待送標記） */
+.ppt-today-card__queued {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ppt-text);
+  border-radius: 4px;
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+}
+
+.ppt-today-card__queued > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.ppt-today-card__more {
+  flex: none;
+  padding: 0 8px;
+}
+
+/* ---------- 「更多」選單：寬 220，白底、淺海框、和共用視窗同一個陰影；每項整列寬、靠左、只有字 ----------
+ * 對著欄框絕對定位（top、right 由元件算），層級只比欄內的東西高，不提高第二欄本身的層級。 */
+.ppt-today-menu {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-sh-3);
+}
+
+.ppt-today-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-top: 1px solid var(--ppt-v4-divider);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ppt-btn2-fg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ppt-today-menu__item:first-child {
+  border-top: 0;
+  border-radius: calc(var(--ppt-r-2) - 1px) calc(var(--ppt-r-2) - 1px) 0 0;
+}
+
+.ppt-today-menu__item:last-child {
+  border-radius: 0 0 calc(var(--ppt-r-2) - 1px) calc(var(--ppt-r-2) - 1px);
+}
+
+.ppt-today-menu__item:hover {
+  background: var(--ppt-ocean-tint);
+}

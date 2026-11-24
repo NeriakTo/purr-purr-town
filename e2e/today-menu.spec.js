@@ -1,0 +1,365 @@
+import { expect, test } from '@playwright/test'
+import { DEFAULT_TASK_TYPES } from '../src/revamp/today/today-model.js'
+
+// 今日任務的「更多」選單、六個入口、鍵盤焦點與畫面文字。
+// 選單：三種按法打開、四項依序、整個在視窗內且點得到（沒被捲動區裁掉、沒被第三欄蓋住）、Esc 與點外面與捲動清單都會關、一次只開一個。
+// 入口：投影模式、任務卡主體、更多的四項各開一個只有標題的共用視窗，關閉後焦點回到按的那一個（四項回到「更多」）；不產生待送。
+const READY = '.ppt-app[data-app-status="ready"]'
+const COL = '.ppt-work-page > [data-ppt-work-col="2"]'
+const CARD = '.ppt-today-card'
+const MORE = '.ppt-today-card__more'
+const MENU = '[role="menu"]'
+const ITEMS = ['記訂正', '編輯', '作廢', '上次點收結果']
+const PRESSES = ['滑鼠', 'Enter', '空白鍵']
+
+async function openWorkPage(page, { width = 1180, height = 820 } = {}) {
+  await page.setViewportSize({ width, height })
+  const pageErrors = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  await page.goto('./')
+  await page.locator(READY).waitFor({ state: 'attached' })
+  await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.today && window.__pptTest?.workPage))
+  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.locator('.ppt-plaza-card').first()).toBeVisible()
+  await page.mouse.move(0, 0)
+  return pageErrors
+}
+
+// 稿上那三份作業，第二份帶一筆改作業的待送（作業名不變）。
+async function seedThree(page) {
+  const seeded = await page.evaluate(async () => {
+    const { workPage, today } = window.__pptTest
+    const counts = { on_time: 18, late: 1, makeup: 1, leave: 1, exempt: 1 }
+    const result = await workPage.seedTodayTasks([{ counts, title: '數學習作' }, { counts, title: '國語習作' }, { counts, title: '社會習作' }])
+    const pages = ['p.12', '第 3 課', '第 2 課']
+    for (const [index, task] of result.tasks.entries()) {
+      await today.setTaskFields({ taskId: task.key.task_id, changes: { page_text: pages[index], published_on: `2026-11-2${index}` } })
+    }
+    await today.pendTaskUpdate({ taskId: result.tasks[1].key.task_id, changes: { title: '國語習作' } })
+    return result
+  })
+  await expect(page.locator(`${CARD} .ppt-today-card__name`)).toHaveText(['數學習作 p.12', '國語習作 第 3 課', '社會習作 第 2 課'])
+  await expect(page.locator('.ppt-today-card__queued')).toHaveCount(1)
+  return seeded
+}
+
+// 再造 n 份今天截止的作業，造完後畫面上共有 total 張卡。
+async function seedMany(page, n, total = n) {
+  await page.evaluate(count => window.__pptTest.workPage.seedTodayTasks(Array.from({ length: count }, (_, index) => ({ title: `測試作業${String(index + 1).padStart(2, '0')}` }))), n)
+  await expect(page.locator(CARD)).toHaveCount(total)
+}
+
+async function press(page, locator, how) {
+  if (how === '滑鼠') return locator.click()
+  await locator.focus()
+  return page.keyboard.press(how === 'Enter' ? 'Enter' : 'Space')
+}
+
+function resolveVars(page, pairs) {
+  return page.evaluate(entries => {
+    const probe = document.createElement('div')
+    document.body.append(probe)
+    const out = {}
+    for (const [property, value] of entries) {
+      probe.style.cssText = `border-style: solid; border-width: 1px; outline-style: solid; ${property}: ${value}`
+      out[`${property}|${value}`] = getComputedStyle(probe).getPropertyValue(property)
+    }
+    probe.remove()
+    return out
+  }, pairs)
+}
+
+// 選單的位置與每一項：都在視窗內，中心點用 elementFromPoint 點到的就是那一項。
+const menuCheck = page => page.locator(MENU).evaluate(menu => {
+  const rect = menu.getBoundingClientRect()
+  const viewport = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight }
+  const items = [...menu.querySelectorAll('[role="menuitem"]')].map(item => {
+    const box = item.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return { text: item.textContent, width: box.width, height: box.height, hit: hit === item || item.contains(hit) }
+  })
+  return { rect: rect.toJSON(), viewport, items, inColumn: menu.parentElement.matches('[data-ppt-work-col="2"]'), inScroll: Boolean(menu.closest('.ppt-work-scroll')) }
+})
+
+function expectMenuUsable(check, label) {
+  expect(check.items.map(item => item.text), label).toEqual(ITEMS)
+  for (const item of check.items) {
+    expect(Math.min(item.width, item.height), `${label}：${item.text} 的大小`).toBeGreaterThanOrEqual(44)
+    expect(item.hit, `${label}：${item.text} 點得到`).toBe(true)
+  }
+  expect(check.rect.top, label).toBeGreaterThanOrEqual(0)
+  expect(check.rect.left, label).toBeGreaterThanOrEqual(0)
+  expect(check.rect.bottom, label).toBeLessThanOrEqual(check.viewport.height)
+  expect(check.rect.right, label).toBeLessThanOrEqual(check.viewport.width)
+  expect(check.rect.width).toBe(220)
+  expect(check.inColumn, `${label}：選單是欄框的子元素`).toBe(true)
+  expect(check.inScroll, `${label}：選單不在捲動區裡`).toBe(false)
+}
+
+for (const width of [1180, 390]) {
+  test(`更多選單（寬度 ${width}）：三種按法打開、四項依序且不小於 44 見方；Esc 關閉後焦點回到「更多」；點外面關閉；一次只開一個；關著時項目不在畫面上`, async ({ page }) => {
+    const pageErrors = await openWorkPage(page, { width, height: 820 })
+    await seedThree(page)
+    const more = page.locator(MORE).first()
+    await expect(more).toHaveAttribute('aria-haspopup', 'menu')
+    await expect(page.locator('[role="menuitem"]')).toHaveCount(0)
+    for (const how of PRESSES) {
+      await press(page, more, how)
+      await expect(page.locator(MENU), how).toHaveCount(1)
+      await expect(more).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.locator('[role="menuitem"]')).toHaveText(ITEMS)
+      await expect(page.locator('[role="menuitem"]').first(), `${how}：打開後焦點在第一項`).toBeFocused()
+      expectMenuUsable(await menuCheck(page), how)
+      const right = await more.evaluate(element => element.getBoundingClientRect().right)
+      expect((await menuCheck(page)).rect.right, '選單右緣對齊「更多」右緣').toBeCloseTo(right, 1)
+      await page.keyboard.press('Escape')
+      await expect(page.locator(MENU)).toHaveCount(0)
+      await expect(more).toHaveAttribute('aria-expanded', 'false')
+      await expect(more, `${how}：Esc 後焦點`).toBeFocused()
+    }
+
+    // 上下鍵在項目間移動，Tab 關閉並從「更多」接著往下走
+    await more.click()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: '編輯' })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByRole('menuitem', { name: '上次點收結果' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.locator(MENU)).toHaveCount(0)
+    await expect(page.locator(`${CARD} .ppt-today-card__body`).nth(1)).toBeFocused()
+
+    // 點選單外關閉
+    await more.click()
+    await expect(page.locator(MENU)).toHaveCount(1)
+    await page.locator('.ppt-today__heading').click()
+    await expect(page.locator(MENU)).toHaveCount(0)
+
+    // 一次只開一個：第一張的選單開著時，最後一張的「更多」收到點擊（不經滑鼠位置，選單可能正好蓋在它上面），換成最後一張的選單
+    await more.click()
+    await page.locator(MORE).last().dispatchEvent('click')
+    await expect(page.locator(MENU)).toHaveCount(1)
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.locator(MORE).last()).toHaveAttribute('aria-expanded', 'true')
+    await page.keyboard.press('Escape')
+    if (width >= 1024) {
+      // 寬畫面上選單往下開、蓋不到上面那顆：最後一張的選單開著時用滑鼠按第一張的「更多」，換成第一張的選單
+      await page.locator(MORE).last().click()
+      await more.click()
+      await expect(page.locator(MENU)).toHaveCount(1)
+      await expect(page.locator(MORE).last()).toHaveAttribute('aria-expanded', 'false')
+      await expect(more).toHaveAttribute('aria-expanded', 'true')
+      await more.click()
+    }
+    await expect(page.locator(MENU)).toHaveCount(0)
+    await expect(page.locator(`${MORE}[aria-expanded="true"]`)).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
+
+  test(`更多選單的位置（寬度 ${width}）：一份作業、12 份作業的第一張與清單捲到底的最後一張，選單整個在視窗內、每一項都點得到（沒被捲動區裁掉、沒被第三欄蓋住）`, async ({ page }) => {
+    await openWorkPage(page, { width, height: 820 })
+    await seedMany(page, 1)
+    await page.locator(MORE).first().click()
+    expectMenuUsable(await menuCheck(page), '一份作業')
+    await page.keyboard.press('Escape')
+
+    await seedMany(page, 11, 12)
+    if (width >= 1024) {
+      await page.evaluate(() => window.scrollTo(0, 300))
+      await expect.poll(async () => Math.round(await page.locator(COL).evaluate(element => element.getBoundingClientRect().y))).toBe(16)
+    }
+    await page.locator(MORE).first().click()
+    expectMenuUsable(await menuCheck(page), '第一張')
+    await page.keyboard.press('Escape')
+    await page.locator('.ppt-today__list').evaluate(area => { area.scrollTop = area.scrollHeight })
+    await page.locator(MORE).last().scrollIntoViewIfNeeded()
+    await page.locator(MORE).last().click()
+    const last = await menuCheck(page)
+    expectMenuUsable(last, '最後一張')
+    const lastMore = await page.locator(MORE).last().evaluate(element => element.getBoundingClientRect().toJSON())
+    expect(last.rect.bottom <= lastMore.top || last.rect.top >= lastMore.bottom, '選單不蓋住「更多」').toBe(true)
+  })
+}
+
+test('捲動卡片清單時選單關閉（1180×820，12 份作業，欄固定）', async ({ page }) => {
+  await openWorkPage(page)
+  await seedMany(page, 12)
+  await page.evaluate(() => window.scrollTo(0, 300))
+  await expect.poll(async () => Math.round(await page.locator(COL).evaluate(element => element.getBoundingClientRect().y))).toBe(16)
+  await page.locator(MORE).first().click()
+  await expect(page.locator(MENU)).toHaveCount(1)
+  await page.locator('.ppt-today__list').evaluate(area => { area.scrollTop = 120 })
+  await expect(page.locator(MENU)).toHaveCount(0)
+  await expect(page.locator(MORE).first()).toBeFocused()
+})
+
+const ENTRIES = [
+  { name: '投影模式鈕', opener: page => page.locator('.ppt-today__projection'), title: '投影模式', size: 'm' },
+  { name: '任務卡主體', opener: page => page.locator('.ppt-today-card__body').first(), title: '數學習作 p.12', size: 'm' },
+  ...ITEMS.map((item, index) => ({ name: `更多的${item}`, item, index, title: item, size: item === '記訂正' || item === '作廢' ? 's' : 'm' })),
+]
+
+async function openEntry(page, entry, how) {
+  if (!entry.item) {
+    const opener = entry.opener(page)
+    await press(page, opener, how)
+    return opener
+  }
+  const more = page.locator(MORE).first()
+  await more.click()
+  await expect(page.locator('[role="menuitem"]').first()).toBeFocused()
+  if (how === '滑鼠') {
+    await page.getByRole('menuitem', { name: entry.item, exact: true }).click()
+  } else {
+    for (let step = 0; step < entry.index; step++) await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: entry.item, exact: true })).toBeFocused()
+    await page.keyboard.press(how === 'Enter' ? 'Enter' : 'Space')
+  }
+  return more
+}
+
+test('六個入口：投影模式、任務卡主體、更多的四項用滑鼠、Enter、空白鍵各按一次，開出只有標題的共用視窗；頁面仍是工作畫面；關閉後焦點回到按的那一個（四項回到「更多」）；沒有產生待送', async ({ page }) => {
+  const pageErrors = await openWorkPage(page)
+  await page.evaluate(async () => {
+    const { workPage, today } = window.__pptTest
+    const task = (await workPage.seedTodayTasks([{ title: '數學習作' }])).tasks[0]
+    await today.setTaskFields({ taskId: task.key.task_id, changes: { page_text: 'p.12' } })
+  })
+  await expect(page.locator('.ppt-today-card__body .ppt-today-card__name')).toHaveText(['數學習作 p.12'])
+  const sync = page.locator('.ppt-work-topbar [data-sync-kind]')
+  const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
+  const dialog = page.locator('[role="dialog"]')
+  for (const entry of ENTRIES) {
+    for (const how of PRESSES) {
+      const opener = await openEntry(page, entry, how)
+      await expect(dialog, `${entry.name}／${how}`).toHaveCount(1)
+      await expect(page.locator(MENU), '開視窗前選單已關').toHaveCount(0)
+      await expect(dialog.locator('.ppt-dialog__title')).toHaveText(entry.title)
+      await expect(dialog).toHaveClass(new RegExp(`ppt-dialog--${entry.size}\\b`))
+      expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+      await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(opener, `${entry.name}／${how} 關閉後焦點`).toBeFocused()
+    }
+  }
+  expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()]).toEqual(syncBefore)
+  expect(pageErrors).toEqual([])
+})
+
+// 用 Tab 一路往下，直到焦點落在符合的元件上（鍵盤拿到焦點才會出現焦點框）。
+async function tabTo(page, selector) {
+  for (let count = 0; count < 120; count++) {
+    await page.keyboard.press('Tab')
+    if (await page.evaluate(target => document.activeElement?.matches(target) ?? false, selector)) return
+  }
+  throw new Error(`Tab 不到 ${selector}`)
+}
+
+const focusStyle = locator => locator.evaluate(element => {
+  const style = getComputedStyle(element)
+  return { outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, shadow: style.boxShadow, visible: element.matches(':focus-visible') }
+})
+
+test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布新任務、每張卡的主體與「更多」；都是全站焦點框，有硬底陰影的鈕仍含硬底陰影，卡片的窄條照留', async ({ page }) => {
+  await openWorkPage(page)
+  await seedThree(page)
+  const want = await resolveVars(page, [
+    ['outline-color', 'var(--ppt-focus-outer)'], ['outline-width', 'var(--ppt-focus-width)'],
+    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn)'],
+    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), 0 2px 0 var(--ppt-ocean)'],
+    ['box-shadow', 'inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)'],
+  ])
+  const ring = { outlineColor: want['outline-color|var(--ppt-focus-outer)'], outlineStyle: 'solid', outlineWidth: want['outline-width|var(--ppt-focus-width)'], visible: true }
+  const buttonRing = { ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn)'] }
+  const strip = want['box-shadow|inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)']
+
+  await page.locator('body').click({ position: { x: 1, y: 1 } })
+  await tabTo(page, '.ppt-today__projection')
+  const order = [await page.evaluate(() => document.activeElement.className)]
+  expect(await focusStyle(page.locator('.ppt-today__projection'))).toEqual(buttonRing)
+  for (let step = 0; step < 7; step++) {
+    await page.keyboard.press('Tab')
+    order.push(await page.evaluate(() => document.activeElement.className))
+  }
+  expect(order).toEqual([
+    'ppt-today-btn ppt-today__projection', 'ppt-today__publish',
+    ...Array(3).fill(['ppt-today-btn ppt-today-card__body', 'ppt-today-btn ppt-today-card__more']).flat(),
+  ])
+  await page.keyboard.press('Shift+Tab')
+  const lastBody = page.locator('.ppt-today-card__body').last()
+  await expect(lastBody).toBeFocused()
+  expect(await focusStyle(lastBody)).toEqual(buttonRing)
+  expect(await page.locator(CARD).last().evaluate(card => getComputedStyle(card).boxShadow), '主體拿到焦點時窄條照留').toBe(strip)
+  await page.keyboard.press('Tab')
+  const lastMore = page.locator(MORE).last()
+  expect(await focusStyle(lastMore)).toEqual(buttonRing)
+  expect(await page.locator(CARD).last().evaluate(card => getComputedStyle(card).boxShadow), '「更多」拿到焦點時窄條照留').toBe(strip)
+
+  await page.locator('body').click({ position: { x: 1, y: 1 } })
+  await tabTo(page, '.ppt-today__publish')
+  expect(await focusStyle(page.locator('.ppt-today__publish'))).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), 0 2px 0 var(--ppt-ocean)'] })
+  await page.keyboard.press('Enter')
+  await tabTo(page, '.ppt-today-form .ppt-today-btn:not(.ppt-today-btn--primary)')
+  expect(await focusStyle(page.locator('.ppt-today-form .ppt-today-btn').first()), '取消').toEqual(buttonRing)
+})
+
+// 畫面文字的封閉清單：看得到的字、提示文字、按鈕名稱與替身視窗標題只能是這些，加上資料本身（作業名、任務類型、數字）。
+const FIXED = [
+  '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '指派對象', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
+  '取消', '發布', '更多', '記訂正', '編輯', '作廢', '上次點收結果',
+]
+const TITLES = ['投影模式', '待送']
+const DETAIL = /^截止今天｜待收 \d+｜完成 \d+\/\d+$/
+
+test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與替身視窗標題都在封閉清單裡（加上作業名、任務類型、數字），沒有說明句、預留字樣、圖例、版本名稱、規劃用語', async ({ page }) => {
+  await openWorkPage(page)
+  await seedThree(page)
+  await page.locator('.ppt-today__publish').click()
+  await page.locator(MORE).first().click()
+  await expect(page.locator(MENU)).toHaveCount(1)
+  const collected = await page.locator(COL).evaluate(root => {
+    const texts = []
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) if (walker.currentNode.textContent.trim()) texts.push(walker.currentNode.textContent.trim())
+    return {
+      texts,
+      titles: [...root.querySelectorAll('[title]')].map(element => element.getAttribute('title')),
+      labels: [...root.querySelectorAll('[aria-label]')].map(element => element.getAttribute('aria-label')),
+      placeholders: root.querySelectorAll('[placeholder]').length,
+      names: [...root.querySelectorAll('.ppt-today-card__name')].map(element => element.textContent),
+    }
+  })
+  const names = new Set(collected.names)
+  expect(names).toEqual(new Set(['數學習作 p.12', '國語習作 第 3 課', '社會習作 第 2 課']))
+  const allowed = text => FIXED.includes(text) || names.has(text) || DEFAULT_TASK_TYPES.includes(text) || DETAIL.test(text) || /^全班 \d+ 人$/.test(text)
+  expect(collected.texts.filter(text => !allowed(text))).toEqual([])
+  expect(collected.titles.filter(title => !TITLES.includes(title))).toEqual([])
+  for (const label of collected.labels) {
+    if (label === '投影模式') continue
+    const match = /^(.+)，(截止今天｜待收 \d+｜完成 \d+\/\d+)(，待送)?$/.exec(label)
+    expect(match, label).not.toBeNull()
+    expect(names.has(match[1]), label).toBe(true)
+  }
+  expect(collected.placeholders).toBe(0)
+
+  // 替身視窗的標題
+  await page.keyboard.press('Escape')
+  const dialogTitles = []
+  for (const opener of [page.locator('.ppt-today__projection'), page.locator('.ppt-today-card__body').first()]) {
+    await opener.click()
+    dialogTitles.push(await page.locator('.ppt-dialog__title').textContent())
+    await page.keyboard.press('Escape')
+  }
+  for (const item of ITEMS) {
+    await page.locator(MORE).first().click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+    dialogTitles.push(await page.locator('.ppt-dialog__title').textContent())
+    await page.keyboard.press('Escape')
+  }
+  expect(dialogTitles).toEqual(['投影模式', '數學習作 p.12', ...ITEMS])
+  const everything = [...collected.texts, ...collected.titles, ...collected.labels, ...dialogTitles].join('\n')
+  expect(everything).not.toMatch(/預留|說明|圖例|版本|階段|聯絡簿|可空白|暫無|開始點收|點卡|：/)
+})
