@@ -2,11 +2,12 @@ import { beforeAll, expect, it } from 'vitest'
 import { importConvertedClass } from './import/index.js'
 import { planImport } from './import/plan.js'
 import { writeImport } from './import/write.js'
-import { announcementRow, seatingRow } from './test-support/announcement-seating.js'
-import { groupRow } from './test-support/class-student-group.js'
-import { commentRow, commentSemester } from './test-support/comments.js'
+import { announcementRow, saveAnnouncement, saveSeating, seatingRow } from './test-support/announcement-seating.js'
+import { groupRow, saveGroup } from './test-support/class-student-group.js'
+import { commentRow, commentSemester, saveComment } from './test-support/comments.js'
 import { classroomSource, commentSource, expectNoClassRows, seatingSource } from './test-support/import-classroom-fixtures.js'
 import { convertForImport, importOptions, importStudent } from './test-support/import-fixtures.js'
+import { submit } from './test-support/operations.js'
 import { connectAsRole } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 
@@ -260,5 +261,41 @@ describeDatabase('舊班教室資料匯入', () => {
     plan.comments[0].student_id = '測試不存在學生'
     await expect(writeImport(owner, plan)).rejects.toMatchObject({ code: '23503' })
     await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it('四種既有操作以 rev 1 更新匯入列，收據與資料列都升為 rev 2', async () => {
+    const converted = convertForImport(commentSource())
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result.status).toBe('imported')
+    const classId = result.class_id
+    const studentId = converted.rows.students[0].id
+    const announcementId = converted.rows.announcements[0].id
+    const groupKey = converted.rows.groups[0].group_key
+    const target = { classId, studentId }
+    const version = { rev: 1 }
+    const operations = [
+      [
+        saveGroup(classId, { group_key: groupKey, name: '【虛構新小組】' }, version),
+        () => groupRow(owner, classId, groupKey),
+      ],
+      [
+        saveAnnouncement(classId, { announcement_id: announcementId, text: '【虛構新公告】' }, version),
+        () => announcementRow(owner, classId, announcementId),
+      ],
+      [
+        saveSeating(classId, { seats: { '0-1': studentId } }, version),
+        () => seatingRow(owner, classId),
+      ],
+      [
+        saveComment(target, { motto: '【虛構新箴言】' }, version),
+        () => commentRow(owner, target),
+      ],
+    ]
+    for (const [operation, readRow] of operations) {
+      const receipt = await submit(owner, operation)
+      expect(receipt, operation.type).toMatchObject({ status: 'committed' })
+      expect(receipt.changes[0], operation.type).toMatchObject({ prev_rev: 1, rev: 2 })
+      expect(await readRow(), operation.type).toMatchObject({ rev: 2 })
+    }
   })
 })

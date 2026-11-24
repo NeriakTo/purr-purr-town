@@ -147,3 +147,5 @@
 | `rawComment` | `INVALID_COMMENT_OBSERVATION` | 超過 5000 字回 `COMMENT_OBSERVATION_TOO_LONG`。 |
 | `polishedComment` | `INVALID_COMMENT_TEXT` | 超過 2000 字回 `COMMENT_TEXT_TOO_LONG`。 |
 | `motto` | `INVALID_COMMENT_MOTTO` | 超過 200 字回 `COMMENT_MOTTO_TOO_LONG`。 |
+
+匯入後可用 `expect: { rev: 1 }` 編輯這些列。OP-09、OP-40、OP-42、OP-44 寫入不同值時，收據列出 `prev_rev: 1` 與 `rev: 2`。OP-40 更新既有公告時接受匯入的 64 字元編號。
