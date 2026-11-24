@@ -76,7 +76,7 @@
 | `class_ownership` | `class_id`、`teacher_id` | 同一班級編號、`options.teacherId`。 |
 | `migration_batches` | `class_id`、`batch_id` | `rows.migration_batches[0].class_id`、`.id`。 |
 | | `converter_version`、`source_hash`、`decisions`、`cutover_date`、`validation_errors` | 批次列的同名欄位。 |
-| | `importer_version` | `IMPORTER_VERSION`。 |
+| | `importer_version` | `v2-import-r3`（`IMPORTER_VERSION`）。 |
 | | `converter_notices` | `converted.report.notices`。 |
 | | `import_notices` | 匯入對照產生的提示。 |
 | | `import_options` | 已提供的四個已知匯入參數，保留顯式 null。 |
@@ -104,6 +104,8 @@
 
 轉換器帳戶列的 `ledger_sum`、`total_earned_source`、`legacy_earned_recomputed`、`earned_delta_sum` 是轉換時的算式欄。交易的 `balance_after` 與 `raw` 也只用於轉換，原始資料可查批次的來源快照。
 
+轉換器在餘額或累計有差額時為該生補一筆期初調整。這筆的 `kind` 為 `migration_opening_adjustment`，`transaction_type` 為 `opening_adjustment`，理由是「轉換期初調整」，來源路徑以 `/bank` 結尾。`occurred_at` 是切換日的臺灣時間零時，`effective_at`、`semester` 和 `legacy_id` 皆存 SQL NULL。
+
 排程授權由匯入完成後的補登程序處理。批次表遵循安裝時 `ppt` 全表讀取授權，`ppt_web` 與 `ppt_backup` 的資料庫連線可讀來源快照。正式匯入前應確認這兩個資料庫角色的資料存取範圍。
 
 ## 交易與退回
@@ -116,13 +118,17 @@
 
 對照與提交前都檢查更正的根。每筆更正必須直接指到同班同一學生的根交易，連到另一筆更正會退回整班。
 
-交易表只能新增，含點數交易的匯入提交後只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`。
+交易表只能新增。含交易的班級提交後無法用 SQL 刪除，只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`，退回時持續啟用觸發程序。
+
+- 本機的一次性資料庫可刪除容器後重建。
+- 測試環境可用 `docker compose down -v` 移除該環境的資料卷，再重跑 setup。
+- 正式切換前先做整庫快照。如需退回，從快照還原資料庫。
 
 匯入後，OP-26、OP-27 可依既有操作規則從匯入的根交易或更正定位整條更正鏈。期初調整回 `TX_NOT_REVERSIBLE`。匯入本身沒有對應的操作紀錄，OP-50 以匯入交易或批次編號作為目標時回 `NOT_FOUND`。
 
 ## 教室資料逐欄對照
 
-小組、公告、座位及評語的 `class_id` 都取同班編號，`rev` 是 1，`last_op_id` 是 SQL NULL。本版批次的 `importer_version` 為 `v2-import-r3`。匯入對照按 Unicode 字元數檢查文字。轉換器放行的空值依各欄缺值規則處理。
+小組、公告、座位及評語的 `class_id` 都取同班編號，`rev` 是 1，`last_op_id` 是 SQL NULL。匯入對照按 Unicode 字元數檢查文字。轉換器放行的空值依各欄缺值規則處理。
 
 ### 小組與公告
 
