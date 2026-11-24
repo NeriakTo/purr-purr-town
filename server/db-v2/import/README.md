@@ -1,4 +1,4 @@
-# 舊班資料匯入（第一包）
+# 舊班資料匯入
 
 `importConvertedClass(client, converted, options)` 接受 `server/migration/convert.js` 的回傳值。先用 `planImport(converted, options)` 在記憶體裡驗證並對照，通過後才進入資料庫。呼叫端須提供一條由這次匯入獨占、尚未開始交易的 PostgreSQL 連線，以 `ppt_owner` 身分執行。程式沿用連線身分。
 
@@ -10,6 +10,8 @@
 | `alias` | 選填，0 至 100 字。省略或帶 `null` 時，班級列存 SQL NULL。 |
 
 第一包寫入班級、擁有者、批次、學生與零點數帳戶。來源快照保留完整原始資料。此階段只能匯入無交易且每位學生餘額與累計都為零的班級；轉換器產生的期初調整也算交易。
+
+目前也匯入小組、公告、座位及評語。成功匯入的 `counts` 有九個表名，含零筆。每班都有一列座位資料。
 
 ## 回傳與診斷
 
@@ -89,6 +91,104 @@
 
 每班使用一筆 READ COMMITTED 交易。開啟交易後，先拿和 OP-01 相同的 `ppt.class.create:` 班級鎖，再查既有班級與批次。同一班、同批次回 `already_imported`，即使呼叫端改傳選填參數，仍保留上次資料。同一班、不同批次或班級已存在但缺批次時，退回並回 `rejected`。新班依序寫班級、擁有者、批次、學生、帳戶，直接寫入資料列，毋須執行操作、發動獎懲或推進班級序號。
 
+帳戶之後，在同一筆交易依序寫入小組、公告、座位及評語。上述九張表一起提交或退回。
+
 提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。SQL 例外也先退回再向呼叫端拋出。
 
 交易表只能新增，含點數交易的匯入提交後只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`。
+
+## 教室資料逐欄對照
+
+小組、公告、座位及評語的 `class_id` 都取同班編號，`rev` 是 1，`last_op_id` 是 SQL NULL。本版批次的 `importer_version` 為 `v2-import-r2`。匯入對照按 Unicode 字元數檢查文字。轉換器放行的空值依各欄缺值規則處理。
+
+### 小組與公告
+
+| 目標表 | 欄位 | 來源或固定值 |
+| --- | --- | --- |
+| `groups` | `group_key` | `rows.groups[].group_key`。略過 `unassigned`，學生所屬但沒有別名的組也不補列。 |
+| | `name` | `.raw` 去除前後空白後仍非空的字串照存原值，其餘用 `<鍵> 小隊`。 |
+| | `leader_student_id` | SQL NULL。 |
+| `announcements` | `announcement_id` | `rows.announcements[].id`，64 字元。 |
+| | `text`、`color`、`rotation` | `.raw.text`、`.raw.color`、`.raw.rotate`。顏色及角度缺值存 SQL NULL。 |
+| | `removed` | false。 |
+
+| 程度 | 診斷碼 | 條件 |
+| --- | --- | --- |
+| 提示 | `GROUP_UNASSIGNED_SKIPPED` | 略過未分組。 |
+| 提示 | `GROUP_NAME_DEFAULTED` | 別名不是非空白字串，使用預設名稱。 |
+| 提示 | `GROUP_KEY_TOO_LONG`、`GROUP_NAME_TOO_LONG` | 小組鍵超過 50 字或名稱超過 100 字。 |
+| 錯誤 | `INVALID_ANNOUNCEMENT_TEXT`、`INVALID_ANNOUNCEMENT_COLOR` | 文字缺值或非字串，或有提供的顏色非字串。 |
+| 錯誤 | `INVALID_ANNOUNCEMENT_ROTATION` | 有提供的角度非有限數字。 |
+| 提示 | `ANNOUNCEMENT_TEXT_EMPTY`、`ANNOUNCEMENT_TEXT_TOO_LONG` | 文字為空字串或超過 500 字。 |
+| 提示 | `ANNOUNCEMENT_COLOR_TOO_LONG`、`ANNOUNCEMENT_ROTATION_OUT_OF_RANGE` | 顏色超過 30 字或角度超出 −360 至 360。 |
+
+### 座位
+
+每班寫一列 `seating`。來源設定取 `rows.settings_entries` 裡 `key` 為 `seatingChart` 的 `raw`。整張座位表缺少時，使用建班預設列（6 列、8 欄、`teacher`、兩個空物件及一個空陣列），無提示。
+
+| 欄位 | 來源或固定值 | 拒絕條件 |
+| --- | --- | --- |
+| `rows`、`cols` | `.rows`、`.cols`。 | 缺值或非 1 至 50 的整數，分別回 `INVALID_SEATING_ROWS`、`INVALID_SEATING_COLS`。 |
+| `view` | `.perspective`，缺值存 `teacher`。 | 非 1 至 20 字的字串回 `INVALID_SEATING_VIEW`。 |
+| `seats` | `rows.seats` 的座標對應已轉換的學生編號。 | 同一學生出現於多格回 `DUPLICATE_SEATED_STUDENT`，路徑指向重複的座標。 |
+| `objects` | `.objects`，缺值存空物件。 | 有值且非物件時回 `INVALID_SEATING_OBJECTS`。 |
+| `custom_objects` | 已通過轉換器驗證的 `.customObjects` 陣列，省略存空陣列。 | |
+
+### 評語
+
+每位學生每學期一列 `comments`，從 `rows.comments` 取值。
+
+| 欄位 | 來源或固定值 |
+| --- | --- |
+| `student_id`、`semester` | 轉換列的同名欄位。學期須為兩至三位數年份加 `-1` 或 `-2`，否則回 `INVALID_COMMENT_SEMESTER`。 |
+| `observation`、`comment`、`motto` | `.raw.rawComment`、`.raw.polishedComment`、`.raw.motto`。缺值或空值存空字串，其餘須為字串。 |
+| `locked_comment`、`locked_motto` | 轉換列的同名布林欄位，存成 JSONB 布林。 |
+| `generation_status` | `.raw.status` 為 `error` 時存 `failed`，其餘存 `idle`。匯入的評語沒有成立的產生請求，原狀態為 `generating` 時回 `COMMENT_GENERATION_RESET` 提示。 |
+| `generation_error` | 原狀態為 `error` 時保留 `.raw.errorMessage` 的非空字串，其餘存 SQL NULL。 |
+| `analysis`、`model` | `.raw.analysis`、`.raw.modelUsed` 的非空字串，其餘存 SQL NULL。 |
+| `suggestion` | SQL NULL。`generatedAt`、`updatedAt` 保留於批次來源快照。 |
+
+| 來源欄位 | 型別錯誤 | 超長時保留原文並提示 |
+| --- | --- | --- |
+| `rawComment` | `INVALID_COMMENT_OBSERVATION` | 超過 5000 字回 `COMMENT_OBSERVATION_TOO_LONG`。 |
+| `polishedComment` | `INVALID_COMMENT_TEXT` | 超過 2000 字回 `COMMENT_TEXT_TOO_LONG`。 |
+| `motto` | `INVALID_COMMENT_MOTTO` | 超過 200 字回 `COMMENT_MOTTO_TOO_LONG`。 |
+
+匯入後可用 `expect: { rev: 1 }` 編輯這些列。OP-09、OP-40、OP-42、OP-44 寫入不同值時，收據列出 `prev_rev: 1` 與 `rev: 2`。OP-40 更新既有公告時接受匯入的 64 字元編號。
+
+## 匯入後核對
+
+`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對九張匯入表，批次的 `imported_at` 除外。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
+
+其他結果回 `{ ok, checked, mismatches }`。`checked` 以表名為鍵，計算雙方都有且進行欄位比對的列，包含零筆。差異項目為 `{ table, key, field, kind }`，`key` 是定位該列的鍵值物件。`kind` 為 `missing`（少列）、`extra`（多列）或 `different`（欄位不同），少列或多列時 `field` 為 `null`。
+
+核對不一致時，程式只回報差異。已提交的匯入需要退回時，處理方式見 [交易與退回](#交易與退回)。
+
+## 命令列入口
+
+```sh
+node server/db-v2/import/cli.js '<來源檔>' --database '<資料庫名稱>' \
+  --teacher-id '<老師編號>' --class-status '<active 或 archived>' \
+  --decisions '<JSON>'
+```
+
+來源檔是轉換器接受的 JSON。可加 `--school-year '<學年>'` 或 `--alias '<別名>'`。以環境變數 `PPT_IMPORT_ADMIN_URL_FILE` 指向單行管理連線字串檔。程式把連線的資料庫改為 `--database` 指定的值，空值和保留庫名 `postgres`、`template0`、`template1` 會先遭拒。連線後依序核對 `current_database()`、執行 `SET ROLE ppt_owner` 並核對 `current_user`、確認 `ppt.migration_batches` 存在。檢查不通過時不匯入。
+
+在測試環境的一次性容器執行時，使用含本版程式與 `pg` 正式相依的映像，讓容器使用者可讀掛入的來源 JSON 和管理連線字串檔，並設定 `PPT_IMPORT_ADMIN_URL_FILE`。現有映像的工作目錄是 `/app/server`，入口路徑用 `db-v2/import/cli.js`。目標庫須先安裝新版資料表，管理連線須可切換為 `ppt_owner`。
+
+| 結束碼 | 條件 |
+| --- | --- |
+| 0 | 已匯入或同批重送，且核對一致。 |
+| 1 | 匯入遭拒或核對不一致。 |
+| 2 | 參數、來源讀取、連線、目標庫檢查失敗或執行例外。 |
+
+結束碼 0 或 1 時標準輸出只印一份白名單 JSON。例外及檢查失敗用標準錯誤輸出固定英文代碼，資料庫例外可附 SQLSTATE。
+
+| 摘要欄位 | 內容 |
+| --- | --- |
+| `database`、`status`、`class_id`、`batch_id` | 指定目標庫、匯入狀態及轉換後的班級和批次編號。 |
+| `converter_version`、`importer_version` | 本次使用的轉換和匯入版本。 |
+| `converter_row_counts`、`counts` | 轉換的班級、學生、帳戶、交易、小組、公告、座位及評語筆數，以及本次實寫筆數。 |
+| `error_counts`、`error_paths`、`notice_counts` | 依代碼計數，錯誤路徑最多 50 筆。陣列序號及固定名稱原樣保留，來源自訂鍵與其餘名稱遮罩為 `*`。 |
+| `duplicate_seat_numbers`、`legacy_seat_only_count`、`seating_source` | 重複座號的整數及學生路徑、只有舊 `seatNumber` 的學生數、座位來源 `source` 或 `default`。 |
+| `verification` | `ok`、`checked`、`mismatch_count`、最多 50 筆只包含 `table`、`field` 及 `kind` 的 `mismatches`。匯入遭拒時為 `null`。 |
