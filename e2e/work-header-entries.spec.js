@@ -178,7 +178,7 @@ const foreignRequests = (urls, origin) => urls.filter(url => !url.startsWith('da
 const isAvatarImage = url => url.startsWith('data:image/webp') || (!url.startsWith('data:') && new URL(url).pathname.endsWith('.webp'))
 const avatarRequests = urls => urls.filter(isAvatarImage)
 
-test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕、開關視窗、切回地圖頁，請求全部是同一個來源，沒有頭像圖', async ({ page, baseURL }) => {
+test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕、開關視窗、切回地圖頁，請求全部是同一個來源，頭像圖只有村民卡用到的那幾張', async ({ page, baseURL }) => {
   const urls = recordRequests(page)
   const pageErrors = await openWorkPage(page, { path: './?demo=1' })
   const dialogs = page.locator('[role="dialog"]')
@@ -198,7 +198,13 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   await expect(page.locator('[data-page]')).toHaveCount(0)
   expect(urls.length).toBeGreaterThan(0)
   expect(foreignRequests(urls, new URL(baseURL).origin)).toEqual([])
-  expect(avatarRequests(urls)).toEqual([])
+  // 頭像圖只有村民卡用到的那幾張：全部同一來源、不內嵌，種類不超過畫面上村民卡（假資料班級 25 位村民）的頭像代號
+  const cardAvatars = new Set((await import('../src/revamp/testing/demo/demo-class.js')).DEMO_ROWS
+    .filter(row => row.entity === 'student').map(row => row.value.avatar.replace(/^v2:/, '')))
+  for (const url of avatarRequests(urls)) {
+    expect(url.startsWith(`${new URL(baseURL).origin}/assets/`), url).toBe(true)
+    expect(cardAvatars.has(/\/assets\/([a-z_]+)-\d+-/.exec(url)?.[1]), url).toBe(true)
+  }
   expect(pageErrors).toEqual([])
 })
 
