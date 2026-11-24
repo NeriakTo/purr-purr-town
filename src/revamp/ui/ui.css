@@ -129,6 +129,30 @@
   line-height: 1.5;
 }
 
+/* 巢狀確認小框（openDialog 帶 variant 'compact'，由 nested/ 呼叫）：沿用 .ppt-dialog 的框、底色、圓角、陰影與最高高度。
+ * 寬最多 384，視窗不夠寬時是視窗寬減左右各 16（遮罩的內距）；內距 18；高度跟內容，超過視窗高減 32 時在小框裡捲。
+ * 沒有頂端標題列與關閉鈕；標題 17 粗體，和內容之間 8；內文 14。 */
+.ppt-dialog--compact {
+  max-width: 384px;
+  padding: 18px;
+  overflow-y: auto;
+}
+
+.ppt-dialog--compact__title {
+  flex: none;
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ppt-dialog--compact__body {
+  flex: none;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 @keyframes ppt-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
