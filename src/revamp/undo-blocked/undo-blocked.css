@@ -1,0 +1,70 @@
+/* 撤不了小框的內容。小框本身（框、寬、內距、標題 17 粗體、內文 14）在 ui/ui.css 的 .ppt-dialog--compact，
+ * 底部按鈕列在 nested/nested.css。色值、圓角只用 tokens.css 的變數；不另做遮罩、疊層或動畫。
+ * 小框裡是一般區塊，每段只寫上外距（下外距一律 0），畫出來的間距就是這裡寫的數字。 */
+
+/* 標題下一行小字：緊接在標題下面。小框標題的下外距是 8（ui.css），這裡收回那 8。 */
+.ppt-undo-blocked__subject {
+  margin: -8px 0 0;
+  color: var(--ppt-text-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 「現在」「誰改的」：兩欄，標籤欄寬照字、資料欄佔剩下；列距 4、欄距 10；和上面小字距 8。 */
+.ppt-undo-blocked__facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.ppt-undo-blocked__facts dt {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ppt-undo-blocked__facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppt-undo-blocked__heading {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ppt-undo-blocked__note {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+.ppt-undo-blocked__paths {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 每條路：細框圓角，路的字靠左佔剩下的寬度、按鈕靠右，上下置中。 */
+.ppt-undo-blocked__path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-2);
+  font-size: 13px;
+}
+
+.ppt-undo-blocked__path-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppt-undo-blocked__path > .ppt-button {
+  flex: none;
+}
