@@ -340,4 +340,11 @@ describeDatabase('舊班匯入', () => {
     expect(receipt).toMatchObject({ status: 'rejected', code: 'INVALID_PAYLOAD' })
     expect(await classSnapshot(owner, classId)).toBe(before)
   })
+
+  it('ppt_web 直接匯入權限不足且整班零列', async () => {
+    const web = await connectAsRole(database(), 'ppt_web')
+    const converted = convertForImport()
+    await expect(importConvertedClass(web, converted, importOptions)).rejects.toMatchObject({ code: '42501' })
+    await expectNoClassRows(owner, converted.rows.classes[0].id)
+  })
 })
