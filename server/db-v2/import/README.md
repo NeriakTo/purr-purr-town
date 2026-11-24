@@ -44,6 +44,7 @@
 | `INVALID_LEGACY_EXEMPT_RULES` | 舊形狀已提供的 `keywords` 或 `taskTypes` 欄位不是陣列。 |
 | `INVALID_SEAT_NUMBER` | 座號格式不合法，或轉成整數後超出 1 至 999。 |
 | `INVALID_TRANSACTION_TIMESTAMP` | 交易提交或歸屬時間無法解析。路徑指向來源的 `date`，`value` 為計畫收到的時間值。 |
+| `CORRECTION_ROOT_INVALID` | 更正的根為空、找不到同班同生的交易，或指向更正、沖回或失聯更正。路徑指向該筆更正，`value` 包含 `transaction_id` 和 `root_transaction_id`。 |
 | `DUPLICATE_SEAT_NUMBER` | 同班在學或在家自學的學生座號重複。每組一筆，`value` 含整數 `seat_number` 及 `student_paths`。 |
 | `ACCOUNT_TOTAL_MISMATCH` | SQL 核對發現學生缺帳戶，或餘額／累計不等於交易加總。 `value` 為學生編號。 |
 
@@ -112,6 +113,8 @@
 帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位及評語。上述十張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵到 `COMMIT` 才檢查。
 
 提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。SQL 例外也先退回再向呼叫端拋出。
+
+對照與提交前都檢查更正的根。每筆更正必須直接指到同班同一學生的根交易，連到另一筆更正會退回整班。
 
 交易表只能新增，含點數交易的匯入提交後只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`。
 

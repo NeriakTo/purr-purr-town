@@ -1,5 +1,15 @@
 import { taipeiTimestamp } from '../../migration/decisions.js'
 
+export const invalidRootKinds = ['correction', 'reversal', 'legacy_orphan_correction']
+
+export function correctionRootIssue({ source_path, transaction_id, root_transaction_id }) {
+  return {
+    code: 'CORRECTION_ROOT_INVALID',
+    path: source_path,
+    value: { transaction_id, root_transaction_id },
+  }
+}
+
 function mapTimestamp(value, path, errors) {
   const timestamp = taipeiTimestamp(value)
   if (timestamp === null) {
@@ -50,5 +60,14 @@ function mapTransaction(row, errors, notices) {
 }
 
 export function mapTransactions(rows, errors, notices) {
-  return rows.map(row => mapTransaction(row, errors, notices))
+  const transactions = rows.map(row => mapTransaction(row, errors, notices))
+  const byId = new Map(transactions.map(row => [row.transaction_id, row]))
+  for (const row of transactions) {
+    if (row.kind !== 'correction') continue
+    const root = byId.get(row.root_transaction_id)
+    if (!root || root.student_id !== row.student_id || invalidRootKinds.includes(root.kind)) {
+      errors.push(correctionRootIssue(row))
+    }
+  }
+  return transactions
 }

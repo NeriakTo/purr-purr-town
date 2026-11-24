@@ -1,6 +1,8 @@
 import { beforeAll, expect, it } from 'vitest'
 import { importConvertedClass } from './import/index.js'
 import { planImport } from './import/plan.js'
+import { writeImport } from './import/write.js'
+import { expectNoClassRows } from './test-support/import-classroom-fixtures.js'
 import { convertForImport, importOptions } from './test-support/import-fixtures.js'
 import { ledgerSource, singleTransactionSource } from './test-support/import-ledger-fixtures.js'
 import { connectAsRole } from './test-support/roles.js'
@@ -123,5 +125,57 @@ describeDatabase('匯入點數帳本', () => {
     const root = rows.find(row => row.transaction_id === correction.root_transaction_id)
     expect(correction.effective_at.toISOString()).toBe(root.occurred_at.toISOString())
     expect(correction.effective_at.toISOString()).not.toBe(correction.occurred_at.toISOString())
+  })
+
+  it.each(['轉換結果', '寫入計畫'])('拒絕 %s 的多層更正並保留整班零列', async (stage) => {
+    const converted = convertForImport(ledgerSource())
+    const plan = planImport(converted, importOptions)
+    expect(plan.errors).toEqual([])
+    const fromConversion = stage === '轉換結果'
+    const input = fromConversion ? structuredClone(converted) : plan
+    const [earlier, later] = (fromConversion ? input.rows.transactions : input.transactions)
+      .filter(row => row.kind === 'correction')
+    later.root_transaction_id = earlier.id ?? earlier.transaction_id
+    const result = fromConversion
+      ? await importConvertedClass(owner, input, importOptions)
+      : await writeImport(owner, input)
+    expect(result).toMatchObject({
+      status: 'rejected',
+      counts: {},
+      errors: [{
+        code: 'CORRECTION_ROOT_INVALID',
+        path: later.source_path,
+        value: { transaction_id: later.id ?? later.transaction_id, root_transaction_id: later.root_transaction_id },
+      }],
+    })
+    await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it.each([
+    ['寫入時的種類限制', 'kind', 'invalid-test-kind', '23514'],
+    ['提交時的交易外鍵', 'restored_from_transaction_id', '0'.repeat(64), '23503'],
+  ])('%s失敗時拋出原 SQLSTATE 並退回整班', async (_name, key, value, code) => {
+    const plan = planImport(convertForImport(ledgerSource()), importOptions)
+    expect(plan.errors).toEqual([])
+    plan.transactions.at(-1)[key] = value
+    await expect(writeImport(owner, plan)).rejects.toMatchObject({ code })
+    await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it('有交易的帳戶加總不符時退回整班', async () => {
+    const plan = planImport(convertForImport(ledgerSource()), importOptions)
+    expect(plan.errors).toEqual([])
+    const [account] = plan.accounts
+    account.balance += 1
+    const result = await writeImport(owner, plan)
+    expect(result).toMatchObject({
+      status: 'rejected',
+      counts: {},
+      errors: [{
+        code: 'ACCOUNT_TOTAL_MISMATCH', value: account.student_id,
+        path: plan.students.find(row => row.student_id === account.student_id).source_path + '/bank',
+      }],
+    })
+    await expectNoClassRows(owner, plan.class_id)
   })
 })

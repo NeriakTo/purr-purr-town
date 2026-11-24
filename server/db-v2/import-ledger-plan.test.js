@@ -56,3 +56,15 @@ it('逐欄對照帳戶與交易，保留原始轉換結果及更正的真正根'
   expect(corrections.map(row => row.corrected_transaction_id)).toEqual([root.transaction_id, corrections[0].transaction_id])
   expect(converted).toEqual(original)
 })
+
+it('拒絕根指向另一筆更正的轉換結果', () => {
+  const converted = structuredClone(convertForImport(ledgerSource()))
+  const [earlier, later] = converted.rows.transactions.filter(row => row.kind === 'correction')
+  later.root_transaction_id = earlier.id
+
+  expect(planImport(converted, importOptions).errors).toEqual([{
+    code: 'CORRECTION_ROOT_INVALID',
+    path: later.source_path,
+    value: { transaction_id: later.id, root_transaction_id: earlier.id },
+  }])
+})

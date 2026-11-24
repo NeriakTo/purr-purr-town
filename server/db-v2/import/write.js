@@ -1,5 +1,5 @@
 import { duplicateSeatIssue, importResult } from './plan.js'
-import { insertTransactions } from './write-ledger.js'
+import { checkWrittenTransactions, insertTransactions } from './write-ledger.js'
 
 async function insertClass(client, row) {
   return client.query(`
@@ -202,6 +202,7 @@ export async function writeImport(client, plan) {
     const seating = await insertSeating(client, plan.seating)
     const comments = await insertComments(client, plan.comments)
     const errors = await checkWrittenClass(client, plan)
+    errors.push(...await checkWrittenTransactions(client, plan.class_id))
     if (errors.length) {
       await client.query('ROLLBACK')
       return importResult(plan, 'rejected', errors)

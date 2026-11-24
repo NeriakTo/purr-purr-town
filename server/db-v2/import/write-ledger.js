@@ -1,3 +1,5 @@
+import { correctionRootIssue, invalidRootKinds } from './plan-ledger.js'
+
 export async function insertTransactions(client, transactions) {
   let count = 0
   for (const row of transactions) {
@@ -22,4 +24,17 @@ export async function insertTransactions(client, transactions) {
     count += result.rowCount
   }
   return count
+}
+
+export async function checkWrittenTransactions(client, classId) {
+  const { rows } = await client.query(`
+    SELECT t.transaction_id, t.root_transaction_id, t.source_path
+    FROM ppt.transactions AS t
+    LEFT JOIN ppt.transactions AS root ON root.class_id = t.class_id
+      AND root.transaction_id = t.root_transaction_id AND root.student_id = t.student_id
+    WHERE t.class_id = $1 AND t.kind = 'correction'
+      AND (root.transaction_id IS NULL OR root.kind = ANY($2::text[]))
+    ORDER BY t.transaction_id
+  `, [classId, invalidRootKinds])
+  return rows.map(correctionRootIssue)
 }
