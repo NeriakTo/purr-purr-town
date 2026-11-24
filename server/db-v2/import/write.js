@@ -1,4 +1,5 @@
 import { duplicateSeatIssue, importResult } from './plan.js'
+import { checkWrittenTransactions, insertTransactions } from './write-ledger.js'
 
 async function insertClass(client, row) {
   return client.query(`
@@ -195,11 +196,13 @@ export async function writeImport(client, plan) {
     const batches = await insertBatch(client, plan.batch)
     const students = await insertStudents(client, plan.students)
     const accounts = await insertAccounts(client, plan.accounts)
+    const transactions = await insertTransactions(client, plan.transactions)
     const groups = await insertGroups(client, plan.groups)
     const announcements = await insertAnnouncements(client, plan.announcements)
     const seating = await insertSeating(client, plan.seating)
     const comments = await insertComments(client, plan.comments)
     const errors = await checkWrittenClass(client, plan)
+    errors.push(...await checkWrittenTransactions(client, plan.class_id))
     if (errors.length) {
       await client.query('ROLLBACK')
       return importResult(plan, 'rejected', errors)
@@ -212,6 +215,7 @@ export async function writeImport(client, plan) {
       migration_batches: batches.rowCount,
       students,
       accounts,
+      transactions,
       groups,
       announcements,
       seating: seating.rowCount,

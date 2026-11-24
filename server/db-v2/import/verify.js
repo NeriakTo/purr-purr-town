@@ -6,6 +6,7 @@ const tableKeys = {
   migration_batches: ['class_id'],
   students: ['student_id'],
   accounts: ['student_id'],
+  transactions: ['transaction_id'],
   groups: ['group_key'],
   announcements: ['announcement_id'],
   seating: ['class_id'],
@@ -25,6 +26,12 @@ export const verifiedColumns = {
     'enrollment_status', 'rev', 'last_op_id',
   ],
   accounts: ['class_id', 'student_id', 'balance', 'total_earned', 'rev', 'last_op_id'],
+  transactions: [
+    'class_id', 'transaction_id', 'student_id', 'kind', 'amount', 'earned_delta', 'occurred_at', 'effective_at',
+    'reason', 'root_transaction_id', 'corrected_transaction_id', 'restored_from_transaction_id',
+    'origin', 'op_id', 'batch_id', 'source_path', 'legacy_id', 'transaction_type', 'legacy_semantics',
+    'voided', 'chain_broken', 'semester', 'rule_id', 'rule_rev',
+  ],
   groups: ['class_id', 'group_key', 'name', 'leader_student_id', 'rev', 'last_op_id'],
   announcements: ['class_id', 'announcement_id', 'text', 'color', 'rotation', 'removed', 'rev', 'last_op_id'],
   seating: ['class_id', 'rows', 'cols', 'view', 'seats', 'objects', 'custom_objects', 'rev', 'last_op_id'],
@@ -53,7 +60,11 @@ const compareSql = `
     CASE WHEN actual.row_key IS NULL THEN 'missing' WHEN planned.row_key IS NULL THEN 'extra' END AS kind,
     ARRAY(
       SELECT field FROM jsonb_each(planned.row_data) AS entry(field, expected)
-      WHERE actual.row_data -> field IS DISTINCT FROM expected
+      WHERE CASE
+        WHEN table_name = 'transactions' AND field IN ('occurred_at', 'effective_at')
+          THEN (actual.row_data ->> field)::timestamptz IS DISTINCT FROM (expected #>> '{}')::timestamptz
+        ELSE actual.row_data -> field IS DISTINCT FROM expected
+      END
       ORDER BY field
     ) AS differing_fields
   FROM actual FULL JOIN planned USING (table_name, row_key)
@@ -71,6 +82,7 @@ function plannedRows(plan) {
     migration_batches: [{ ...plan.batch, legacy_link_rulings: null }],
     students: plan.students,
     accounts: plan.accounts,
+    transactions: plan.transactions,
     groups: plan.groups,
     announcements: plan.announcements,
     seating: [plan.seating],

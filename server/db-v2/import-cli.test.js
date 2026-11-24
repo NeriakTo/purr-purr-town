@@ -111,7 +111,7 @@ describeDatabase('匯入命令列', () => {
     const args = cliArgs(database().name)
     const first = await run(args, { openConnection, source })
     const counts = {
-      classes: 1, class_ownership: 1, migration_batches: 1, students: 2, accounts: 2,
+      classes: 1, class_ownership: 1, migration_batches: 1, students: 2, accounts: 2, transactions: 0,
       groups: 1, announcements: 1, seating: 1, comments: 1,
     }
     const converted = convertForImport(source)
@@ -120,7 +120,7 @@ describeDatabase('匯入命令列', () => {
       summary: {
         database: database().name, status: 'imported',
         class_id: converted.rows.classes[0].id, batch_id: converted.rows.migration_batches[0].id,
-        converter_version: converted.report.converter_version, importer_version: 'v2-import-r2',
+        converter_version: converted.report.converter_version, importer_version: 'v2-import-r3',
         converter_row_counts: {
           classes: 1, students: 2, accounts: 2, transactions: 0, groups: 1, announcements: 1, seats: 1, comments: 1,
         },
