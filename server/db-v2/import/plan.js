@@ -92,6 +92,129 @@ function mapBatch(batch, snapshot, converterNotices, importNotices, options) {
   }
 }
 
+function mapSeatNumber(value, path, errors, notices) {
+  if (value === null) {
+    notices.push(issue('MISSING_SEAT_NUMBER', path))
+    return null
+  }
+  const number = typeof value === 'string' && /^[0-9]+$/.test(value.trim())
+    ? Number(value.trim())
+    : value
+  if (!Number.isInteger(number) || number < 1 || number > 999) {
+    errors.push(issue('INVALID_SEAT_NUMBER', path, value))
+    return null
+  }
+  return number
+}
+
+function warnExemptText(value, path, notices) {
+  if (typeof value === 'string' && !hasLength(value, 0, 50)) {
+    notices.push(issue('EXEMPT_RULE_TEXT_TOO_LONG', path, value))
+  }
+}
+
+function expandLegacyRules({ raw, source_path: path }, errors, notices) {
+  const { keywords = [], taskTypes = [] } = raw
+  if (!Array.isArray(keywords) || !Array.isArray(taskTypes)) {
+    errors.push(issue('INVALID_LEGACY_EXEMPT_RULES', path, raw))
+    return []
+  }
+  // Match the keyword-major order of migrateExemptRules in src/utils/helpers.js.
+  const rules = keywords.flatMap(keyword => taskTypes.map(taskType => ({ keyword, taskType })))
+  notices.push(issue('LEGACY_EXEMPT_RULES_EXPANDED', path, rules.length))
+  if (rules.length) {
+    keywords.forEach((value, i) => warnExemptText(value, path + '/keywords/' + i, notices))
+    taskTypes.forEach((value, i) => warnExemptText(value, path + '/taskTypes/' + i, notices))
+  }
+  return rules
+}
+
+function ruleIndex(row) {
+  return Number(row.source_path.slice(row.source_path.lastIndexOf('/') + 1))
+}
+
+function mapExemptRules(rows, studentPath, errors, notices) {
+  const path = studentPath + '/taskExemptRules'
+  const rules = rows[0]?.source_path === path
+    ? expandLegacyRules(rows[0], errors, notices)
+    : [...rows].sort((a, b) => ruleIndex(a) - ruleIndex(b)).map(row => {
+      const { keyword = null, taskType = null } = row.raw
+      warnExemptText(keyword, row.source_path + '/keyword', notices)
+      warnExemptText(taskType, row.source_path + '/taskType', notices)
+      return { keyword, taskType }
+    })
+  if (rules.length > 50) notices.push(issue('TOO_MANY_EXEMPT_RULES', path, rules.length))
+  return rules
+}
+
+function mapStudent(row, rules, errors, notices) {
+  const { id, class_id, name, avatar, enrollment_status, source_path: path } = row
+  const groupKey = row.group_key === 'unassigned' ? null : row.group_key
+
+  if (typeof name !== 'string' || name.length === 0) {
+    errors.push(issue('INVALID_STUDENT_NAME', path + '/name', name))
+  } else if (!hasLength(name, 1, 100)) {
+    notices.push(issue('STUDENT_NAME_TOO_LONG', path + '/name', name))
+  }
+  if (avatar !== null && !hasLength(avatar, 0, 200)) {
+    errors.push(issue('INVALID_AVATAR', path + '/avatar', avatar))
+  }
+  if (groupKey !== null && !hasLength(groupKey, 0, 50)) {
+    notices.push(issue('GROUP_KEY_TOO_LONG', path + '/group', groupKey))
+  }
+  if (!['enrolled', 'home_study'].includes(enrollment_status)) {
+    errors.push(issue('INVALID_ENROLLMENT_STATUS', path + '/inactive', row.raw.inactive))
+  }
+
+  return {
+    class_id,
+    student_id: id,
+    source_path: path,
+    seat_number: mapSeatNumber(row.seat_number, path + '/number', errors, notices),
+    name,
+    avatar,
+    group_key: groupKey,
+    exempt_rules: mapExemptRules(rules, path, errors, notices),
+    enrollment_status,
+    rev: 1,
+    last_op_id: null,
+  }
+}
+
+function mapStudents(rows, errors, notices) {
+  const byStudent = new Map()
+  for (const rule of rows.exempt_rules) {
+    const rules = byStudent.get(rule.student_id) ?? []
+    rules.push(rule)
+    byStudent.set(rule.student_id, rules)
+  }
+  return rows.students.map(row => mapStudent(row, byStudent.get(row.id) ?? [], errors, notices))
+}
+
+function mapAccounts(students, rows, errors) {
+  const accounts = new Map(rows.accounts.map(row => [row.student_id, row]))
+  const transactions = new Map(rows.transactions.map(row => [row.student_id, row]))
+  return students.map(student => {
+    const account = accounts.get(student.student_id)
+    const transaction = transactions.get(student.student_id)
+    if (account?.balance !== 0 || account?.total_earned !== 0 || transaction) {
+      errors.push(issue('LEDGER_NOT_SUPPORTED', account?.source_path ?? student.source_path + '/bank', {
+        balance: account?.balance ?? null,
+        total_earned: account?.total_earned ?? null,
+        transaction_path: transaction?.source_path ?? null,
+      }))
+    }
+    return {
+      class_id: student.class_id,
+      student_id: student.student_id,
+      balance: 0,
+      total_earned: 0,
+      rev: 1,
+      last_op_id: null,
+    }
+  })
+}
+
 export function planImport(converted, options = {}) {
   const { rows, report } = converted ?? {}
   options ??= {}
@@ -112,10 +235,14 @@ export function planImport(converted, options = {}) {
 
   const importNotices = []
   const classRow = mapClass(rows.classes[0], options, batch.cutover_date, errors, importNotices)
+  const students = mapStudents(rows, errors, importNotices)
+  const accounts = mapAccounts(students, rows, errors)
   return {
     ...plan,
     notices: [...converterNotices, ...importNotices],
     classRow,
+    students,
+    accounts,
     ownership: { class_id: classId, teacher_id: options.teacherId },
     batch: mapBatch(batch, rows.migration_sources[0].raw, converterNotices, importNotices, options),
   }

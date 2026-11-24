@@ -33,6 +33,35 @@ async function insertBatch(client, row) {
   ])
 }
 
+async function insertStudents(client, students) {
+  let count = 0
+  for (const row of students) {
+    const result = await client.query(`
+      INSERT INTO ppt.students (
+        class_id, student_id, seat_number, name, avatar, group_key, exempt_rules, enrollment_status, rev, last_op_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `, [
+      row.class_id, row.student_id, row.seat_number, row.name,
+      row.avatar === null ? null : JSON.stringify(row.avatar), row.group_key,
+      JSON.stringify(row.exempt_rules), row.enrollment_status, row.rev, row.last_op_id,
+    ])
+    count += result.rowCount
+  }
+  return count
+}
+
+async function insertAccounts(client, accounts) {
+  let count = 0
+  for (const row of accounts) {
+    const result = await client.query(`
+      INSERT INTO ppt.accounts (class_id, student_id, balance, total_earned, rev, last_op_id)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [row.class_id, row.student_id, row.balance, row.total_earned, row.rev, row.last_op_id])
+    count += result.rowCount
+  }
+  return count
+}
+
 async function findExistingClass(client, classId) {
   const { rows } = await client.query(`
     SELECT batches.batch_id FROM ppt.classes AS classes
@@ -62,11 +91,15 @@ export async function writeImport(client, plan) {
     const classes = await insertClass(client, plan.classRow)
     const ownership = await insertOwnership(client, plan.ownership)
     const batches = await insertBatch(client, plan.batch)
+    const students = await insertStudents(client, plan.students)
+    const accounts = await insertAccounts(client, plan.accounts)
     await client.query('COMMIT')
     return importResult(plan, 'imported', [], {
       classes: classes.rowCount,
       class_ownership: ownership.rowCount,
       migration_batches: batches.rowCount,
+      students,
+      accounts,
     })
   } catch (error) {
     await client.query('ROLLBACK')

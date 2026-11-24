@@ -5,7 +5,7 @@ import { writeImport } from './import/write.js'
 import { classSnapshot } from './test-support/checks.js'
 import { connectAsRole } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
-import { convertForImport, importOptions, importSource } from './test-support/import-fixtures.js'
+import { convertForImport, importOptions, importSource, importStudent } from './test-support/import-fixtures.js'
 
 async function expectNoClassRows(client, classId) {
   const { rows: tables } = await client.query(`
@@ -35,7 +35,7 @@ describeDatabase('舊班匯入', () => {
       batch_id: converted.rows.migration_batches[0].id,
       errors: [],
       notices: [],
-      counts: { classes: 1, class_ownership: 1, migration_batches: 1 },
+      counts: { classes: 1, class_ownership: 1, migration_batches: 1, students: 0, accounts: 0 },
     })
     const { rows } = await owner.query(
       'SELECT batch_id FROM ppt.migration_batches WHERE class_id = $1', [result.class_id],
@@ -186,5 +186,98 @@ describeDatabase('舊班匯入', () => {
     plan.batch.cutover_date = '不是日期'
     await expect(writeImport(owner, plan)).rejects.toMatchObject({ code: '22007' })
     await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it('寫入學生、座號、兩種免交規則及每人的零點數帳戶', async () => {
+    const source = importSource([
+      importStudent('05', {
+        avatar: '🐈',
+        group: 'unassigned',
+        taskExemptRules: [{ keyword: '練習', taskType: '作業' }],
+      }),
+      importStudent(' 7 ', {
+        avatar: null,
+        group: '第一組',
+        inactive: true,
+        taskExemptRules: { keywords: ['甲', '乙'], taskTypes: ['作業', '考試'] },
+      }),
+      importStudent(null, { seatNumber: 8 }),
+    ])
+    const converted = convertForImport(source)
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result).toMatchObject({
+      status: 'imported',
+      counts: { students: 3, accounts: 3 },
+      notices: [
+        { code: 'LEGACY_EXEMPT_RULES_EXPANDED', path: '/data/students/1/taskExemptRules', value: 4 },
+        { code: 'MISSING_SEAT_NUMBER', path: '/data/students/2/number', value: null },
+      ],
+    })
+    const { rows: students } = await owner.query(`
+      SELECT *, avatar IS NULL AS avatar_is_null
+      FROM ppt.students WHERE class_id = $1 ORDER BY seat_number NULLS LAST
+    `, [result.class_id])
+    const common = { class_id: result.class_id, name: '【虛構學生】', rev: 1, last_op_id: null }
+    expect(students).toEqual([
+      {
+        ...common, student_id: converted.rows.students[0].id, seat_number: 5, avatar: '🐈',
+        avatar_is_null: false, group_key: null, enrollment_status: 'enrolled',
+        exempt_rules: [{ keyword: '練習', taskType: '作業' }],
+      },
+      {
+        ...common, student_id: converted.rows.students[1].id, seat_number: 7, avatar: null,
+        avatar_is_null: true, group_key: '第一組', enrollment_status: 'home_study',
+        exempt_rules: [
+          { keyword: '甲', taskType: '作業' }, { keyword: '甲', taskType: '考試' },
+          { keyword: '乙', taskType: '作業' }, { keyword: '乙', taskType: '考試' },
+        ],
+      },
+      {
+        ...common, student_id: converted.rows.students[2].id, seat_number: null, avatar: null,
+        avatar_is_null: true, group_key: null, enrollment_status: 'enrolled', exempt_rules: [],
+      },
+    ])
+    const { rows: accounts } = await owner.query('SELECT * FROM ppt.accounts WHERE class_id = $1', [result.class_id])
+    expect(accounts).toHaveLength(3)
+    expect(accounts).toEqual(expect.arrayContaining(students.map((student) => ({
+      class_id: result.class_id, student_id: student.student_id,
+      balance: '0', total_earned: '0', rev: 1, last_op_id: null,
+    }))))
+    const { rows: batches } = await owner.query(
+      'SELECT import_notices FROM ppt.migration_batches WHERE class_id = $1', [result.class_id],
+    )
+    expect(batches).toEqual([{ import_notices: result.notices }])
+  })
+
+  it.each([
+    ['avatar', 42, 'INVALID_AVATAR'],
+    ['avatar', '頭'.repeat(201), 'INVALID_AVATAR'],
+    ['name', '', 'INVALID_STUDENT_NAME'],
+    ['number', '5A', 'INVALID_SEAT_NUMBER'],
+    ['number', 5.5, 'INVALID_SEAT_NUMBER'],
+    ['number', 0, 'INVALID_SEAT_NUMBER'],
+    ['number', 1000, 'INVALID_SEAT_NUMBER'],
+  ])('學生欄位 %s 為 %j 時整班拒絕', async (field, value, code) => {
+    const converted = convertForImport(importSource([importStudent(1, { [field]: value })]))
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result).toMatchObject({
+      status: 'rejected', errors: [{ code, path: '/data/students/0/' + field, value }], counts: {},
+    })
+    await expectNoClassRows(owner, converted.rows.classes[0].id)
+  })
+
+  it.each([
+    ['有交易但餘額與累計皆零', {
+      balance: 0, totalEarned: 0,
+      transactions: [{ id: 'tx-fixture', amount: 0, date: '2026-11-14', reason: '虛構交易' }],
+    }],
+    ['有非零餘額', { balance: 1, totalEarned: 0 }],
+    ['有非零累計', { balance: 0, totalEarned: 1 }],
+  ])('%s 的班級整班拒絕', async (_name, bank) => {
+    const converted = convertForImport(importSource([importStudent(1), importStudent(2, { bank })]))
+    expect(converted.report.ready_for_import).toBe(true)
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result).toMatchObject({ status: 'rejected', errors: [{ code: 'LEDGER_NOT_SUPPORTED' }], counts: {} })
+    await expectNoClassRows(owner, converted.rows.classes[0].id)
   })
 })
