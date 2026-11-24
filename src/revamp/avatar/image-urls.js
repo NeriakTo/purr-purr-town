@@ -3,7 +3,7 @@
 // 帶 no-inline：建置工具預設會把小於 4 KB 的資源（40 見方的圖約 2.6 KB）轉成 base64 內嵌進程式檔，
 // 這裡要求一律輸出成獨立的檔，畫面用到哪張才載哪張。
 // 只有頭像元件匯入這個檔；圖檔清單（images/manifest.json）只給測試與出圖程式用，不進網頁。
-const files = import.meta.glob('./images/*.webp', { eager: true, query: '?no-inline', import: 'default' })
+const files = import.meta.glob('./*.webp', { base: './images', eager: true, query: '?no-inline', import: 'default' })
 
 // 檔名是「圖檔鍵-像素」加副檔名。
 const FILE_NAME = /\/([a-z_]+)-(\d+)\.\w+$/
