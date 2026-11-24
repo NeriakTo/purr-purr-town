@@ -155,3 +155,30 @@
 `verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對九張匯入表，批次的 `imported_at` 除外。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
 
 其他結果回 `{ ok, checked, mismatches }`。`checked` 以表名為鍵，計算雙方都有且進行欄位比對的列，包含零筆。差異項目為 `{ table, key, field, kind }`，`key` 是定位該列的鍵值物件。`kind` 為 `missing`（少列）、`extra`（多列）或 `different`（欄位不同），少列或多列時 `field` 為 `null`。
+
+## 命令列入口
+
+```sh
+node server/db-v2/import/cli.js '<來源檔>' --database '<資料庫名稱>' \
+  --teacher-id '<老師編號>' --class-status '<active 或 archived>' \
+  --decisions '<JSON>'
+```
+
+來源檔是轉換器接受的 JSON。可加 `--school-year '<學年>'` 或 `--alias '<別名>'`。以環境變數 `PPT_IMPORT_ADMIN_URL_FILE` 指向單行管理連線字串檔。程式把連線的資料庫改為 `--database` 指定的值，空值和保留庫名 `postgres`、`template0`、`template1` 會先遭拒。連線後依序核對 `current_database()`、執行 `SET ROLE ppt_owner` 並核對 `current_user`、確認 `ppt.migration_batches` 存在。檢查不通過時不匯入。
+
+| 結束碼 | 條件 |
+| --- | --- |
+| 0 | 已匯入或同批重送，且核對一致。 |
+| 1 | 匯入遭拒或核對不一致。 |
+| 2 | 參數、來源讀取、連線、目標庫檢查失敗或執行例外。 |
+
+結束碼 0 或 1 時標準輸出只印一份白名單 JSON。例外及檢查失敗用標準錯誤輸出固定英文代碼，資料庫例外可附 SQLSTATE。
+
+| 摘要欄位 | 內容 |
+| --- | --- |
+| `database`、`status`、`class_id`、`batch_id` | 指定目標庫、匯入狀態及轉換後的班級和批次編號。 |
+| `converter_version`、`importer_version` | 本次使用的轉換和匯入版本。 |
+| `converter_row_counts`、`counts` | 轉換的班級、學生、帳戶、交易、小組、公告、座位及評語筆數，以及本次實寫筆數。 |
+| `error_counts`、`error_paths`、`notice_counts` | 依代碼計數，錯誤路徑最多 50 筆。陣列序號及固定名稱原樣保留，來源自訂鍵與其餘名稱遮罩為 `*`。 |
+| `duplicate_seat_numbers`、`legacy_seat_only_count`、`seating_source` | 重複座號的整數及學生路徑、只有舊 `seatNumber` 的學生數、座位來源 `source` 或 `default`。 |
+| `verification` | `ok`、`checked`、`mismatch_count`、最多 50 筆只包含 `table`、`field` 及 `kind` 的 `mismatches`。匯入遭拒時為 `null`。 |
