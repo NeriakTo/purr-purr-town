@@ -126,3 +126,65 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* 第 4 版外觀（低多邊形幾何色塊）的值：只新增，上面的舊值一個都不取代。
+ * 來源：工作畫面精細稿 v3.1 第 4 版的外觀層 D2v3-V4.css（下面寫「V4」加行號）與頁首樣式 D2v31-V4-頁首.css（寫「頁首」加行號）。
+ * 新值的對比見五版說明第六節與地圖頁頂列對照說明第六節，由 tokens-v4.test.js 驗證。
+ * 三張切面圖放在 v4/，和設計稿逐位元相同；圖裡帶色碼，切面底色若改，三張圖要重出。
+ * 元件不直接引用圖檔，一律經下面的變數。 */
+:root {
+  /* 深色切面頂列：底色與框線、切面圖（鋪滿不重複）、下緣硬底陰影（V4 第 23 行、頁首第 14 行） */
+  --ppt-v4-band: #2F3E66;
+  --ppt-v4-band-image: url("./v4/band.svg");
+  --ppt-v4-band-shadow: 0 4px 0 #22304F;
+  /* 放在切面上的白卡與按鈕：硬底陰影與白框（V4 第 24、25、67 行） */
+  --ppt-v4-raised-shadow: 0 3px 0 rgba(10, 26, 48, .55);
+  --ppt-v4-on-band-line: #FFFFFF;
+  /* 工作畫面外圍：冰藍底與切面圖的鋪法（V4 第 9、20 行） */
+  --ppt-v4-ice: #EDF6FA;
+  --ppt-v4-page-image: url("./v4/page.svg");
+  --ppt-v4-page-image-size: 360px 240px;
+  /* 欄頂 6 像素的切面細帶（V4 第 30 行） */
+  --ppt-v4-col-strip-image: url("./v4/col-strip.svg");
+  --ppt-v4-col-strip-size: 240px 6px;
+  /* 欄與卡片的淺海框、硬底陰影色、一般按鈕硬底陰影色、選取中的分段鈕下緣、布告欄沙色與框、淺冰藍標題列（V4 第 10 到 16 行） */
+  --ppt-v4-line: #C3DCEA;
+  --ppt-v4-hard: #C3DCEA;
+  --ppt-v4-hard-btn: #B9C8D2;
+  --ppt-v4-press: #165278;
+  --ppt-v4-sand: #FBE6CB;
+  --ppt-v4-sand-line: #E8CFA6;
+  --ppt-v4-tint: #F0F7FB;
+  /* 訂正追蹤分隔線與小隊標題列下緣、待分配框（V4 第 49、53、61 行） */
+  --ppt-v4-divider: #DDEAF1;
+  --ppt-v4-unassigned-line: #A9C3D2;
+  /* 硬底陰影：欄、任務卡與訂正卡與村民卡、一般按鈕（V4 第 27、47、48、54、33 行） */
+  --ppt-v4-sh-col: 0 4px 0 var(--ppt-v4-hard);
+  --ppt-v4-sh-card: 0 2px 0 var(--ppt-v4-hard);
+  --ppt-v4-sh-btn: 0 2px 0 var(--ppt-v4-hard-btn);
+  /* 圓角：村民卡、值日生卡、卡片裡的小鈕（V4 第 41、54、63 行）；欄、小隊外框、待分配框（V4 第 27、52、61 行） */
+  --ppt-v4-r-card: 8px;
+  --ppt-v4-r-col: 12px;
+  /* 九個功能的屋頂色窄條，名稱照功能代號（V4 第 68 到 76 行；小隊管理是旗台，用既有的木色） */
+  --ppt-roof-tasks: #A8714A;
+  --ppt-roof-history: #5E9F9C;
+  --ppt-roof-shop: #E8904A;
+  --ppt-roof-wealth: #6E90B3;
+  --ppt-roof-tools: #9A5E46;
+  --ppt-roof-seating: #E3907E;
+  --ppt-roof-squads: var(--ppt-wood);
+  --ppt-roof-comments: #C2768A;
+  --ppt-roof-settings: #8FA4B5;
+  /* 六個小隊的旗色窄條，名稱照小隊代號（V4 第 55 到 60 行）；不屬於任何小隊的村民卡用次要按鈕框色（V4 第 54 行） */
+  --ppt-flag-a: #4C93C6;
+  --ppt-flag-b: #E3897A;
+  --ppt-flag-c: #3F9C96;
+  --ppt-flag-d: #E89A4C;
+  --ppt-flag-e: #C7799A;
+  --ppt-flag-f: #7D8CC4;
+  --ppt-flag-none: var(--ppt-btn-line);
+  /* 深色切面上的鍵盤焦點框（新增，設計稿沒畫焦點狀態）：外圈白、內圈切面底色。
+   * 外圈對切面最淺一格 3.17、對最深一格 11.77，內外圈之間 10.49。 */
+  --ppt-focus-band-outer: #FFFFFF;
+  --ppt-focus-band-inner: var(--ppt-v4-band);
+}
