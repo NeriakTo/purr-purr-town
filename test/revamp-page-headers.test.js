@@ -24,6 +24,8 @@ vi.mock('../src/revamp/app/use-app.js', () => ({
 
 // 第三欄換成空的替身：測試工具內建的 vite 版本不認得頭像圖檔清單的 glob base 選項；這支測的是頁首，第三欄內容由村民廣場自己的測試負責。
 vi.mock('../src/revamp/work/slots/PlazaSlot.jsx', () => ({ default: () => null }))
+// 第二欄換成空的替身：標題列的立體小圖帶 2 倍圖，伺服器端繪製會把圖的預載連結插到最前面；這支測的是頁首，第二欄內容由今日任務自己的測試負責。
+vi.mock('../src/revamp/work/slots/TodayTasksSlot.jsx', () => ({ default: () => null }))
 // 兩個頁首元件換成替身：記下哪一個被畫、拿到什麼，畫一個看得出是哪一頁的記號。
 vi.mock('../src/revamp/app/slots/MapHeader.jsx', async () => {
   const { createElement } = await import('react')
