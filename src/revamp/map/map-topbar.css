@@ -1,0 +1,90 @@
+/* 小鎮地圖頁頂列的版面（外觀在 band.css）：左邊白卡放班名、日期、同步指示與鈴鐺位置，右邊是進入小鎮與返回列表。
+ * 白卡與兩顆鈕共同高度 60，在頂列內框裡垂直置中；頂列外框高 92（內框 70 加上下內距 10 與框線 1）。
+ * 版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。 */
+.ppt-map-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 92px;
+  padding: 10px;
+}
+
+.ppt-map-topbar__card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 60px;
+  padding: 6px 12px;
+}
+
+/* 班名與日期永遠在同一行；放不下時班名先用省略號，日期不縮 */
+.ppt-map-topbar__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 班名最多顯示 8 個字，更長的用省略號，完整班名在提示文字裡。
+ * 寬度上限多留半個字，字寬取整時第 8 個字不會被截掉。 */
+.ppt-map-topbar .ppt-class-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 8.5em;
+  overflow: hidden;
+  font-size: 22px;
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+.ppt-map-topbar__date {
+  flex: none;
+  color: var(--ppt-text-2);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* 鈴鐺的位置：空的時候不佔寬度、畫面上看不出來；放進鈴鐺後接在同步指示右邊 */
+.ppt-map-topbar__bell {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.ppt-map-topbar__bell:empty {
+  display: none;
+}
+
+.ppt-map-topbar__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.ppt-map-topbar__actions .ppt-band-button {
+  min-height: 60px;
+}
+
+/* 窄的時候白卡在第一列、兩顆鈕在第二列靠左 */
+@container ppt-shell (max-width: 599px) {
+  .ppt-map-topbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ppt-map-topbar__actions {
+    margin-left: 0;
+  }
+}

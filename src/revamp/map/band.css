@@ -1,0 +1,76 @@
+/* 第 4 版深色切面頂列的外觀：切面帶、放在切面上的白卡與按鈕、切面上的鍵盤焦點框。
+ * 只管底色、框線、圓角、陰影與焦點框，不管版面；地圖頁頂列與之後的工作畫面頁首共用這一組類別。
+ * 值一律經 tokens.css 的第 4 版變數；切面圖只經 --ppt-v4-band-image 引用，不直接寫圖檔路徑。 */
+
+/* 切面帶：底色兼 1 像素框線，切面圖鋪滿不重複，下緣硬底陰影 */
+.ppt-band {
+  border: 1px solid var(--ppt-v4-band);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-v4-band) var(--ppt-v4-band-image) 0 0 / 100% 100% no-repeat;
+  box-shadow: var(--ppt-v4-band-shadow);
+}
+
+/* 切面上的白卡：白底、白框、硬底陰影 */
+.ppt-band .ppt-band-card {
+  border: 1px solid var(--ppt-v4-on-band-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-raised-shadow);
+}
+
+/* 白卡裡的同步指示：框、圓角、底色照共用元件，下緣加一般按鈕的硬底陰影 */
+.ppt-band .ppt-band-card .ppt-sync {
+  box-shadow: var(--ppt-v4-sh-btn);
+}
+
+/* 直接放在切面上的按鈕：白框、硬底陰影；一般是白底深字，主要按鈕是海洋藍底白字粗體 */
+.ppt-band .ppt-band-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--ppt-v4-on-band-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-raised-shadow);
+  color: var(--ppt-btn2-fg);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+
+.ppt-band .ppt-band-button:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-band .ppt-band-button--primary {
+  background: var(--ppt-ocean);
+  color: var(--ppt-on-ocean);
+  font-weight: 700;
+}
+
+.ppt-band .ppt-band-button--primary:hover {
+  background: var(--ppt-ocean-press);
+}
+
+/* 切面上的鍵盤焦點框：外圈白、內圈切面底色（全站的深海藍外圈在切面上看不見）。
+ * 元件原本的硬底陰影接在內圈後面，拿到焦點時不會不見。 */
+.ppt-band :focus-visible {
+  outline: var(--ppt-focus-width) solid var(--ppt-focus-band-outer);
+  outline-offset: var(--ppt-focus-offset);
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner);
+}
+
+.ppt-band .ppt-band-button:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), var(--ppt-v4-raised-shadow);
+}
+
+.ppt-band .ppt-band-card .ppt-sync:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), var(--ppt-v4-sh-btn);
+}
