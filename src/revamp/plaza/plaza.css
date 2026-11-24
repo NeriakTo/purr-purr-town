@@ -372,3 +372,167 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- 標題列六格：兩行小方塊，上行線條圖示加數字（13 粗體）、下行名稱（12）；高 40，「待確認」是按鈕、高 44 ---------- */
+.ppt-plaza-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.ppt-plaza-tile {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid;
+  border-radius: var(--ppt-r-2);
+  font: inherit;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.ppt-plaza-tile__number {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 圖示 16×16，佔 13 寬（照稿：圖示格 13、圖示本身 16） */
+.ppt-plaza-tile__number > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: -3px;
+}
+
+.ppt-plaza-tile__label {
+  font-size: 12px;
+}
+
+.ppt-plaza-tile--ok { border-color: var(--ppt-ok-fg); background: var(--ppt-ok-bg); color: var(--ppt-ok-fg); }
+.ppt-plaza-tile--late { border-color: var(--ppt-late-fg); background: var(--ppt-late-bg); color: var(--ppt-late-fg); }
+.ppt-plaza-tile--miss { border-color: var(--ppt-miss-fg); background: var(--ppt-miss-bg); color: var(--ppt-miss-fg); }
+.ppt-plaza-tile--leave { border-color: var(--ppt-leave-fg); background: var(--ppt-leave-bg); color: var(--ppt-leave-fg); }
+.ppt-plaza-tile--pend { border-style: dashed; border-color: var(--ppt-pend-line); background: var(--ppt-card); color: var(--ppt-pend-fg); }
+.ppt-plaza-tile--prop { border-color: var(--ppt-prop-fg); background: var(--ppt-prop-bg); color: var(--ppt-prop-fg); }
+
+button.ppt-plaza-tile {
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* ---------- 待分配：虛線外框，標題列「待分配」加「N 人」，末端「新增村民」 ---------- */
+.ppt-plaza-unassigned {
+  border: 1px dashed var(--ppt-v4-unassigned-line);
+  border-radius: var(--ppt-v4-r-col);
+  background: var(--ppt-card);
+}
+
+.ppt-plaza-unassigned__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: calc(var(--ppt-v4-r-col) - 1px) calc(var(--ppt-v4-r-col) - 1px) 0 0;
+  background: var(--ppt-v4-tint);
+  color: var(--ppt-text);
+}
+
+.ppt-plaza-unassigned__name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ppt-plaza-unassigned__count {
+  font-size: 12px;
+}
+
+.ppt-plaza-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 84px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px dashed var(--ppt-ocean);
+  border-radius: var(--ppt-v4-r-card);
+  background: var(--ppt-card);
+  color: var(--ppt-ocean);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ppt-plaza-add:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-plaza-add > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- 收合列：整列寬、字 13、高至少 44；左邊名稱與人數，右邊箭頭 ---------- */
+.ppt-plaza-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  margin: 10px 0 0;
+  padding: 0 10px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-sh-btn);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ppt-plaza-fold:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-plaza-fold:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn);
+}
+
+.ppt-plaza-fold > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* 展開後：卡片放在虛線外框裡（同待分配外框） */
+.ppt-plaza-folded {
+  margin-top: 6px;
+  border: 1px dashed var(--ppt-v4-unassigned-line);
+  border-radius: var(--ppt-v4-r-col);
+  background: var(--ppt-card);
+}

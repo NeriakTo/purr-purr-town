@@ -1,4 +1,4 @@
-import { PROPOSAL_ENTITY } from '../ops/index.js'
+import { PROPOSAL_ENTITY } from '../ops/schoolwork.definitions.js'
 import { ratePercent } from '../work/completion-rate.js'
 
 // 村民廣場要顯示的每一個值（純函式，不讀資料庫、不碰畫面）。

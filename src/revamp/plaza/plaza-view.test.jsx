@@ -93,6 +93,39 @@ describe('村民廣場的畫面', () => {
     expect(third).toContain('data-ppt-flag="b"')
   })
 
+  it('標題列六格：讀到之後才有，依序是都完成、有遲交、未完成、整天請假、待收、待確認；只有「待確認」是按鈕', () => {
+    expect(render(undefined)).not.toContain('ppt-plaza-tile')
+    const html = render({ rows: ROWS, unprojectedOperations: [] })
+    const tiles = [...html.matchAll(/<(span|button)[^>]*class="ppt-plaza-tile ppt-plaza-tile--(\w+)"[^>]*><span class="ppt-plaza-tile__number"><svg [^>]*>.*?<\/svg>(\d+)<\/span><span class="ppt-plaza-tile__label">([^<]+)<\/span><\/\1>/g)]
+      .map(match => [match[1], match[2], Number(match[3]), match[4]])
+    expect(tiles).toEqual([
+      ['span', 'ok', 2, '都完成'], ['span', 'late', 0, '有遲交'], ['span', 'miss', 1, '未完成'],
+      ['span', 'leave', 0, '整天請假'], ['span', 'pend', 0, '待收'], ['button', 'prop', 1, '待確認'],
+    ])
+    expect(html).toMatch(/<button type="button" class="ppt-plaza-tile ppt-plaza-tile--prop"[^>]*title="開待確認視窗"/)
+    expect(count(html, /title="/g)).toBe(count(html, /title="(開村民護照|開待確認視窗|新增村民|欠交|在家自學|待送|學生點收待確認|今天的作業完成數|餘額)"/g))
+  })
+
+  it('待分配：在學而且沒有小隊的村民，標題「待分配」加「N 人」，最後一格是「新增村民」；0 人時只有那一格', () => {
+    const html = render({ rows: [...ROWS, student('s9', 9, { group_key: null })], unprojectedOperations: [] })
+    expect(html).toMatch(/<div class="ppt-plaza-unassigned"><div class="ppt-plaza-unassigned__head"><h3 class="ppt-plaza-unassigned__name">待分配<\/h3><span class="ppt-plaza-unassigned__count">1 人<\/span><\/div><div class="ppt-plaza-grid"><button type="button" class="ppt-plaza-card[^"]*" data-ppt-flag="none" data-ppt-student="s9"[^>]*>.*?<\/button><button type="button" class="ppt-plaza-add" title="新增村民"><svg [^>]*>.*?<\/svg><span>新增村民<\/span><\/button><\/div><\/div>/)
+    const empty = render({ rows: ROWS, unprojectedOperations: [] })
+    expect(empty).toMatch(/<span class="ppt-plaza-unassigned__count">0 人<\/span><\/div><div class="ppt-plaza-grid"><button type="button" class="ppt-plaza-add"/)
+  })
+
+  it('在家自學與轉出封存兩條收合列：人數照算、0 人照樣出現、預設收起（不畫卡片）；順序在待分配之後', async () => {
+    const rows = [...ROWS, student('s7', 7, { enrollment_status: 'home_study' }), student('s8', 8, { enrollment_status: 'transferred' }), student('s6', 6, { enrollment_status: 'archived' })]
+    const html = render({ rows, unprojectedOperations: [] })
+    const folds = [...html.matchAll(/<button type="button" class="ppt-plaza-fold" aria-expanded="(\w+)"><span>([^<]+)<\/span><svg [^>]*>(.*?)<\/svg><\/button>/g)].map(match => [match[1], match[2], match[3]])
+    const chevronRight = (await import('./line-icons.js')).LINE_ICONS.chevR
+    expect(folds).toEqual([['false', '在家自學 1 人', chevronRight], ['false', '轉出與封存 2 人', chevronRight]])
+    for (const id of ['s6', 's7', 's8']) expect(html).not.toContain(`data-ppt-student="${id}"`)
+    expect(html.indexOf('ppt-plaza-unassigned')).toBeLessThan(html.indexOf('ppt-plaza-fold'))
+    const none = render({ rows: ROWS, unprojectedOperations: [] })
+    expect(none).toContain('<span>在家自學 0 人</span>')
+    expect(none).toContain('<span>轉出與封存 0 人</span>')
+  })
+
   it('每一區的卡片都放在同一個格線類別裡', () => {
     const html = render({ rows: ROWS, unprojectedOperations: [] })
     expect(count(html, /<div class="ppt-plaza-grid">/g)).toBeGreaterThanOrEqual(2)
