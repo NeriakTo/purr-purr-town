@@ -1,9 +1,11 @@
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { listOperations, resolveExpect } from '../storage/queue-storage.js'
+import * as storage from '../storage/queue-storage.js'
 import { setupQueue, scope } from './ledger-test-support.js'
 import { buildCreateOperation, createClass, describeTargets } from './index.js'
 
 const queue = setupQueue()
+afterEach(() => vi.restoreAllMocks())
 const type = 'test.set'
 const classTarget = classId => ({ entity: 'class', key: { class_id: classId } })
 const preparedTarget = classTarget('測試準備班級')
@@ -93,6 +95,7 @@ it.each([
   ['status', 'sending', 'queued'],
   ['client_seq', 90, 1],
 ])('準備結果不能覆寫 %s', async (field, override, stored) => {
+  const write = vi.spyOn(storage, 'createOperations')
   const create = buildCreateOperation([{
     type,
     prepare: () => ({ payload: {}, [field]: override }),
@@ -100,4 +103,6 @@ it.each([
   }])
   const result = await create(queue.db, scope, type, {}, queue.options)
   expect(result.operation[field]).toBe(stored)
+  const [input] = write.mock.calls[0][2]
+  expect(Object.keys(input).sort()).toEqual(['expect', 'expectTarget', 'payload', 'targets', 'type'])
 })

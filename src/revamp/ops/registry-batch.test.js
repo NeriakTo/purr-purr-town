@@ -77,7 +77,7 @@ it('第三筆碰到重複編號時回滾前兩筆及排序號和目標關聯', a
   const firstId = queue.options.randomUUID()
   const ids = [firstId, queue.options.randomUUID(), firstId]
   expect(await batch(group, { ...queue.options, randomUUID: () => ids.shift() })).toMatchObject({
-    kind: 'storage_error', error: expect.objectContaining({ name: 'ConstraintError' }),
+    kind: 'storage_error', index: 2, error: expect.objectContaining({ name: 'ConstraintError' }),
   })
   await expectEmptyQueue()
 })
