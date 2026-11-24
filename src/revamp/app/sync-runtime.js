@@ -35,6 +35,7 @@ export function createSyncRuntime({
   let status = state.status
   let active = false
   let stopping
+  let wakeAfterStop = false
   let pausedForLogout = false
   let previousLogin
   let previousScope
@@ -187,21 +188,25 @@ export function createSyncRuntime({
       status = 'stopped'
     } else if (!login || (login.token && !isToken(login.token))) {
       status = 'signed_out'
+    } else if (stopping) {
+      wakeAfterStop ||= identityChanged
+      publish()
+      return
     } else {
       status = canSend ? 'running' : 'sender_unavailable'
-      if (!stopping) {
-        const entering = !active
-        active = true
-        if (entering) {
-          parts.read.start()
-          if (canSend) parts.sender.start()
-        }
-        const wasPaused = scope && parts.read.getState(scope).status === 'paused'
-        if (identityChanged || (entering && wasPaused)) wake()
-        // wake 已會重讀原先暫停的班級。
-        if ((entering || scopeChanged || identityChanged) && !(wasPaused && (entering || identityChanged))) {
-          requestRead(scope)
-        }
+      const shouldWake = identityChanged || wakeAfterStop
+      wakeAfterStop = false
+      const entering = !active
+      active = true
+      if (entering) {
+        parts.read.start()
+        if (canSend) parts.sender.start()
+      }
+      const wasPaused = scope && parts.read.getState(scope).status === 'paused'
+      if (shouldWake || (entering && wasPaused)) wake()
+      // wake 已會重讀原先暫停的班級。
+      if ((entering || scopeChanged || shouldWake) && !(wasPaused && (entering || shouldWake))) {
+        requestRead(scope)
       }
       polling.update()
       publish()
