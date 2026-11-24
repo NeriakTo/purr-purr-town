@@ -93,14 +93,15 @@ function beforeSplit({ classroomName, summary, onOpenConnection }) {
       summary && h(SyncIndicator, { summary, onOpen: onOpenConnection })))
 }
 
-describe('兩個頁首元件的內容和拆開前逐字相同', () => {
-  const SUMMARIES = [
-    ['還沒有同步摘要', undefined],
-    ['待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }],
-    ['離線', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }],
-  ]
+const SUMMARIES = [
+  ['還沒有同步摘要', undefined],
+  ['待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }],
+  ['離線', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }],
+]
 
-  it.each([['MapHeader'], ['WorkHeader']])('%s', async name => {
+// 地圖頁頁首已依需求改寫成第 4 版深色切面頂列，不再和拆開前逐字相同，外觀由 e2e/map-topbar.spec.js 驗；這裡只比工作畫面頁首。
+describe('工作畫面頁首的內容和拆開前逐字相同', () => {
+  it.each([['WorkHeader']])('%s', async name => {
     const { default: Header } = await vi.importActual(`../src/revamp/app/slots/${name}.jsx`)
     for (const [label, summary] of SUMMARIES) {
       const props = { classroomName: '測試班', summary, onOpenConnection: () => {} }
@@ -108,5 +109,15 @@ describe('兩個頁首元件的內容和拆開前逐字相同', () => {
     }
     expect(renderToStaticMarkup(h(Header, { classroomName: '測試班', summary: undefined, onOpenConnection: () => {} })))
       .toBe('<div class="ppt-header-band"><div class="ppt-brand"><div class="ppt-class-name">測試班</div></div></div>')
+  })
+})
+
+// 地圖頁頂列照舊帶同一份同步指示：有摘要時畫出和直接畫同步指示相同的那一段，沒有摘要時不畫。
+describe('地圖頁頁首照舊帶同一份同步指示', () => {
+  it.each(SUMMARIES)('%s', async (label, summary) => {
+    const { default: MapHeader } = await vi.importActual('../src/revamp/app/slots/MapHeader.jsx')
+    const html = renderToStaticMarkup(h(MapHeader, { classroomName: '測試班', summary, onOpenConnection: () => {} }))
+    if (summary) expect(html).toContain(renderToStaticMarkup(h(SyncIndicator, { summary, onOpen: () => {} })))
+    else expect(html).not.toContain('data-sync-kind')
   })
 })
