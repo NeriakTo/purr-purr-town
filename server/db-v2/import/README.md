@@ -1,0 +1,94 @@
+# 舊班資料匯入（第一包）
+
+`importConvertedClass(client, converted, options)` 接受 `server/migration/convert.js` 的回傳值。先用 `planImport(converted, options)` 在記憶體裡驗證並對照，通過後才進入資料庫。呼叫端須提供一條由這次匯入獨占、尚未開始交易的 PostgreSQL 連線，以 `ppt_owner` 身分執行。程式沿用連線身分。
+
+| 參數 | 有效值 |
+| --- | --- |
+| `teacherId` | 非空字串，用於登記班級擁有者。 |
+| `classStatus` | `active` 或 `archived`。 |
+| `schoolYear` | 選填，1 至 20 字。省略或帶 `null` 時，班級列存 SQL NULL。 |
+| `alias` | 選填，0 至 100 字。省略或帶 `null` 時，班級列存 SQL NULL。 |
+
+第一包寫入班級、擁有者、批次、學生與零點數帳戶。來源快照保留完整原始資料。此階段只能匯入無交易且每位學生餘額與累計都為零的班級；轉換器產生的期初調整也算交易。
+
+## 回傳與診斷
+
+回傳 `{ status, batch_id, class_id, errors, notices, counts }`。前置檢查若無法取得編號，對應欄位回 `null`。
+
+| 狀態 | 說明 |
+| --- | --- |
+| `imported` | 已提交。 `counts` 以表名為鍵，保存實際寫入筆數，含零筆。 |
+| `already_imported` | 既有班級的批次編號相同。本次寫入筆數為空物件。 |
+| `rejected` | 驗證、既有班級批次衝突或提交前核對未通過。 `counts` 是空物件。 |
+
+`errors` 與 `notices` 的項目形狀均為 `{ code, path, value }`。來源位置使用 JSON Pointer，`''` 指向來源根節點，參數位置使用 `/options/...`。回傳提示依序包含轉換提示與匯入提示。轉換錯誤可查 `converted.errors`。資料庫權限、SQL 執行等例外會拋出原錯誤，讓呼叫端讀取 PostgreSQL 結束碼。
+
+| 錯誤碼 | 觸發條件 |
+| --- | --- |
+| `NOT_READY_FOR_IMPORT` | 轉換報告的 `ready_for_import` 非 `true`。 |
+| `CONVERTER_VERSION_MISMATCH` | 轉換報告版本與目前 `CONVERTER_VERSION` 不同。 |
+| `INVALID_CLASS_COUNT` | 班級列數非一。 |
+| `CLASS_ID_MISMATCH` | 任一轉換列的 `class_id` 與班級編號不符。 |
+| `INVALID_TEACHER_ID` | 擁有者編號缺漏、為空字串或型別不合。 |
+| `INVALID_CLASS_STATUS` | 班級狀態不合法。 |
+| `INVALID_SCHOOL_YEAR` | 選填學年的型別或字數不合。 |
+| `INVALID_ALIAS` | 選填班級別名的型別或字數不合。 |
+| `INVALID_CLASS_NAME` | 班名缺漏、為空字串或型別不合。 |
+| `INVALID_CLASS_TEACHER` | 來源老師名稱既非字串也非空值。 |
+| `CLASS_ALREADY_EXISTS` | 同一班已有不同批次，或已有班級而無批次。 `value` 為班級編號。 |
+| `INVALID_STUDENT_NAME` | 學生姓名缺漏、為空字串或型別不合。 |
+| `INVALID_AVATAR` | 頭像非空值且型別或字數不合。 |
+| `INVALID_ENROLLMENT_STATUS` | 在學狀態非 `enrolled` 或 `home_study`。 |
+| `INVALID_LEGACY_EXEMPT_RULES` | 舊形狀已提供的 `keywords` 或 `taskTypes` 欄位不是陣列。 |
+| `INVALID_SEAT_NUMBER` | 座號格式不合法，或轉成整數後超出 1 至 999。 |
+| `LEDGER_NOT_SUPPORTED` | 學生有任一交易、缺帳戶、餘額或累計非零。 `value` 含 `balance`、`total_earned` 與 `transaction_path`。 |
+| `DUPLICATE_SEAT_NUMBER` | 同班在學或在家自學的學生座號重複。每組一筆，`value` 含整數 `seat_number` 及 `student_paths`。 |
+| `ACCOUNT_TOTAL_MISMATCH` | SQL 核對發現學生缺帳戶，或餘額／累計不等於交易加總。 `value` 為學生編號。 |
+
+| 提示碼 | 觸發條件 |
+| --- | --- |
+| `CLASS_NAME_TOO_LONG` | 班名超過 100 字。 |
+| `STUDENT_NAME_TOO_LONG` | 學生姓名超過 100 字。 |
+| `GROUP_KEY_TOO_LONG` | 小組鍵超過 50 字。 |
+| `MISSING_SEAT_NUMBER` | 舊版 `number` 缺值或為 null，座號存空值。 |
+| `LEGACY_EXEMPT_RULES_EXPANDED` | 舊免交規則展開為陣列。 `value` 為展開筆數。 |
+| `TOO_MANY_EXEMPT_RULES` | 同一學生的免交規則超過 50 筆。 `value` 為筆數。 |
+| `EXEMPT_RULE_TEXT_TOO_LONG` | 免交規則的關鍵字或任務類型超過 50 字。 |
+
+## 逐欄對照
+
+| 目標表 | 欄位 | 來源或固定值 |
+| --- | --- | --- |
+| `classes` | `class_id` | `rows.classes[0].id`，沿用轉換的 64 字元編號。 |
+| | `name`、`teacher` | `rows.classes[0].name`、`.teacher`。 |
+| | `school_year`、`alias`、`status` | `options.schoolYear`、`.alias`、`.classStatus`。 |
+| | `cutover_date` | `rows.migration_batches[0].cutover_date`。 |
+| | `class_seq`、`rev`、`last_op_id` | 0、1、SQL NULL。 |
+| `class_ownership` | `class_id`、`teacher_id` | 同一班級編號、`options.teacherId`。 |
+| `migration_batches` | `class_id`、`batch_id` | `rows.migration_batches[0].class_id`、`.id`。 |
+| | `converter_version`、`source_hash`、`decisions`、`cutover_date`、`validation_errors` | 批次列的同名欄位。 |
+| | `importer_version` | `IMPORTER_VERSION`。 |
+| | `converter_notices` | `converted.report.notices`。 |
+| | `import_notices` | 匯入對照產生的提示。 |
+| | `import_options` | 已提供的四個已知匯入參數，保留顯式 null。 |
+| | `legacy_link_rulings` | SQL NULL。 |
+| | `source_snapshot` | `rows.migration_sources[0].raw`，完整來源。 |
+| | `imported_at` | PostgreSQL 的 `clock_timestamp()`。 |
+| `students` | `class_id`、`student_id`、`name`、`enrollment_status` | `rows.students` 的 `class_id`、`id`、`name`、`enrollment_status`。 |
+| | `avatar` | 來源字串存 JSONB 字串，空值存 SQL NULL。 |
+| | `group_key` | `rows.students[].group_key`。 `unassigned` 或 null 存 SQL NULL。 |
+| | `seat_number` | `rows.students[].seat_number`（舊 `number`）。整數直接用，純數字字串去除前後空白後轉整數，null 存 SQL NULL。 |
+| | `exempt_rules` | 同一學生的 `rows.exempt_rules`。陣列形狀按來源序號排列，每項取 `keyword`、`taskType`。舊形狀依 `migrateExemptRules` 先走 `keywords`，再配對每個 `taskTypes`。 |
+| | `rev`、`last_op_id` | 1、SQL NULL。 |
+| `accounts` | `class_id`、`student_id` | 同一班級編號及學生編號，每位學生一列。 |
+| | `balance`、`total_earned`、`rev`、`last_op_id` | 0、0、1、SQL NULL。 |
+
+排程授權由匯入完成後的補登程序處理。批次表遵循安裝時 `ppt` 全表讀取授權，`ppt_web` 與 `ppt_backup` 的資料庫連線可讀來源快照。正式匯入前應確認這兩個資料庫角色的資料存取範圍。
+
+## 交易與退回
+
+每班使用一筆 READ COMMITTED 交易。開啟交易後，先拿和 OP-01 相同的 `ppt.class.create:` 班級鎖，再查既有班級與批次。同一班、同批次回 `already_imported`，即使呼叫端改傳選填參數，仍保留上次資料。同一班、不同批次或班級已存在但缺批次時，退回並回 `rejected`。新班依序寫班級、擁有者、批次、學生、帳戶，直接寫入資料列，毋須執行操作、發動獎懲或推進班級序號。
+
+提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。SQL 例外也先退回再向呼叫端拋出。
+
+交易表只能新增，含點數交易的匯入提交後只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`。
