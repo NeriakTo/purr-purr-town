@@ -1,0 +1,374 @@
+/* 村民廣場（工作畫面第三欄）：標題列、小隊外框與標題列、村民卡格線與村民卡。
+ * 值一律經 tokens.css 的變數，不寫色碼、不加顏色變數；版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。
+ * 沒有動畫、轉場與滑過放大。 */
+
+.ppt-plaza {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* ---------- 標題列：左邊立體小圖加「村民廣場」，右邊六格；放不下才換行 ---------- */
+.ppt-plaza__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 44px;
+}
+
+.ppt-plaza__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ppt-text);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ---------- 各區：小隊、待分配，間距 10，離標題列 6 ---------- */
+.ppt-plaza__areas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* ---------- 小隊外框與標題列 ---------- */
+.ppt-plaza-squad {
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-v4-r-col);
+  background: var(--ppt-card);
+}
+
+.ppt-plaza-squad__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 44px;
+  padding-left: 10px;
+  border-radius: calc(var(--ppt-v4-r-col) - 1px) calc(var(--ppt-v4-r-col) - 1px) 0 0;
+  background: var(--ppt-v4-tint);
+  box-shadow: inset 0 -2px 0 var(--ppt-v4-divider);
+  white-space: nowrap;
+}
+
+.ppt-plaza-squad__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ppt-plaza-flag {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.ppt-plaza-squad__name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ppt-text);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+
+.ppt-plaza-squad__leader {
+  overflow: hidden;
+  color: var(--ppt-text-2-wood);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.ppt-plaza-squad__rate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding-right: 10px;
+}
+
+/* 達成率條：寬 80、高 10；框色先用次要按鈕框色（第 4 版樣式第二輪加變數後換這一行） */
+.ppt-plaza-bar {
+  display: block;
+  flex: none;
+  width: 80px;
+  height: 10px;
+  overflow: hidden;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-track);
+}
+
+.ppt-plaza-bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--ppt-bar);
+}
+
+.ppt-plaza-allok {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--ppt-ok-fg);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-ok-bg);
+  color: var(--ppt-ok-fg);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.ppt-plaza-allok > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.ppt-plaza-squad__pct {
+  min-width: 30px;
+  color: var(--ppt-text);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* ---------- 村民卡格線：容器 1024 以上自動排滿、每格不小於 137、平分剩下的寬度；以下一列 3 張 ----------
+ * 張數只看所在區塊的寬度。點收那一包的點收卡放進同一個類別，就和平常同張數。 */
+.ppt-plaza-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+}
+
+@container ppt-shell (min-width: 1024px) {
+  .ppt-plaza-grid {
+    grid-template-columns: repeat(auto-fill, minmax(137px, 1fr));
+  }
+}
+
+/* ---------- 村民卡 ---------- */
+.ppt-plaza-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 0;
+  height: 93px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-v4-r-card);
+  background: var(--ppt-card);
+  box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card);
+  color: var(--ppt-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ppt-plaza-card:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+/* 在家自學、轉出與封存的卡：外框虛線、底色變淡（底色先用「沒有這份作業」的淡灰，第 4 版樣式第二輪加變數後換這一行） */
+.ppt-plaza-card.ppt-plaza-card--inactive {
+  border-style: dashed;
+  background: var(--ppt-na-bg);
+}
+
+/* 左側 4 像素小隊旗色窄條，畫在框線裡面（頭像格從卡內 7 像素開始，碰不到）；後面接硬底陰影。
+ * 拿到焦點時全站焦點框會換掉整個陰影，所以焦點時把內圈接在最前面、窄條與硬底陰影照留。 */
+.ppt-plaza-card[data-ppt-flag="a"] { box-shadow: inset 4px 0 0 var(--ppt-flag-a), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="b"] { box-shadow: inset 4px 0 0 var(--ppt-flag-b), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="c"] { box-shadow: inset 4px 0 0 var(--ppt-flag-c), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="d"] { box-shadow: inset 4px 0 0 var(--ppt-flag-d), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="e"] { box-shadow: inset 4px 0 0 var(--ppt-flag-e), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="f"] { box-shadow: inset 4px 0 0 var(--ppt-flag-f), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="none"] { box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); }
+
+.ppt-plaza-card[data-ppt-flag="a"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-a), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="b"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-b), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="c"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-c), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="d"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-d), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="e"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-e), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="f"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-f), var(--ppt-v4-sh-card); }
+.ppt-plaza-card[data-ppt-flag="none"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); }
+
+/* 頭像格：高 59、淺海色底；頭像 40 見方貼底、水平置中，圖不裁角 */
+.ppt-plaza-card__cell {
+  position: relative;
+  display: block;
+  flex: none;
+  height: 59px;
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-sea);
+}
+
+.ppt-plaza-card__pic {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  line-height: 0;
+}
+
+.ppt-plaza-card__pic > .ppt-avatar {
+  display: block;
+}
+
+/* 座號角標：左上（底色先用淺冰藍，第 4 版樣式第二輪加變數後換這一行） */
+.ppt-plaza-card__seat {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 3px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-v4-tint);
+  color: var(--ppt-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* 標記：右上一排 16×16 */
+.ppt-plaza-card__marks {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+}
+
+.ppt-plaza-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ppt-text);
+  border-radius: 50%;
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+}
+
+.ppt-plaza-mark > .ppt-line-icon {
+  display: block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.ppt-plaza-mark--overdue {
+  border-color: var(--ppt-miss-fg);
+  background: var(--ppt-miss-bg);
+  color: var(--ppt-miss-fg);
+}
+
+.ppt-plaza-mark--pending {
+  border-radius: 4px;
+}
+
+.ppt-plaza-mark--proposal {
+  border-color: var(--ppt-prop-fg);
+  background: var(--ppt-prop-bg);
+  color: var(--ppt-prop-fg);
+}
+
+.ppt-plaza-mark--home {
+  width: auto;
+  padding: 0;
+  border-color: var(--ppt-leave-fg);
+  border-radius: 4px;
+  background: var(--ppt-leave-bg);
+  color: var(--ppt-leave-fg);
+}
+
+/* 餘額徽章：左下，不截字、不加省略號（顏色先用木色三階，第 4 版樣式第二輪加變數後換這幾行） */
+.ppt-plaza-card__balance {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  z-index: 2;
+  padding: 0 4px;
+  border: 1px solid var(--ppt-wood);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-wood-pale);
+  color: var(--ppt-wood-dark);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+/* 完成數：右下；全部完成時換成 22×17 的打勾 */
+.ppt-plaza-card__done {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 2;
+  padding: 0 3px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.ppt-plaza-card__done--all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 17px;
+  padding: 0;
+  border-color: var(--ppt-ok-fg);
+  background: var(--ppt-ok-bg);
+  color: var(--ppt-ok-fg);
+}
+
+.ppt-plaza-card__done--all > .ppt-line-icon {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+/* 姓名：頭像格下方，13 粗體置中，超過用省略號 */
+.ppt-plaza-card__name {
+  display: block;
+  height: 18px;
+  overflow: hidden;
+  color: var(--ppt-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
