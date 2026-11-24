@@ -48,6 +48,32 @@ function validateConverted(rows, report, errors) {
   }
 }
 
+function mapClass(row, options, cutoverDate, errors, notices) {
+  const namePath = row.raw.className == null && row.name != null ? '/className' : row.source_path + '/className'
+  if (typeof row.name !== 'string' || row.name.length === 0) {
+    errors.push(issue('INVALID_CLASS_NAME', namePath, row.name))
+  } else if (!hasLength(row.name, 1, 100)) {
+    notices.push(issue('CLASS_NAME_TOO_LONG', namePath, row.name))
+  }
+  if (row.teacher !== null && typeof row.teacher !== 'string') {
+    errors.push(issue('INVALID_CLASS_TEACHER', row.source_path + '/teacher', row.teacher))
+  }
+
+  return {
+    class_id: row.id,
+    source_path: row.source_path,
+    name: row.name,
+    teacher: row.teacher,
+    school_year: options.schoolYear ?? null,
+    alias: options.alias ?? null,
+    status: options.classStatus,
+    cutover_date: cutoverDate,
+    class_seq: 0,
+    rev: 1,
+    last_op_id: null,
+  }
+}
+
 function mapBatch(batch, snapshot, converterNotices, importNotices, options) {
   const { teacherId, classStatus, schoolYear, alias } = options
   return {
@@ -84,11 +110,14 @@ export function planImport(converted, options = {}) {
   }
   if (errors.length) return plan
 
+  const importNotices = []
+  const classRow = mapClass(rows.classes[0], options, batch.cutover_date, errors, importNotices)
   return {
     ...plan,
-    classRow: { class_id: classId, status: options.classStatus },
+    notices: [...converterNotices, ...importNotices],
+    classRow,
     ownership: { class_id: classId, teacher_id: options.teacherId },
-    batch: mapBatch(batch, rows.migration_sources[0].raw, converterNotices, [], options),
+    batch: mapBatch(batch, rows.migration_sources[0].raw, converterNotices, importNotices, options),
   }
 }
 
