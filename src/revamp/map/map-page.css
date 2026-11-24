@@ -1,0 +1,101 @@
+/* 小鎮地圖頁頂列以下：地圖卡、功能清單卡、進班開關卡。照地圖頁定案稿的外觀，用既有的舊變數（米白卡、圓角、淡陰影），
+ * 不套第 4 版。版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。 */
+.ppt-map-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ppt-map-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@container ppt-shell (min-width: 1024px) {
+  .ppt-map-body {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .ppt-map-list {
+    flex: none;
+    width: 260px;
+  }
+}
+
+/* 米白卡：沙灘上的紙面，和海的交界靠岸線色的框加淡陰影 */
+.ppt-map-sheet {
+  border: 1px solid var(--ppt-shore);
+  border-radius: var(--ppt-r-4);
+  background: var(--ppt-paper);
+  box-shadow: var(--ppt-sh-2);
+}
+
+/* ---------- 功能清單 ---------- */
+.ppt-map-list {
+  padding: 12px;
+}
+
+.ppt-map-list__title {
+  margin: 0;
+  color: var(--ppt-text);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.ppt-map-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-btn2-fg);
+  font: inherit;
+  font-size: 16px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+
+.ppt-map-list__row:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+/* ---------- 進班開關 ---------- */
+.ppt-map-entry {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: var(--ppt-r-3);
+}
+
+.ppt-map-entry__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--ppt-text);
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.ppt-map-entry__label input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--ppt-ocean);
+  cursor: pointer;
+}
