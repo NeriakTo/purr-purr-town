@@ -28,7 +28,7 @@ describeDatabase('匯入後核對', () => {
     return { converted, classId: result.class_id, counts: result.counts }
   }
 
-  it('剛匯入的班級九張表都一致，其他班級不算多列', async () => {
+  it('剛匯入的班級十張表都一致，其他班級不算多列', async () => {
     const source = commentSource()
     const comments = source.data.students[0].comments
     comments['115-2'] = { ...comments['115-1'], motto: '【虛構下學期箴言】' }
@@ -37,7 +37,7 @@ describeDatabase('匯入後核對', () => {
     expect(await verifyImportedClass(owner, converted, importOptions)).toEqual({
       ok: true, mismatches: [],
       checked: {
-        classes: 1, class_ownership: 1, migration_batches: 1, students: 1, accounts: 1,
+        classes: 1, class_ownership: 1, migration_batches: 1, students: 1, accounts: 1, transactions: 0,
         groups: 1, announcements: 1, seating: 1, comments: 2,
       },
     })
@@ -82,9 +82,9 @@ describeDatabase('匯入後核對', () => {
     })
   })
 
-  it('核對欄位涵蓋九張表的每一欄，唯獨批次的匯入時間除外', async () => {
+  it('核對欄位涵蓋十張表的每一欄，唯獨批次的匯入時間除外', async () => {
     const tables = [
-      'classes', 'class_ownership', 'migration_batches', 'students', 'accounts',
+      'classes', 'class_ownership', 'migration_batches', 'students', 'accounts', 'transactions',
       'groups', 'announcements', 'seating', 'comments',
     ]
     const { rows } = await owner.query(`

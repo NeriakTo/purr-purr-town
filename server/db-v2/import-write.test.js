@@ -37,7 +37,7 @@ describeDatabase('舊班匯入', () => {
       batch_id: converted.rows.migration_batches[0].id,
       errors: [],
       notices: [],
-      counts: { classes: 1, class_ownership: 1, migration_batches: 1, students: 0, accounts: 0, groups: 0, announcements: 0, seating: 1, comments: 0 },
+      counts: { classes: 1, class_ownership: 1, migration_batches: 1, students: 0, accounts: 0, transactions: 0, groups: 0, announcements: 0, seating: 1, comments: 0 },
     })
     const { rows } = await owner.query(
       'SELECT batch_id FROM ppt.migration_batches WHERE class_id = $1', [result.class_id],
@@ -275,12 +275,18 @@ describeDatabase('舊班匯入', () => {
     }],
     ['有非零餘額', { balance: 1, totalEarned: 0 }],
     ['有非零累計', { balance: 0, totalEarned: 1 }],
-  ])('%s 的班級整班拒絕', async (_name, bank) => {
+  ])('%s 的班級成功匯入', async (_name, bank) => {
     const converted = convertForImport(importSource([importStudent(1), importStudent(2, { bank })]))
     expect(converted.report.ready_for_import).toBe(true)
     const result = await importConvertedClass(owner, converted, importOptions)
-    expect(result).toMatchObject({ status: 'rejected', errors: [{ code: 'LEDGER_NOT_SUPPORTED' }], counts: {} })
-    await expectNoClassRows(owner, converted.rows.classes[0].id)
+    expect(result.status).toBe('imported')
+    const studentId = converted.rows.students[1].id
+    const { rows } = await owner.query(`
+      SELECT to_jsonb(a.balance) AS balance, to_jsonb(a.total_earned) AS total_earned,
+        (SELECT count(*)::int FROM ppt.transactions t WHERE t.class_id = a.class_id AND t.student_id = a.student_id) AS transactions
+      FROM ppt.accounts a WHERE class_id = $1 AND student_id = $2
+    `, [result.class_id, studentId])
+    expect(rows).toEqual([{ balance: bank.balance, total_earned: bank.totalEarned, transactions: 1 }])
   })
 
   it.each([

@@ -1,8 +1,9 @@
 import { CONVERTER_VERSION } from '../../migration/convert.js'
 
 import { mapAnnouncements, mapComments, mapGroups, mapSeating } from './plan-classroom.js'
+import { mapTransactions } from './plan-ledger.js'
 
-export const IMPORTER_VERSION = 'v2-import-r2'
+export const IMPORTER_VERSION = 'v2-import-r3'
 
 function issue(code, path, value = null) {
   return { code, path, value }
@@ -213,24 +214,15 @@ function findDuplicateSeatIssues(students) {
     .map(([number, paths]) => duplicateSeatIssue(number, paths))
 }
 
-function mapAccounts(students, rows, errors) {
+function mapAccounts(students, rows) {
   const accounts = new Map(rows.accounts.map(row => [row.student_id, row]))
-  const transactions = new Map(rows.transactions.map(row => [row.student_id, row]))
   return students.map(student => {
     const account = accounts.get(student.student_id)
-    const transaction = transactions.get(student.student_id)
-    if (account?.balance !== 0 || account?.total_earned !== 0 || transaction) {
-      errors.push(issue('LEDGER_NOT_SUPPORTED', account?.source_path ?? student.source_path + '/bank', {
-        balance: account?.balance ?? null,
-        total_earned: account?.total_earned ?? null,
-        transaction_path: transaction?.source_path ?? null,
-      }))
-    }
     return {
       class_id: student.class_id,
       student_id: student.student_id,
-      balance: 0,
-      total_earned: 0,
+      balance: account.balance,
+      total_earned: account.total_earned,
       rev: 1,
       last_op_id: null,
     }
@@ -259,12 +251,14 @@ export function planImport(converted, options = {}) {
   const classRow = mapClass(rows.classes[0], options, batch.cutover_date, errors, importNotices)
   const students = mapStudents(rows, errors, importNotices)
   errors.push(...findDuplicateSeatIssues(students))
-  const accounts = mapAccounts(students, rows, errors)
+  const accounts = mapAccounts(students, rows)
+  const transactions = mapTransactions(rows.transactions, errors, importNotices)
   return {
     ...plan,
     classRow,
     students,
     accounts,
+    transactions,
     groups: mapGroups(rows.groups, importNotices),
     announcements: mapAnnouncements(rows.announcements, errors, importNotices),
     seating: mapSeating(classId, rows.settings_entries, rows.seats, errors),
