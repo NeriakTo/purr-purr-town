@@ -177,7 +177,8 @@ export function buildCreateOperationBatch(definitions) {
     let checkProblem
     let itemIndex
     try {
-      return await runStorageTransaction(db, CREATE_STORES, 'readwrite', async tx => {
+      const stores = [...CREATE_STORES, ...(options.extraStores ?? [])]
+      return await runStorageTransaction(db, stores, 'readwrite', async tx => {
         await checkClassInTransaction(tx, batchScope, async () => {
           for (const [index, { definition, queueInput }] of preparedItems.entries()) {
             if (!definition.checkInTransaction) continue
@@ -200,6 +201,8 @@ export function buildCreateOperationBatch(definitions) {
           },
         })
         itemIndex = undefined
+        // 掛鉤只能接續同一個交易的 IndexedDB 請求，等待其他工作會讓交易提前完成。
+        await options.afterCreateInTransaction?.(tx, batchScope, operations)
         return { kind: 'created', operations, batchId: operations[0].batch_id }
       })
     } catch (error) {
