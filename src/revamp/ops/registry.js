@@ -1,3 +1,9 @@
+// prepare 回傳 payload，以及選用的 expect、classId、targets、expectTarget。
+// 目標欄位以 prepare 自有的鍵為準，缺少的鍵才取 describeTargets 的結果。
+// 建立時以 scope.classId 為準，其他班級會被拒絕。只有 assignsClassId 能指定新班。
+// describeTargets 在建立時收到定案的班級編號，和讀取已保存操作時一致。
+// 批次共用本機交易，多筆共用歸組編號並取得連續序號。送出端另按請求上限分批，伺服器逐筆定案。
+
 import { splitSubmitBatches } from '../net/batches.js'
 import {
   createOperations, createOperationsInTransaction, getClassStateInTransaction, runStorageTransaction,
@@ -36,23 +42,57 @@ async function prepareInput(definition, input, scope, options) {
   if (typeof options.randomUUID !== 'function' || typeof options.now !== 'function') {
     throw new InvalidOperationInput('options', '須提供編號產生函式及時鐘')
   }
-  const { classId = scope.classId, ...prepared } = definition.prepare(input, options)
+  const prepared = definition.prepare(input, options)
+  const { classId = scope.classId, payload, expect } = prepared
+  if (definition.assignsClassId !== true && classId !== scope.classId) {
+    return { problem: { kind: 'class_mismatch' } }
+  }
   requireId(classId, 'classId')
-  const { payload } = prepared
-  const { expectTarget, targets } = await definition.describeTargets({ type: definition.type, payload })
+  const { type } = definition
+  const described = await definition.describeTargets({ type, payload, classId })
   return {
     scope: { accountId: scope.accountId, classId },
-    queueInput: { type: definition.type, expectTarget, targets, ...prepared },
+    queueInput: {
+      type,
+      payload,
+      expect,
+      expectTarget: Object.hasOwn(prepared, 'expectTarget') ? prepared.expectTarget : described.expectTarget,
+      targets: Object.hasOwn(prepared, 'targets') ? prepared.targets : described.targets,
+    },
   }
+}
+
+async function prepareResult(definition, input, scope, options) {
+  try {
+    return await prepareInput(definition, input, scope, options)
+  } catch (error) {
+    if (error instanceof InvalidOperationInput) {
+      return { problem: { kind: 'invalid_input', field: error.field, message: error.message } }
+    }
+    throw error
+  }
+}
+
+function checkClassInTransaction(tx, scope, check) {
+  return writeClassDataInTransaction(tx, scope, async () => {
+    if ((await getClassStateInTransaction(tx, scope)).notCreated) {
+      throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
+    }
+    return check()
+  })
+}
+
+function storageErrorResult(error) {
+  if (error instanceof StorageError || error instanceof DOMException) {
+    return { kind: 'storage_error', code: error.code, error }
+  }
+  throw error
 }
 
 async function createWithTransaction(db, scope, queueInput, definition, options) {
   return runStorageTransaction(db, CREATE_STORES, 'readwrite', async tx => {
     if (definition.requiresConnection || definition.checkInTransaction) {
-      const problem = await writeClassDataInTransaction(tx, scope, async () => {
-        if ((await getClassStateInTransaction(tx, scope)).notCreated) {
-          throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
-        }
+      const problem = await checkClassInTransaction(tx, scope, () => {
         if (definition.requiresConnection) {
           try {
             if (options.isConnectionReady?.() !== true) return { kind: 'connection_required' }
@@ -76,15 +116,8 @@ export function buildCreateOperation(definitions) {
     const definition = index.get(type)
     if (!definition) return { kind: 'unknown_type', type }
 
-    let prepared
-    try {
-      prepared = await prepareInput(definition, input, scope, options)
-    } catch (error) {
-      if (error instanceof InvalidOperationInput) {
-        return { kind: 'invalid_input', field: error.field, message: error.message }
-      }
-      throw error
-    }
+    const prepared = await prepareResult(definition, input, scope, options)
+    if (prepared.problem) return prepared.problem
 
     const { queueInput } = prepared
     const { blocked } = splitSubmitBatches({
@@ -100,10 +133,7 @@ export function buildCreateOperation(definitions) {
       const [operation] = await createOperations(db, prepared.scope, [queueInput], options)
       return { kind: 'created', operation }
     } catch (error) {
-      if (error instanceof StorageError || error instanceof DOMException) {
-        return { kind: 'storage_error', code: error.code, error }
-      }
-      throw error
+      return storageErrorResult(error)
     }
   }
 }
