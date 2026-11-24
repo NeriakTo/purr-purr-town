@@ -6,7 +6,11 @@ import { expectNoClassRows } from './test-support/import-classroom-fixtures.js'
 import { convertForImport, importOptions } from './test-support/import-fixtures.js'
 import { ledgerSource, singleTransactionSource } from './test-support/import-ledger-fixtures.js'
 import { connectAsRole } from './test-support/roles.js'
+import { commitOperation } from './test-support/schoolwork.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
+import { correct, reverse, transactionFrom } from './test-support/transactions.js'
+import { rejectUndoWithoutChanges } from './test-support/undo-ledger.js'
+import { undo } from './test-support/undo.js'
 
 async function storedAccount(client, classId, studentId) {
   const { rows: [row] } = await client.query(
@@ -28,6 +32,13 @@ describeDatabase('匯入點數帳本', () => {
   beforeAll(async () => {
     owner = await connectAsRole(database(), 'ppt_owner')
   })
+
+  async function importLedger() {
+    const converted = convertForImport(ledgerSource())
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result.status).toBe('imported')
+    return { rows: converted.rows, classId: result.class_id }
+  }
 
   it('逐欄寫入歷史交易及期初調整，帳戶等於轉換值及 SQL 加總', async () => {
     const converted = convertForImport(ledgerSource())
@@ -177,5 +188,43 @@ describeDatabase('匯入點數帳本', () => {
       }],
     })
     await expectNoClassRows(owner, plan.class_id)
+  })
+
+  it('OP-27 以最後一筆更正沖回整條匯入鏈，並更新帳戶', async () => {
+    const { rows, classId } = await importLedger()
+    const [root] = rows.transactions
+    const corrections = rows.transactions.filter(row => row.kind === 'correction')
+    const effective = [root, ...corrections].reduce((total, row) => total + row.amount, 0)
+    const earned = [root, ...corrections].reduce((total, row) => total + row.earned_delta, 0)
+    const before = rows.accounts.find(row => row.student_id === root.student_id)
+    const receipt = await commitOperation(owner, reverse(classId, corrections.at(-1).id, effective))
+    expect(await transactionFrom(owner, receipt)).toMatchObject({
+      kind: 'reversal', root_transaction_id: root.id,
+      amount: String(-effective), earned_delta: String(-earned),
+    })
+    expect(await storedAccount(owner, classId, root.student_id)).toEqual({
+      class_id: classId, student_id: root.student_id,
+      balance: before.balance - effective, total_earned: before.total_earned - earned,
+      rev: 2, last_op_id: receipt.op_id,
+    })
+  })
+
+  it.each([
+    ['OP-26', (classId, row) => correct(classId, row.id, row.amount, row.amount + 1)],
+    ['OP-27', (classId, row) => reverse(classId, row.id, row.amount)],
+  ])('%s 拒絕處理期初調整並保留班級快照', async (_name, buildOperation) => {
+    const { rows, classId } = await importLedger()
+    const opening = rows.transactions.find(row => row.kind === 'migration_opening_adjustment')
+    await rejectUndoWithoutChanges(owner, buildOperation(classId, opening), 'TX_NOT_REVERSIBLE')
+  })
+
+  it.each([
+    ['交易', rows => rows.transactions[0].id],
+    ['批次', rows => rows.migration_batches[0].id],
+  ])('OP-50 無法用匯入%s編號撤銷並保留班級快照', async (_name, targetId) => {
+    const { rows, classId } = await importLedger()
+    const operations = await owner.query('SELECT op_id FROM ppt.operations WHERE class_id = $1', [classId])
+    expect(operations.rows).toEqual([])
+    await rejectUndoWithoutChanges(owner, undo(classId, targetId(rows)), 'NOT_FOUND')
   })
 })
