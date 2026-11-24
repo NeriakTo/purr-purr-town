@@ -21,6 +21,19 @@ export function seatingSource() {
   return source
 }
 
+export function commentSource() {
+  const source = seatingSource()
+  source.data.students[0].comments = {
+    '115-1': {
+      rawComment: '【虛構觀察】', polishedComment: '【虛構評語】', motto: '【虛構箴言】',
+      lockedComment: true, lockedMotto: false, status: 'error', errorMessage: '【虛構錯誤】',
+      analysis: '【虛構分析】', modelUsed: '【虛構模型】', generatedAt: '2026-11-01',
+      updatedAt: '2026-11-02',
+    },
+  }
+  return source
+}
+
 export async function expectNoClassRows(client, classId) {
   const { rows: tables } = await client.query(`
     SELECT format('%I.%I', schemaname, tablename) AS qualified

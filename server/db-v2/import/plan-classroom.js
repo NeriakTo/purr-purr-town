@@ -86,3 +86,45 @@ export function mapSeating(classId, settings, seatRows, errors) {
     seats: mapSeatedStudents(seatRows, errors),
   }
 }
+
+function commentText(value, path, code, limit, errors, notices) {
+  if (value == null) return ''
+  if (typeof value !== 'string') {
+    errors.push(issue('INVALID_' + code, path, value))
+  } else if ([...value].length > limit) {
+    notices.push(issue(code + '_TOO_LONG', path, value))
+  }
+  return value
+}
+
+function nonemptyText(value) {
+  return typeof value === 'string' && value.length ? value : null
+}
+
+function mapComment(row, errors, notices) {
+  const { class_id, student_id, semester, locked_comment, locked_motto, raw, source_path: path } = row
+  if (!/^[0-9]{2,3}-[12]$/.test(semester)) {
+    errors.push(issue('INVALID_COMMENT_SEMESTER', path, semester))
+  }
+  if (raw.status === 'generating') {
+    notices.push(issue('COMMENT_GENERATION_RESET', path + '/status', raw.status))
+  }
+  const failed = raw.status === 'error'
+  return {
+    class_id, student_id, semester, locked_comment, locked_motto,
+    observation: commentText(raw.rawComment, path + '/rawComment', 'COMMENT_OBSERVATION', 5000, errors, notices),
+    comment: commentText(raw.polishedComment, path + '/polishedComment', 'COMMENT_TEXT', 2000, errors, notices),
+    motto: commentText(raw.motto, path + '/motto', 'COMMENT_MOTTO', 200, errors, notices),
+    generation_status: failed ? 'failed' : 'idle',
+    generation_error: failed ? nonemptyText(raw.errorMessage) : null,
+    analysis: nonemptyText(raw.analysis),
+    model: nonemptyText(raw.modelUsed),
+    suggestion: null,
+    rev: 1,
+    last_op_id: null,
+  }
+}
+
+export function mapComments(rows, errors, notices) {
+  return rows.map(row => mapComment(row, errors, notices))
+}

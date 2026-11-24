@@ -127,3 +127,23 @@
 | `seats` | `rows.seats` 的座標對應已轉換的學生編號。 | 同一學生出現於多格回 `DUPLICATE_SEATED_STUDENT`，路徑指向重複的座標。 |
 | `objects` | `.objects`，缺值存空物件。 | 有值且非物件時回 `INVALID_SEATING_OBJECTS`。 |
 | `custom_objects` | 已通過轉換器驗證的 `.customObjects` 陣列，省略存空陣列。 | |
+
+## 評語
+
+每位學生每學期一列 `comments`，從 `rows.comments` 取值。`class_id` 取同班編號、`rev` 為 1、`last_op_id` 為 SQL NULL。
+
+| 欄位 | 來源或固定值 |
+| --- | --- |
+| `student_id`、`semester` | 轉換列的同名欄位。學期須為兩至三位數年份加 `-1` 或 `-2`，否則回 `INVALID_COMMENT_SEMESTER`。 |
+| `observation`、`comment`、`motto` | `.raw.rawComment`、`.raw.polishedComment`、`.raw.motto`。缺值或空值存空字串，其餘須為字串。 |
+| `locked_comment`、`locked_motto` | 轉換列的同名布林欄位，存成 JSONB 布林。 |
+| `generation_status` | `.raw.status` 為 `error` 時存 `failed`，其餘存 `idle`。匯入的評語沒有成立的產生請求，原狀態為 `generating` 時回 `COMMENT_GENERATION_RESET` 提示。 |
+| `generation_error` | 原狀態為 `error` 時保留 `.raw.errorMessage` 的非空字串，其餘存 SQL NULL。 |
+| `analysis`、`model` | `.raw.analysis`、`.raw.modelUsed` 的非空字串，其餘存 SQL NULL。 |
+| `suggestion` | SQL NULL。`generatedAt`、`updatedAt` 保留於批次來源快照。 |
+
+| 來源欄位 | 型別錯誤 | 超長時保留原文並提示 |
+| --- | --- | --- |
+| `rawComment` | `INVALID_COMMENT_OBSERVATION` | 超過 5000 字回 `COMMENT_OBSERVATION_TOO_LONG`。 |
+| `polishedComment` | `INVALID_COMMENT_TEXT` | 超過 2000 字回 `COMMENT_TEXT_TOO_LONG`。 |
+| `motto` | `INVALID_COMMENT_MOTTO` | 超過 200 字回 `COMMENT_MOTTO_TOO_LONG`。 |

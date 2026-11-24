@@ -1,8 +1,11 @@
 import { beforeAll, expect, it } from 'vitest'
 import { importConvertedClass } from './import/index.js'
+import { planImport } from './import/plan.js'
+import { writeImport } from './import/write.js'
 import { announcementRow, seatingRow } from './test-support/announcement-seating.js'
 import { groupRow } from './test-support/class-student-group.js'
-import { classroomSource, expectNoClassRows, seatingSource } from './test-support/import-classroom-fixtures.js'
+import { commentRow, commentSemester } from './test-support/comments.js'
+import { classroomSource, commentSource, expectNoClassRows, seatingSource } from './test-support/import-classroom-fixtures.js'
 import { convertForImport, importOptions, importStudent } from './test-support/import-fixtures.js'
 import { connectAsRole } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
@@ -165,5 +168,97 @@ describeDatabase('舊班教室資料匯入', () => {
     const source = seatingSource()
     source.data.settings.seatingChart.grid['0-1'] = source.data.students[0].id
     await expectRejected(source, 'DUPLICATE_SEATED_STUDENT')
+  })
+
+  function sourceComment(source) {
+    return source.data.students[0].comments[commentSemester]
+  }
+
+  async function importAndReadComment(source) {
+    const converted = convertForImport(source)
+    const result = await importConvertedClass(owner, converted, importOptions)
+    expect(result).toMatchObject({ status: 'imported', counts: { comments: 1 } })
+    const target = { classId: result.class_id, studentId: converted.rows.students[0].id }
+    return { result, target, row: await commentRow(owner, target) }
+  }
+
+  it('寫入評語全部欄位，來源時間仍留在批次快照', async () => {
+    const { target, row } = await importAndReadComment(commentSource())
+    expect(row).toEqual({
+      class_id: target.classId, student_id: target.studentId, semester: commentSemester,
+      observation: '【虛構觀察】', comment: '【虛構評語】', motto: '【虛構箴言】',
+      locked_comment: true, locked_motto: false, generation_status: 'failed',
+      generation_error: '【虛構錯誤】', analysis: '【虛構分析】', model: '【虛構模型】',
+      suggestion: null, rev: 1, last_op_id: null,
+    })
+    const { rows: [batch] } = await owner.query(
+      'SELECT source_snapshot FROM ppt.migration_batches WHERE class_id = $1', [target.classId],
+    )
+    expect(sourceComment(batch.source_snapshot)).toMatchObject({
+      generatedAt: '2026-11-01', updatedAt: '2026-11-02',
+    })
+  })
+
+  it.each([['缺值', {}], ['空值', { rawComment: null, polishedComment: null, motto: null }]])(
+    '三段評語文字為%s時存空字串', async (_label, comment) => {
+      const source = commentSource()
+      source.data.students[0].comments[commentSemester] = comment
+      const { row } = await importAndReadComment(source)
+      expect(row).toMatchObject({ observation: '', comment: '', motto: '', analysis: null, model: null })
+    },
+  )
+
+  it.each([
+    ['idle', { status: 'idle', errorMessage: '【虛構錯誤】' }, 'idle', null],
+    ['done', { status: 'done' }, 'idle', null],
+    ['省略', {}, 'idle', null],
+    ['error 有訊息', { status: 'error', errorMessage: '【虛構錯誤】' }, 'failed', '【虛構錯誤】'],
+    ['error 無訊息', { status: 'error' }, 'failed', null],
+    ['generating', { status: 'generating' }, 'idle', null],
+  ])('評語狀態 %s 對照新版狀態及錯誤訊息', async (_label, fields, status, message) => {
+    const source = commentSource()
+    source.data.students[0].comments[commentSemester] = fields
+    const { result, row } = await importAndReadComment(source)
+    expect(row).toMatchObject({ generation_status: status, generation_error: message })
+    if (fields.status === 'generating') {
+      await expectStoredNotice(result, 'COMMENT_GENERATION_RESET', '/data/students/0/comments/115-1/status')
+    } else {
+      expect(result.notices).not.toContainEqual(expect.objectContaining({ code: 'COMMENT_GENERATION_RESET' }))
+    }
+  })
+
+  it.each([['1-1'], ['2026-1']])('評語學期 %s 超出新版格式時整班零列', async (semester) => {
+    const source = commentSource()
+    source.data.students[0].comments = { [semester]: sourceComment(source) }
+    await expectRejected(source, 'INVALID_COMMENT_SEMESTER')
+  })
+
+  const commentTextFields = [
+    ['rawComment', 1, 'observation', 5000, 'COMMENT_OBSERVATION'],
+    ['polishedComment', {}, 'comment', 2000, 'COMMENT_TEXT'],
+    ['motto', [], 'motto', 200, 'COMMENT_MOTTO'],
+  ]
+
+  it.each(commentTextFields)('評語 %s 型別錯誤時整班零列', async (field, value, _column, _limit, code) => {
+    const source = commentSource()
+    sourceComment(source)[field] = value
+    await expectRejected(source, 'INVALID_' + code)
+  })
+
+  it.each(commentTextFields)('評語 %s 超長仍照寫並保存提示', async (field, _value, column, limit, code) => {
+    const source = commentSource()
+    const text = '【虛構' + '🧪'.repeat(limit - 3) + '】'
+    sourceComment(source)[field] = text
+    const { result, row } = await importAndReadComment(source)
+    expect(row[column]).toBe(text)
+    await expectStoredNotice(result, code + '_TOO_LONG', '/data/students/0/comments/115-1/' + field)
+  })
+
+  it('寫入評語時外鍵失敗會回復含批次與教室資料的整班交易', async () => {
+    const plan = planImport(convertForImport(commentSource()), importOptions)
+    expect(plan.errors).toEqual([])
+    plan.comments[0].student_id = '測試不存在學生'
+    await expect(writeImport(owner, plan)).rejects.toMatchObject({ code: '23503' })
+    await expectNoClassRows(owner, plan.class_id)
   })
 })

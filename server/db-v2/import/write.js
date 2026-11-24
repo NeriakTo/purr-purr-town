@@ -98,6 +98,25 @@ async function insertSeating(client, row) {
   ])
 }
 
+async function insertComments(client, comments) {
+  let count = 0
+  for (const row of comments) {
+    const result = await client.query(`
+      INSERT INTO ppt.comments (
+        class_id, student_id, semester, observation, comment, motto, locked_comment, locked_motto,
+        generation_status, generation_error, analysis, model, suggestion, rev, last_op_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    `, [
+      row.class_id, row.student_id, row.semester, row.observation, row.comment, row.motto,
+      JSON.stringify(row.locked_comment), JSON.stringify(row.locked_motto),
+      row.generation_status, row.generation_error, row.analysis, row.model,
+      row.suggestion, row.rev, row.last_op_id,
+    ])
+    count += result.rowCount
+  }
+  return count
+}
+
 async function findExistingClass(client, classId) {
   const { rows } = await client.query(`
     SELECT batches.batch_id FROM ppt.classes AS classes
@@ -179,6 +198,7 @@ export async function writeImport(client, plan) {
     const groups = await insertGroups(client, plan.groups)
     const announcements = await insertAnnouncements(client, plan.announcements)
     const seating = await insertSeating(client, plan.seating)
+    const comments = await insertComments(client, plan.comments)
     const errors = await checkWrittenClass(client, plan)
     if (errors.length) {
       await client.query('ROLLBACK')
@@ -195,6 +215,7 @@ export async function writeImport(client, plan) {
       groups,
       announcements,
       seating: seating.rowCount,
+      comments,
     })
   } catch (error) {
     await client.query('ROLLBACK')
