@@ -18,6 +18,7 @@ vi.mock('../src/revamp/app/use-app.js', () => ({
   useAppState: () => probe.app,
   useConfirmedRows: () => [{ key: { class_id: 'class-1' }, value: { name: '測試班' } }],
   useDialogStack: () => [],
+  useProjectedRows: () => undefined,
   useSyncSummary: () => probe.summary,
 }))
 
@@ -85,38 +86,19 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
   })
 })
 
-// 拆開前 ClassChrome 在 <header class="ppt-header"> 裡畫的那一段，照原本的寫法重畫一次當對照。
-function beforeSplit({ classroomName, summary, onOpenConnection }) {
-  return h('div', { className: 'ppt-header-band' },
-    h('div', { className: 'ppt-brand' },
-      h('div', { className: 'ppt-class-name' }, classroomName),
-      summary && h(SyncIndicator, { summary, onOpen: onOpenConnection })))
-}
-
 const SUMMARIES = [
   ['還沒有同步摘要', undefined],
   ['待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }],
   ['離線', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }],
 ]
 
-// 地圖頁頁首已依需求改寫成第 4 版深色切面頂列，不再和拆開前逐字相同，外觀由 e2e/map-topbar.spec.js 驗；這裡只比工作畫面頁首。
-describe('工作畫面頁首的內容和拆開前逐字相同', () => {
-  it.each([['WorkHeader']])('%s', async name => {
+// 兩頁的頁首都已依需求改寫成第 4 版深色切面（外觀由 e2e/map-topbar.spec.js 與 e2e/work-header.spec.js 驗），
+// 不再和拆開前逐字相同；這裡驗兩頁照舊帶同一份同步指示：有摘要時畫出和直接畫同步指示相同的那一段，沒有摘要時不畫。
+describe('兩頁的頁首照舊帶同一份同步指示', () => {
+  const cases = ['MapHeader', 'WorkHeader'].flatMap(name => SUMMARIES.map(([label, summary]) => [name, label, summary]))
+  it.each(cases)('%s：%s', async (name, label, summary) => {
     const { default: Header } = await vi.importActual(`../src/revamp/app/slots/${name}.jsx`)
-    for (const [label, summary] of SUMMARIES) {
-      const props = { classroomName: '測試班', summary, onOpenConnection: () => {} }
-      expect(renderToStaticMarkup(h(Header, props)), label).toBe(renderToStaticMarkup(beforeSplit(props)))
-    }
-    expect(renderToStaticMarkup(h(Header, { classroomName: '測試班', summary: undefined, onOpenConnection: () => {} })))
-      .toBe('<div class="ppt-header-band"><div class="ppt-brand"><div class="ppt-class-name">測試班</div></div></div>')
-  })
-})
-
-// 地圖頁頂列照舊帶同一份同步指示：有摘要時畫出和直接畫同步指示相同的那一段，沒有摘要時不畫。
-describe('地圖頁頁首照舊帶同一份同步指示', () => {
-  it.each(SUMMARIES)('%s', async (label, summary) => {
-    const { default: MapHeader } = await vi.importActual('../src/revamp/app/slots/MapHeader.jsx')
-    const html = renderToStaticMarkup(h(MapHeader, { classroomName: '測試班', summary, onOpenConnection: () => {} }))
+    const html = renderToStaticMarkup(h(Header, { classroomName: '測試班', summary, onOpenConnection: () => {} }))
     if (summary) expect(html).toContain(renderToStaticMarkup(h(SyncIndicator, { summary, onOpen: () => {} })))
     else expect(html).not.toContain('data-sync-kind')
   })

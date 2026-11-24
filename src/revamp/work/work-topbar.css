@@ -1,0 +1,218 @@
+/* 工作畫面頁首的版面（切面帶、白卡、切面上的白鈕與焦點框的外觀在 map/band.css，和地圖頁頂列共用）。
+ * 白卡與十一顆鈕共同高度 60，在頁首內框裡垂直置中；頁首外框高 92（內框 70 加上下內距 10 與框線 1），和地圖頁頂列相同。
+ * 版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。值一律經 tokens.css 的變數。
+ * 規則前面多寫一層 .ppt-band.ppt-work-topbar，是為了蓋過 band.css 的按鈕與焦點規則，不靠載入順序。 */
+.ppt-work-topbar {
+  /* 十一顆鈕的鈕距：嫌擠時只改這一處 */
+  --ppt-work-topbar-gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 92px;
+  padding: 10px;
+}
+
+/* ---------- 白卡：吃掉十一顆鈕與小島空位剩下的寬度。放不下時十一顆鈕整列換到下一列，白卡不換行 ---------- */
+.ppt-work-topbar__card {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 0 10px;
+}
+
+/* 地圖鈕：44×50，在 60 高的白卡裡上下各留 4 */
+.ppt-band .ppt-work-topbar__map {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 44px;
+  height: 50px;
+  padding: 2px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-sh-btn);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+
+.ppt-band .ppt-work-topbar__map:hover {
+  background: var(--ppt-ocean-tint);
+}
+
+/* 班名欄與達成率：班名欄吃剩下的寬度，最少 88（22 像素粗體四個字） */
+.ppt-work-topbar__mid {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ppt-work-topbar__name-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 88px;
+}
+
+/* 班名放不下就用省略號，完整班名在提示文字裡。
+ * 班名的長度不算進白卡的最小寬度（contain: inline-size），班名再長也不會把十一顆鈕擠到下一列。 */
+.ppt-work-topbar .ppt-class-name {
+  max-width: 100%;
+  overflow: hidden;
+  contain: inline-size;
+  font-size: 22px;
+  line-height: 26px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+/* 進度條：寬度等於班名欄，對螢幕閱讀器隱藏（意思由旁邊的「達成率」與百分比承載） */
+.ppt-work-topbar__bar {
+  height: 10px;
+  overflow: hidden;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-track);
+}
+
+.ppt-work-topbar__fill {
+  display: block;
+  height: 100%;
+  background: var(--ppt-bar);
+}
+
+.ppt-work-topbar__rate {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.ppt-work-topbar__rate-label {
+  color: var(--ppt-text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* 讀到之前是空的，高度照留，畫面不跳 */
+.ppt-work-topbar__rate-value {
+  min-height: 22px;
+  color: var(--ppt-text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+/* 同步指示與鈴鐺的位置 */
+.ppt-work-topbar__status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 鈴鐺的位置：空的時候不佔寬度、畫面上看不出來；放進鈴鐺後接在同步指示右邊 */
+.ppt-work-topbar__bell {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.ppt-work-topbar__bell:empty {
+  display: none;
+}
+
+/* ---------- 白卡與十一顆鈕之間的小島空位：36 寬，留白 ---------- */
+.ppt-work-topbar__island {
+  flex: 0 0 36px;
+  align-self: stretch;
+}
+
+/* ---------- 十一顆鈕：放不下一行時整列換到下一列靠右；再窄時鈕自己換行 ---------- */
+.ppt-work-topbar__nav {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ppt-work-topbar-gap);
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* 直排：上面立體小圖、下面 12 像素名稱。底、框、圓角、硬底陰影照 band.css 的切面白鈕 */
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn {
+  flex: none;
+  flex-direction: column;
+  gap: 3px;
+  width: 54px;
+  height: 60px;
+  min-height: 60px;
+  padding: 4px 2px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* 學生點收：2 像素海洋藍框，沒有屋頂色窄條 */
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn--student {
+  border: 2px solid var(--ppt-ocean);
+}
+
+/* 九顆功能鈕下緣一條 4 像素屋頂色窄條（入口地圖上那一棟的屋頂色），疊在硬底陰影之前。
+ * 拿到焦點時 band.css 的焦點規則會整個換掉陰影，所以焦點時把窄條與硬底陰影接在切面焦點內圈後面。 */
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="tasks"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-tasks), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="history"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-history), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="shop"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-shop), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="wealth"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-wealth), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="tools"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-tools), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="seating"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-seating), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="squads"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-squads), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="comments"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-comments), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="settings"] { box-shadow: inset 0 -4px 0 var(--ppt-roof-settings), var(--ppt-v4-raised-shadow); }
+
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="tasks"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-tasks), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="history"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-history), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="shop"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-shop), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="wealth"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-wealth), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="tools"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-tools), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="seating"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-seating), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="squads"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-squads), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="comments"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-comments), var(--ppt-v4-raised-shadow); }
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn[data-ppt-function="settings"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), inset 0 -4px 0 var(--ppt-roof-settings), var(--ppt-v4-raised-shadow); }
+
+/* 地圖鈕拿到焦點：切面焦點框，硬底陰影接在內圈後面 */
+.ppt-band.ppt-work-topbar .ppt-work-topbar__map:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), var(--ppt-v4-sh-btn);
+}
+
+@container ppt-shell (min-width: 1400px) {
+  .ppt-band.ppt-work-topbar .ppt-work-topbar__fn {
+    width: 58px;
+  }
+}
+
+/* 窄的時候（中寬與手機兩包會重做，這裡只保證不破版）：白卡裡的東西可以換行，小島空位拿掉 */
+@container ppt-shell (max-width: 599px) {
+  .ppt-work-topbar__card {
+    flex-wrap: wrap;
+    padding: 4px 10px;
+  }
+
+  .ppt-work-topbar__island {
+    display: none;
+  }
+}
