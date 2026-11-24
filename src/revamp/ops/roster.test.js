@@ -98,12 +98,19 @@ it('新增村民使用小寫第四版 UUID 且保存與送出皆省略版本條�
   expect(JSON.parse(bodies[0]).ops[0]).not.toHaveProperty('expect')
 })
 
-it.each([updateInfo, setStatus])('%s 使用輸入班級的已確認版本與保存範圍', async type => {
+it.each([updateInfo, setStatus])('%s 使用建立範圍班級的已確認版本與保存範圍', async type => {
   await seed(classRow)
-  const operation = await enqueue(type, inputs[type], unsetClassId)
+  const operation = await enqueue(type, inputs[type])
   expect(operation).toMatchObject({ classId: scope.classId, expect: { rev: 2 } })
   expect(operation.payload).not.toHaveProperty('class_id')
   expect(await listOperations(db, scope)).toEqual([operation])
+})
+
+// 96-A 裁定（T-608/105 號 A3）：非建班操作以建立範圍的班級為準，輸入班級不同一律 class_mismatch
+it.each([updateInfo, setStatus])('%s 輸入班級與建立範圍不同時回 class_mismatch，兩個範圍都不保存', async type => {
+  await seed(classRow)
+  expect(await create(type, inputs[type], unsetClassId)).toMatchObject({ kind: 'class_mismatch' })
+  expect(await listOperations(db, scope)).toEqual([])
   expect(await listOperations(db, unsetClassId)).toEqual([])
 })
 
@@ -121,7 +128,7 @@ it.each([false, true])('封存接續改班級資訊的版本（前一筆用另�
 
 it('離線建班後改班級資訊及學生資料皆接續建班版本', async () => {
   const { classId, studentIds, operation } = await newClass()
-  const classEdit = await enqueue(updateInfo, { class_id: classId, ...info })
+  const classEdit = await enqueue(updateInfo, { class_id: classId, ...info }, { ...scope, classId })
   const studentEdit = await enqueue(profile, { student_id: studentIds[0], name: '測試新姓名' }, { ...scope, classId })
   expect(classEdit.expect).toEqual({ after_op: operation.op_id })
   expect(studentEdit.expect).toEqual({ after_op: operation.op_id })
