@@ -33,6 +33,114 @@
   box-shadow: var(--ppt-sh-2);
 }
 
+/* ---------- 地圖卡與地圖區 ---------- */
+.ppt-map-mapcard {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 12px;
+}
+
+/* 海色底、岸線色框；寬高比照定案稿 816:540。裡面的按鈕以這一層的內框為基準絕對定位。
+ * 這一層、按鈕、名牌、廣場都不設 z-index、opacity、filter、transform、isolation、mix-blend-mode、will-change：
+ * 之後疊在按鈕裡的淡影靠相乘疊色，外層一旦自成圖層，影子就變成偏紫的灰。 */
+.ppt-map-area {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 816 / 540;
+  overflow: hidden;
+  border: 1px solid var(--ppt-shore);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-sea-deep);
+}
+
+.ppt-map-building,
+.ppt-map-plaza {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ppt-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 九棟的按鈕：118×76，名牌在最上方；1180 以上、1440 以上加高（下面的容器查詢） */
+.ppt-map-building {
+  justify-content: flex-start;
+  width: 118px;
+  height: 76px;
+  border: 1px solid transparent;
+  border-radius: var(--ppt-r-2);
+}
+
+/* 加高的量三分之二往上、三分之一往下，名牌跟著往上；左右位置與寬度不動 */
+@container ppt-shell (min-width: 1180px) {
+  .ppt-map-building {
+    height: 100px;
+    margin-top: -16px;
+  }
+}
+
+@container ppt-shell (min-width: 1440px) {
+  .ppt-map-building {
+    height: 124px;
+    margin-top: -32px;
+  }
+}
+
+/* 名牌：網頁文字，不跟著地圖縮放 */
+.ppt-map-nameplate {
+  padding: 0 6px;
+  border: 1px solid var(--ppt-ink);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-paper);
+  box-shadow: var(--ppt-sh-1);
+  color: var(--ppt-text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+.ppt-map-building:hover .ppt-map-nameplate,
+.ppt-map-building:focus-visible .ppt-map-nameplate {
+  border-color: var(--ppt-ocean);
+  box-shadow: 0 0 0 2px var(--ppt-ocean);
+}
+
+/* 中央廣場：132×84 的橢圓可點範圍，「進入小鎮」名牌在下緣 */
+.ppt-map-plaza {
+  justify-content: flex-end;
+  width: 132px;
+  height: 84px;
+  padding-bottom: 6px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.ppt-map-plaza__name {
+  padding: 0 8px;
+  border: 1px solid var(--ppt-ink);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-ocean);
+  box-shadow: var(--ppt-sh-1);
+  color: var(--ppt-on-ocean);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+  transition: box-shadow .12s ease;
+}
+
+.ppt-map-plaza:hover .ppt-map-plaza__name,
+.ppt-map-plaza:focus-visible .ppt-map-plaza__name {
+  box-shadow: 0 0 0 2px var(--ppt-ocean-press);
+}
+
 /* ---------- 功能清單 ---------- */
 .ppt-map-list {
   padding: 12px;
