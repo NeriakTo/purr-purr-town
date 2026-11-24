@@ -161,12 +161,15 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
 
 test('欄框不裁掉比欄寬的浮層：第一欄塞一個寬 400 的絕對定位元素，整個看得到、蓋在第二欄上面', async ({ page }) => {
   await openWorkPage(page, 1180, 820)
+  await stuff(page, 2, 'height:300px')
   await stuff(page, 1, 'height:40px')
   await stuff(page, 1, 'position:absolute;left:0;top:40px;width:400px;height:120px;z-index:1', 'test-popover')
   const popover = await box(page, '.test-popover')
   const second = await box(page, col(2))
   expect(popover.width).toBe(400)
   expect(popover.right).toBeGreaterThan(second.x + 100)
+  expect(popover.y, '浮層和第二欄上下重疊').toBeGreaterThan(second.y)
+  expect(popover.bottom, '浮層和第二欄上下重疊').toBeLessThan(second.bottom)
   for (const n of [1, 2, 3]) expect(await computed(page, col(n), ['overflow-x', 'overflow-y'])).toEqual({ 'overflow-x': 'visible', 'overflow-y': 'visible' })
   const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('test-popover') ?? false,
     [second.x + 50, popover.y + popover.height / 2])
