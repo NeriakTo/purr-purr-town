@@ -435,9 +435,13 @@ test('正式選班相同路徑：未進班、直接工作、窄地圖皆不載�
   expect(requests).toEqual([])
   await page.locator('.ppt-map-entry input').check()
   await expect.poll(() => page.evaluate(() => window.__pptTest.mapPage.readEntryPage())).toBe('work')
+  // 先離開目前的地圖，讓下一次載入仍可在寬版驗證。
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.locator('[data-page=work]')).toBeVisible()
   await page.setViewportSize({ width: 1180, height: 820 })
   await page.reload()
   await page.waitForFunction(() => Boolean(window.__pptTest?.mapPage))
+  await expect(page.locator('.ppt-app')).toHaveAttribute('data-app-status', 'ready')
   await expect(page.locator('[data-page=map]')).toHaveCount(0)
   expect(requests).toEqual([])
   await page.evaluate(() => window.__pptTest.mapPage.reenter())
