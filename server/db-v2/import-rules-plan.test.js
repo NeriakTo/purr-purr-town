@@ -67,6 +67,14 @@ it('只有舊幣別費率時依舊畫面讀取，缺少的費率保留預設', (
   })
 })
 
+it('轉換決定未提供切換日時，對照回報規則生效日缺漏', () => {
+  const { plan, converted } = planned(ruleSource(), { semesterRule: 'month' })
+  expect(converted.rows.migration_batches[0].cutover_date).toBeNull()
+  expect(plan.errors).toContainEqual({
+    code: 'MISSING_RULE_EFFECTIVE_DATE', path: '/decisions/cutoverDate', value: null,
+  })
+})
+
 it.each([
   [{ behaviorRules: [{ id: 'fixture-rule', label: '', amount: 20 }] }, 'INVALID_MANUAL_RULE', '/data/settings/behaviorRules/0/label'],
   [{ automation: { latePenalty: '0' } }, 'INVALID_EVENT_RULE_AMOUNT', '/data/settings/automation/latePenalty'],

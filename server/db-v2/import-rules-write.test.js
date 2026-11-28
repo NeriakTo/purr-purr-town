@@ -1,4 +1,4 @@
-import { beforeAll, expect, it } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 import { importConvertedClass } from './import/index.js'
 import { commitClass } from './test-support/class-create.js'
 import { expectNoClassRows } from './test-support/import-classroom-fixtures.js'
@@ -63,6 +63,20 @@ describeDatabase('舊班規則與一般設定寫入', () => {
     const result = await importConvertedClass(owner, converted, importOptions)
     expect(result).toMatchObject({ status: 'rejected', counts: {}, errors: [{ code: 'INVALID_IMPORTED_SEMESTER' }] })
     await expectNoClassRows(owner, result.class_id)
+  })
+
+  it('轉換決定未提供切換日時，匯入在查詢前拒絕，所有表該班零列', async () => {
+    const converted = convertForImport(ruleSource(), { semesterRule: 'month' })
+    expect(converted.errors).toEqual([])
+    const { id: classId } = converted.rows.classes[0]
+    const client = { query: vi.fn((sql, args) => owner.query(sql, args)) }
+    const result = await importConvertedClass(client, converted, importOptions)
+    expect(result).toMatchObject({ status: 'rejected', class_id: classId, counts: {} })
+    expect(result.errors).toContainEqual({
+      code: 'MISSING_RULE_EFFECTIVE_DATE', path: '/decisions/cutoverDate', value: null,
+    })
+    expect(client.query).not.toHaveBeenCalled()
+    await expectNoClassRows(owner, classId)
   })
 
   it.each([

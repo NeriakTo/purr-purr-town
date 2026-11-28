@@ -1,4 +1,5 @@
 import { CONVERTER_VERSION } from '../../migration/convert.js'
+import { validCutoverDate } from '../../migration/decisions.js'
 
 import { mapAnnouncements, mapComments, mapGroups, mapSeating } from './plan-classroom.js'
 import { mapEffects } from './plan-effects.js'
@@ -249,6 +250,9 @@ export function planImport(converted, options = {}) {
 
   const classId = rows?.classes?.[0]?.id ?? null
   const batch = rows?.migration_batches?.[0]
+  if (batch && !validCutoverDate(batch.cutover_date)) {
+    errors.push(issue('MISSING_RULE_EFFECTIVE_DATE', '/decisions/cutoverDate', batch.cutover_date))
+  }
   const converterNotices = report?.notices ?? []
   const plan = {
     class_id: classId,

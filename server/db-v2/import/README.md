@@ -56,6 +56,7 @@
 | `DUPLICATE_EFFECT_LINEAGE` | 同一班有重複的效果接替鏈編號。 |
 | `UNRULED_EFFECT_CANDIDATE` | 正式模式遇到候選。每筆候選各回一筆錯誤，整班零列。 |
 | `WRITTEN_EFFECTS_MISMATCH` | 提交前的實寫效果筆數或狀態與計畫不符。 `value` 含預期筆數及實際的總筆數、未裁決筆數、有效筆數。 |
+| `MISSING_RULE_EFFECTIVE_DATE` | `/decisions/cutoverDate` 缺少有效切換日，無法設定規則版本生效時間。匯入在對照階段整班拒絕。 |
 | `INVALID_MANUAL_RULE` | 手動規則名稱缺漏、型別或長度不合，金額不是介於 -100000 至 100000 的整數，或圖示、分類既非字串也非空值。 |
 | `INVALID_EVENT_RULE_AMOUNT` | 來源明示的自動化金額不是介於 -100000 至 100000 的整數。 |
 | `DUPLICATE_IMPORTED_RULE` | 同一匯入計畫內規則編號重複。 |
