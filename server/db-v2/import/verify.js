@@ -11,6 +11,8 @@ const tableKeys = {
   announcements: ['announcement_id'],
   seating: ['class_id'],
   comments: ['student_id', 'semester'],
+  tasks: ['class_id', 'task_id'],
+  submissions: ['class_id', 'task_id', 'student_id'],
 }
 
 export const verifiedColumns = {
@@ -38,6 +40,14 @@ export const verifiedColumns = {
   comments: [
     'class_id', 'student_id', 'semester', 'observation', 'comment', 'motto', 'locked_comment', 'locked_motto',
     'generation_status', 'generation_error', 'analysis', 'model', 'suggestion', 'rev', 'last_op_id',
+  ],
+  tasks: [
+    'class_id', 'task_id', 'title', 'task_type', 'page_text', 'published_on', 'due_on',
+    'semester', 'voided', 'rev', 'last_op_id',
+  ],
+  submissions: [
+    'class_id', 'task_id', 'student_id', 'status', 'rev', 'basis_rev',
+    'assignment_active', 'last_op_id', 'legacy_status_at_import',
   ],
 }
 
@@ -87,6 +97,8 @@ function plannedRows(plan) {
     announcements: plan.announcements,
     seating: [plan.seating],
     comments: plan.comments,
+    tasks: plan.tasks,
+    submissions: plan.submissions,
   }
   return Object.entries(tables).flatMap(([table, rows]) => rows.map(row => ({
     table_name: table,
