@@ -352,13 +352,14 @@ for (const cutoverDate of [null, date]) {
     const origin = liveBackend()
     const classRow = legacyRows(cutoverDate)
     const roster = duty(studentIds)
+    const job = { ...jobs[0], rev: 2, value: { ...jobs[0].value, salary: cutoverDate ? 100 : 0 } }
     const backend = await contractBackend(context, origin, op => {
       expect(op.payload).toEqual({ date })
       const skipped = cutoverDate ? studentIds.map(student_id => ({ date, student_id, reason: 'already_paid' })) : []
       return { result: { ...defaultResult, noop: true, paid: [], skipped } }
     }, classRow)
-    backend.setRows([roster])
-    await open(page, [...jobs, classRow, roster], 'a'.repeat(64))
+    backend.setRows([job, roster])
+    await open(page, [job, jobs[1], classRow, roster], 'a'.repeat(64))
     await whenPaying(page).click()
     await expect(board(page).getByText(cutoverDate ? '2 人已領過' : '這次沒有發放')).toBeVisible()
     await expect(board(page).getByRole('button', { name: '已發放' })).toHaveCount(0)
@@ -400,6 +401,21 @@ test('普通發薪的歷史跳過須先確認，取消零寫入，明確確認�
   await expect(board(page).locator('button[aria-label="已發放"]')).toHaveCount(0)
   expect(await queue(page, 'readTransactions')).toEqual([])
   await shot(confirmation, '補件-歷史確認')
+  await page.setViewportSize({ width: 390, height: 820 })
+  const promptSize = await confirmation.evaluate(element => ({
+    horizontalScroll: document.documentElement.scrollWidth > innerWidth,
+    clipped: element.scrollWidth > element.clientWidth,
+    buttons: [...element.querySelectorAll('button')].map(button => {
+      const { width, height } = button.getBoundingClientRect()
+      return { width, height }
+    }),
+  }))
+  expect(promptSize).toMatchObject({ horizontalScroll: false, clipped: false })
+  expect(promptSize.buttons).toHaveLength(2)
+  expect(promptSize.buttons.every(({ width, height }) => width >= 44 && height >= 44)).toBe(true)
+  if (shots) await page.screenshot({ path: join(shots, '補件-歷史確認-390.png'), animations: 'disabled' })
+  await record('補件-B3-確認框量測-390', promptSize)
+  await page.setViewportSize({ width: 1180, height: 820 })
   const before = await queue(page)
   await confirmation.getByRole('button', { name: '取消' }).click()
   await expect(confirmation).toHaveCount(0)

@@ -26,6 +26,9 @@ test('原操作必須是本帳班、本日且同類、同編號，晚到的舊�
     { accountId: '其他帳號' }, { classId: '其他班' }, { op_id: '舊操作' }, { type: 'duty.set' },
   ]) expect(summarizeDutyPayReceipt(scope, date, op, { ...receipt, ...patch })).toBeUndefined()
   expect(summarizeDutyPayReceipt(scope, '2026-11-18', op, receipt)).toBeUndefined()
+  expect(summarizeDutyPayReceipt(scope, '2026-11-18', op, {
+    ...receipt, result: { ...result, noop: true, paid: [], skipped: [], transactions: [] },
+  })).toBeUndefined()
   expect(summarizeDutyPayReceipt(scope, date, { ...op, accountId: '其他帳號' }, receipt)).toBeUndefined()
 })
 
