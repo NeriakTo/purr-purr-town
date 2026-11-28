@@ -23,7 +23,7 @@ export function createDialogStack() {
     for (const listener of [...listeners]) listener()
   }
 
-  function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window' } = {}) {
+  function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window', onRequestClose } = {}) {
     if (typeof title !== 'string' || !title) throw new TypeError('視窗需要標題')
     if (!DIALOG_SIZES.includes(size)) throw new TypeError(`視窗寬度只有 S、M、L 三級，收到 ${size}`)
     if (!DIALOG_VARIANTS.includes(variant)) throw new TypeError(`視窗樣式只有 window、compact 兩種，收到 ${String(variant)}`)
@@ -32,7 +32,7 @@ export function createDialogStack() {
       if (existing) return existing.id
     }
     const id = `ppt-dialog-${nextId++}`
-    setStack([...stack, Object.freeze({ id, title, size, content, key, closeOnEsc, returnFocus, variant })])
+    setStack([...stack, Object.freeze({ id, title, size, content, key, closeOnEsc, returnFocus, variant, onRequestClose })])
     return id
   }
 
@@ -44,15 +44,25 @@ export function createDialogStack() {
     return true
   }
 
+  // 使用者可請視窗先詢問。程式清理用 close 或 closeTop()，直接關閉。
+  function requestClose(id) {
+    const top = stack.at(-1)
+    if (!top || top.id !== id) return false
+    if (!top.onRequestClose) return close(id)
+    top.onRequestClose(() => close(id))
+    return true
+  }
+
   function closeTop({ viaEscape = false } = {}) {
     const top = stack.at(-1)
     if (!top || (viaEscape && !top.closeOnEsc)) return false
-    return close(top.id)
+    return viaEscape ? requestClose(top.id) : close(top.id)
   }
 
   return {
     open,
     close,
+    requestClose,
     closeTop,
     getStack: () => stack,
     subscribe(listener) {

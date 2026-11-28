@@ -47,10 +47,12 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
       'border-top-width': '1px', 'border-top-color': 'var(--ppt-ocean)', 'background-color': 'var(--ppt-ocean-tint)', 'line-height': '17px',
       'padding-left': '4px', 'padding-right': '4px',
     })
-    await expect(page.locator(`${column} > .ppt-work-scroll`)).toHaveCount(0)
+    expect(await first.evaluate(element => element.closest(".ppt-work-scroll"))).toBeNull()
+    await expect(page.locator(`${column} .ppt-board .ppt-work-scroll`)).toHaveCount(1)
     await expect(calendar(page)).toHaveCount(0)
     await toggle(page).click()
     await expect(calendar(page)).toBeVisible()
+    expect(await calendar(page).evaluate(element => element.closest(".ppt-work-scroll"))).toBeNull()
     await checkStyle(toggle(page), { 'border-top-width': '2px', 'border-top-color': 'var(--ppt-ocean)', 'background-color': 'var(--ppt-ocean-tint)' })
     await expect(toggle(page).locator('svg')).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)')
     await toggle(page).click()

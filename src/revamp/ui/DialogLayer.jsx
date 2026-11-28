@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
-import { closeDialog, dialogStack } from '../app/dialog-stack.js'
+import { dialogStack } from '../app/dialog-stack.js'
 import { useDialogStack } from '../app/use-app.js'
 import { installDialogGuards } from './dialog-guards.js'
 import './ui.css'
@@ -82,7 +82,7 @@ function DialogFrame({ entry, isTop, depth }) {
       >
         <header className="ppt-dialog__header">
           <h2 id={titleId} className="ppt-dialog__title">{entry.title}</h2>
-          <button type="button" className="ppt-dialog__close" aria-label="關閉" onClick={() => closeDialog(entry.id)}>
+          <button type="button" className="ppt-dialog__close" aria-label="關閉" onClick={() => dialogStack.requestClose(entry.id)}>
             <span aria-hidden="true">×</span>
           </button>
         </header>
