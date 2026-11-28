@@ -93,7 +93,7 @@ for (const width of [1024, 1180, 1440]) {
   })
 }
 
-test('地圖區的外觀：海色底、岸線色框、圓角，裡面沒有圖', async ({ page }) => {
+test('地圖區的外觀：海色底、岸線色框、圓角，沒有圖片或 SVG', async ({ page }) => {
   await openMapPage(page)
   const look = await page.locator(AREA).evaluate(area => {
     const probe = document.createElement('div')
@@ -104,7 +104,7 @@ test('地圖區的外觀：海色底、岸線色框、圓角，裡面沒有圖',
     const result = {
       background: [style.backgroundColor, want.backgroundColor], border: [style.borderTopColor, want.borderTopColor],
       radius: [style.borderTopLeftRadius, want.borderTopLeftRadius], image: style.backgroundImage,
-      images: area.querySelectorAll('img, canvas, svg').length,
+      images: area.querySelectorAll('img, svg').length,
     }
     probe.remove()
     return result

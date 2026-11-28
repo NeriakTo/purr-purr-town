@@ -190,3 +190,32 @@ body {
   --ppt-focus-band-outer: #FFFFFF;
   --ppt-focus-band-inner: var(--ppt-v4-band);
 }
+
+/* 地圖 3D */
+:root {
+  --ppt-map-3d-bank: #93C9A6;
+  --ppt-map-3d-bounce: #E3D3B4;
+  --ppt-map-3d-fill: #E8F2FF;
+  --ppt-map-3d-grass2: #9BD0AE;
+  --ppt-map-3d-grass3: #B4DEC3;
+  --ppt-map-3d-hill-top: #BEE3CB;
+  --ppt-map-3d-leaf-1: #6FAE84;
+  --ppt-map-3d-leaf-2: #7DBB8E;
+  --ppt-map-3d-leaf-3: #64A67B;
+  --ppt-map-3d-leaf-4: #86C196;
+  --ppt-map-3d-path: #EAD9B4;
+  --ppt-map-3d-path2: #DCC79C;
+  --ppt-map-3d-pine-1: #4F8F6A;
+  --ppt-map-3d-pine-2: #5A9A73;
+  --ppt-map-3d-pine-3: #4A8763;
+  --ppt-map-3d-rock: #C4BDB1;
+  --ppt-map-3d-rock2: #B3AB9E;
+  --ppt-map-3d-sand2: #F5C995;
+  --ppt-map-3d-sand-shallow: #CBE6E0;
+  --ppt-map-3d-sea-mid: #A2D5E8;
+  --ppt-map-3d-sky: #F4F9FF;
+  --ppt-map-3d-stream: #9FD3E6;
+  --ppt-map-3d-sun: #FFF4E2;
+  --ppt-map-3d-trunk: #8B6A4A;
+  --ppt-map-3d-wood-mid: #B98556;
+}
