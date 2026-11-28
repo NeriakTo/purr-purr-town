@@ -1,0 +1,181 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { appStore } from '../app/app-store.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { useAppState } from '../app/use-app.js'
+import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
+import { projectRows } from '../data/predicted-data.js'
+import { createOperationBatch, projectors } from '../ops/index.js'
+import { listReadOperations, listStudentTransactions } from '../read/read-queries.js'
+import {
+  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
+  listOperationsInTransaction, requestResult, runStorageTransaction,
+} from '../storage/queue-storage.js'
+
+const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'derivedState']
+const fallbackOptions = { randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now }
+const writes = new Set()
+
+function subscribeConnection(notify) {
+  window.addEventListener('online', notify)
+  window.addEventListener('offline', notify)
+  return () => {
+    window.removeEventListener('online', notify)
+    window.removeEventListener('offline', notify)
+  }
+}
+
+const deviceOffline = () => navigator.onLine === false
+
+export function usePassportOffline() {
+  const offline = useSyncExternalStore(subscribeConnection, deviceOffline)
+  return useAppState().syncInputs.offline || offline
+}
+
+export function sameScope(a, b) {
+  return Boolean(a && b && a.accountId === b.accountId && a.classId === b.classId)
+}
+
+export function activePassport(db, scope) {
+  const current = appStore.getState()
+  return db === current.db && sameScope(scope, current.scope) && current.login?.accountId === scope.accountId
+}
+
+async function readPassportRows(tx, scope) {
+  const [confirmed, queue, attention, state, login, derived] = await Promise.all([
+    listConfirmedRowsInTransaction(tx, scope), listOperationsInTransaction(tx, scope),
+    listNeedsAttentionInTransaction(tx, scope), getClassStateInTransaction(tx, scope),
+    getLocalLoginInTransaction(tx), requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
+  ])
+  if (login?.accountId !== scope.accountId) return null
+  const { rows } = projectRows(confirmed, queue, projectors)
+  return { confirmed, rows, queue, attention, state, effects: derived?.legacy_effects ?? [] }
+}
+
+export async function readPassport(db, scope, studentId) {
+  const [data, transactions, operations] = await Promise.all([
+    runStorageTransaction(db, STORES, 'readonly', tx => readPassportRows(tx, scope)),
+    listStudentTransactions(db, scope, studentId), listReadOperations(db, scope),
+  ])
+  return data && { ...data, transactions, operations }
+}
+
+export function usePassportData(db, scope, studentId) {
+  const { dataVersion } = useAppState()
+  const [data, setData] = useState()
+  useEffect(() => {
+    if (!db || !scope) return undefined
+    let active = true
+    readPassport(db, scope, studentId).then(
+      value => { if (active) setData(value) },
+      () => { if (active) setData(null) },
+    )
+    return () => { active = false }
+  }, [db, scope, studentId, dataVersion])
+  return data
+}
+
+export function usePassportSettlements(scope) {
+  const [events, setEvents] = useState({})
+  useEffect(() => {
+    const runtime = getSyncRuntime()
+    const store = event => {
+      if (!sameScope(scope, event)) return
+      setEvents(previous => ({ ...previous, [event.op_id]: event }))
+    }
+    const stopSettled = runtime?.subscribeSettled(store)
+    const stopReceipt = runtime?.subscribeReceipt(event => store({ ...event, outcome: 'committed' }))
+    return () => { stopSettled?.(); stopReceipt?.() }
+  }, [scope])
+  return events
+}
+
+function operationResult(result) {
+  if (result.kind === 'storage_error' && result.code === 'CLASS_NOT_CREATED') return { kind: 'not_created' }
+  return result.kind === 'created' ? { kind: 'created', operations: result.operations ?? [result.operation] } : result
+}
+
+function wake(runtime) {
+  appStore.notifyDataChanged()
+  runtime?.wake()
+}
+
+export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false }) {
+  const key = JSON.stringify(['passport', scope.accountId, scope.classId, studentId])
+  if (writes.has(key)) return { kind: 'busy' }
+  writes.add(key)
+  const runtime = getSyncRuntime()
+  let rejected
+  const isCurrent = () => activePassport(db, scope)
+  const read = () => runStorageTransaction(db, STORES, 'readonly', tx => readPassportRows(tx, scope))
+  const build = async () => {
+    if (!isCurrent()) return { kind: 'changed' }
+    const result = await read()
+    if (!result || !isCurrent()) return { kind: 'changed' }
+    if (result.state.notCreated) return { kind: 'not_created' }
+    const prepared = plan(result)
+    if (prepared.kind !== 'ready' || !prepared.items.length) return prepared
+
+    const options = runtime?.operationOptions ?? fallbackOptions
+    const checkedOptions = {
+      ...options,
+      randomUUID: () => {
+        if (!isCurrent()) throw new Error('班級已切換')
+        return options.randomUUID()
+      },
+      isConnectionReady: () => globalThis.navigator?.onLine === true && options.isConnectionReady?.() === true,
+    }
+    const [first] = prepared.items
+    const resultOfWrite = single
+      ? await single(db, scope, first.input, checkedOptions)
+      : await createOperationBatch(db, scope, prepared.items, {
+        ...checkedOptions,
+        extraStores: ['needsAttention', 'derivedState'],
+        async afterCreateInTransaction(tx, scope, operations) {
+          const saved = await readPassportRows(tx, scope)
+          if (!saved || !isCurrent()) {
+            rejected = { kind: 'changed' }
+            throw new Error('班級已切換')
+          }
+          const ids = new Set(operations.map(operation => operation.op_id))
+          const priorQueue = saved.queue.filter(operation => !ids.has(operation.op_id))
+          const { rows } = projectRows(saved.confirmed, priorQueue, projectors)
+          const verified = plan({ ...saved, queue: priorQueue, rows })
+          if (verified.kind !== 'ready' || JSON.stringify(prepared.items) !== JSON.stringify(verified.items)) {
+            rejected = verified.kind === 'ready' ? { kind: 'changed' } : verified
+            throw new Error('資料已更新')
+          }
+        },
+      })
+    if (resultOfWrite.kind === 'created') wake(runtime)
+    return operationResult(resultOfWrite)
+  }
+  try {
+    if (!isCurrent()) return { kind: 'changed' }
+    if (requiresConnection && !(await confirmConnection(runtime, scope))) return { kind: 'connection_required' }
+    const locks = globalThis.navigator?.locks
+    return await (locks ? locks.request(key, { ifAvailable: true }, lock => lock ? build() : { kind: 'busy' }) : build())
+  } catch {
+    return rejected ?? { kind: 'save_failed' }
+  } finally {
+    writes.delete(key)
+  }
+}
+
+function confirmConnection(runtime, scope) {
+  if (!globalThis.navigator?.onLine || !runtime) return Promise.resolve(false)
+  // 透過同步層重讀。必須看到本次請求到達成功狀態，不能沿用上一次的連線旗標。
+  return new Promise(resolve => {
+    const finish = ready => {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve(ready)
+    }
+    const timer = setTimeout(() => finish(false), 8000)
+    const unsubscribe = runtime.subscribeReadState(event => {
+      if (!sameScope(scope, event)) return
+      if (event.status === 'idle' && !event.pending && event.result?.kind === 'success') finish(true)
+      else if (event.status === 'paused' || event.status === 'backoff') finish(false)
+    })
+    if (!runtime.requestRead(scope)) finish(false)
+  })
+}

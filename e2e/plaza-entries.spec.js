@@ -100,7 +100,7 @@ const ENTRIES = [
   { name: '新增村民', locator: page => page.locator('.ppt-plaza-add'), title: '新增村民', size: 'm' },
 ]
 
-test('三個入口：卡片、「待確認」、「新增村民」用滑鼠、Enter、空白鍵各按一次，開出只有標題的共用視窗；頁面仍是工作畫面；關閉後焦點回到按的那一個；沒有產生待送', async ({ page }) => {
+test('三個入口：卡片、「待確認」、「新增村民」用滑鼠、Enter、空白鍵各按一次，開出護照或共用視窗；頁面仍是工作畫面；關閉後焦點回到按的那一個；沒有產生待送', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   const sync = page.locator('.ppt-work-topbar [data-sync-kind]')
   const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
@@ -112,7 +112,12 @@ test('三個入口：卡片、「待確認」、「新增村民」用滑鼠、En
       await expect(dialog, `${entry.name}／${how}`).toHaveCount(1)
       await expect(dialog.locator('.ppt-dialog__title')).toHaveText(entry.title)
       await expect(dialog).toHaveClass(new RegExp(`ppt-dialog--${entry.size}\\b`))
-      expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+      if (entry.name === '村民卡') {
+        await expect(dialog.getByRole('tab', { name: '任務' })).toBeVisible()
+        await expect(dialog.getByRole('tab', { name: '編輯資料' })).toBeVisible()
+      } else {
+        expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+      }
       await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)

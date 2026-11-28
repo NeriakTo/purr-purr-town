@@ -1,12 +1,9 @@
 import { openDialog } from '../app/dialog-stack.js'
-
-// 村民廣場的三個入口。現在都開只有標題與關閉鈕的共用視窗（不經功能代號、沒有視窗鍵），關閉後焦點回到按的那一個。
-// 之後各包換成真的內容時，只改這裡對應的那一個函式：
-//   村民卡 → 護照那一包；「待確認」→ 待確認視窗那一包；「新增村民」→ 之後指定的那一包。
+import { openVillagerPassport } from '../passport/open-passport.js'
 
 // 村民卡：L 級，標題「N號 姓名」。
 export function openPassport(card, opener) {
-  return openDialog({ title: card.title, size: 'L', returnFocus: opener })
+  return openVillagerPassport(card, opener)
 }
 
 // 標題列的「待確認」：M 級。
