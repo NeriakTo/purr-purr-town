@@ -1,6 +1,8 @@
 import { appStore } from '../../app/app-store.js'
 import { setBoardPreview } from '../../board/board-preview.js'
 import { formatDeviceDate, machineDate } from '../../map/today.js'
+import { storeClassRead } from '../../read/read-storage.js'
+import { getLocalLogin, saveLocalLogin } from '../../storage/queue-storage.js'
 
 export const name = 'board'
 
@@ -34,19 +36,25 @@ function openSample(sample) {
       update({ jobs: [...data.jobs, job], jobId: job.id })
     },
     selectJob: jobId => update({ jobId }),
-    setRoster: roster => update({ roster }),
+    setRoster(roster) {
+      update({ roster })
+      return { kind: 'created' }
+    },
     pay: () => update({ pendingPay: true }),
     addNote(text) {
       const id = globalThis.crypto.randomUUID()
       publishNotes([...data.notes, { id, text, color: 0, rotation: 0 }], { id, kind: 'adding' })
+      return { kind: 'created' }
     },
     saveNote(id, { text, color }) {
       const before = data.notes.find(note => note.id === id)
       publishNotes(data.notes.map(note => note.id === id ? { ...note, text, color } : note), { id, kind: 'saving', before })
+      return { kind: 'created' }
     },
     removeNote(id) {
       const note = data.notes.find(note => note.id === id)
       publishNotes(data.notes.filter(item => item.id !== id), { id, kind: 'removing', text: note.text })
+      return { kind: 'created' }
     },
   }
   update({})
@@ -77,6 +85,16 @@ function openSample(sample) {
 export function create() {
   let sample
   return Object.freeze({
+    async loadConfirmed({ scope = appStore.getState().scope, rows, operations = [], transactions = [], class_seq = 1, token }) {
+      const db = await appStore.whenDatabaseReady()
+      if (token) await saveLocalLogin(db, { ...await getLocalLogin(db), token })
+      await storeClassRead(db, scope, { rows, operations, transactions, class_seq, legacy_effects: [], payroll: [], agent_batches: [] }, false)
+      appStore.notifyDataChanged()
+    },
+    enterScope(scope) {
+      appStore.setCurrentClass(scope)
+      appStore.navigateTo('work')
+    },
     seed(input) { sample = openSample(input) },
     settlePay() { sample?.settlePay() },
     settleAnnouncement(id, confirmedText) { sample?.settleAnnouncement(id, confirmedText) },

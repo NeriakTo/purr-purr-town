@@ -8,7 +8,7 @@ import {
   accountChanged, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, prepareSettlement, QUEUE_WRITE_STORES,
   requireAccount, SETTLE_STORES, transition,
 } from './sender-storage.js'
-import { markExpiredRequest, sendOperationRequest } from './request-effects.js'
+import { committedReceiptEvent, markExpiredRequest, sendOperationRequest } from './request-effects.js'
 
 export { CANCEL_ALREADY_SETTLED }
 export const CANCEL_CLASS_FORBIDDEN = 'CANCEL_CLASS_FORBIDDEN'
@@ -136,7 +136,9 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     })
     if (!settled) return {}
     const removed = await removeOperationInTransaction(tx, scope, sent.op_id, settled.attention)
-    return removed ? { read: settled.read, outcome: settled.outcome } : {}
+    return removed ? {
+      read: settled.read, outcome: settled.outcome, receiptEvent: committedReceiptEvent(scope, operation, action.receipt),
+    } : {}
   })
 }
 

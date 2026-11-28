@@ -7,6 +7,12 @@ export function notify(callback, value) {
   }
 }
 
+export function committedReceiptEvent(scope, operation, receipt) {
+  if (receipt?.status !== 'committed' || receipt.op_id !== operation?.op_id ||
+      (receipt.op_type != null && receipt.op_type !== operation.type)) return
+  return { ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result }
+}
+
 const expiredCodes = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED'])
 
 export async function markExpiredRequest(markRequiresLogin, actions, token) {

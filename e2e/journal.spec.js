@@ -260,8 +260,13 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
   const focusShadow = '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'
   const buttonStyle = { ...outline, 'box-shadow': `${focusShadow}, var(--ppt-v4-sh-btn)` }
   await checkStyle(toggle(page), buttonStyle)
+  const boardGear = page.getByRole('button', { name: '編輯村莊布告欄', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(boardGear).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(projection).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(boardGear).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Space')
   const controls = calendar(page).getByRole('button')
@@ -269,6 +274,8 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
     await page.keyboard.press('Tab')
     await expect(control).toBeFocused()
   }
+  await page.keyboard.press('Tab')
+  await expect(boardGear).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(projection).toBeFocused()
 

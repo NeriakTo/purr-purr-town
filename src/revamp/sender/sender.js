@@ -7,7 +7,7 @@ import {
   accountChanged, markSending, readAccountOperations, recoverOperations, requireAccount, resumePaused, writeReceipts,
 } from './sender-storage.js'
 import { cancellationMoveReason, sendCancellation } from './cancellation.js'
-import { markExpiredRequest, notify } from './request-effects.js'
+import { committedReceiptEvent, markExpiredRequest, notify } from './request-effects.js'
 
 export const SENDER_LOCK_NAME = 'ppt-revamp-sender'
 export const DEFAULT_IDLE_POLL_MS = 3000
@@ -61,7 +61,7 @@ function classState(head, now, accountStatus, wait) {
 
 export function createSender({
   db, transport, relayPassStore, locks, receiptApplier, clock = defaultClock,
-  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, markRequiresLogin,
+  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, onReceipt, markRequiresLogin,
 }) {
   let state = { hasLock: false, status: 'stopped', accountId: null, classes: [] }
   let active
@@ -129,7 +129,7 @@ export function createSender({
     if (view.status === 'waiting_cancel') {
       if (head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
       const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, roundGeneration)
-      const { read, retryAt, outcome } = await sendCancellation(
+      const { read, retryAt, outcome, receiptEvent } = await sendCancellation(
         { db, transport, receiptApplier, clock, markRequiresLogin, rememberWait }, scope, head.op_id, signal,
       )
       if (retryAt !== undefined) {
@@ -137,6 +137,7 @@ export function createSender({
       }
       if (read) notify(onReadNeeded, read)
       if (outcome) notify(onSettled, { ...scope, op_id: head.op_id, outcome })
+      if (receiptEvent) notify(onReceipt, receiptEvent)
       return true
     }
     if (view.status === 'sending') {
@@ -180,12 +181,23 @@ export function createSender({
       const decision = decideReceipts({ endpoint: 'submit', items: sent, single: sent.length === 1, result })
       await markExpiredRequest(markRequiresLogin, decision.actions, login.token)
       if (signal.aborted) return false
-      const written = await writeReceipts(db, scope, decision, receiptApplier, clock.now)
+      const events = []
+      const applier = onReceipt ? {
+        ...receiptApplier,
+        async applyReceipt(tx, receiptScope, receipt) {
+          const applied = await receiptApplier.applyReceipt(tx, receiptScope, receipt)
+          const event = committedReceiptEvent(receiptScope, candidates.find(op => op.op_id === receipt.op_id), receipt)
+          if (event) events.push(event)
+          return applied
+        },
+      } : receiptApplier
+      const written = await writeReceipts(db, scope, decision, applier, clock.now)
       recordWaits(waits, written.waiting, login, relayPass, roundGeneration)
       if (written.invalidIds.length) {
         publishClass({ ...view, status: 'error', opId: written.invalidIds[0], reason: 'invalid_transition' })
       }
       if (written.read) notify(onReadNeeded, written.read)
+      for (const event of events) notify(onReceipt, event)
     } catch (error) {
       if (accountChanged(error)) throw error
       // 寫回失敗時仍是送出中，下一輪依已記下的嘗試次數退避。
