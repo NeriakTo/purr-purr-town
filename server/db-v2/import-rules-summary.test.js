@@ -31,17 +31,17 @@ describeDatabase('舊班規則與設定的匯入摘要及版本', () => {
     return { code, summary: JSON.parse(output) }
   }
 
-  it('CLI 白名單回 r7 與三表計數，規則名稱及設定內容皆遮罩', async () => {
+  it('CLI 白名單回 r8 與三表計數，規則名稱及設定內容皆遮罩', async () => {
     const source = ruleSource()
     const converted = convertForImport(source)
     expect(converted.errors).toEqual([])
     expect(converted.rows.rules[0].raw.label).toBe(ruleMarker)
     expect(converted.rows.settings_entries.find(row => row.key === 'currency').raw.base.name).toBe(settingMarker)
     const { code, summary } = await run(source)
-    const counts = { rules: 4, rule_versions: 4, settings_entries: 6 }
+    const counts = { rules: 4, rule_versions: 4, settings_entries: 7 }
     expect(code).toBe(0)
     expect(summary).toMatchObject({
-      status: 'imported', importer_version: 'v2-import-r7',
+      status: 'imported', importer_version: 'v2-import-r8',
       converter_row_counts: { rules: 1, settings_entries: 10 },
       counts, verification: { ok: true, checked: counts },
     })

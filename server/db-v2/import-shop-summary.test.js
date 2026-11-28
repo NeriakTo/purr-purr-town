@@ -31,13 +31,13 @@ describeDatabase('舊班商品與背包的 CLI 摘要及版本', () => {
     return { code, summary: JSON.parse(output) }
   }
 
-  it('CLI 回 r7 與來源、實寫、核對兩表計數並遮罩文字', async () => {
+  it('CLI 回 r8 與來源、實寫、核對兩表計數並遮罩文字', async () => {
     const source = shopSource()
     const { code, summary } = await run(source)
     const counts = { products: 1, inventory_items: 2 }
     expect(code).toBe(0)
     expect(summary).toMatchObject({
-      status: 'imported', importer_version: 'v2-import-r7',
+      status: 'imported', importer_version: 'v2-import-r8',
       converter_row_counts: counts, counts, verification: { ok: true, checked: counts },
     })
   })

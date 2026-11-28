@@ -113,7 +113,7 @@ describeDatabase('匯入命令列', () => {
     const counts = {
       classes: 1, class_ownership: 1, migration_batches: 1, students: 2, accounts: 2, transactions: 0,
       groups: 1, announcements: 1, seating: 1, comments: 1, tasks: 0, submissions: 0, effects: 0,
-      rules: 6, rule_versions: 6, settings_entries: 5, products: 6, inventory_items: 0,
+      rules: 6, rule_versions: 6, settings_entries: 5, products: 6, inventory_items: 0, jobs: 3, daily_duties: 0,
     }
     const converted = convertForImport(source)
     expect(first).toEqual({
@@ -121,10 +121,10 @@ describeDatabase('匯入命令列', () => {
       summary: {
         database: database().name, status: 'imported', mode: 'trial',
         class_id: converted.rows.classes[0].id, batch_id: converted.rows.migration_batches[0].id,
-        converter_version: converted.report.converter_version, importer_version: 'v2-import-r7',
+        converter_version: converted.report.converter_version, importer_version: 'v2-import-r8',
         converter_row_counts: {
           classes: 1, students: 2, accounts: 2, transactions: 0, groups: 1, announcements: 1, seats: 1, comments: 1, tasks: 0, submissions: 0, effects: 0,
-          rules: 0, settings_entries: 3, products: 0, inventory_items: 0,
+          rules: 0, settings_entries: 3, products: 0, inventory_items: 0, jobs: 0, job_assignments: 0, daily_duties: 0,
         },
         counts, error_counts: {}, error_paths: [], notice_counts: { MISSING_SEAT_NUMBER: 1 },
         duplicate_seat_numbers: [], legacy_seat_only_count: 1, seating_source: 'source',

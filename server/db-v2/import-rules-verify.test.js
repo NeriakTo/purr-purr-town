@@ -33,7 +33,7 @@ describeDatabase('舊班規則、版本及設定核對', () => {
   it('三表計數吻合，切換日臺灣零時在另一個時區仍核對相同', async () => {
     const { converted, counts } = await importRules(row => { row.effective_at = '2026-11-14T16:00:00Z' })
     expect(await verifyImportedClass(owner, converted, importOptions)).toEqual({
-      ok: true, checked: { ...counts, rules: 4, rule_versions: 4, settings_entries: 6 }, mismatches: [],
+      ok: true, checked: { ...counts, rules: 4, rule_versions: 4, settings_entries: 7 }, mismatches: [],
     })
   })
 
@@ -57,7 +57,7 @@ describeDatabase('舊班規則、版本及設定核對', () => {
     await owner.query("INSERT INTO ppt.settings_entries (class_id, key, value) VALUES ($1, 'agentLimits', '{}')", [classId])
 
     expect(await verifyImportedClass(owner, converted, importOptions)).toEqual({
-      ok: false, checked: { ...counts, settings_entries: 5 },
+      ok: false, checked: { ...counts, settings_entries: 6 },
       mismatches: [
         { table: 'rules', key: { class_id: classId, rule_id: ruleId }, field: 'disabled', kind: 'different' },
         { table: 'settings_entries', key: { class_id: classId, key: 'agentLimits' }, field: null, kind: 'extra' },
