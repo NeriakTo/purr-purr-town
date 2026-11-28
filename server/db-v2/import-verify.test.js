@@ -39,6 +39,7 @@ describeDatabase('匯入後核對', () => {
       checked: {
         classes: 1, class_ownership: 1, migration_batches: 1, students: 1, accounts: 1, transactions: 0,
         groups: 1, announcements: 1, seating: 1, comments: 2, tasks: 0, submissions: 0, effects: 0,
+        rules: 6, rule_versions: 6, settings_entries: 5,
       },
     })
   })
@@ -82,10 +83,11 @@ describeDatabase('匯入後核對', () => {
     })
   })
 
-  it('核對欄位涵蓋十二張表的每一欄，唯獨批次的匯入時間除外', async () => {
+  it('核對欄位涵蓋十六張表的每一欄，唯獨批次的匯入時間除外', async () => {
     const tables = [
       'classes', 'class_ownership', 'migration_batches', 'students', 'accounts', 'transactions',
       'groups', 'announcements', 'seating', 'comments', 'tasks', 'submissions', 'effects',
+      'rules', 'rule_versions', 'settings_entries',
     ]
     const { rows } = await owner.query(`
       SELECT table_name, column_name FROM information_schema.columns
