@@ -6,7 +6,7 @@ import {
 } from '../storage/queue-storage.js'
 import {
   accountChanged, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, prepareSettlement, QUEUE_WRITE_STORES,
-  requireAccount, SETTLE_STORES, transition,
+  requireAccount, SETTLE_STORES, settlementStores, transition,
 } from './sender-storage.js'
 import { committedReceiptEvent, markExpiredRequest, sendOperationRequest } from './request-effects.js'
 
@@ -111,7 +111,7 @@ function cancellationWait(action) {
 }
 
 function writeCancellation(db, scope, sent, action, applier, now) {
-  const stores = [...new Set([...SETTLE_STORES, ...applier.stores])]
+  const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
     const operation = await readOperation(tx, scope, sent.op_id)

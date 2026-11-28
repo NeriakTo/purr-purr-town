@@ -10,6 +10,26 @@ export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAtte
 export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
 export const CANCEL_ALREADY_SETTLED = 'CANCEL_ALREADY_SETTLED'
 
+let settlementObserver
+
+export function registerSettlementObserver(observer) {
+  settlementObserver = observer
+}
+
+export function settlementStores(stores) {
+  return [...new Set([...stores, ...(settlementObserver?.stores ?? [])])]
+}
+
+export async function observeSettlement(tx, scope, opId, kind, reason, receipt) {
+  const observer = settlementObserver
+  if (!observer || !observer.stores.every(store => tx.objectStoreNames.contains(store))) return
+  const evidence = receipt && {
+    op_id: receipt.op_id, status: receipt.status, code: receipt.code, class_seq: receipt.class_seq,
+    result: receipt.result, changes: receipt.changes, warnings: receipt.warnings, current: receipt.current,
+  }
+  await observer.onSettlement(tx, { ...scope, op_id: opId, kind, reason, receipt: evidence })
+}
+
 function readRequest(request) {
   return new Promise((resolve, reject) => {
     request.addEventListener('success', () => resolve(request.result), { once: true })
@@ -143,6 +163,15 @@ export function queueDecisionItem(operation) {
 }
 
 export async function prepareSettlement(tx, scope, action, applier, now, cancellation) {
+  const settled = await resolveSettlement(tx, scope, action, applier, now, cancellation)
+  if (settled) {
+    await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
+      settled.attention?.reason ?? action.code, action.receipt)
+  }
+  return settled
+}
+
+async function resolveSettlement(tx, scope, action, applier, now, cancellation) {
   if (!removalActions.has(action.type)) return
   if (action.type === 'needs_attention') {
     return {
@@ -179,7 +208,7 @@ export async function prepareSettlement(tx, scope, action, applier, now, cancell
 }
 
 export function writeReceipts(db, scope, decision, applier, now) {
-  const stores = [...new Set([...SETTLE_STORES, ...applier.stores])]
+  const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
@@ -215,7 +244,11 @@ export function writeReceipts(db, scope, decision, applier, now) {
         attention = attentionForAction(action, now)
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
-      if (removed && action.type === 'remove_and_read') read ??= { ...scope }
+      if (removed) {
+        await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? 'rejected',
+          attention?.reason ?? action.code, action.receipt)
+        if (action.type === 'remove_and_read') read ??= { ...scope }
+      }
     }
     if (decision.submitClassSeq !== undefined) {
       await applier.observeSubmitSequence(tx, scope, decision.submitClassSeq)
