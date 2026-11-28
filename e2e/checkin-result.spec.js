@@ -115,6 +115,14 @@ async function measure(page, selector) {
   }, selector)
 }
 
+async function measureResult(page) {
+  await expect.poll(async () => {
+    const { width, left, plazaWidth, plazaLeft } = await measure(page, footer)
+    return Math.max(Math.abs(plazaWidth - width), Math.abs(plazaLeft - left))
+  }).toBeLessThan(0.05)
+  return measure(page, footer)
+}
+
 function expectGeometry(value, width) {
   expect(value.overflow).toBe(0)
   expect(value.width).toBeCloseTo(value.plazaWidth, 1)
@@ -194,7 +202,7 @@ for (const size of dimensions) {
     await expect(cards).toHaveCount(25)
     await jumpToPlaza(page)
     await expect(result(page)).toContainText('已成立 21、待送 3、需要處理 1')
-    const initial = await measure(page, footer)
+    const initial = await measureResult(page)
     expectGeometry(initial, width)
     await snapshot(page, width, '結果列')
     const lastCardBottom = await cards.last().evaluate(node => {
@@ -278,7 +286,7 @@ for (const size of dimensions) {
     await page.keyboard.press('Escape')
     await expect(button(result(page), '展開逐筆')).toBeFocused()
     await snapshot(page, width, '復原結果列')
-    const restored = await measure(page, footer)
+    const restored = await measureResult(page)
     expectGeometry(restored, width)
     expect(restored.height).toBe(initial.height)
 
@@ -304,7 +312,7 @@ for (const size of dimensions) {
 
     await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: false }))
     await show(page, taskId, { title: '極長作業名稱樣本｜請於閱讀完指定章節後完成三份習作並逐題檢查內容再繳交', pointValue: 100000 })
-    const longTitle = await measure(page, footer)
+    const longTitle = await measureResult(page)
     expectGeometry(longTitle, width)
     await snapshot(page, width, '長作業名')
     if (evidence) {
@@ -324,11 +332,7 @@ test('820、1023、1024、1025 依工作欄斷點讓位，轉寬與閉窗後維�
   async function captureBoundary(width, label) {
     await page.setViewportSize({ width, height: width === 820 ? 1180 : 768 })
     await jumpToPlaza(page)
-    await expect.poll(async () => {
-      const { width, left, plazaWidth, plazaLeft } = await measure(page, footer)
-      return Math.max(Math.abs(plazaWidth - width), Math.abs(plazaLeft - left))
-    }).toBeLessThan(0.05)
-    const measured = await measure(page, footer)
+    const measured = await measureResult(page)
     expectGeometry(measured, width)
     const narrow = measured.shellWidth < 1024
     expect(measured.columnDirection).toBe(narrow ? 'column' : 'row')
