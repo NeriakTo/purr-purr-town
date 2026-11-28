@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { playChime } from './chime.js'
 import { customSeconds, DEFAULT_DURATION, formatCountdown, PRESET_MINUTES, watchCountdown } from './clock.js'
-import { drawCountWithin, drawStudents } from './draw.js'
+import { drawCountWithin, drawStudents, eligibleDrawStudents } from './draw.js'
 
 describe('專注時鐘', () => {
   beforeEach(() => {
@@ -88,6 +88,29 @@ describe('到期鐘聲', () => {
 })
 
 describe('抽籤', () => {
+  it('在校和在家自學可抽籤，轉出及封存排除', () => {
+    const rows = [
+      { key: { student_id: 'a' }, value: { name: '測試甲', avatar: 'cat', enrollment_status: 'enrolled' } },
+      { key: { student_id: 'b' }, value: { name: '測試乙', enrollment_status: 'home_study' } },
+      { key: { student_id: 'c' }, value: { name: '測試丙', enrollment_status: 'transferred' } },
+      { key: { student_id: 'd' }, value: { name: '測試丁', enrollment_status: 'archived' } },
+    ]
+    expect(eligibleDrawStudents(rows)).toEqual([
+      { id: 'a', name: '測試甲', avatar: 'cat' },
+      { id: 'b', name: '測試乙', avatar: null },
+    ])
+    expect(eligibleDrawStudents(rows.slice(2))).toEqual([])
+  })
+
+  it('區分讀取中與已確認空班，並保留舊資料對缺值的處理', () => {
+    expect(eligibleDrawStudents(undefined)).toBeUndefined()
+    expect(eligibleDrawStudents([])).toEqual([])
+    expect(eligibleDrawStudents([
+      { key: { student_id: 'removed' }, value: null },
+      { key: { student_id: 'old' }, value: {} },
+    ])).toEqual([{ id: 'old', name: '', avatar: null }])
+  })
+
   const students = [
     { id: 'a', name: '測試同名' },
     { id: 'b', name: '測試同名' },

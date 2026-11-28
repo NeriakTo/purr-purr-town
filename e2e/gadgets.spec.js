@@ -447,10 +447,10 @@ test('同班名單快照：在家自學、轉出、封存及同名不同 ID，�
   const errors = await enter(page)
   const students = [
     candidate(0, 'home_study', '測試同名'),
-    candidate(1, 'transferred', '測試同名'),
-    candidate(2, 'archived'),
+    candidate(1, 'enrolled', '測試同名'),
+    candidate(2, 'enrolled'),
   ]
-  await replaceStudents(page, students)
+  await replaceStudents(page, [...students, candidate(3, 'transferred'), candidate(4, 'archived')])
   await replaceStudents(page, [candidate(5, 'enrolled')], { scope: classTwo })
   await randomOrder(page)
   await openWork(page)
