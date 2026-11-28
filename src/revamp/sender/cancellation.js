@@ -42,15 +42,27 @@ async function changeCancellation({ db, wake }, scope, opId, stores, change) {
 }
 
 export function requestCancellation(context, scope, opId) {
-  return changeCancellation(context, scope, opId, QUEUE_WRITE_STORES, async (tx, operation) => {
-    if (operation.status === 'cancelling') return 'already_cancelling'
-    const status = transition(operation, 'cancel')
-    if (!status) return 'invalid_transition'
-    const updated = await updateOperationInTransaction(tx, scope, opId, {
-      status, cancelSource: TEACHER_SOURCE, nextAttemptAt: 0,
-    })
-    return updated ? 'updated' : 'not_found'
+  const { db, wake } = context
+  return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', tx =>
+    markCancellationInTransaction(tx, scope, opId)).then(kind => {
+    if (kind === 'updated') wake?.()
+    return { kind }
   })
+}
+
+export async function markCancellationInTransaction(tx, scope, opId) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (!login) return 'login_required'
+  if (login.accountId !== scope.accountId) return 'account_mismatch'
+  const operation = await readOperation(tx, scope, opId)
+  if (!operation) return 'not_found'
+  if (operation.status === 'cancelling') return 'already_cancelling'
+  const status = transition(operation, 'cancel')
+  if (!status) return 'invalid_transition'
+  const updated = await updateOperationInTransaction(tx, scope, opId, {
+    status, cancelSource: TEACHER_SOURCE, nextAttemptAt: 0,
+  })
+  return updated ? 'updated' : 'not_found'
 }
 
 export function retryCancellation(context, scope, opId) {
