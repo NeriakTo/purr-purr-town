@@ -29,12 +29,18 @@ export default function Bell({ model, onTarget }) {
       const right = button.getBoundingClientRect().left + list.offsetWidth
       const shift = Math.max(0, right - document.documentElement.clientWidth + 16)
       list.style.setProperty('--ppt-bell-shift', `-${shift}px`)
+      const available = window.innerHeight - list.getBoundingClientRect().top - 8
+      list.style.setProperty('--ppt-bell-available-height', `${Math.max(44, available)}px`)
     }
     const observer = new ResizeObserver(place)
     observer.observe(document.documentElement)
     observer.observe(button.closest('.ppt-band-card'))
+    window.addEventListener('resize', place)
     place()
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+    }
   }, [open])
 
   useEffect(() => {

@@ -133,5 +133,6 @@
     inset-block-start: 100%;
     inset-inline: 16px;
     width: auto;
+    max-height: min(60vh, var(--ppt-bell-available-height, 60vh));
   }
 }

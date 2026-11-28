@@ -411,6 +411,9 @@ test('390：超額、長名字、內捲及最後一列，連線外送為零', as
   await seed(page, { ...allKinds, checkin, student: 100, offline: true })
   await expect(trigger(page)).toHaveText('99+')
   await expect(trigger(page)).toHaveAccessibleName('通知，114 件要處理')
+  const rate = await page.locator('.ppt-work-topbar__rate').boundingBox()
+  const sync = await status(page).boundingBox()
+  expect(rate.x + rate.width <= sync.x || rate.y + rate.height <= sync.y).toBe(true)
   await openBell(page)
   await expect(row(page, 'overflow')).toHaveText('還有 3 人')
   await expect(row(page, 'overflow').getByRole('button')).toHaveCount(0)
@@ -462,7 +465,7 @@ test('390：超額、長名字、內捲及最後一列，連線外送為零', as
   expect(after.scrollTop).toBeGreaterThan(0)
   expect(after.scrollY).toBe(before.scrollY)
   await page.screenshot({ path: info.outputPath('手機捲到末列.png') })
-  await evidence(info, '清單列、字級與內捲', { before, after })
+  await evidence(info, '清單列、字級與內捲', { before, after, header: { rate, sync } })
   expect(external).toEqual([])
 })
 
