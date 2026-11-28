@@ -121,7 +121,7 @@ async function insertComments(client, comments) {
 
 async function findExistingClass(client, classId) {
   const { rows } = await client.query(`
-    SELECT batches.batch_id FROM ppt.classes AS classes
+    SELECT batches.batch_id, batches.importer_version FROM ppt.classes AS classes
     LEFT JOIN ppt.migration_batches AS batches USING (class_id)
     WHERE classes.class_id = $1
   `, [classId])
@@ -129,6 +129,11 @@ async function findExistingClass(client, classId) {
 }
 
 function existingClassResult(plan, existing) {
+  if (existing.batch_id !== null && existing.importer_version !== plan.batch.importer_version) {
+    return importResult(plan, 'rejected', [
+      { code: 'IMPORTER_VERSION_CONFLICT', path: plan.classRow.source_path, value: existing.importer_version },
+    ])
+  }
   if (existing.batch_id === plan.batch_id) return importResult(plan, 'already_imported')
   return importResult(plan, 'rejected', [
     { code: 'CLASS_ALREADY_EXISTS', path: plan.classRow.source_path, value: plan.class_id },

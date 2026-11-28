@@ -2,6 +2,7 @@ import { beforeAll, expect, it, vi } from 'vitest'
 import { importConvertedClass } from './import/index.js'
 import { planImport } from './import/plan.js'
 import { writeImport } from './import/write.js'
+import { classSnapshot } from './test-support/checks.js'
 import { expectNoClassRows } from './test-support/import-classroom-fixtures.js'
 import { convertForImport, importDecisions, importOptions } from './test-support/import-fixtures.js'
 import { schoolworkMarkers, schoolworkSource } from './test-support/import-schoolwork-fixtures.js'
@@ -157,5 +158,43 @@ describeDatabase('舊班作業與繳交寫入', () => {
       expect(receipt).toMatchObject({ status: 'rejected', code: 'CLASS_ARCHIVED' })
       expect(row).toMatchObject({ status: 'pending', legacy_status_at_import: 'pending', rev: 1, basis_rev: 1, last_op_id: null })
     }
+  })
+
+  it.each([
+    ['現行版同批', false, false, 'already_imported', []],
+    ['現行版異批', false, true, 'rejected', ['CLASS_ALREADY_EXISTS']],
+    ['前代版同批', true, false, 'rejected', ['IMPORTER_VERSION_CONFLICT']],
+    ['前代版異批', true, true, 'rejected', ['IMPORTER_VERSION_CONFLICT']],
+  ])('%s 重送保留整班持久資料、批次與操作紀錄', async (_label, priorVersion, changeSource, status, codes) => {
+    const source = schoolworkSource()
+    const converted = convertForImport(source)
+    const imported = await importConvertedClass(owner, converted, importOptions)
+    const { class_id: classId } = imported
+    expect(imported.status).toBe('imported')
+
+    const batchVersion = await owner.query('SELECT importer_version FROM ppt.migration_batches WHERE class_id = $1', [classId])
+    if (priorVersion) {
+      await database().client.query(
+        'UPDATE ppt.migration_batches SET importer_version = $2 WHERE class_id = $1',
+        [classId, 'v2-import-r3'],
+      )
+    }
+    const before = await classSnapshot(owner, classId)
+    if (changeSource) source.data.logs[0].tasks[0].title = '【虛構新版作業標題】'
+    const retry = convertForImport(source)
+    const result = await importConvertedClass(owner, retry, { ...importOptions, alias: '【虛構重送別名】' })
+    const batchId = retry.rows.migration_batches[0].id
+    expect(batchId === imported.batch_id).toBe(!changeSource)
+    expect(result).toMatchObject({ status, class_id: classId, batch_id: batchId, counts: {} })
+    expect(result.errors.map(({ code }) => code)).toEqual(codes)
+    expect(await classSnapshot(owner, classId)).toBe(before)
+    const { rows } = await owner.query(`
+      SELECT
+        (SELECT count(*)::int FROM ppt.migration_batches WHERE class_id = $1) AS batches,
+        (SELECT count(*)::int FROM ppt.operations WHERE class_id = $1) AS operations,
+        (SELECT count(*)::int FROM ppt.agent_calls WHERE class_id = $1) AS agent_calls
+    `, [classId])
+    expect(rows).toEqual([{ batches: 1, operations: 0, agent_calls: 0 }])
+    expect(batchVersion.rows).toEqual([{ importer_version: 'v2-import-r4' }])
   })
 })

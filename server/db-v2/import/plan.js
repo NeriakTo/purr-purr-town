@@ -4,7 +4,7 @@ import { mapAnnouncements, mapComments, mapGroups, mapSeating } from './plan-cla
 import { mapTransactions } from './plan-ledger.js'
 import { mapSchoolwork } from './plan-schoolwork.js'
 
-export const IMPORTER_VERSION = 'v2-import-r3'
+export const IMPORTER_VERSION = 'v2-import-r4'
 
 function issue(code, path, value = null) {
   return { code, path, value }
