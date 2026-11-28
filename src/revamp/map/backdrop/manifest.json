@@ -1,0 +1,28 @@
+{
+  "assets": [
+    {
+      "file": "band-1x.webp",
+      "kind": "band",
+      "density": 1,
+      "width": 1024,
+      "height": 94,
+      "bytes": 23630,
+      "sha256": "74d0f5a6a08350a2ca390154e5256c806f9dc23bd366d98bb58b3177944879fb",
+      "byteLimit": "待定版",
+      "sceneSha256": "50d89d54b0b94bb59724bdef3550f390c275fd43b26c9ea4f4b766a2a0266cc4",
+      "fingerprintExemption": "裝飾帶的背景場景不納入指紋"
+    },
+    {
+      "file": "band-2x.webp",
+      "kind": "band",
+      "density": 2,
+      "width": 2048,
+      "height": 188,
+      "bytes": 61676,
+      "sha256": "e1f98608c5bd5220d7bfef060142c2af7e4617d2e04a1a83d8f9e328d1d3fde2",
+      "byteLimit": "待定版",
+      "sceneSha256": "50d89d54b0b94bb59724bdef3550f390c275fd43b26c9ea4f4b766a2a0266cc4",
+      "fingerprintExemption": "裝飾帶的背景場景不納入指紋"
+    }
+  ]
+}
