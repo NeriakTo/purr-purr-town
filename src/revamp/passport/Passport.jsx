@@ -1,0 +1,289 @@
+import { createElement, useId, useLayoutEffect, useRef, useState } from 'react'
+import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { useViewedDay } from '../journal/viewed-day.js'
+import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import { openNestedDialog } from '../nested/nested-dialog.js'
+import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
+import PassportBackpack from './PassportBackpack.jsx'
+import PassportEdit from './PassportEdit.jsx'
+import PassportTasks from './PassportTasks.jsx'
+import PassportUse from './PassportUse.jsx'
+import { usePassportData, usePassportOffline, usePassportSettlements, writePassport } from './passport-data.js'
+import { changedEditFields, EDIT_LABELS, editFields, editPlan, LOCKED, monthDay, passportModel, submissionPlan } from './passport-model.js'
+import { taskUndoConflicts } from './passport-undo.js'
+import './passport.css'
+
+const TABS = [['tasks', '任務'], ['passbook', '存摺與操作'], ['edit', '編輯資料']]
+const ERRORS = {
+  changed: '資料已更新，請核對變更。',
+  invalid_name: '請填寫村民姓名。',
+  invalid_seat: '座號須為 1 至 999 的整數。',
+  seat_taken: '這個座號已有村民使用。',
+  invalid_input: '有欄位未填寫或超出字數限制。',
+  legacy_restricted: '這批任務有舊資料，未記請假。',
+  not_created: LOCKED,
+  save_failed: '變更未能儲存在這台裝置。',
+}
+
+export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement }) {
+  const { date, today } = useViewedDay()
+  const offline = usePassportOffline()
+  const data = usePassportData(db, scope, studentId)
+  const events = usePassportSettlements(scope)
+  const [tab, setTab] = useState('tasks')
+  const [edit, setEdit] = useState(null)
+  const [failure, setFailure] = useState(null)
+  const [saved, setSaved] = useState([])
+  const [editConflict, setEditConflict] = useState(false)
+  const [savedEdit, setSavedEdit] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const writing = useRef(false)
+  const tabId = useId()
+  const tabs = useRef({})
+  const taskPanel = useRef(null)
+  const model = data && passportModel(data, studentId, date, today)
+  const conflicts = model ? taskUndoConflicts(data, studentId, model) : []
+  const locked = data?.state.notCreated === true
+  const draft = edit?.draft ?? (model && editFields(model.student))
+  const changes = edit ? changedEditFields(edit.base, edit.draft) : []
+  const dirty = changes.length > 0
+
+  function confirm({ title, label, opener, action }) {
+    const id = openNestedDialog({
+      title, returnFocus: opener,
+      content: ({ close }) => (
+        <NestedActions>
+          <NestedButton onClick={close}>取消</NestedButton>
+          <NestedButton primary onClick={() => { close(); action() }}>{label}</NestedButton>
+        </NestedActions>
+      ),
+    })
+    trackChild(id)
+  }
+
+  function leave(action, opener) {
+    if (!dirty) return action()
+    confirm({
+      title: '捨棄未儲存的變更？', label: '捨棄變更', opener,
+      action: () => { setEdit(null); setEditConflict(false); setFailure(null); action() },
+    })
+  }
+
+  useLayoutEffect(() => {
+    bindClose(close => {
+      if (writing.current) return
+      leave(close, document.activeElement)
+    })
+  })
+
+  function select(next, opener, keyboard = false) {
+    if (tab === next) return
+    leave(() => {
+      setTab(next)
+      setEdit(null)
+      setEditConflict(false)
+      setFailure(null)
+      if (keyboard) requestAnimationFrame(() => tabs.current[next]?.focus())
+    }, opener)
+  }
+
+  function onTabKey(event) {
+    const key = event.key
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
+    event.preventDefault()
+    const next = key === 'Home' ? 'tasks' : key === 'End' ? 'edit' : tab === 'tasks' ? 'edit' : 'tasks'
+    select(next, event.currentTarget, true)
+  }
+
+  async function save(plan, { single, labels } = {}) {
+    if (!db || !scope || locked || writing.current) return
+    writing.current = true
+    setBusy(true)
+    setFailure(null)
+    const result = await writePassport({ db, scope, studentId, plan, single })
+    if (result.kind === 'created') {
+      setSaved(result.operations.map(operation => ({
+        operation, label: labels?.get(operation.payload.task_id) ?? EDIT_LABELS[operation.type],
+      })))
+    } else if (result.kind !== 'ready' && result.kind !== 'busy') {
+      setFailure(result.kind)
+      if (result.kind === 'changed') getSyncRuntime()?.requestRead(scope)
+    }
+    writing.current = false
+    setBusy(false)
+    return result
+  }
+
+  async function persistEdit() {
+    const result = await save(snapshot => {
+      const fresh = passportModel(snapshot, studentId, date, today)
+      return fresh ? editPlan(studentId, edit.base, edit.draft, editFields(fresh.student), fresh.students) : { kind: 'changed' }
+    })
+    if (result?.kind === 'created') setSavedEdit(edit.draft)
+    if (result?.kind === 'changed') setEditConflict(true)
+    if (result?.kind === 'created' || result?.kind === 'ready') setEdit(null)
+  }
+
+  function onSave(opener) {
+    if (!dirty || locked || writing.current) return
+    const enrollment = edit.draft.enrollment_status
+    if (edit.base.enrollment_status !== enrollment && ['transferred', 'archived'].includes(enrollment)) {
+      const label = enrollment === 'transferred' ? '轉出' : '封存'
+      confirm({ title: '確定要' + label + '「' + model.student.name + '」嗎？', label, opener, action: persistEdit })
+    } else void persistEdit()
+  }
+
+  function mark(ids, status, batch = false) {
+    setSavedEdit(null)
+    const viewed = new Map([...model.current, ...model.history].map(task => [task.id, task]))
+    const labels = new Map([...viewed.values()].map(task => [task.id, task.title]))
+    return save(snapshot => {
+      const fresh = passportModel(snapshot, studentId, date, today)
+      if (!fresh) return { kind: 'changed' }
+      if (batch && (fresh.current.length !== ids.length || fresh.current.some(row => !ids.includes(row.id)))) return { kind: 'changed' }
+      const tasks = [...fresh.current, ...fresh.history]
+      if (ids.some(id => tasks.find(task => task.id === id)?.status !== viewed.get(id)?.status)) return { kind: 'changed' }
+      return submissionPlan(studentId, tasks, ids, status)
+    }, { labels })
+  }
+
+  function onBatch(opener) {
+    confirm({
+      title: date === today ? '確定要將今日所有任務標記為「請假」嗎？' : '確定要將 ' + monthDay(date) + ' 的所有任務標記為「請假」嗎？',
+      label: '請假', opener, action: () => mark(model.current.map(task => task.id), 'leave', true),
+    })
+  }
+
+  function onUse(item, opener, fallback) {
+    const gate = { blocked: false }
+    const restoreBackpack = () => requestAnimationFrame(() => {
+      if (!opener.isConnected || opener.disabled) fallback.focus({ preventScroll: true })
+    })
+    const close = () => {
+      closeDialog(id)
+      restoreBackpack()
+    }
+    const id = openDialog({
+      variant: 'compact', title: '確認核銷', returnFocus: opener,
+      onRequestClose: allow => {
+        if (gate.blocked) return
+        allow()
+        restoreBackpack()
+      },
+      content: createElement(PassportUse, { db, scope, studentId, item, setBlocked: value => { gate.blocked = value }, close }),
+    })
+    trackChild(id)
+  }
+
+  function showUndoConflict(conflict, opener) {
+    const id = openUndoBlocked({
+      ...conflict, returnFocus: opener, canRefund: false,
+      onPath: (path, { close }) => {
+        if (path !== 'change-status') return
+        close()
+        requestAnimationFrame(() => {
+          const row = [...(taskPanel.current?.querySelectorAll('[data-task-id]') ?? [])]
+            .find(element => element.dataset.taskId === conflict.taskId)
+          row?.querySelector('button:not(:disabled)')?.focus()
+        })
+      },
+    })
+    trackChild(id)
+  }
+
+  const results = saved.map(({ operation, label }) => {
+    const id = operation.op_id
+    const attention = data?.attention.find(row => row.op_id === id)
+    const event = events[id]?.outcome
+    const confirmed = event === 'committed' || data?.operations.some(row => row.op_id === id)
+    const rejected = attention || ['rejected', 'programmer_error', 'cancelled'].includes(event)
+    return { id, label, operation, outcome: confirmed ? '已成立' : rejected ? '未成立' : '待確認', code: attention?.code }
+  })
+
+  const rejectedEdit = savedEdit && results.filter(row => row.outcome === '未成立')
+  const latestEdit = model && editFields(model.student)
+  const updatedFields = editConflict && edit && latestEdit ? changedEditFields(edit.base, latestEdit) : []
+  const conflictFields = editConflict && changes.filter(key => updatedFields.includes(key))
+
+  function reopenEdit() {
+    const restored = { ...latestEdit }
+    for (const { operation: { type, payload } } of rejectedEdit) {
+      if (type === 'student.update_profile') {
+        if ('name' in payload) restored.name = savedEdit.name
+        if ('seat_number' in payload) restored.seat_number = savedEdit.seat_number
+      } else if (type === 'student.set_enrollment') restored.enrollment_status = savedEdit.enrollment_status
+      else if (type === 'student.set_exempt_rules') restored.rules = savedEdit.rules
+    }
+    setEdit({ base: latestEdit, draft: restored })
+    setSavedEdit(null)
+  }
+
+  const rereadKey = results.filter(row => row.outcome === '未成立').map(row => row.id).join(':')
+  const reread = useRef('')
+  useLayoutEffect(() => {
+    if (!rereadKey || rereadKey === reread.current) return
+    reread.current = rereadKey
+    getSyncRuntime()?.requestRead(scope)
+  }, [rereadKey, scope])
+
+  return (
+    <div className="ppt-passport">
+      <p className="ppt-passport-subtitle">村民護照</p>
+      {model ? (
+        <div className="ppt-passport-columns">
+          <PassportBackpack model={model} date={date} today={today} locked={locked} offline={offline} onUse={onUse} />
+          <div className="ppt-passport-main">
+            <div role="tablist" aria-label="村民護照" className="ppt-passport-tabs">
+              {TABS.map(([key, label]) => (
+                <button key={key} type="button" className="ppt-button" role="tab"
+                  ref={element => { tabs.current[key] = element }}
+                  id={tabId + key}
+                  aria-controls={key === tab ? tabId + '-panel' : undefined}
+                  aria-selected={tab === key} disabled={key === 'passbook'}
+                  tabIndex={tab === key ? 0 : -1} onKeyDown={onTabKey}
+                  onClick={event => select(key, event.currentTarget)}>{label}</button>
+              ))}
+            </div>
+            {locked && <p className="ppt-passport-notice" role="status">{LOCKED}</p>}
+            {failure && !(locked && failure === 'not_created') && <p role="alert">{ERRORS[failure] ?? ERRORS.save_failed}</p>}
+            {results.length > 0 && (
+              <ul className="ppt-passport-results" aria-live="polite">
+                {results.map(({ id, label, outcome, code }) => (
+                  <li key={id}>{label} · {outcome}{code === 'STALE_STATE' && '，資料已更新'}</li>
+                ))}
+              </ul>
+            )}
+            <div role="tabpanel" id={tabId + '-panel'} aria-labelledby={tabId + tab} ref={taskPanel}>
+              {tab === 'tasks' ? (
+                <>
+                {conflicts.map(conflict => (
+                  <button type="button" className="ppt-button" key={conflict.id}
+                    onClick={event => showUndoConflict(conflict, event.currentTarget)}>
+                    {conflict.subject} · 這一筆撤不了
+                  </button>
+                ))}
+                <PassportTasks model={model} date={date} today={today}
+                  supplement={import.meta.env.MODE === 'test' ? supplement : undefined}
+                  disabled={locked || busy} onStatus={(id, status) => mark([id], status)} onBatch={onBatch} />
+                </>
+              ) : (
+                <PassportEdit model={model} draft={draft} disabled={locked || busy}
+                  setDraft={next => { if (!editConflict) setFailure(null); setEdit({ base: edit?.base ?? draft, draft: next }) }}
+                  conflictFields={conflictFields} latest={latestEdit}
+                  onReview={() => {
+                    setEdit({ base: latestEdit, draft: { ...latestEdit, ...Object.fromEntries(changes.map(key => [key, draft[key]])) } })
+                    setEditConflict(false)
+                    setFailure(null)
+                  }}
+                  onRestore={!dirty && !locked && rejectedEdit?.length ? reopenEdit : undefined}
+                  canSave={dirty && !locked && !busy && !editConflict}
+                  onSave={onSave} onCancel={opener => select('tasks', opener)} />
+              )}
+            </div>
+          </div>
+        </div>
+      ) : data !== undefined ? <p>查不到這位村民的資料。</p> : null}
+    </div>
+  )
+}

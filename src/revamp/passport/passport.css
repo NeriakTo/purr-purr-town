@@ -1,0 +1,220 @@
+.ppt-dialog--l:has(.ppt-passport) {
+  height: min(720px, calc(100dvh - 32px));
+}
+
+.ppt-dialog__body:has(> .ppt-passport) {
+  container: ppt-passport / inline-size;
+  overflow: hidden;
+  padding: 10px 16px 16px;
+}
+
+.ppt-passport {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-passport-subtitle {
+  color: var(--ppt-text-2);
+  font-size: 13px;
+}
+
+.ppt-passport-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.ppt-passport-side, .ppt-passport-main {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.ppt-passport-side {
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-ocean-tint);
+  padding: 10px;
+}
+
+.ppt-passport-main {
+  padding-top: 0;
+}
+
+.ppt-passport-summary.ppt-button {
+  display: none;
+}
+
+.ppt-passport-identity,
+.ppt-passport-line, .ppt-passport-actions, .ppt-passport-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ppt-passport-identity {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  margin-bottom: 8px;
+}
+
+.ppt-passport-identity strong {
+  font-size: 18px;
+}
+
+.ppt-passport-tag {
+  display: inline-block;
+  border-radius: var(--ppt-r-2);
+  padding: 2px 8px;
+  background: var(--ppt-ocean-tint);
+  color: var(--ppt-ocean-press);
+  font-size: 13px;
+}
+
+.ppt-passport-card {
+  padding: 8px 10px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-card);
+  margin: 6px 0;
+}
+
+.ppt-passport :is(h3, h4, p, dl, dd) {
+  margin: 0;
+}
+
+.ppt-passport h3 { font-size: 15px; }
+.ppt-passport h4 { font-size: 14px; }
+.ppt-passport small { font-size: 12px; }
+
+.ppt-passport-line > :is(h3, h4) { margin-inline-end: auto; }
+.ppt-passport-line + .ppt-passport-actions { margin-top: 6px; }
+
+.ppt-passport-assets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+}
+
+.ppt-passport-assets dd {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.ppt-passport .ppt-button {
+  font-size: 13px;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-passport-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ppt-passport-tabs [aria-selected="true"],
+.ppt-passport-actions [aria-pressed="true"]:not(:disabled),
+.ppt-passport-enrollment label:has(input:checked):not(:has(input:disabled)) {
+  color: var(--ppt-ocean-press);
+  background: var(--ppt-ocean-tint);
+  border-color: var(--ppt-ocean-press);
+  font-weight: 700;
+}
+
+.ppt-passport .ppt-passport-notice {
+  border-left: 3px solid var(--ppt-ocean-press);
+  padding: 8px 10px;
+  background: var(--ppt-ocean-tint);
+  margin-bottom: 8px;
+}
+
+.ppt-passport-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.ppt-passport-rule {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  margin-top: 8px;
+}
+
+.ppt-passport-edit fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.ppt-passport-edit .ppt-passport-enrollment { margin-top: 12px; }
+
+.ppt-passport-edit label:not(.ppt-button) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ppt-passport-edit :is(input:not([type="radio"]), select) {
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+}
+
+.ppt-passport-edit :is(input:not([type="radio"]), select):disabled,
+.ppt-passport-edit label.ppt-button:has(input:disabled) {
+  color: var(--ppt-dis-fg);
+  background: var(--ppt-dis-bg);
+  border-color: var(--ppt-dis-line);
+  border-style: dashed;
+  opacity: 1;
+  -webkit-text-fill-color: var(--ppt-dis-fg);
+}
+
+.ppt-passport-footer { justify-content: flex-end; }
+.ppt-passport-used { margin-top: 6px; }
+.ppt-passport-used ul { padding-inline-start: 20px; }
+.ppt-passport-used small { display: block; }
+.ppt-passport-results { padding-inline-start: 22px; }
+.ppt-passport-use p:first-child { margin-top: 0; }
+
+@container ppt-passport (width < 600px) {
+  .ppt-passport-columns {
+    display: block;
+    overflow-y: auto;
+    padding: 4px;
+  }
+
+  .ppt-passport-side, .ppt-passport-main { overflow: visible; }
+  .ppt-passport-main { padding: 6px 0; }
+
+  .ppt-passport-summary.ppt-button {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+    line-height: 1.15;
+  }
+
+  .ppt-passport-side[data-expanded="false"] .ppt-passport-details { display: none; }
+  .ppt-passport-fields:not(.ppt-passport-rule) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .ppt-passport-fields:not(.ppt-passport-rule) label:last-child { grid-column: 1 / -1; }
+}

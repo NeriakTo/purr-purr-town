@@ -1,0 +1,38 @@
+import { createElement, lazy, Suspense } from 'react'
+import { appStore } from '../app/app-store.js'
+import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
+
+const Passport = lazy(() => import('./Passport.jsx'))
+
+export function openVillagerPassport({ studentId, title }, opener, options = {}) {
+  const { scope, db, login } = appStore.getState()
+  const key = JSON.stringify(['villager-passport', scope?.accountId, scope?.classId, studentId])
+  const currentDialog = dialogStack.getStack().find(entry => entry.key === key)
+  if (currentDialog) return currentDialog.id
+  let requestClose = close => close()
+  const children = new Set()
+  const id = openDialog({
+    title, size: 'L', key,
+    returnFocus: opener, onRequestClose: close => requestClose(close),
+    content: createElement(Suspense, { fallback: null }, createElement(Passport, {
+      scope, db, studentId,
+      bindClose: handler => { requestClose = handler },
+      trackChild: id => children.add(id),
+      ...(import.meta.env.MODE === 'test' ? { supplement: options.supplement } : {}),
+    })),
+  })
+  const exists = () => dialogStack.getStack().some(entry => entry.id === id)
+  const stopApp = appStore.subscribe(() => {
+    const current = appStore.getState()
+    if (current.scope === scope && current.db === db && current.login?.accountId === login?.accountId) return
+    for (const child of children) closeDialog(child)
+    closeDialog(id)
+  })
+  const stopDialogs = dialogStack.subscribe(() => {
+    if (exists()) return
+    stopApp()
+    stopDialogs()
+    for (const child of children) closeDialog(child)
+  })
+  return id
+}
