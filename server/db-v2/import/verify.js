@@ -1,6 +1,7 @@
 import { effectColumns } from './plan-effects.js'
 import { planImport } from './plan.js'
 import { ruleColumns, ruleVersionColumns, settingColumns } from './write-configuration.js'
+import { dutyColumns, jobColumns } from './write-duty.js'
 import { inventoryColumns, productColumns } from './write-shop.js'
 
 const tableKeys = {
@@ -22,6 +23,8 @@ const tableKeys = {
   settings_entries: ['class_id', 'key'],
   products: ['class_id', 'product_id'],
   inventory_items: ['class_id', 'item_id'],
+  jobs: ['class_id', 'job_id'],
+  daily_duties: ['class_id', 'duty_date'],
 }
 
 export const verifiedColumns = {
@@ -64,6 +67,8 @@ export const verifiedColumns = {
   settings_entries: settingColumns,
   products: productColumns,
   inventory_items: inventoryColumns,
+  jobs: jobColumns,
+  daily_duties: dutyColumns,
 }
 
 function storedRowsSql(table, keys) {
@@ -118,9 +123,11 @@ function plannedRows(plan) {
     effects: plan.effects,
     rules: plan.rules,
     rule_versions: plan.rule_versions,
-    settings_entries: plan.settings_entries,
+    settings_entries: plan.dutyJobSetting ? [...plan.settings_entries, plan.dutyJobSetting] : plan.settings_entries,
     products: plan.products,
     inventory_items: plan.inventory_items,
+    jobs: plan.jobs,
+    daily_duties: plan.daily_duties,
   }
   return Object.entries(tables).flatMap(([table, rows]) => rows.map(row => ({
     table_name: table,
