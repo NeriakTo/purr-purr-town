@@ -25,7 +25,7 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
           <button type="button" className="ppt-button" disabled={disabled} onClick={onReview}>保留我的變更</button>
         </section>
       )}
-      {onRestore && <button type="button" className="ppt-button" disabled={disabled} onClick={onRestore}>重新編輯未成立的變更</button>}
+      {onRestore && <button type="button" className="ppt-button" disabled={disabled} onClick={onRestore}>重新編輯沒存成的變更</button>}
       <fieldset disabled={disabled}>
         <div className="ppt-passport-fields">
           <label>村民姓名<input value={draft.name} maxLength={100} onChange={event => set('name', event.target.value)} /></label>

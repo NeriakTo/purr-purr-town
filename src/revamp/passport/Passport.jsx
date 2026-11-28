@@ -198,10 +198,10 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     const event = events[id]?.outcome
     const confirmed = event === 'committed' || data?.operations.some(row => row.op_id === id)
     const rejected = attention || ['rejected', 'programmer_error', 'cancelled'].includes(event)
-    return { id, label, operation, outcome: confirmed ? '已成立' : rejected ? '未成立' : '待確認', code: attention?.code }
+    return { id, label, operation, outcome: confirmed ? '已存好' : rejected ? '沒存成' : '待送', code: attention?.code }
   })
 
-  const rejectedEdit = savedEdit && results.filter(row => row.outcome === '未成立')
+  const rejectedEdit = savedEdit && results.filter(row => row.outcome === '沒存成')
   const latestEdit = model && editFields(model.student)
   const updatedFields = editConflict && edit && latestEdit ? changedEditFields(edit.base, latestEdit) : []
   const conflictFields = editConflict && changes.filter(key => updatedFields.includes(key))
@@ -219,7 +219,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     setSavedEdit(null)
   }
 
-  const rereadKey = results.filter(row => row.outcome === '未成立').map(row => row.id).join(':')
+  const rereadKey = results.filter(row => row.outcome === '沒存成').map(row => row.id).join(':')
   const reread = useRef('')
   useLayoutEffect(() => {
     if (!rereadKey || rereadKey === reread.current) return
