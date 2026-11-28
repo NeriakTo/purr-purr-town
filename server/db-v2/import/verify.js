@@ -1,5 +1,6 @@
 import { effectColumns } from './plan-effects.js'
 import { planImport } from './plan.js'
+import { ruleColumns, ruleVersionColumns, settingColumns } from './write-configuration.js'
 
 const tableKeys = {
   classes: ['class_id'],
@@ -15,6 +16,9 @@ const tableKeys = {
   tasks: ['class_id', 'task_id'],
   submissions: ['class_id', 'task_id', 'student_id'],
   effects: ['class_id', 'effect_id'],
+  rules: ['class_id', 'rule_id'],
+  rule_versions: ['class_id', 'rule_id', 'rev'],
+  settings_entries: ['class_id', 'key'],
 }
 
 export const verifiedColumns = {
@@ -52,6 +56,9 @@ export const verifiedColumns = {
     'assignment_active', 'last_op_id', 'legacy_status_at_import',
   ],
   effects: effectColumns,
+  rules: ruleColumns,
+  rule_versions: ruleVersionColumns,
+  settings_entries: settingColumns,
 }
 
 function storedRowsSql(table, keys) {
@@ -74,7 +81,8 @@ const compareSql = `
     ARRAY(
       SELECT field FROM jsonb_each(planned.row_data) AS entry(field, expected)
       WHERE CASE
-        WHEN table_name = 'transactions' AND field IN ('occurred_at', 'effective_at')
+        WHEN (table_name = 'transactions' AND field IN ('occurred_at', 'effective_at'))
+          OR (table_name = 'rule_versions' AND field = 'effective_at')
           THEN (actual.row_data ->> field)::timestamptz IS DISTINCT FROM (expected #>> '{}')::timestamptz
         ELSE actual.row_data -> field IS DISTINCT FROM expected
       END
@@ -103,6 +111,9 @@ function plannedRows(plan) {
     tasks: plan.tasks,
     submissions: plan.submissions,
     effects: plan.effects,
+    rules: plan.rules,
+    rule_versions: plan.rule_versions,
+    settings_entries: plan.settings_entries,
   }
   return Object.entries(tables).flatMap(([table, rows]) => rows.map(row => ({
     table_name: table,

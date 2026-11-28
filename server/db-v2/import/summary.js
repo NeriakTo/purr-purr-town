@@ -1,6 +1,9 @@
 import { IMPORTER_VERSION } from './plan.js'
 
-const converterTables = ['classes', 'students', 'accounts', 'transactions', 'groups', 'announcements', 'seats', 'comments', 'tasks', 'submissions']
+const converterTables = [
+  'classes', 'students', 'accounts', 'transactions', 'groups', 'announcements', 'seats', 'comments',
+  'tasks', 'submissions', 'rules', 'settings_entries',
+]
 const maxDetails = 50
 const knownPathSegments = new Set(`
   classId className data teacher students logs settings updatedAt

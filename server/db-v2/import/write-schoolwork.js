@@ -2,7 +2,7 @@ import { effectColumns } from './plan-effects.js'
 
 const batchSize = 500
 
-async function insertRows(client, table, columns, rows) {
+export async function insertRows(client, table, columns, rows) {
   const fields = columns.join(', ')
   const sql = `
     INSERT INTO ppt.${table} (${fields})
