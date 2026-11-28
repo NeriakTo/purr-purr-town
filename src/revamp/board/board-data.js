@@ -8,6 +8,7 @@ import { formatDeviceDate, machineDate } from '../map/today.js'
 import { createOperation, projectors } from '../ops/index.js'
 import { listReadOperations, listStudentTransactions } from '../read/read-queries.js'
 import { getClassStateInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, runStorageTransaction } from '../storage/queue-storage.js'
+import { ANNOUNCEMENT_COLORS, announcementActivity, orderAnnouncements, readAnnouncements } from './board-announcement.js'
 import { buildBoard } from './board-model.js'
 import { confirmedDutyPay, latestBoardOperations, operationTarget } from './board-status.js'
 import { createBoardWriter } from './board-write.js'
@@ -53,7 +54,7 @@ export function useBoardData(scope, date) {
   const readRequest = useRef(null)
   const readValue = read?.scope === activeScope && read?.date === date ? read.value : null
   const submitted = local?.scope === activeScope && local?.date === date ? local.operations : []
-  const failedType = failure?.scope === activeScope && failure?.date === date ? failure.type : null
+  const lastFailure = failure?.scope === activeScope && failure?.date === date ? failure : null
 
   useEffect(() => {
     if (!db || !activeScope) return
@@ -100,13 +101,16 @@ export function useBoardData(scope, date) {
     })
     return async (type, payload) => {
       if (!isCurrent()) return
+      const fail = () => {
+        if (isCurrent()) setFailure({ scope: activeScope, date, type, id: payload.announcement_id })
+      }
       setFailure(null)
       try {
         const result = await create(type, payload)
-        if (result && result.kind !== 'created' && isCurrent()) setFailure({ scope: activeScope, date, type })
+        if (result && result.kind !== 'created') fail()
         return result
       } catch (error) {
-        if (isCurrent()) setFailure({ scope: activeScope, date, type })
+        fail()
         console.error('建立布告欄操作失敗', error)
       }
     }
@@ -114,21 +118,36 @@ export function useBoardData(scope, date) {
 
   if (!readValue || !write) return null
   if (readValue.error) throw readValue.error
-  const { board, queue, attention, paid } = readValue
-  // 剛建列與重新讀到佇列之間也要停用按鈕。資料重讀後以正式佇列與待處理為準。
+  const { board, queue, attention, paid, operations, confirmed } = readValue
   const latest = latestBoardOperations(activeScope, queue, attention, submitted)
   const roster = latest.get(operationTarget({ type: 'duty.set', payload: { date } }))
   const pay = latest.get(operationTarget({ type: 'duty.pay', payload: { date } }))
+  const announcements = new Map(confirmed.filter(row => row.entity === 'announcement')
+    .map(row => [row.key.announcement_id, row]))
+  const { first, latest: readLatest } = readAnnouncements(activeScope, operations)
+  const activity = announcementActivity(latest, announcements, readLatest)
+  if (lastFailure?.type === 'announcement.save') activity.push({
+    id: lastFailure.id, kind: lastFailure.id ? 'saveRejected' : 'addRejected', opId: null,
+  })
+  if (lastFailure?.type === 'announcement.remove') activity.push({
+    id: lastFailure.id, kind: 'removeRejected', opId: null,
+  })
   return {
-    ...readValue, latest, write, failedType,
     data: {
       ...board, paid, pendingPay: Boolean(pay?.pending), pendingRoster: Boolean(roster?.pending),
-      rosterRejected: Boolean(roster?.rejection) || failedType === 'duty.set',
-      payRejected: Boolean(pay?.rejection) || failedType === 'duty.pay',
+      notes: orderAnnouncements(board.notes, first),
+      activity,
+      rosterRejected: Boolean(roster?.rejection) || lastFailure?.type === 'duty.set',
+      payRejected: Boolean(pay?.rejection) || lastFailure?.type === 'duty.pay',
     },
     actions: {
       setRoster: student_ids => write('duty.set', { date, student_ids }),
       pay: () => write('duty.pay', { date }),
+      addNote: text => write('announcement.save', { text, color: ANNOUNCEMENT_COLORS[0], rotation: 0 }),
+      saveNote: (announcement_id, draft) => write('announcement.save', {
+        announcement_id, text: draft.text, color: draft.rawColor, rotation: draft.rawRotation, expectedRev: draft.rev,
+      }),
+      removeNote: (announcement_id, expectedRev) => write('announcement.remove', { announcement_id, expectedRev }),
     },
   }
 }

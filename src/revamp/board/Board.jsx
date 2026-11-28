@@ -31,7 +31,7 @@ export default function Board() {
       <header className="ppt-board__head">
         <h2><Icon src={boardIcon} src2x={boardIcon2x} size={20} />村莊布告欄</h2>
         {board && <button className="ppt-board-btn ppt-board__gear" type="button" title="編輯村莊布告欄"
-          aria-label="編輯村莊布告欄" aria-haspopup="dialog" disabled={!preview} onClick={edit}><LineIcon name="gear" /></button>}
+          aria-label="編輯村莊布告欄" aria-haspopup="dialog" onClick={edit}><LineIcon name="gear" /></button>}
       </header>
       {!longRoster && duty}
       {board && (

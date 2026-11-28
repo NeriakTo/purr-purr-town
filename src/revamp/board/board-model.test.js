@@ -13,14 +13,16 @@ const rows = [
   { entity: 'setting', key: { key: 'dutyJobId' }, value: { value: 'd' } },
   { entity: 'duty', key: { date }, value: { student_ids: ['b', 'a'] } },
   { entity: 'duty', key: { date: '2026-11-18' }, value: { student_ids: ['c'] } },
-  { entity: 'announcement', key: { announcement_id: 'a' }, value: { text: '兩行\n公告', rotation: 5 } },
+  { entity: 'announcement', key: { announcement_id: 'a' }, rev: 1, value: { text: '兩行\n公告', color: null, rotation: 5 } },
   { entity: 'announcement', key: { announcement_id: 'b' }, value: { text: '已撤下', removed: true } },
 ]
 
 test('整班資料依日期及值日職務定位，公告保留原換行並限制畫面角度', () => {
   const board = buildBoard(rows, date)
   expect(board).toMatchObject({ jobId: 'd', roster: ['b', 'a'], jobs: [{ id: 'd', title: '值日生', salary: 83 }] })
-  expect(board.notes).toEqual([{ id: 'a', text: '兩行\n公告', color: 0, rotation: 2 }])
+  expect(board.notes).toEqual([{
+    id: 'a', text: '兩行\n公告', color: 0, rotation: 2, rawColor: null, rawRotation: 5, rev: 1,
+  }])
   expect(buildBoard(rows.slice(0, 3), date)).toMatchObject({ jobId: null, jobs: [], roster: [], notes: [] })
   expect(buildBoard(rows.slice(0, 5), date)).toMatchObject({ jobId: 'd', roster: [], notes: [] })
 })

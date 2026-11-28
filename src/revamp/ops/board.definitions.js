@@ -48,7 +48,15 @@ async function checkDutyPay(tx, scope, payload) {
   if (Object.hasOwn(expect, 'after_op')) return { kind: 'duty_roster_pending', date: payload.date }
 }
 
-function prepareAnnouncementSave({ announcement_id, text, color, rotation }, { randomUUID }) {
+function announcementExpect(expectedRev) {
+  if (expectedRev === undefined) return 'auto'
+  if (!Number.isSafeInteger(expectedRev) || expectedRev < 0) {
+    throw new InvalidOperationInput('expectedRev', '確認版本須為非負整數')
+  }
+  return { rev: expectedRev }
+}
+
+function prepareAnnouncementSave({ announcement_id, text, color, rotation, expectedRev }, { randomUUID }) {
   requireText(text, 'text', 1, 500)
   if (color !== undefined && color !== null) requireText(color, 'color', 0, 30)
   if (rotation !== undefined && rotation !== null &&
@@ -62,7 +70,7 @@ function prepareAnnouncementSave({ announcement_id, text, color, rotation }, { r
   const payload = { announcement_id, text }
   if (color !== undefined) payload.color = color
   if (rotation !== undefined) payload.rotation = rotation
-  return { payload, expect: 'auto' }
+  return { payload, expect: announcementExpect(expectedRev) }
 }
 
 function projectAnnouncementSave({ payload }) {
@@ -70,9 +78,9 @@ function projectAnnouncementSave({ payload }) {
   return [{ ...announcementTarget(payload), value: { text, color, rotation, removed: false } }]
 }
 
-function prepareAnnouncementRemove({ announcement_id }) {
+function prepareAnnouncementRemove({ announcement_id, expectedRev }) {
   requireId(announcement_id, 'announcement_id')
-  return { payload: { announcement_id }, expect: 'auto' }
+  return { payload: { announcement_id }, expect: announcementExpect(expectedRev) }
 }
 
 function projectAnnouncementRemove({ payload }, readValue) {

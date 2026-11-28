@@ -47,8 +47,8 @@ test('等候佇列時切換帳班，不建立舊畫面的操作', async () => {
 
 test('交易只取同帳班、同日、同原操作，並排除沖回的原發', () => {
   const paid = confirmedDutyPay(scope, date, [pay,
-    operation('duty.pay', { date: '2026-11-18' }, 'later'),
-    operation('duty.pay', { date }, 'other', { classId: 'other' }),
+    operation('duty.pay', { date: '2026-11-18' }, 'later', { class_seq: 8 }),
+    operation('duty.pay', { date }, 'other', { classId: 'other', class_seq: 8 }),
   ], [
     transaction('a', 83), transaction('b', 90),
     transaction('c', 99, { op_id: 'later' }),

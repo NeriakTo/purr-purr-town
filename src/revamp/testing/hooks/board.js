@@ -44,14 +44,17 @@ function openSample(sample) {
     addNote(text) {
       const id = globalThis.crypto.randomUUID()
       publishNotes([...data.notes, { id, text, color: 0, rotation: 0 }], { id, kind: 'adding' })
+      return { kind: 'created' }
     },
     saveNote(id, { text, color }) {
       const before = data.notes.find(note => note.id === id)
       publishNotes(data.notes.map(note => note.id === id ? { ...note, text, color } : note), { id, kind: 'saving', before })
+      return { kind: 'created' }
     },
     removeNote(id) {
       const note = data.notes.find(note => note.id === id)
       publishNotes(data.notes.filter(item => item.id !== id), { id, kind: 'removing', text: note.text })
+      return { kind: 'created' }
     },
   }
   update({})

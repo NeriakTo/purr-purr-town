@@ -454,10 +454,14 @@ test('窄寬公告視窗操作尺寸與隱藏名稱符合定案，程式離開�
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })
 
-test('沒有布告欄測試注入時，齒輪和值日生寫入入口停用', async ({ page }) => {
+test('沒有布告欄測試注入也可開關 W13，首次值日設定仍停用且佇列不變', async ({ page }) => {
   await open(page)
   const before = await queueSnapshot(page)
-  await expect(gear(page)).toBeDisabled()
+  await gear(page).click()
+  const dialog = page.getByRole('dialog', { name: '村莊布告欄' })
+  await expect(dialog.getByText('目前沒有公告')).toBeVisible()
+  await dialog.getByRole('button', { name: '關閉' }).click()
+  await expect(gear(page)).toBeFocused()
   await expect(board(page).getByRole('button', { name: '一鍵建立' })).toBeDisabled()
   await expect(board(page).getByRole('button', { name: '從現有選擇' })).toBeDisabled()
   await expect(board(page).getByText('目前沒有公告')).toBeVisible()

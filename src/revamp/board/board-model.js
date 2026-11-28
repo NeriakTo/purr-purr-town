@@ -1,10 +1,13 @@
+import { announcementColor } from './board-announcement.js'
+
 export function buildBoard(rows, date) {
   const students = []
   const jobs = []
   const notes = []
   let jobId = null
   let roster = []
-  for (const { entity, key, value } of rows) {
+  for (const { entity, key, value, rev, incomplete } of rows) {
+    if (!value) continue
     if (entity === 'student' && ['enrolled', 'home_study'].includes(value.enrollment_status)) {
       students.push({ id: key.student_id, seat: value.seat_number, name: value.name })
     }
@@ -17,8 +20,11 @@ export function buildBoard(rows, date) {
       notes.push({
         id: key.announcement_id,
         text: value.text,
-        color: Number.isInteger(value.color) && value.color >= 0 && value.color < 6 ? value.color : 0,
+        color: announcementColor(value.color),
         rotation: Number.isFinite(value.rotation) ? Math.min(2, Math.max(-2, value.rotation)) : 0,
+        rawColor: value.color,
+        rawRotation: value.rotation,
+        rev: incomplete ? null : rev,
       })
     }
   }
