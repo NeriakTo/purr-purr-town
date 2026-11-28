@@ -1,0 +1,37 @@
+.ppt-publish-result {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-ocean-tint);
+  color: var(--ppt-text);
+  font-size: 14px;
+}
+
+.ppt-publish-result__text {
+  display: grid;
+  flex: 1 1 112px;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppt-publish-result__text small {
+  color: var(--ppt-text-2);
+  font-size: 12px;
+}
+
+.ppt-publish-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

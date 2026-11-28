@@ -166,7 +166,7 @@ for (const width of [1180, 1440, 390]) {
       }, selector)
     }
 
-    // 底部靠右「取消」「發布」，間距 6；「發布」是主要按鈕、停用
+    // 底部靠右「取消」「發布」，間距 6；空表單不能發布
     const cancel = page.locator(FORM).getByRole('button', { name: '取消', exact: true })
     const submit = page.locator(FORM).getByRole('button', { name: '發布', exact: true })
     await expect(submit).toBeDisabled()
@@ -181,9 +181,27 @@ for (const width of [1180, 1440, 390]) {
       'border-top-color': 'var(--ppt-btn-line)', 'background-color': 'var(--ppt-card)', color: 'var(--ppt-btn2-fg)', 'box-shadow': 'var(--ppt-v4-sh-btn)',
     }, '取消')
     await submit.click({ force: true })
-    await page.locator(`${FORM} input[type="text"]`).first().fill('數學習作')
     await page.keyboard.press('Enter')
     await expect(page.locator(CARD)).toHaveCount(0)
+    expect(await page.evaluate(async () => (await window.__pptTest.studentMode.inspect()).queue)).toEqual([])
+
+    // 另開乾淨的瀏覽器情境驗真提交，原頁繼續驗取消和零寫入。
+    const submitting = await page.context().browser().newPage({ baseURL: page.url() })
+    try {
+      await openWorkPage(submitting, { width, height: 900 })
+      await submitting.context().setOffline(true)
+      await submitting.locator(PUBLISH).click()
+      await submitting.getByLabel('任務名稱', { exact: true }).fill('測試習作')
+      await submitting.getByLabel('截止日', { exact: true }).fill(await deviceToday(submitting))
+      await submitting.locator(FORM).getByRole('button', { name: '發布', exact: true }).click()
+      await expect(submitting.locator(CARD)).toContainText('測試習作')
+      await expect(submitting.locator(FORM)).toHaveCount(0)
+      const queue = await submitting.evaluate(async () => (await window.__pptTest.studentMode.inspect()).queue)
+      expect(queue).toHaveLength(1)
+      expect(queue[0]).toMatchObject({ type: 'task.create', payload: { title: '測試習作' } })
+    } finally {
+      await submitting.close()
+    }
 
     // 預設值跟著資料：寫入另一組任務類型後第一項跟著變；一位改成在家自學後全班少一人
     await page.evaluate(() => window.__pptTest.today.setTaskTypes(['考試', '作業', '通知單']))
