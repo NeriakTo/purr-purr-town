@@ -243,14 +243,18 @@ test('離線記任務保持原編號，切班後遲到收據只進原班', async
   backend.unknown(true)
   await context.setOffline(true)
   await button(passport(page).locator('[data-task-id="math"]'), '遲交').click()
-  await expect.poll(async () => (await queue(page)).pending.length).toBe(1)
+  // 等第一次送出失敗並寫完退避期限，再讓固定時鐘走到該期限。
+  await expect.poll(async () => (await queue(page)).pending).toMatchObject([
+    { status: 'queued', attempts: 1, lastCode: 'RESPONSE_LOST' },
+  ])
   const pending = (await queue(page)).pending[0]
   expect(pending.payload).toEqual({ task_id: 'math', student_id: FIRST, status: 'late' })
+  expect(pending.nextAttemptAt).toBeGreaterThan(Date.parse(NOW))
   const sentBeforeReconnect = backend.submitted.length
   backend.hold()
   backend.unknown(false)
-  await page.clock.setFixedTime(new Date(Date.parse(NOW) + 30_000))
   await context.setOffline(false)
+  await page.clock.setFixedTime(new Date(pending.nextAttemptAt))
   await expect.poll(() => backend.submitted.slice(sentBeforeReconnect).map(op => op.op_id), { timeout: 15_000 }).toContain(pending.op_id)
   const other = { ...DEMO_SCOPE, classId: 'other-scope' }
   await page.evaluate(scope => window.__pptTest.board.enterScope(scope), other)
