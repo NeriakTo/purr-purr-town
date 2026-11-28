@@ -7,6 +7,7 @@ import {
 const QUEUE_STORE = 'queuedOps'
 export const QUEUE_WRITE_STORES = ['localLogin', QUEUE_STORE]
 export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention']
+const baseSettlementStoreCount = SETTLE_STORES.length
 export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
 export const CANCEL_ALREADY_SETTLED = 'CANCEL_ALREADY_SETTLED'
 
@@ -14,6 +15,8 @@ let settlementObserver
 
 export function registerSettlementObserver(observer) {
   settlementObserver = observer
+  // 查詢未決也沿用這份結案交易範圍。
+  SETTLE_STORES.splice(baseSettlementStoreCount, Infinity, ...(observer?.stores ?? []))
 }
 
 export function settlementStores(stores) {
