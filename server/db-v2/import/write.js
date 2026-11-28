@@ -1,5 +1,6 @@
 import { duplicateSeatIssue, importResult } from './plan.js'
 import { checkWrittenTransactions, insertTransactions } from './write-ledger.js'
+import { insertSubmissions, insertTasks } from './write-schoolwork.js'
 
 async function insertClass(client, row) {
   return client.query(`
@@ -120,7 +121,7 @@ async function insertComments(client, comments) {
 
 async function findExistingClass(client, classId) {
   const { rows } = await client.query(`
-    SELECT batches.batch_id FROM ppt.classes AS classes
+    SELECT batches.batch_id, batches.importer_version FROM ppt.classes AS classes
     LEFT JOIN ppt.migration_batches AS batches USING (class_id)
     WHERE classes.class_id = $1
   `, [classId])
@@ -128,6 +129,11 @@ async function findExistingClass(client, classId) {
 }
 
 function existingClassResult(plan, existing) {
+  if (existing.batch_id !== null && existing.importer_version !== plan.batch.importer_version) {
+    return importResult(plan, 'rejected', [
+      { code: 'IMPORTER_VERSION_CONFLICT', path: plan.classRow.source_path, value: existing.importer_version },
+    ])
+  }
   if (existing.batch_id === plan.batch_id) return importResult(plan, 'already_imported')
   return importResult(plan, 'rejected', [
     { code: 'CLASS_ALREADY_EXISTS', path: plan.classRow.source_path, value: plan.class_id },
@@ -201,6 +207,8 @@ export async function writeImport(client, plan) {
     const announcements = await insertAnnouncements(client, plan.announcements)
     const seating = await insertSeating(client, plan.seating)
     const comments = await insertComments(client, plan.comments)
+    const tasks = await insertTasks(client, plan.tasks)
+    const submissions = await insertSubmissions(client, plan.submissions)
     const errors = await checkWrittenClass(client, plan)
     errors.push(...await checkWrittenTransactions(client, plan.class_id))
     if (errors.length) {
@@ -220,6 +228,8 @@ export async function writeImport(client, plan) {
       announcements,
       seating: seating.rowCount,
       comments,
+      tasks,
+      submissions,
     })
   } catch (error) {
     await client.query('ROLLBACK')
