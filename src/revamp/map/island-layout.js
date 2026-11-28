@@ -1,4 +1,4 @@
-// V01 的 HTML 入口決定地形整平、步道端點和樹木避讓。固定圖片尺寸以 CSS px 傳入。
+// 地圖頁的 HTML 入口決定地形整平、步道端點和樹木避讓。固定圖片尺寸以 CSS px 傳入。
 export function readIslandLayout(area, artwork = {}) {
   if (!area.isConnected) return null
   const { defaultView } = area.ownerDocument
