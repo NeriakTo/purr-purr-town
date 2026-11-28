@@ -15,9 +15,11 @@ async function navigate(page, name) {
   await expect(page.locator('[data-page="' + name + '"]')).toBeVisible()
 }
 
-async function open(page, name, width = 1180, height = 820) {
+async function open(page, name, width = 1180, height = 820, scrollbar = 0) {
   await page.setViewportSize({ width, height })
   await page.goto('./?demo=1')
+  const overflow = scrollbar ? 'overflow-y: scroll; scrollbar-gutter: stable' : ''
+  await page.addStyleTag({ content: `html { ${overflow} } html::-webkit-scrollbar { width: ${scrollbar}px }` })
   await expect(ready(page)).toHaveText('測試班')
   await expect(status(page)).toBeVisible()
   await navigate(page, name)
@@ -267,8 +269,7 @@ async function seedWork(page) {
 for (const [width, height, columns, scrollbar = 0] of [[1180, 820, 4], [1180, 820, 4, 17], [1440, 900, 5]]) {
   test(`工作頁 ${width} 捲軸 ${scrollbar}：25 人、3 作業 3 公告，月曆及鈴鐺不移動三個定位點`, async ({ page }, info) => {
     await page.clock.setFixedTime(fixedTime)
-    await open(page, 'work', width, height)
-    if (scrollbar) await page.addStyleTag({ content: `html { overflow-y: scroll; scrollbar-gutter: stable } html::-webkit-scrollbar { width: ${scrollbar}px }` })
+    await open(page, 'work', width, height, scrollbar)
     await seedWork(page)
     await seed(page, { student: 2 })
     async function measure() {
