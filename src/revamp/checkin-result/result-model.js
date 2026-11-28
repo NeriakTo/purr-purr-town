@@ -37,6 +37,9 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
       reason, estimated: true, deduction: undo ? undo.estimatedDeduction : row.estimatedDeduction,
     })
   }
+  if (undo?.phase === 'awaiting-reread') {
+    return disposition('awaiting-reread', '尚未確認', 'pending')
+  }
   if (undo?.phase === 'committed' || undo?.phase === 'already-undone') {
     return disposition('undone', undo.phase === 'already-undone' ? '這一筆已經復原過' : '已復原', 'undone', {
       reason: undo.phase === 'already-undone' && undo.refreshed ? '已重新讀取' : undo.warning,
@@ -109,7 +112,7 @@ export function buildCheckinResult(round, { notCreated = false, restored = round
     round, restored, rows, onTime, missing, buckets, confirmation,
     estimated: effects.some(row => row.result.estimated),
     deduction: unresolved ? null : sumKnown(effects, 'deduction'),
-    reward: sumKnown(rewards, 'reward'),
+    reward: unresolved ? null : sumKnown(rewards, 'reward'),
     remainingDeduction: sumKnown(blocked, 'remainingDeduction'),
     canOpenConfirm: !restored || confirmation.restore > 0,
   }

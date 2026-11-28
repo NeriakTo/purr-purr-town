@@ -10,6 +10,7 @@ const detail = page => page.getByRole('dialog', { name: '點收明細' })
 const compact = (page, name = '復原這次點收？') => page.getByRole('alertdialog', { name, exact: true })
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
+const viewports = [{ width: 1180, height: 820 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]
 
 test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
 test.skip(!origin, '需要本機受控收據位址')
@@ -173,6 +174,12 @@ test('混合一輪存入故障不掉筆，雙分頁、重載與回應遺失各�
   await expect(footer(page)).toContainText('已成立 1、待送 23、需要處理 1')
   await expect(footer(page)).toContainText('扣分 20（預估）')
   await expect.poll(() => api.retryArrived).toBe(true)
+  const beforeConfirmation = await inspect(page)
+  await confirmDialog(page)
+  await page.keyboard.press('Escape')
+  expect((await inspect(page)).queue).toEqual(beforeConfirmation.queue)
+  expect(api.submitted.every(op => op.type === 'submission.set_status')).toBe(true)
+  await page.screenshot({ path: info.outputPath('1180-原點收結果.png') })
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put = function (value) {
@@ -222,10 +229,22 @@ test('混合一輪存入故障不掉筆，雙分頁、重載與回應遺失各�
   await writeFile(info.outputPath('送出與收據.json'), JSON.stringify({ handoff, submitted: api.submitted,
     cancelled: api.cancelled, receipts: [...api.receipts.values()], attention: snapshot.attention }, null, 2))
 
-  for (const width of [1440, 1180, 390]) {
-    await peer.setViewportSize({ width, height: 844 })
+  const geometry = []
+  for (const { width, height } of viewports) {
+    await peer.setViewportSize({ width, height })
+    geometry.push(await footer(peer).evaluate(node => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      const buttons = [...node.querySelectorAll('button')].map(button => {
+        const { width, height } = button.getBoundingClientRect()
+        return { width, height }
+      })
+      return { viewport: [innerWidth, innerHeight], x, y, width, height, buttons,
+        horizontalOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+    }))
     await peer.screenshot({ path: info.outputPath(`${width}-混合復原結果.png`) })
   }
+  expect(geometry.every(row => row.horizontalOverflow === 0)).toBe(true)
+  await writeFile(info.outputPath('三寬量測.json'), JSON.stringify(geometry, null, 2))
   await button(footer(peer), '展開逐筆').click()
   await expect(detail(peer).locator('tbody tr')).toHaveCount(25)
   const row = detail(peer).locator(`[data-checkin-result-op="${first}"]`)

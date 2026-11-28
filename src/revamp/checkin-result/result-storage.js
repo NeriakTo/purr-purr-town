@@ -118,7 +118,7 @@ async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
     const range = IDBKeyRange.bound(keyOf(scope), [...keyOf(scope), []], false, true)
     const entries = await requestResult(tx.objectStore('readOperations').index('byClassSequence').getAll(range))
     const refreshed = entries.some(entry => entry.type === 'op.undo' && entry.payload?.target_op_id === row.opId)
-    return { ...row, undo: { ...undo, refreshed } }
+    return { ...row, undo: { ...undo, phase: refreshed ? undo.phase : 'awaiting-reread', refreshed } }
   }
   if (undo?.phase === 'inactive') {
     const [task, student] = await Promise.all([
@@ -128,7 +128,7 @@ async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
     const enrollment = student?.value?.enrollment_status
     const taskVoided = task?.value?.voided === true
     const inactive = ['transferred', 'archived'].includes(enrollment)
-    return { ...row, undo: { ...undo,
+    return { ...row, undo: { ...undo, remainingDeduction: null,
       retryable: Boolean(!task?.incomplete && task?.value?.voided === false && !student?.incomplete &&
         ['enrolled', 'home_study'].includes(enrollment)),
       reason: taskVoided ? '要復原請先恢復這份作業' : inactive ? '請先把這位學生改回在學' : undefined,
@@ -136,7 +136,9 @@ async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
   }
   const current = undo?.receipt?.current
   let card = { basis_changed: 'status-changed', effect_already_active: 'effect-active' }[current?.reason]
-  if (undo?.code !== 'UNDO_CONFLICT' || !card) return row
+  if (undo?.phase !== 'conflict') return row
+  const unresolved = { ...row, undo: { ...undo, remainingDeduction: null } }
+  if (undo.code !== 'UNDO_CONFLICT' || !card) return unresolved
   const [submission, student, task, deduction] = await Promise.all([
     readEntity(tx, scope, 'submission', { task_id: round.taskId, student_id: row.studentId }),
     readEntity(tx, scope, 'student', { student_id: row.studentId }),
@@ -149,7 +151,7 @@ async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
   }
   const hasNewerRow = !submission?.incomplete && submission?.rev > current.rev
   const now = STATUSES[hasNewerRow ? submission.value?.status : current.value?.status]?.[0]
-  if (!now) return row
+  if (!now) return { ...row, undo: { ...undo, remainingDeduction: deduction.amount } }
   const who = hasNewerRow ? null : current.actor?.name
   const studentName = student?.value?.name ?? row.name
   const seat = student?.value?.seat_number ?? row.seat

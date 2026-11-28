@@ -106,12 +106,13 @@ it('競態與重讀沿用同一復原編號，原筆放棄時成立也只建一�
   expect(await queueAutomaticCheckinUndos(queue.db, scope.accountId, runtime)).toBe(false)
   expect(await queue.list()).toEqual([])
   const snapshot = await readCheckinHistory(queue.db, scope)
-  expect(buildCheckinResult(snapshot.round, snapshot).buckets).toMatchObject({ undone: 2, attention: 0 })
+  expect(buildCheckinResult(snapshot.round, snapshot).buckets).toMatchObject({ undone: 1, pending: 1, attention: 0 })
   await storeCursorRead(queue.db, scope, { stream: 'operations', class_seq: 3,
     items: [{ op_id: '先成立的復原', type: 'op.undo', class_seq: 3, payload: { target_op_id: first } }],
   })
   const refreshed = await readCheckinHistory(queue.db, scope)
   expect(refreshed.round.rows[0].undo).toMatchObject({ phase: 'already-undone', refreshed: true })
+  expect(buildCheckinResult(refreshed.round, refreshed).buckets).toMatchObject({ undone: 2, pending: 0, attention: 0 })
 })
 
 it('新一輪覆寫前留下的放棄意圖仍會結案，結案交易中止會保留原筆', async () => {
