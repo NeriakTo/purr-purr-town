@@ -104,7 +104,7 @@
 @container ppt-shell (min-width: 1400px) {
   .ppt-checkin-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
-@container ppt-shell (max-width: 355px) {
+@container ppt-shell (max-width: 480px) {
   .ppt-checkin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

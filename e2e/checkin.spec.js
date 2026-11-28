@@ -276,7 +276,7 @@ test('未能寫入草稿時不能離開，復原後重按可保存，未建成�
 const layout = [
   { width: 1180, height: 820, columns: 4 },
   { width: 1440, height: 900, columns: 5 },
-  { width: 390, height: 844, columns: 3 },
+  { width: 390, height: 844, columns: 2 },
 ]
 const positions = page => page.evaluate(() => Object.fromEntries([
   '.ppt-header', '.ppt-board h2', '.ppt-today__title', '.ppt-today-card',
