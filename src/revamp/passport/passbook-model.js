@@ -173,3 +173,19 @@ export function passbookOutcome({ scope, id, event, synchronized, attention }) {
   if (attention || ['rejected', 'programmer_error', 'cancelled'].includes(outcome)) return '沒存成'
   return '待送'
 }
+
+export function ruleRepeatNotice(scope, operation, event) {
+  if (operation.type !== 'points.apply_rule' || !sameScope(scope, event) ||
+      event.op_id !== operation.op_id || event.outcome !== 'committed' || !Array.isArray(event.warnings)) return null
+  const { student_id, rule_id } = operation.payload
+  for (const warning of event.warnings) {
+    if (warning?.code !== 'POSSIBLE_DUPLICATE' || warning.student_id !== student_id || warning.rule_id !== rule_id) continue
+    const actor = warning.prior_actor_kind === 'agent' ? '小野' :
+      warning.prior_actor_kind === 'teacher' ? '另一位老師' : null
+    const minutes = (event.receivedAt - Date.parse(warning.prior_at)) / 60_000
+    if (actor && minutes >= 0 && minutes <= 10) {
+      return `${actor} ${Math.max(1, Math.floor(minutes))} 分鐘前也記過這一條，可能重複`
+    }
+  }
+  return null
+}

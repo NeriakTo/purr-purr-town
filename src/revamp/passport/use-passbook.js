@@ -3,7 +3,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { createUndoOperation } from '../ops/undo.js'
 import { activePassport, writePassport } from './passport-data.js'
 import { passportModel } from './passport-model.js'
-import { passbookModel, passbookOutcome, undoUseTarget } from './passbook-model.js'
+import { passbookModel, passbookOutcome, ruleRepeatNotice, undoUseTarget } from './passbook-model.js'
 
 const ready = (type, input) => ({ kind: 'ready', items: [{ type, input }] })
 const changed = { kind: 'changed' }
@@ -50,6 +50,7 @@ export function usePassbook({ db, scope, studentId, date, today, model, data, bo
   const [attempts, setAttempts] = useState([])
   const [failure, setFailure] = useState(null)
   const [writing, setWriting] = useState(false)
+  const [dismissedRule, dismissRule] = useState(null)
   const active = useRef(false)
   const inFlight = useRef(false)
   const requested = useRef(new Set())
@@ -88,8 +89,10 @@ export function usePassbook({ db, scope, studentId, date, today, model, data, bo
   }
   const results = [...saved].map(([id, attempt]) => {
     const attention = data?.attention.find(row => row.op_id === id)
-    const outcome = passbookOutcome({ scope, id, event: events[id], synchronized: book?.byOp.has(id), attention })
-    return { ...attempt, id, outcome, attention }
+    const event = events[id]
+    const outcome = passbookOutcome({ scope, id, event, synchronized: book?.byOp.has(id), attention })
+    const repeatNotice = attempt.rule ? ruleRepeatNotice(scope, attempt.operation, event) : null
+    return { ...attempt, id, outcome, attention, repeatNotice }
   })
   const recheck = results.filter(row => row.outcome !== '待送' && !book?.byOp.has(row.id)).map(row => row.id).join(' ')
   useEffect(() => {
@@ -100,5 +103,5 @@ export function usePassbook({ db, scope, studentId, date, today, model, data, bo
     getSyncRuntime()?.requestRead(scope)
   }, [scope, recheck])
 
-  return { submit, results, failure, writing, clearFailure: () => setFailure(null) }
+  return { submit, results, failure, writing, dismissedRule, dismissRule, clearFailure: () => setFailure(null) }
 }

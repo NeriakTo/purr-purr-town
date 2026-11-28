@@ -165,10 +165,10 @@ for (const [width, height] of SIZE) {
   })
 }
 
-function connect(context) {
+function connect(context, warningsFor) {
   test.skip(!origin, '需指定本機受控收據入口')
   expect(new URL(origin).hostname).toBe('127.0.0.1')
-  return captureRequest(context, origin)
+  return captureRequest(context, origin, warningsFor)
 }
 
 for (const [width, height] of SIZE.slice(0, 3)) {
@@ -477,3 +477,58 @@ test('切班後晚到退扣分收據留在原班，送出沿用離線建立的�
   await bankTab(page).click()
   await expect(ledgerRow(page, 'direct')).toContainText('已退回')
 })
+
+const duplicateWarning = {
+  code: 'POSSIBLE_DUPLICATE', student_id: FIRST, rule_id: 'club-plus',
+  prior_op_id: 'previous-rule-operation', prior_actor_kind: 'agent', prior_at: '2026-11-15T00:56:15Z',
+}
+
+async function commitRule(page, context, warnings) {
+  const backend = await connect(context, operation => operation.type === 'points.apply_rule' ? warnings : [])
+  await start(page, { token: 'a'.repeat(64) })
+  const quickRule = button(book(page), ruleName + ' +10')
+  await quickRule.click()
+  const notice = book(page).locator('.ppt-passbook-rule-notice[aria-live="polite"]')
+  await expect(notice.getByText('已記：' + ruleName + ' +10', { exact: true })).toBeVisible()
+  expect(backend.submitted).toMatchObject([{
+    type: 'points.apply_rule', payload: { student_id: FIRST, rule_id: 'club-plus', rule_version: 1 },
+  }])
+  await expect(ledgerRow(page, 'entry-11')).toContainText(ruleName)
+  return { notice, quickRule }
+}
+
+for (const [width, height] of SIZE.slice(0, 3)) {
+  test(width + ' 寬規則成立與小野重複提示同時顯示，可關掉', async ({ page, context }) => {
+    await page.setViewportSize({ width, height })
+    const { notice, quickRule } = await commitRule(page, context, [duplicateWarning])
+    const message = notice.getByText('小野 3 分鐘前也記過這一條，可能重複', { exact: true })
+    await expect(message).toBeVisible()
+    await expect(quickRule).toBeEnabled()
+    await notice.scrollIntoViewIfNeeded()
+    await expect(message).toBeInViewport()
+    await picture(page, '規則成立與重複提示')
+    await button(notice, '關掉').click()
+    await expect(notice).toBeEmpty()
+    await expect(ledgerRow(page, 'entry-11')).toContainText(ruleName)
+    await tab(page, '任務').click()
+    await bankTab(page).click()
+    await expect(notice).toBeEmpty()
+  })
+}
+
+test('規則成立顯示另一位老師，不到一分鐘按一分鐘提示', async ({ page, context }) => {
+  const warning = { ...duplicateWarning, prior_actor_kind: 'teacher', prior_at: '2026-11-15T00:59:30Z' }
+  const { notice } = await commitRule(page, context, [warning])
+  await expect(notice.getByText('另一位老師 1 分鐘前也記過這一條，可能重複', { exact: true })).toBeVisible()
+})
+
+for (const [name, warnings] of [
+  ['自己已記，正式收據沒有警告', []],
+  ['超過十分鐘', [{ ...duplicateWarning, prior_at: '2026-11-15T00:49:59Z' }]],
+  ['其他學生或規則', [{ ...duplicateWarning, student_id: 'other-student' }, { ...duplicateWarning, rule_id: 'room-plus' }]],
+]) {
+  test('規則成立時不提示重複：' + name, async ({ page, context }) => {
+    const { notice } = await commitRule(page, context, warnings)
+    await expect(notice.getByText('可能重複', { exact: false })).toHaveCount(0)
+  })
+}

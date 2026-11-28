@@ -94,7 +94,9 @@ export function usePassportSettlements(scope) {
       setEvents(previous => ({ ...previous, [event.op_id]: { ...previous[event.op_id], ...event } }))
     }
     const stopSettled = runtime?.subscribeSettled(store)
-    const stopReceipt = runtime?.subscribeReceipt(event => store({ ...event, outcome: 'committed' }))
+    const stopReceipt = runtime?.subscribeReceipt(event => store({
+      ...event, warnings: event.warnings, receivedAt: Date.now(), outcome: 'committed',
+    }))
     return () => { stopSettled?.(); stopReceipt?.() }
   }, [scope])
   return events

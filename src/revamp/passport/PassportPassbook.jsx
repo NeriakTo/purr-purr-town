@@ -109,10 +109,13 @@ function RuleResult({ control, rules, locked, apply }) {
       </div>
     </div>
   )
-  if (!failure && latest?.outcome === '已存好') return (
+  if (!failure && latest?.outcome === '已存好' && control.dismissedRule !== latest.id) return (
     <div className="ppt-passbook-result">
-      <p>已記：{name} {signed(attempted.value.amount)}</p>
-      <button type="button" className="ppt-button" onClick={() => setDismissed(key)}>關掉</button>
+      <div>
+        <p>已記：{name} {signed(attempted.value.amount)}</p>
+        {latest.repeatNotice && <p>{latest.repeatNotice}</p>}
+      </div>
+      <button type="button" className="ppt-button" onClick={() => control.dismissRule(latest.id)}>關掉</button>
     </div>
   )
   return null

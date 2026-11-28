@@ -65,7 +65,7 @@ export async function loadPassbook(page, patch = {}) {
   await page.evaluate(args => window.__pptTest.passport.load(args), { ...seed, ...patch })
 }
 
-export function captureRequest(context, origin) {
+export function captureRequest(context, origin, warningsFor = () => []) {
   const all = [...DEMO_ROWS, ...rows]
   const id = row => JSON.stringify([row.entity, row.key])
   const state = new Map(all.map(row => [id(row), row]))
@@ -127,7 +127,7 @@ export function captureRequest(context, origin) {
     stream.push({ ...op('entry-' + seq, seq, type, payload), op_id })
     const result = { ...standardResult, transactions: [entry.transaction_id] }
     const receipt = { op_id, status: 'committed', code: 'OK', result, replayed: false,
-      warnings: [], changes, class_seq: seq, committed_at: NOW }
+      warnings: warningsFor(original), changes, class_seq: seq, committed_at: NOW }
     receipts.set(op_id, receipt)
     return receipt
   }
