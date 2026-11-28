@@ -11,9 +11,9 @@ function mapDay(row, column, sourceField, code, errors) {
   const day = taipeiDay(value)
   if (day !== null && /^\d{4}-\d{2}-\d{2}$/.test(day) && !day.startsWith('0000-')) return day
 
-  const path = row.raw[sourceField] == null
-    ? row.source_path.slice(0, row.source_path.lastIndexOf('/tasks/')) + '/date'
-    : row.source_path + '/' + sourceField
+  const taskSegment = row.source_path.lastIndexOf('/tasks/')
+  const logPath = taskSegment === -1 ? row.source_path : row.source_path.slice(0, taskSegment)
+  const path = row.raw[sourceField] == null ? logPath + '/date' : row.source_path + '/' + sourceField
   errors.push({ code, path, value })
   return null
 }

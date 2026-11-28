@@ -1,10 +1,16 @@
 import { CONVERTER_VERSION } from '../../migration/convert.js'
 
 import { mapAnnouncements, mapComments, mapGroups, mapSeating } from './plan-classroom.js'
+import { mapEffects } from './plan-effects.js'
 import { mapTransactions } from './plan-ledger.js'
 import { mapSchoolwork } from './plan-schoolwork.js'
 
-export const IMPORTER_VERSION = 'v2-import-r4'
+export const IMPORTER_VERSION = 'v2-import-r5'
+export const DEFAULT_IMPORT_MODE = 'trial'
+
+export function isImportMode(mode) {
+  return mode === DEFAULT_IMPORT_MODE || mode === 'formal'
+}
 
 function issue(code, path, value = null) {
   return { code, path, value }
@@ -236,6 +242,8 @@ export function planImport(converted, options = {}) {
   const errors = []
   validateConverted(rows, report, errors)
   validateOptions(options, errors)
+  const { mode = DEFAULT_IMPORT_MODE } = options
+  if (!isImportMode(mode)) errors.push(issue('INVALID_IMPORT_MODE', '/options/mode', mode))
 
   const classId = rows?.classes?.[0]?.id ?? null
   const batch = rows?.migration_batches?.[0]
@@ -265,6 +273,7 @@ export function planImport(converted, options = {}) {
     seating: mapSeating(classId, rows.settings_entries, rows.seats, errors),
     comments: mapComments(rows.comments, errors, importNotices),
     ...mapSchoolwork(rows, errors),
+    effects: mapEffects(rows, mode, errors),
     ownership: { class_id: classId, teacher_id: options.teacherId },
     notices: [...converterNotices, ...importNotices],
     batch: mapBatch(batch, rows.migration_sources[0].raw, converterNotices, importNotices, options),

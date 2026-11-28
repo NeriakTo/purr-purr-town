@@ -5,6 +5,7 @@ import { convert } from '../../migration/convert.js'
 import { decisionInputError } from '../../migration/decisions.js'
 import { isEntryPoint, readSecret } from '../../test-env/secrets.js'
 import { importConvertedClass, verifyImportedClass } from './index.js'
+import { DEFAULT_IMPORT_MODE, isImportMode } from './plan.js'
 import { summarizeImport } from './summary.js'
 
 const cliOptions = {
@@ -14,6 +15,7 @@ const cliOptions = {
   'school-year': { type: 'string' },
   alias: { type: 'string' },
   decisions: { type: 'string' },
+  mode: { type: 'string' },
 }
 const reservedDatabases = new Set(['postgres', 'template0', 'template1'])
 const sslModeAliases = new Set(['prefer', 'require', 'verify-ca'])
@@ -30,12 +32,13 @@ function parseImportArgs(argv) {
   const [sourcePath] = positionals
   const {
     database, 'teacher-id': teacherId, 'class-status': classStatus, 'school-year': schoolYear, alias,
+    mode = DEFAULT_IMPORT_MODE,
   } = values
   if (positionals.length !== 1 || !sourcePath || sourcePath !== argv[0] || sourcePath.startsWith('--')
     || !isTargetName(database) || !teacherId || !['active', 'archived'].includes(classStatus)
     || (schoolYear !== undefined && (!schoolYear.length || [...schoolYear].length > 20))
-    || (alias !== undefined && [...alias].length > 100) || values.decisions === undefined) return null
-  return { database, sourcePath, options: { teacherId, classStatus, schoolYear, alias }, decisionsJson: values.decisions }
+    || (alias !== undefined && [...alias].length > 100) || values.decisions === undefined || !isImportMode(mode)) return null
+  return { database, sourcePath, options: { teacherId, classStatus, schoolYear, alias, mode }, decisionsJson: values.decisions }
 }
 
 async function readSourceFile(path) {
@@ -142,7 +145,7 @@ export async function runImportCli(argv, {
   const { result, verification } = outcome
   let summary
   try {
-    summary = JSON.stringify(summarizeImport(args.database, converted, result, verification))
+    summary = JSON.stringify(summarizeImport(args.database, converted, result, verification, args.options.mode))
   } catch {
     return fail(stderr, 'IMPORT_SUMMARY_ERROR')
   }

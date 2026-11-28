@@ -1,6 +1,6 @@
 import { duplicateSeatIssue, importResult } from './plan.js'
 import { checkWrittenTransactions, insertTransactions } from './write-ledger.js'
-import { insertSubmissions, insertTasks } from './write-schoolwork.js'
+import { checkWrittenEffects, insertEffects, insertSubmissions, insertTasks } from './write-schoolwork.js'
 
 async function insertClass(client, row) {
   return client.query(`
@@ -209,8 +209,10 @@ export async function writeImport(client, plan) {
     const comments = await insertComments(client, plan.comments)
     const tasks = await insertTasks(client, plan.tasks)
     const submissions = await insertSubmissions(client, plan.submissions)
+    const effects = await insertEffects(client, plan.effects)
     const errors = await checkWrittenClass(client, plan)
     errors.push(...await checkWrittenTransactions(client, plan.class_id))
+    errors.push(...await checkWrittenEffects(client, plan))
     if (errors.length) {
       await client.query('ROLLBACK')
       return importResult(plan, 'rejected', errors)
@@ -230,6 +232,7 @@ export async function writeImport(client, plan) {
       comments,
       tasks,
       submissions,
+      effects,
     })
   } catch (error) {
     await client.query('ROLLBACK')

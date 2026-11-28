@@ -8,10 +8,11 @@
 | `classStatus` | `active` 或 `archived`。 |
 | `schoolYear` | 選填，1 至 20 字。省略或帶 `null` 時，班級列存 SQL NULL。 |
 | `alias` | 選填，0 至 100 字。省略或帶 `null` 時，班級列存 SQL NULL。 |
+| `mode` | 選填，`trial`（預設試匯）或 `formal`（正式匯入）。試匯會把候選當未裁決匯入。正式匯入遇任何候選即拒絕整班。 |
 
 匯入班級、擁有者、批次、學生、點數帳戶與交易，包含轉換器產生的期初調整。來源快照保留完整原始資料。
 
-目前也匯入小組、公告、座位、評語、作業及繳交。成功匯入的 `counts` 有十二個表名，含零筆。每班都有一列座位資料。
+目前也匯入小組、公告、座位、評語、作業、繳交及歷史效果。成功匯入的 `counts` 有十三個表名，含零筆。每班都有一列座位資料。
 
 ## 回傳與診斷
 
@@ -35,6 +36,7 @@
 | `INVALID_CLASS_STATUS` | 班級狀態不合法。 |
 | `INVALID_SCHOOL_YEAR` | 選填學年的型別或字數不合。 |
 | `INVALID_ALIAS` | 選填班級別名的型別或字數不合。 |
+| `INVALID_IMPORT_MODE` | 程式入口收到的模式無效。命令列參數無效時回 `IMPORT_ARGUMENTS_INVALID`。 |
 | `INVALID_CLASS_NAME` | 班名缺漏、為空字串或型別不合。 |
 | `INVALID_CLASS_TEACHER` | 來源老師名稱既非字串也非空值。 |
 | `CLASS_ALREADY_EXISTS` | 已有同版本的不同批次，或已有班級而無批次。 `value` 為班級編號。 |
@@ -48,6 +50,12 @@
 | `CORRECTION_ROOT_INVALID` | 更正的根為空、找不到同班同生的交易，或指向更正、沖回或失聯更正。路徑指向該筆更正，`value` 包含 `transaction_id` 和 `root_transaction_id`。 |
 | `DUPLICATE_SEAT_NUMBER` | 同班在學或在家自學的學生座號重複。每組一筆，`value` 含整數 `seat_number` 及 `student_paths`。 |
 | `ACCOUNT_TOTAL_MISMATCH` | SQL 核對發現學生缺帳戶，或餘額／累計不等於交易加總。 `value` 為學生編號。 |
+| `INVALID_EFFECT_SUBMISSION` | 歷史效果指不到同班、同作業、同學生的繳交。 |
+| `DUPLICATE_EFFECT_SUBMISSION` | 同一筆繳交被多列歷史效果指到。 |
+| `INVALID_EFFECT_ID` | 效果編號不是 64 字元小寫十六進位。 |
+| `DUPLICATE_EFFECT_LINEAGE` | 同一班有重複的效果接替鏈編號。 |
+| `UNRULED_EFFECT_CANDIDATE` | 正式模式遇到候選。每筆候選各回一筆錯誤，整班零列。 |
+| `WRITTEN_EFFECTS_MISMATCH` | 提交前的實寫效果筆數或狀態與計畫不符。 `value` 含預期筆數及實際的總筆數、未裁決筆數、有效筆數。 |
 
 | 提示碼 | 觸發條件 |
 | --- | --- |
@@ -77,7 +85,7 @@
 | `class_ownership` | `class_id`、`teacher_id` | 同一班級編號、`options.teacherId`。 |
 | `migration_batches` | `class_id`、`batch_id` | `rows.migration_batches[0].class_id`、`.id`。 |
 | | `converter_version`、`source_hash`、`decisions`、`cutover_date`、`validation_errors` | 批次列的同名欄位。 |
-| | `importer_version` | `v2-import-r4`（`IMPORTER_VERSION`）。 |
+| | `importer_version` | `v2-import-r5`（`IMPORTER_VERSION`）。 |
 | | `converter_notices` | `converted.report.notices`。 |
 | | `import_notices` | 匯入對照產生的提示。 |
 | | `import_options` | 已提供的四個已知匯入參數，保留顯式 null。 |
@@ -113,11 +121,13 @@
 
 每班使用一筆 READ COMMITTED 交易。開啟交易後，先拿和 OP-01 相同的 `ppt.class.create:` 班級鎖，再查既有班級與批次。同一班、同版同批次回 `already_imported`，即使呼叫端改傳選填參數，仍保留上次資料。同班的既有批次匯入版本不同時優先回 `IMPORTER_VERSION_CONFLICT`。同版異批或班級已存在但缺批次時回 `CLASS_ALREADY_EXISTS`。兩種拒絕均退回交易，`counts` 為空。新班依序寫班級、擁有者、批次、學生、帳戶，直接寫入資料列，毋須執行操作、發動獎懲或推進班級序號。
 
-帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位、評語、作業及繳交。作業與繳交各以最多 500 列一批寫入，十二張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵到 `COMMIT` 才檢查。
+帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位、評語、作業、繳交及效果。作業、繳交及效果各以最多 500 列一批寫入，十三張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵到 `COMMIT` 才檢查。
 
 提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。預檢拒絕或 SQL 例外時，新班在所有表都為零列。SQL 例外在回滾後向呼叫端拋出。
 
 對照與提交前都檢查更正的根。每筆更正必須直接指到同班同一學生的根交易，連到另一筆更正會退回整班。
+
+提交前同時核對該班效果的總筆數與未裁決筆數，兩個值都須等於計畫筆數，有效效果須為零筆。
 
 交易表只能新增。含交易的班級提交後無法用 SQL 刪除，只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`，退回時持續啟用觸發程序。
 
@@ -205,22 +215,37 @@
 
 此版供合成驗收。啟用班的待收列可用 `expect: { rev: 1 }` 送 OP-14 改為準時，成功收據的 `prev_rev` 與 `prev_basis_rev` 都是 1。封存班回 `CLASS_ARCHIVED`。匯入列的 `last_op_id` 為空，無對應舊操作可撤銷。
 
+## 歷史效果
+
+`rows.legacy_effects` 每列對到一筆 `ppt.effects`。對照時先用 `submission_id` 找到轉換的繳交，再核對這筆繳交的班級、作業及學生與效果相符。每筆繳交至多一列歷史效果。
+
+| 欄位 | 來源或固定值 |
+| --- | --- |
+| `class_id`、`student_id` | 轉換列的同名欄位。 |
+| `effect_id`、`lineage_id` | 轉換列的 `id`，每班各自唯一。 |
+| `subject_kind`、`subject_key` | `task`、轉換列的 `task_id`。 |
+| `status`、`origin` | `legacy_unresolved`、`legacy`。 |
+| `event`、`root_transaction_id`、`rule_id`、`rule_rev`、`created_op_id`、`reversed_op_id` | SQL NULL。 |
+| `suggested_transaction_id` | 試匯時 `link_state = candidate` 取轉換列的 `transaction_id`，其餘存 SQL NULL。 |
+
+兩種模式都讓批次的 `legacy_link_rulings` 保持 SQL NULL。模式供匯入前判斷是否拒絕候選，批次的 `import_options` 仍記錄班級設定。既有操作依 [歷史效果](../README.md#歷史效果) 處理匯入的列。啟用班可用 OP-14 改成補交並用 OP-53 裁決，封存班的兩個操作均回 `CLASS_ARCHIVED`。
+
 ## 匯入後核對
 
-`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對十二張匯入表，批次的 `imported_at` 除外。交易的 `occurred_at` 與 `effective_at` 轉成 PostgreSQL 的 `timestamptz` 比對瞬間，其餘交易欄位以 JSONB 比對。作業及繳交依完整主鍵核對，每個欄位均納入，日期以臺灣日期字串比較。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
+`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對十三張匯入表，批次的 `imported_at` 除外。交易的 `occurred_at` 與 `effective_at` 轉成 PostgreSQL 的 `timestamptz` 比對瞬間，其餘交易欄位以 JSONB 比對。作業、繳交及效果依完整主鍵核對全部欄位。效果使用 `class_id`、`effect_id`，作業日期以臺灣日期字串比較。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
 
 其他結果回 `{ ok, checked, mismatches }`。`checked` 以表名為鍵，計算雙方都有且進行欄位比對的列，包含零筆。差異項目為 `{ table, key, field, kind }`，`key` 是定位該列的鍵值物件。`kind` 為 `missing`（少列）、`extra`（多列）或 `different`（欄位不同），少列或多列時 `field` 為 `null`。
 
 核對不一致時，程式只回報差異。已提交的匯入需要退回時，處理方式見 [交易與退回](#交易與退回)。
 
-命令列成功或拒絕時均只列交易與診斷的計數、固定表欄名稱及遮罩後的錯誤路徑。摘要也包含作業和繳交計數。交易理由、舊交易編號、作業標題、學生舊鍵、快照及提示原值均保留於來源或匯入資料，摘要省略這些值。
+命令列成功或拒絕時的診斷只列計數、固定表欄名稱及遮罩後的錯誤路徑。摘要也包含作業、繳交及效果計數。學生姓名、交易理由、舊交易編號、作業標題、學生舊鍵、快照及提示原值均保留於來源或匯入資料，摘要省略這些值。
 
 ## 命令列入口
 
 ```sh
 node server/db-v2/import/cli.js '<來源檔>' --database '<資料庫名稱>' \
   --teacher-id '<老師編號>' --class-status '<active 或 archived>' \
-  --decisions '<JSON>'
+  --decisions '<JSON>' [--mode '<trial 或 formal>']
 ```
 
 來源檔是轉換器接受的 JSON。可加 `--school-year '<學年>'` 或 `--alias '<別名>'`。以環境變數 `PPT_IMPORT_ADMIN_URL_FILE` 指向單行管理連線字串檔。程式把連線的資料庫改為 `--database` 指定的值，空值和保留庫名 `postgres`、`template0`、`template1` 會先遭拒。連線後依序核對 `current_database()`、執行 `SET ROLE ppt_owner` 並核對 `current_user`、確認 `ppt.migration_batches` 存在。檢查不通過時不匯入。
@@ -238,8 +263,9 @@ node server/db-v2/import/cli.js '<來源檔>' --database '<資料庫名稱>' \
 | 摘要欄位 | 內容 |
 | --- | --- |
 | `database`、`status`、`class_id`、`batch_id` | 指定目標庫、匯入狀態及轉換後的班級和批次編號。 |
+| `mode` | 本次使用的模式，`trial` 或 `formal`。 |
 | `converter_version`、`importer_version` | 本次使用的轉換和匯入版本。 |
-| `converter_row_counts`、`counts` | 轉換的班級、學生、帳戶、交易、小組、公告、座位、評語、作業及繳交筆數，以及本次實寫筆數。 |
+| `converter_row_counts`、`counts` | 轉換的班級、學生、帳戶、交易、小組、公告、座位、評語、作業、繳交及歷史效果筆數，以及本次實寫筆數。歷史效果用 `effects` 為鍵。 |
 | `error_counts`、`error_paths`、`notice_counts` | 依代碼計數，錯誤路徑最多 50 筆。陣列序號及固定名稱原樣保留，來源自訂鍵與其餘名稱遮罩為 `*`。 |
 | `duplicate_seat_numbers`、`legacy_seat_only_count`、`seating_source` | 重複座號的整數及學生路徑、只有舊 `seatNumber` 的學生數、座位來源 `source` 或 `default`。 |
 | `verification` | `ok`、`checked`、`mismatch_count`、最多 50 筆只包含 `table`、`field` 及 `kind` 的 `mismatches`。匯入遭拒時為 `null`。 |
