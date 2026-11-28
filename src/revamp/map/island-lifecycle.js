@@ -41,7 +41,7 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
     let scene
     let latest
     let frame = null
-    let needsDraw = false
+    let needsResize = false
     let lastInput = -Infinity
     let lastDraw = -Infinity
     const meter = createWaveMeter(browser, result => {
@@ -80,17 +80,8 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
       const ratio = Math.min(browser.devicePixelRatio || 1, 2)
       if (latest?.key === layout.key && latest.width === layout.width && latest.height === layout.height && latest.ratio === ratio) return
       latest = { ...layout, ratio }
-      if (scene) resize()
-    }
-
-    function resize() {
-      try {
-        scene.resize(latest)
-        needsDraw = true
-        schedule()
-      } catch {
-        fail()
-      }
+      needsResize = true
+      schedule()
     }
 
     const canDraw = () => !closed && inView && !doc.hidden
@@ -102,7 +93,7 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
         if (!canDraw()) meter.reset()
         return
       }
-      if (frame === null && (needsDraw || canWave(browser.performance.now()))) {
+      if (frame === null && (needsResize || canWave(browser.performance.now()))) {
         frame = browser.requestAnimationFrame(draw)
       }
     }
@@ -111,10 +102,14 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
       frame = null
       if (!canDraw()) return
       const wave = canWave(now)
-      if (needsDraw || (wave && now - lastDraw >= FRAME_MS)) {
+      if (needsResize || (wave && now - lastDraw >= FRAME_MS)) {
         try {
-          if (needsDraw) scene.draw(waveTime)
-          else {
+          if (needsResize) {
+            // 調整畫布會清掉上一格。在同一個影格裡調整並重畫。
+            scene.resize(latest)
+            scene.draw(waveTime)
+            needsResize = false
+          } else {
             const nextWave = (now - startedAt) / 1000
             if (nextWave > waveTime) {
               waveTime = nextWave
@@ -124,7 +119,6 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
             }
           }
           lastDraw = now
-          needsDraw = false
         } catch {
           fail()
           return
@@ -150,7 +144,7 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
         }
         update(layout)
         scene = createIsland(area, fail)
-        if (scene) resize()
+        if (scene) schedule()
         else fail()
       } catch {
         fail()
