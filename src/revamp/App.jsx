@@ -6,6 +6,7 @@ import MapSlot from './app/slots/MapSlot.jsx'
 import WorkHeader from './app/slots/WorkHeader.jsx'
 import WorkSlot from './app/slots/WorkSlot.jsx'
 import { useAppState, useConfirmedRows, useDialogStack, useSyncSummary } from './app/use-app.js'
+import ClassBellHeader from './bell/ClassBellHeader.jsx'
 import { syncBanners } from './status/sync-rules.js'
 import DialogLayer from './ui/DialogLayer.jsx'
 import SyncBanner from './ui/SyncBanner.jsx'
@@ -47,7 +48,9 @@ function ClassChrome() {
         {banners.map(banner => <SyncBanner key={banner.kind} banner={banner} onAction={handleBannerAction} />)}
       </div>
       <header className="ppt-header">
-        <Header classroomName={className} summary={summary} onOpenConnection={openConnection} />
+        {typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__
+          ? <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} onOpenConnection={openConnection} />
+          : <Header classroomName={className} summary={summary} onOpenConnection={openConnection} />}
       </header>
     </>
   )

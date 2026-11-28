@@ -1,0 +1,129 @@
+.ppt-header:has(.ppt-bell__trigger),
+[data-ppt-bell-slot]:has(.ppt-bell__trigger) {
+  position: relative;
+}
+
+.ppt-bell__trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-sh-btn);
+  color: var(--ppt-text);
+  cursor: pointer;
+}
+
+.ppt-bell__trigger:hover,
+.ppt-bell__trigger[aria-expanded="true"] {
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-bell__trigger[aria-expanded="true"] {
+  border: 2px solid var(--ppt-ocean);
+}
+
+.ppt-band .ppt-bell__trigger:focus-visible {
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner), var(--ppt-v4-sh-btn);
+}
+
+.ppt-bell__badge {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline-end: -6px;
+  min-width: 20px;
+  box-shadow: 0 0 0 2px var(--ppt-card);
+  border-radius: var(--ppt-r-2);
+  padding-inline: 5px;
+  background: var(--ppt-ocean-press);
+  color: var(--ppt-on-ocean);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ppt-bell__panel {
+  position: absolute;
+  z-index: 45;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: var(--ppt-bell-shift, 0px);
+  width: 360px;
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 2px solid var(--ppt-ocean-press);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-sh-3);
+  color: var(--ppt-text);
+}
+
+.ppt-bell__panel[hidden] {
+  display: none;
+}
+
+.ppt-bell__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 4px 4px 8px;
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.ppt-bell__row + .ppt-bell__row {
+  border-top: 1px solid var(--ppt-line-2);
+}
+
+.ppt-bell__message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppt-bell__hint {
+  display: block;
+  color: var(--ppt-text-2);
+  font-size: 12px;
+}
+
+.ppt-bell__empty {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  margin: 0;
+  color: var(--ppt-text-2);
+  font-size: 14px;
+}
+
+.ppt-bell__panel .ppt-bell__action {
+  flex: none;
+  min-width: 84px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+
+.ppt-band .ppt-bell__panel :focus-visible {
+  outline-color: var(--ppt-focus-outer);
+  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner);
+}
+
+@container ppt-shell (max-width: 599px) {
+  [data-ppt-bell-slot]:has(.ppt-bell__trigger) {
+    position: static;
+  }
+
+  .ppt-bell__panel {
+    inset-block-start: 100%;
+    inset-inline: 16px;
+    width: auto;
+  }
+}
