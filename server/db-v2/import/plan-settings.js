@@ -31,6 +31,7 @@ function legacyRate(raw, key, fallback) {
 }
 
 function currencyFromRates(raw) {
+  if (!isObject(raw)) return null
   const { base, tier1, tier2 } = defaultSettings.currency
   return {
     base: { ...base },
@@ -83,10 +84,12 @@ export function mapSettings(classRow, settings, errors) {
   else add('taskTypes', [...defaultSettings.taskTypes])
 
   const shop = settings.get('shop')
-  if (shop) {
+  if (!shop) add('shopMeta', { ...defaultSettings.shopMeta })
+  else if (!isObject(shop.raw)) addSource('shopMeta', shop, null, false)
+  else {
     const value = Object.fromEntries(Object.entries(shop.raw).filter(([key]) => key === 'name' || key === 'icon'))
     addSource('shopMeta', shop, value, Object.values(value).every(field => typeof field === 'string'))
-  } else add('shopMeta', { ...defaultSettings.shopMeta })
+  }
 
   const periods = settings.get('semesterPeriods')
   if (periods) addSource('semesterPeriods', periods, periods.raw, validPeriods(periods.raw))
