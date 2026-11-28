@@ -222,6 +222,10 @@ test('月曆依星期、週末、鄰月、今天與選取分別畫日期格', as
   await expect(calendar(page).locator('.ppt-journal__grid > span')).toHaveText([...'日一二三四五六'])
   await expect(calendar(page).locator('[data-date]')).toHaveCount(35)
   await page.mouse.move(1, 1)
+  await checkStyle(day(page, '2026-11-02'), { 'background-color': 'transparent', 'box-shadow': 'none' })
+  expect(await day(page, '2026-11-02').evaluate(element => getComputedStyle(element).fontFamily)).toBe(
+    await calendar(page).evaluate(element => getComputedStyle(element).fontFamily),
+  )
   await checkStyle(day(page, '2026-11-01'), { 'background-color': 'var(--ppt-wood-pale)', 'border-radius': '50%', 'border-top-width': '2px', 'border-top-color': 'transparent', 'box-shadow': 'none' })
   await checkStyle(day(page, '2026-11-15'), { 'background-color': 'var(--ppt-ocean)', color: 'var(--ppt-on-ocean)', 'font-weight': '700', 'box-shadow': 'none' })
   await checkStyle(day(page, '2026-12-01'), { color: 'var(--ppt-text-2)', 'box-shadow': 'none' })
@@ -401,6 +405,11 @@ for (const picked of [false, true]) {
       await toggle(page).click()
       await day(page, otherKey).click()
       await toggle(page).click()
+    } else {
+      await toggle(page).click()
+      await day(page, otherKey).click()
+      await day(page, todayKey).click()
+      await toggle(page).click()
     }
     await page.clock.fastForward(60_000)
     await expect(dateRow(page).locator('time')).toHaveText(picked ? viewed : '11/16（一）')
@@ -412,3 +421,116 @@ for (const picked of [false, true]) {
     }
   })
 }
+
+for (const [width, height] of [[1440, 900], [1180, 820], [1024, 820], [820, 820], [390, 844]]) {
+  test(`${width} 寬的按鈕與字級有足夠尺寸，沒有水平捲動，窄版日期格可點`, async ({ page }) => {
+    await enter(page, { width, height })
+    const check = async (open) => {
+      const measured = await page.locator('.ppt-journal').evaluate(root => {
+        const dates = [...root.querySelectorAll('[data-date]')]
+        const controls = [...root.querySelectorAll('button')]
+        const text = [...root.querySelectorAll('*')].filter(node =>
+          [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim()))
+        const cal = root.querySelector('[role="dialog"]')?.getBoundingClientRect()
+        return {
+          narrowest: Math.min(...controls.map(button => button.getBoundingClientRect().width)),
+          shortest: Math.min(...controls.map(button => button.getBoundingClientRect().height)),
+          fontSize: Math.min(...text.map(node => Number.parseFloat(getComputedStyle(node).fontSize))),
+          docWidth: document.documentElement.scrollWidth,
+          windowWidth: innerWidth,
+          calendarFits: !cal || (cal.left >= 0 && cal.right <= innerWidth),
+          clickableDates: dates.filter(date => {
+            const { x, y, width, height } = date.getBoundingClientRect()
+            return date.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+          }).length,
+        }
+      })
+      expect(measured.narrowest).toBeGreaterThanOrEqual(44)
+      expect(measured.shortest).toBeGreaterThanOrEqual(44)
+      expect(measured.fontSize).toBeGreaterThanOrEqual(12)
+      expect(measured.docWidth).toBe(measured.windowWidth)
+      expect(measured.calendarFits).toBe(true)
+      if (open && width <= 820) expect(measured.clickableDates).toBe(35)
+    }
+    await check(false)
+    await toggle(page).click()
+    await check(true)
+    await day(page, otherKey).click()
+    await check(true)
+  })
+}
+
+test('日誌條與月曆的可見字、提示與無障礙名稱都在定案清單內', async ({ page }) => {
+  await enter(page)
+  const text = () => page.locator('.ppt-journal').evaluate(root => [...root.querySelectorAll('*')].flatMap(element =>
+    [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()).map(node => node.textContent.trim())))
+  const labels = () => page.locator('.ppt-journal').evaluate(root =>
+    [...root.querySelectorAll('[title], [aria-label]')].flatMap(element =>
+      [element.title, element.getAttribute('aria-label')].filter(Boolean)))
+  await expect(toggle(page)).toHaveAccessibleName('展開月曆')
+  expect(await labels()).toEqual(['展開月曆', '展開月曆'])
+  expect(await text()).toEqual(['村莊日誌', '11/15（日）', '今天'])
+  await toggle(page).click()
+  for (const isOther of [false, true]) {
+    if (isOther) await day(page, otherKey).click()
+    const prefix = isOther ? ['村莊日誌', '11/18（三）', '回到今天', november, '回到今天'] : ['村莊日誌', '11/15（日）', '今天', november]
+    const expectedDates = [...Array.from({ length: 30 }, (_, i) => `11 月 ${i + 1} 日`), ...Array.from({ length: 5 }, (_, i) => `12 月 ${i + 1} 日`)]
+    const numbers = expectedDates.map(label => label.split(' ')[2])
+    const expectedLabels = ['收起月曆', '收起月曆', ...(isOther ? ['回到今天'] : []), '月曆', '上個月', '上個月', '下個月', '下個月',
+      ...(isOther ? ['回到今天'] : []), ...expectedDates.flatMap(label => [label, label])]
+    expect(await text()).toEqual([...prefix, ...'日一二三四五六', ...numbers])
+    expect(await labels()).toEqual(expectedLabels)
+    const buttons = await calendar(page).locator('[data-date]').all()
+    for (const [index, button] of buttons.entries()) await expect(button).toHaveAccessibleName(expectedDates[index])
+  }
+  await toggle(page).click()
+  expect(await labels()).toEqual(['展開月曆', '展開月曆', '回到今天'])
+  expect(await text()).toEqual(['村莊日誌', '11/18（三）', '回到今天'])
+})
+
+test('立體小圖在像素比 1 選用 1 倍檔，攔掉圖片後保留原尺寸和標題', async ({ page }) => {
+  await enter(page)
+  const picture = page.locator('.ppt-journal .ppt-icon')
+  const image = picture.locator('img')
+  await expect.poll(() => image.evaluate(element => new URL(element.currentSrc).pathname)).toMatch(/\/village-journal-[^/]+\.png$/)
+  const before = await picture.boundingBox()
+  expect([before.width, before.height]).toEqual([20, 20])
+  await page.route(/\/village-journal[^/]*\.png$/, route => route.abort())
+  await page.reload()
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.getByRole('heading', { name: '村莊日誌' })).toBeVisible()
+  await expect(image).toHaveCount(0)
+  expect(await picture.boundingBox()).toEqual(before)
+})
+
+test.describe('高解析度', () => {
+  test.use({ deviceScaleFactor: 2 })
+  test('立體小圖在像素比 2 選用兩倍檔，顯示尺寸仍是二十見方', async ({ page }) => {
+    await enter(page)
+    const image = page.locator('.ppt-journal img')
+    await expect.poll(() => image.evaluate(element => decodeURIComponent(new URL(element.currentSrc).pathname))).toMatch(/\/village-journal@2x-[^/]+\.png$/)
+    await expect(image).toHaveCSS('width', '20px')
+    await expect(image).toHaveCSS('height', '20px')
+  })
+})
+
+test('一般與減少動態設定下日誌開合、換月皆無轉場或動畫', async ({ page }) => {
+  await enter(page)
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    await page.emulateMedia({ reducedMotion })
+    const noMotion = async () => {
+      expect(await page.locator('.ppt-journal').evaluate(root => [root, ...root.querySelectorAll('*')].every(element => {
+        const style = getComputedStyle(element)
+        return style.animationDuration === '0s' && style.transitionDuration === '0s' && element.getAnimations().length === 0
+      }))).toBe(true)
+    }
+    await noMotion()
+    await toggle(page).click()
+    await noMotion()
+    await monthRow(page).getByRole('button', { name: '下個月' }).click()
+    await noMotion()
+    await toggle(page).click()
+    await noMotion()
+  }
+})
