@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useAppState } from '../app/use-app.js'
+import { closeDialog } from '../app/dialog-stack.js'
 import { machineDate, useDeviceDate } from '../map/today.js'
+import { openNestedDialog } from '../nested/nested-dialog.js'
+import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import { openBoardEditor } from './board-editor.js'
@@ -16,11 +19,21 @@ export default function Board() {
   const date = machineDate(useDeviceDate())
   const preview = useBoardPreview(scope, date)
   const live = useBoardData(scope, date)
-  const board = live && (preview ? { ...live.data, eligibleRoster: undefined, ...preview.data } : live.data)
-  const duty = board && <DutyCard key={JSON.stringify([scope?.accountId, scope?.classId, date, board.jobId])} board={board} actions={preview?.actions ?? live.actions} />
+  const board = live && (preview ? { ...live.data, eligibleRoster: undefined, payReceipt: undefined, ...preview.data } : live.data)
+  const historical = preview ? null : live?.historical
+  const closeHistory = useRef(null)
+  const payButton = useRef(null)
+  const duty = board && <DutyCard key={JSON.stringify([scope?.accountId, scope?.classId, date, board.jobId])}
+    board={board} actions={preview?.actions ?? live.actions} payButton={payButton}
+    onPay={historical ? () => openHistory(historical, payButton, closeHistory) : undefined} />
   const longRoster = board?.roster.length > 4
   const closeEditor = useRef(null)
   useLayoutEffect(() => () => closeEditor.current?.(), [scope, date])
+  useLayoutEffect(() => {
+    if (!historical) return
+    openHistory(historical, payButton, closeHistory)
+    return () => closeHistoryDialog(closeHistory)
+  }, [historical])
 
   function edit(event) {
     closeEditor.current = openBoardEditor({ scope, date, opener: event.currentTarget })
@@ -47,4 +60,27 @@ export default function Board() {
       )}
     </section>
   )
+}
+
+function openHistory(historical, payButton, closeHistory) {
+  closeHistoryDialog(closeHistory)
+  const id = openNestedDialog({
+    title: '這天可能已發過薪資',
+    returnFocus: payButton.current,
+    content: ({ close }) => (
+      <>
+        <p>請先核對存摺。</p>
+        <NestedActions>
+          <NestedButton onClick={close}>取消</NestedButton>
+          <NestedButton primary onClick={() => { close(); void historical.confirm() }}>仍要發放</NestedButton>
+        </NestedActions>
+      </>
+    ),
+  })
+  closeHistory.current = () => closeDialog(id)
+}
+
+function closeHistoryDialog(closeHistory) {
+  closeHistory.current?.()
+  closeHistory.current = null
 }

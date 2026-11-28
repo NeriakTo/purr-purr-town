@@ -2,9 +2,9 @@ import { useId, useState } from 'react'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { parseSeats, payState, validSeat } from './board-model.js'
 
-export default function DutyCard({ board, actions }) {
+export default function DutyCard({ board, actions, payButton, onPay }) {
   const { students, jobs, jobId, roster, paid = {}, pendingPay = false, pendingRoster = false,
-    rosterRejected, payRejected } = board
+    rosterRejected, payRejected, payReceipt } = board
   const [selecting, setSelecting] = useState(false)
   const [draft, setDraft] = useState(null)
   const [invalid, setInvalid] = useState(false)
@@ -58,10 +58,10 @@ export default function DutyCard({ board, actions }) {
         {showInput ? (
           <button className="ppt-board-btn" type="submit" title="確定值日生" disabled={!actions || pendingPay || pendingRoster}>確定</button>
         ) : (
-          <button className="ppt-board-btn" type="button"
+          <button className="ppt-board-btn" type="button" ref={payButton}
             title={payment.kind === 'paid' ? '已發放' : pendingPay ? '待送' : '發放值日薪資'}
             aria-label={payment.kind === 'paid' ? '已發放' : undefined}
-            disabled={!actions || pendingRoster || payment.kind !== 'unpaid'} onClick={actions?.pay}>
+            disabled={!actions || pendingRoster || payment.kind !== 'unpaid'} onClick={onPay ?? actions?.pay}>
             {payment.kind === 'paid' ? <LineIcon name="ok" /> : pendingPay ? '待送' : '發薪'}
           </button>
         )}
@@ -74,6 +74,14 @@ export default function DutyCard({ board, actions }) {
       {pendingRoster && <p role="status">待送</p>}
       {rosterRejected && <p role="alert">值日名單沒有存</p>}
       {payRejected && <p role="alert">發薪沒成功</p>}
+      {payReceipt && (
+        <div role="status">
+          {payReceipt.paid > 0 && <p>這次發給 {payReceipt.paid} 人</p>}
+          {payReceipt.alreadyPaid > 0 && <p>{payReceipt.alreadyPaid} 人已領過</p>}
+          {payReceipt.legacy > 0 && <p>{payReceipt.legacy} 人待確認</p>}
+          {!payReceipt.paid && !payReceipt.alreadyPaid && !payReceipt.legacy && <p>這次沒有發放</p>}
+        </div>
+      )}
       {payment.kind === 'paid' && <p className="ppt-board__paid">
         {payment.amount !== undefined ? `已發放 ${payment.amount} pt / 人` :
           amounts.size > 1 ? '已發放，各人點數不同' : '已發放'}

@@ -14,7 +14,7 @@ export function boardTarget(type, payload) {
 const writing = new Set()
 
 export function createBoardWriter({ db, scope, isCurrent, create, options, committed }) {
-  return async (type, payload) => {
+  return async (type, payload, validate) => {
     const target = boardTarget(type, payload)
     const lock = JSON.stringify([scope.accountId, scope.classId, target])
     if (writing.has(lock) || !isCurrent()) return
@@ -22,8 +22,9 @@ export function createBoardWriter({ db, scope, isCurrent, create, options, commi
     try {
       const operations = await listOperations(db, scope)
       if (!isCurrent() || operations.some(item => boardTarget(item.type, item.payload) === target)) return
+      if (validate && (!(await validate()) || !isCurrent())) return
       const result = await create(db, scope, type, payload, options)
-      if (result.kind === 'created') committed(result.operation)
+      if (result.kind === 'created') committed?.(result.operation)
       return result
     } finally {
       writing.delete(lock)
