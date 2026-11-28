@@ -150,10 +150,28 @@ describeDatabase('舊班作業與繳交寫入', () => {
     const { submissions } = await schoolworkRows(owner, result.class_id)
     const row = submissions.find(item => item.task_id === taskId && item.student_id === studentId)
     if (classStatus === 'active') {
-      expect(receipt).toMatchObject({
-        status: 'committed', changes: [{ entity: 'submission', prev_rev: 1, prev_basis_rev: 1, rev: 2, basis_rev: 2 }],
-      })
+      expect(receipt.status).toBe('committed')
+      expect(receipt.changes).toHaveLength(2)
+      expect(receipt.changes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ entity: 'submission', prev_rev: 1, prev_basis_rev: 1, rev: 2, basis_rev: 2 }),
+        expect.objectContaining({
+          entity: 'account', key: { student_id: studentId },
+          prev_value: { balance: 0, total_earned: 0 }, value: { balance: 50, total_earned: 50 },
+        }),
+      ]))
       expect(row).toMatchObject({ status: 'on_time', legacy_status_at_import: 'pending', rev: 2, basis_rev: 2, last_op_id: op.op_id })
+      const { rows } = await owner.query(`
+        SELECT e.event, e.rule_rev, t.rule_rev AS transaction_rule_rev, t.amount, t.kind,
+          e.rule_id = ppt.class_default_id(e.class_id, 'rule', 'daily_quest.complete') AS default_rule,
+          t.rule_id = e.rule_id AS same_rule
+        FROM ppt.effects AS e
+        JOIN ppt.transactions AS t ON t.class_id = e.class_id AND t.transaction_id = e.root_transaction_id
+        WHERE e.class_id = $1 AND e.student_id = $2 AND e.created_op_id = $3 AND t.op_id = $3
+      `, [result.class_id, studentId, op.op_id])
+      expect(rows).toEqual([{
+        event: 'daily_quest.complete', rule_rev: 1, transaction_rule_rev: 1, amount: '50', kind: 'rule_auto',
+        default_rule: true, same_rule: true,
+      }])
     } else {
       expect(receipt).toMatchObject({ status: 'rejected', code: 'CLASS_ARCHIVED' })
       expect(row).toMatchObject({ status: 'pending', legacy_status_at_import: 'pending', rev: 1, basis_rev: 1, last_op_id: null })
@@ -195,6 +213,6 @@ describeDatabase('舊班作業與繳交寫入', () => {
         (SELECT count(*)::int FROM ppt.agent_calls WHERE class_id = $1) AS agent_calls
     `, [classId])
     expect(rows).toEqual([{ batches: 1, operations: 0, agent_calls: 0 }])
-    expect(batchVersion.rows).toEqual([{ importer_version: 'v2-import-r5' }])
+    expect(batchVersion.rows).toEqual([{ importer_version: 'v2-import-r6' }])
   })
 })

@@ -12,7 +12,7 @@
 
 匯入班級、擁有者、批次、學生、點數帳戶與交易，包含轉換器產生的期初調整。來源快照保留完整原始資料。
 
-目前也匯入小組、公告、座位、評語、作業、繳交及歷史效果。成功匯入的 `counts` 有十三個表名，含零筆。每班都有一列座位資料。
+同時匯入小組、公告、座位、評語、作業、繳交、歷史效果、規則、規則版本及一般設定。成功匯入的 `counts` 有十六個表名，含零筆。每班都有一列座位資料。
 
 ## 回傳與診斷
 
@@ -56,6 +56,14 @@
 | `DUPLICATE_EFFECT_LINEAGE` | 同一班有重複的效果接替鏈編號。 |
 | `UNRULED_EFFECT_CANDIDATE` | 正式模式遇到候選。每筆候選各回一筆錯誤，整班零列。 |
 | `WRITTEN_EFFECTS_MISMATCH` | 提交前的實寫效果筆數或狀態與計畫不符。 `value` 含預期筆數及實際的總筆數、未裁決筆數、有效筆數。 |
+| `MISSING_RULE_EFFECTIVE_DATE` | `/decisions/cutoverDate` 缺少有效切換日，無法設定規則版本生效時間。匯入在對照階段整班拒絕。 |
+| `INVALID_MANUAL_RULE` | 手動規則名稱缺漏、型別或長度不合，金額不是介於 -100000 至 100000 的整數，或圖示、分類既非字串也非空值。 |
+| `INVALID_EVENT_RULE_AMOUNT` | 來源明示的自動化金額不是介於 -100000 至 100000 的整數。 |
+| `DUPLICATE_IMPORTED_RULE` | 同一匯入計畫內規則編號重複。 |
+| `INVALID_IMPORTED_SETTING` | 來源設定的形狀、費率或日曆日期不合法。路徑指向來源設定鍵。 |
+| `INVALID_IMPORTED_SEMESTER` | 轉換結果的目前學期不符合兩或三位數學年及 `-1`、`-2` 學期尾碼。 |
+| `WRITTEN_RULE_VERSIONS_MISMATCH` | 提交前查到有規則目前版本非 1，或版本列並非僅有第 1 版。 `value` 為規則編號。 |
+| `WRITTEN_RULE_EVENTS_MISMATCH` | 提交前查到同班同事件有多條規則。 `value` 為事件代號。 |
 
 | 提示碼 | 觸發條件 |
 | --- | --- |
@@ -85,7 +93,7 @@
 | `class_ownership` | `class_id`、`teacher_id` | 同一班級編號、`options.teacherId`。 |
 | `migration_batches` | `class_id`、`batch_id` | `rows.migration_batches[0].class_id`、`.id`。 |
 | | `converter_version`、`source_hash`、`decisions`、`cutover_date`、`validation_errors` | 批次列的同名欄位。 |
-| | `importer_version` | `v2-import-r5`（`IMPORTER_VERSION`）。 |
+| | `importer_version` | `v2-import-r6`（`IMPORTER_VERSION`）。 |
 | | `converter_notices` | `converted.report.notices`。 |
 | | `import_notices` | 匯入對照產生的提示。 |
 | | `import_options` | 已提供的四個已知匯入參數，保留顯式 null。 |
@@ -121,13 +129,15 @@
 
 每班使用一筆 READ COMMITTED 交易。開啟交易後，先拿和 OP-01 相同的 `ppt.class.create:` 班級鎖，再查既有班級與批次。同一班、同版同批次回 `already_imported`，即使呼叫端改傳選填參數，仍保留上次資料。同班的既有批次匯入版本不同時優先回 `IMPORTER_VERSION_CONFLICT`。同版異批或班級已存在但缺批次時回 `CLASS_ALREADY_EXISTS`。兩種拒絕均退回交易，`counts` 為空。新班依序寫班級、擁有者、批次、學生、帳戶，直接寫入資料列，毋須執行操作、發動獎懲或推進班級序號。
 
-帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位、評語、作業、繳交及效果。作業、繳交及效果各以最多 500 列一批寫入，十三張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵到 `COMMIT` 才檢查。
+帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位、評語、作業、繳交、效果、規則、規則版本及設定。作業、繳交、效果、規則、規則版本及設定各以最多 500 列一批寫入，十六張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵及規則指向目前版本的外鍵在 `COMMIT` 檢查。
 
 提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。預檢拒絕或 SQL 例外時，新班在所有表都為零列。SQL 例外在回滾後向呼叫端拋出。
 
 對照與提交前都檢查更正的根。每筆更正必須直接指到同班同一學生的根交易，連到另一筆更正會退回整班。
 
 提交前同時核對該班效果的總筆數與未裁決筆數，兩個值都須等於計畫筆數，有效效果須為零筆。
+
+規則與版本寫入後，提交前核對每條規則只有第 1 版，同班每個事件至多一條規則。
 
 交易表只能新增。含交易的班級提交後無法用 SQL 刪除，只能還原或重建資料庫。追加限制見 `server/db-v2/sql/030-ledger.sql:68-70`，退回時持續啟用觸發程序。
 
@@ -230,15 +240,32 @@
 
 兩種模式都讓批次的 `legacy_link_rulings` 保持 SQL NULL。模式供匯入前判斷是否拒絕候選，批次的 `import_options` 仍記錄班級設定。既有操作依 [歷史效果](../README.md#歷史效果) 處理匯入的列。啟用班可用 OP-14 改成補交並用 OP-53 裁決，封存班的兩個操作均回 `CLASS_ARCHIVED`。
 
+## 規則與一般設定
+
+| 目標表 | 欄位 | 來源或固定值 |
+| --- | --- | --- |
+| `rules` | `class_id`、`rev`、`last_op_id`、`disabled` | 同班編號、1、SQL NULL、`false`。 |
+| | `rule_id`、`kind`、`event` | 來源手動規則沿用 `rows.rules[].id`，種類為 `manual`，事件為 SQL NULL。事件規則種類為 `event`，事件代號見下文。事件與預設手動規則的編號採 `ppt.class_default_id(class_id, 'rule', code)` 的算法。 |
+| `rule_versions` | `class_id`、`rule_id`、`rev` | 同規則父列。 |
+| | `name`、`amount`、`icon`、`category` | 手動規則取來源 `label`、`amount`、`icon`、`category`。原 `type` 留於快照。事件規則使用建班名稱和來源金額，圖示及分類為 SQL NULL。金額保留正負號。 |
+| | `effective_at` | 切換日的臺灣時間零時。 |
+| `settings_entries` | `class_id`、`rev`、`last_op_id` | 同班編號、1、SQL NULL。 |
+| | `key`、`value` | `taskTypes`、`ruleCategories`、`semesterPeriods` 保存來源原值，期間物件保留所有來源鍵。 `shopMeta` 只取來源 `shop` 的名稱及圖示。 `currentSemester` 取轉換結果，來源缺省時由轉換器依切換日推算。 |
+| | `key = currency` 的 `value` | 現行 `currency` 原值優先；缺少時，舊 `currencyRates` 的 `fish`、`cookie` 分別依舊畫面的十進位 `parseInt` 對到 `tier1.rate`、`tier2.rate`。缺少的費率和其餘幣別欄位用建班值，提供的費率須能得到 1 至 100000 的整數。 |
+
+建班預設逐鍵補入缺少的 `currency`、`ruleCategories`、`shopMeta`、`taskTypes`，明示空清單原樣寫入。 `automation.latePenalty`、`missingPenalty`、`dailyQuestBonus` 依序對到 `submission.late`、`submission.missing`、`daily_quest.complete`。每個事件金額缺省時各自用建班值，明示 0 原樣寫入。只有整組 `behaviorRules` 缺席才補三條預設手動規則；空清單表示該班沒有手動規則。預設內容依建班預設函式，匯入直接寫表。
+
+來源設定須符合新版格式，無效項目退回整班。 `agentLimits`、`correctionOverdueGraceDays`、`dutyJobId` 不在本段寫入範圍。舊點數交易與歷史效果的規則欄位留空。匯入完成後，啟用班可用 OP-38 和 OP-39 改版、停用手動規則，或用 OP-14 依事件規則處理遲交。
+
 ## 匯入後核對
 
-`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對十三張匯入表，批次的 `imported_at` 除外。交易的 `occurred_at` 與 `effective_at` 轉成 PostgreSQL 的 `timestamptz` 比對瞬間，其餘交易欄位以 JSONB 比對。作業、繳交及效果依完整主鍵核對全部欄位。效果使用 `class_id`、`effect_id`，作業日期以臺灣日期字串比較。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
+`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對十六張匯入表，批次的 `imported_at` 除外。交易的 `occurred_at`、`effective_at` 與規則版本的 `effective_at` 轉成 PostgreSQL 的 `timestamptz` 比對瞬間，其餘欄位以 JSONB 比對。規則以 `class_id`、`rule_id` 核對，規則版本的主鍵另含 `rev`，設定以 `class_id`、`key` 核對。作業、繳交及效果依完整主鍵核對全部欄位。效果使用 `class_id`、`effect_id`，作業日期以臺灣日期字串比較。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
 
 其他結果回 `{ ok, checked, mismatches }`。`checked` 以表名為鍵，計算雙方都有且進行欄位比對的列，包含零筆。差異項目為 `{ table, key, field, kind }`，`key` 是定位該列的鍵值物件。`kind` 為 `missing`（少列）、`extra`（多列）或 `different`（欄位不同），少列或多列時 `field` 為 `null`。
 
 核對不一致時，程式只回報差異。已提交的匯入需要退回時，處理方式見 [交易與退回](#交易與退回)。
 
-命令列成功或拒絕時的診斷只列計數、固定表欄名稱及遮罩後的錯誤路徑。摘要也包含作業、繳交及效果計數。學生姓名、交易理由、舊交易編號、作業標題、學生舊鍵、快照及提示原值均保留於來源或匯入資料，摘要省略這些值。
+命令列成功或拒絕時的診斷只列計數、固定表欄名稱及遮罩後的錯誤路徑。摘要包含規則、規則版本及設定的實寫和核對計數，省略規則名稱與設定內容。學生姓名、交易理由、舊交易編號、作業標題、學生舊鍵、快照及提示原值均保留於來源或匯入資料，摘要省略這些值。
 
 ## 命令列入口
 
@@ -265,7 +292,7 @@ node server/db-v2/import/cli.js '<來源檔>' --database '<資料庫名稱>' \
 | `database`、`status`、`class_id`、`batch_id` | 指定目標庫、匯入狀態及轉換後的班級和批次編號。 |
 | `mode` | 本次使用的模式，`trial` 或 `formal`。 |
 | `converter_version`、`importer_version` | 本次使用的轉換和匯入版本。 |
-| `converter_row_counts`、`counts` | 轉換的班級、學生、帳戶、交易、小組、公告、座位、評語、作業、繳交及歷史效果筆數，以及本次實寫筆數。歷史效果用 `effects` 為鍵。 |
+| `converter_row_counts`、`counts` | 轉換器的白名單表計數及本次實寫筆數。來源白名單含手動規則 `rules` 及設定列 `settings_entries`，歷史效果用 `effects` 為鍵。規則版本由匯入器建立，列在實寫與核對計數。 |
 | `error_counts`、`error_paths`、`notice_counts` | 依代碼計數，錯誤路徑最多 50 筆。陣列序號及固定名稱原樣保留，來源自訂鍵與其餘名稱遮罩為 `*`。 |
 | `duplicate_seat_numbers`、`legacy_seat_only_count`、`seating_source` | 重複座號的整數及學生路徑、只有舊 `seatNumber` 的學生數、座位來源 `source` 或 `default`。 |
 | `verification` | `ok`、`checked`、`mismatch_count`、最多 50 筆只包含 `table`、`field` 及 `kind` 的 `mismatches`。匯入遭拒時為 `null`。 |
