@@ -93,8 +93,9 @@ for (const width of [1024, 1180, 1440]) {
   })
 }
 
-test('地圖區的外觀：海色底、岸線色框、圓角，沒有圖片或 SVG', async ({ page }) => {
+test('地圖區的外觀：海色底、岸線色框、圓角，入口各有一張正確的圖且沒有 SVG', async ({ page }) => {
   await openMapPage(page)
+  await expect(page.locator(`${AREA} img`)).toHaveCount(10)
   const look = await page.locator(AREA).evaluate(area => {
     const probe = document.createElement('div')
     document.body.append(probe)
@@ -104,7 +105,7 @@ test('地圖區的外觀：海色底、岸線色框、圓角，沒有圖片或 S
     const result = {
       background: [style.backgroundColor, want.backgroundColor], border: [style.borderTopColor, want.borderTopColor],
       radius: [style.borderTopLeftRadius, want.borderTopLeftRadius], image: style.backgroundImage,
-      images: area.querySelectorAll('img, svg').length,
+      svg: area.querySelectorAll('svg').length,
     }
     probe.remove()
     return result
@@ -113,7 +114,16 @@ test('地圖區的外觀：海色底、岸線色框、圓角，沒有圖片或 S
   expect(look.border[0]).toBe(look.border[1])
   expect(look.radius[0]).toBe(look.radius[1])
   expect(look.image).toBe('none')
-  expect(look.images).toBe(0)
+  expect(look.svg).toBe(0)
+  for (const [code] of [...FUNCTIONS, ['plaza']]) {
+    const entry = code === 'plaza' ? PLAZA : `${BUILDINGS}[data-ppt-function="${code}"]`
+    const image = page.locator(`${entry} img`)
+    await expect(image).toHaveCount(1)
+    expect(await image.evaluate(async img => {
+      await img.decode()
+      return img.currentSrc
+    })).toMatch(new RegExp(`/${code}-[12]x-[\\w-]+\\.webp$`))
+  }
 })
 
 const openedPage = page => page.locator('[data-page]').getAttribute('data-page')
@@ -278,7 +288,7 @@ async function layerStyles(page) {
     : [...document.querySelectorAll(selectors)].map(element => {
       const style = getComputedStyle(element)
       return { name: `${element.className}:${element.textContent.trim().slice(0, 4)}`, values: Object.fromEntries(properties.map(name => [name, style.getPropertyValue(name)])) }
-    }), [`${AREA}, ${BUILDINGS}, ${NAMEPLATES}, ${PLAZA}, ${PLAZA} *`, LAYER_PROPERTIES])
+    }), [`${AREA}, ${BUILDINGS}, ${NAMEPLATES}, ${PLAZA}, ${PLAZA} .ppt-map-plaza__name`, LAYER_PROPERTIES])
 }
 
 test('圖層限制：地圖區、九顆按鈕、名牌、廣場沒有會自成圖層的樣式（平常、滑過、鍵盤焦點都一樣）', async ({ page }) => {

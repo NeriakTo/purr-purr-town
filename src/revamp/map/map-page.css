@@ -62,7 +62,7 @@
 
 /* 海色底、岸線色框；寬高比照定案稿 816:540。裡面的按鈕以這一層的內框為基準絕對定位。
  * 這一層、按鈕、名牌、廣場都不設 z-index、opacity、filter、transform、isolation、mix-blend-mode、will-change：
- * 之後疊在按鈕裡的淡影靠相乘疊色，外層一旦自成圖層，影子就變成偏紫的灰。 */
+ * 按鈕裡的淡影靠相乘疊色，外層須和底圖共用疊合範圍。 */
 .ppt-map-area {
   position: relative;
   width: 100%;
@@ -122,6 +122,7 @@
 
 /* 名牌：網頁文字，不跟著地圖縮放 */
 .ppt-map-nameplate {
+  position: relative;
   padding: 0 6px;
   border: 1px solid var(--ppt-ink);
   border-radius: var(--ppt-r-1);
@@ -152,6 +153,7 @@
 }
 
 .ppt-map-plaza__name {
+  position: relative;
   padding: 0 8px;
   border: 1px solid var(--ppt-ink);
   border-radius: var(--ppt-r-1);
@@ -168,6 +170,70 @@
 .ppt-map-plaza:hover .ppt-map-plaza__name,
 .ppt-map-plaza:focus-visible .ppt-map-plaza__name {
   box-shadow: 0 0 0 2px var(--ppt-ocean-press);
+}
+
+/* 裝飾依底圖、影、圖、名牌的順序繪製。只有影和抬起的圖自身使用疊合效果。 */
+.ppt-town-building-art,
+.ppt-town-plaza-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ppt-town-art-image {
+  position: absolute;
+  display: block;
+  inset-inline: 0;
+  margin-inline: auto;
+  max-width: none;
+}
+
+.ppt-town-building-art > .ppt-town-art-image {
+  bottom: 0;
+  transition: transform .12s ease-out;
+}
+
+.ppt-town-plaza-art > .ppt-town-art-image {
+  inset-block: 0;
+  margin-block: auto;
+}
+
+button:is(:hover, :focus-visible) > .ppt-town-building-art > .ppt-town-art-image {
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppt-town-building-art > .ppt-town-art-image {
+    transition: none;
+  }
+
+  button:is(:hover, :focus-visible) > .ppt-town-building-art > .ppt-town-art-image {
+    transform: none;
+  }
+}
+
+.ppt-town-shadow {
+  position: absolute;
+  left: 50%;
+  mix-blend-mode: multiply;
+}
+
+.ppt-map-area:not(:has(> .ppt-map-island)) .ppt-town-shadow {
+  display: none;
+}
+
+.ppt-town-shadow--cast {
+  bottom: 0;
+  background: var(--ppt-map-cast-shadow);
+  border-radius: 2px 40% 40% 2px / 2px 50% 50% 2px;
+  transform: skewX(-63deg);
+  transform-origin: 0 100%;
+  filter: blur(1.5px);
+}
+
+.ppt-town-shadow--contact {
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--ppt-map-contact-shadow), transparent);
 }
 
 /* ---------- 功能清單 ---------- */

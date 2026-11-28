@@ -39,7 +39,9 @@ function recordRequests(page) {
 }
 
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const isAvatarImage = url => url.startsWith('data:image/webp') || (!url.startsWith('data:') && new URL(url).pathname.endsWith('.webp'))
+// 地圖建築圖也是 webp，檔名為「功能鍵-1x／2x-雜湊」；只扣掉這十個鍵，其餘 webp 一律當頭像檢查。
+const MAP_ARTWORK = /\/(tasks|history|shop|wealth|tools|seating|squads|comments|settings|plaza)-[12]x-[\w-]+\.webp$/
+const isAvatarImage = url => url.startsWith('data:image/webp') || (!url.startsWith('data:') && new URL(url).pathname.endsWith('.webp') && !MAP_ARTWORK.test(new URL(url).pathname))
 const avatarRequests = urls => urls.filter(isAvatarImage)
 
 function foreignRequests(urls, origin) {
