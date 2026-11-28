@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto'
-
-const ruleNamespace = Buffer.from('7d0f4c539a1e4b7a8f352c6e1b90a4d8', 'hex')
+import { classDefaultId } from './class-default-id.js'
 
 const eventDefaults = [
   ['latePenalty', 'submission.late', '作業遲交', -10],
@@ -13,16 +11,6 @@ const manualDefaults = [
   ['rule_good_speak', '發表優良', 100, '🌟', '課堂表現'],
   ['rule_attendance', '全勤獎勵', 500, '🗓️', '秩序'],
 ]
-
-// Match ppt.class_default_id for the rule category.
-function defaultRuleId(classId, code) {
-  const bytes = createHash('sha1').update(ruleNamespace).update(`class.create:${classId}:rule:${code}`)
-    .digest().subarray(0, 16)
-  bytes[6] = (bytes[6] & 0x0f) | 0x50
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = bytes.toString('hex')
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
-}
 
 function validRuleAmount(value) {
   return Number.isInteger(value) && Math.abs(value) <= 100000
@@ -55,7 +43,7 @@ export function mapRules(rows, settings, cutoverDate, errors) {
       errors.push({ code: 'INVALID_EVENT_RULE_AMOUNT', path, value: amount })
       continue
     }
-    addRule(defaultRuleId(classId, event), event, name, amount, null, null, path)
+    addRule(classDefaultId(classId, 'rule', event), event, name, amount, null, null, path)
   }
 
   if (settings.has('behaviorRules')) {
@@ -74,7 +62,7 @@ export function mapRules(rows, settings, cutoverDate, errors) {
     }
   } else {
     for (const [code, name, amount, icon, category] of manualDefaults) {
-      addRule(defaultRuleId(classId, code), null, name, amount, icon, category, '/data/settings/behaviorRules')
+      addRule(classDefaultId(classId, 'rule', code), null, name, amount, icon, category, '/data/settings/behaviorRules')
     }
   }
 
