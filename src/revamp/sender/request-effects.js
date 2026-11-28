@@ -10,7 +10,11 @@ export function notify(callback, value) {
 export function committedReceiptEvent(scope, operation, receipt) {
   if (receipt?.status !== 'committed' || receipt.op_id !== operation?.op_id ||
       (receipt.op_type != null && receipt.op_type !== operation.type)) return
-  return { ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result }
+  const event = { ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result }
+  const warnings = Array.isArray(receipt.warnings) ? receipt.warnings : []
+  if (warnings.length) return { ...event, warnings }
+  // 無警告時，保留既有通知的可列舉欄位。
+  return Object.defineProperty(event, 'warnings', { value: warnings })
 }
 
 const expiredCodes = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED'])
