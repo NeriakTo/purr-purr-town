@@ -164,9 +164,10 @@ for (const fallback of ['窄版', '減少動態', '禁用 WebGL2']) {
       await expect(page.locator(`${AREA} .ppt-map-nameplate`)).toHaveCount(9)
       await expect(page.locator(AREA)).toHaveCSS('background-color', 'rgb(142, 198, 222)')
       await expect(page.locator(`${AREA} svg`)).toHaveCount(0)
-      await expect(page.locator(`${AREA} img`)).toHaveCount(10)
+      await expect(page.locator(`${AREA} img`)).toHaveCount(11)
       await page.locator(`${AREA} img`).evaluateAll(images => Promise.all(images.map(img => img.decode())))
-      await expect(page.locator(`${AREA} .ppt-town-shadow:visible`)).toHaveCount(0)
+      await expect(page.locator(`${AREA} .ppt-town-shadow:visible`)).toHaveCount(18)
+      await expect(page.locator(`${AREA} .ppt-map-plaza .ppt-town-shadow`)).toHaveCount(0)
     }
     const target = fallback === '窄版' ? '.ppt-map-list button' : `${AREA} button`
     await page.locator(target).first().click()

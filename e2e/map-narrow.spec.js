@@ -46,6 +46,9 @@ for (const width of [390, 820, 1000]) {
 
     const deco = page.locator(DECO)
     await expect(deco).toBeVisible()
+    const image = deco.locator('img')
+    await expect(image).toHaveCount(1)
+    expect(await image.evaluate(async node => { await node.decode(); return node.naturalWidth })).toBeGreaterThan(0)
     const info = await deco.evaluate(element => ({
       height: element.getBoundingClientRect().height, text: element.textContent, tabIndex: element.tabIndex,
       hidden: element.getAttribute('aria-hidden'), children: element.children.length,
@@ -59,7 +62,7 @@ for (const width of [390, 820, 1000]) {
       probe.remove()
       return value
     })
-    expect(info).toEqual({ height: 96, text: '', tabIndex: -1, hidden: 'true', children: 0, background: sea })
+    expect(info).toEqual({ height: 96, text: '', tabIndex: -1, hidden: 'true', children: 1, background: sea })
 
     await expect(page.locator(`${LIST} button`)).toHaveText(FUNCTION_NAMES)
     await expect(page.locator(ENTRY)).toBeVisible()

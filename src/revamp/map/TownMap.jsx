@@ -3,6 +3,8 @@ import { openFunction } from '../app/functions.js'
 import { readIslandLayout } from './island-layout.js'
 import { watchIsland } from './island-lifecycle.js'
 import MapArtwork from './MapArtwork.jsx'
+import MapDecoration from './MapDecoration.jsx'
+import { islandBackdrop } from './map-decoration.js'
 import { mapArtworkUrl, readMapArtwork } from './map-artwork.js'
 import { BUILDING_POSITIONS, MAP_FUNCTIONS, PLAZA_POSITION, positionStyle } from './map-layout.js'
 
@@ -10,8 +12,9 @@ function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
-export default function TownMap() {
+export default function TownMap({ loadDecoration }) {
   const [artwork, setArtwork] = useState(null)
+  const [backdrop, setBackdrop] = useState(null)
 
   const attachArea = useCallback(node => {
     const browser = node.ownerDocument.defaultView
@@ -29,6 +32,7 @@ export default function TownMap() {
     const stopIsland = watchIsland(node, {
       load: () => import('./island-scene.js'),
       readLayout: target => readIslandLayout(target, readMapArtwork(target)),
+      onFallback: active => setBackdrop(active ? islandBackdrop(node) : null),
     })
     return () => {
       stopIsland()
@@ -48,6 +52,7 @@ export default function TownMap() {
   return (
     <div className="ppt-map-sheet ppt-map-mapcard">
       <div ref={attachArea} className="ppt-map-area" data-ppt-map-area="">
+        {backdrop && <MapDecoration key={backdrop} src={backdrop} className="ppt-map-backdrop" load={loadDecoration} />}
         {MAP_FUNCTIONS.map(({ code, name }) => (
           <button
             key={code}

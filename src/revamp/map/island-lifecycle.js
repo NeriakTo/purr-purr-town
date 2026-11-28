@@ -3,23 +3,27 @@ const FRAME_MS = 1000 / 30
 const INPUT_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']
 
 // 觀察版面資格。每次重新顯示地圖時，場景、視口觀察和繪製排程各自建立。
-export function watchIsland(area, { load, readLayout }) {
+export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
   const doc = area.ownerDocument
   const browser = doc.defaultView
   const motion = browser.matchMedia('(prefers-reduced-motion: reduce)')
   let session
   let stopped = false
+  let failed = false
 
-  const currentLayout = () => motion.matches ? null : readLayout(area)
+  const currentLayout = () => readLayout(area)
 
   function refresh() {
     if (stopped) return
     const layout = currentLayout()
-    if (!layout) {
+    if (!layout) failed = false
+    if (!layout || motion.matches || failed) {
       session?.dispose()
       session = null
+      onFallback(Boolean(layout))
       return
     }
+    onFallback(false)
     if (!session) session = beginSession()
     session.update(layout)
   }
@@ -54,6 +58,13 @@ export function watchIsland(area, { load, readLayout }) {
       scene = null
     }
 
+    function fail() {
+      if (closed) return
+      dispose()
+      failed = Boolean(currentLayout())
+      refresh()
+    }
+
     function update(layout) {
       if (closed) return
       const ratio = Math.min(browser.devicePixelRatio || 1, 2)
@@ -68,7 +79,7 @@ export function watchIsland(area, { load, readLayout }) {
         needsDraw = true
         schedule()
       } catch {
-        dispose()
+        fail()
       }
     }
 
@@ -96,7 +107,7 @@ export function watchIsland(area, { load, readLayout }) {
           lastDraw = now
           needsDraw = false
         } catch {
-          dispose()
+          fail()
           return
         }
       }
@@ -110,16 +121,20 @@ export function watchIsland(area, { load, readLayout }) {
         const { createIsland } = await load()
         if (closed) return
         const layout = currentLayout()
-        if (!layout) {
+        if (!layout || motion.matches) {
           refresh()
           return
         }
+        if (!canDraw()) {
+          attempted = false
+          return
+        }
         update(layout)
-        scene = createIsland(area, dispose)
+        scene = createIsland(area, fail)
         if (scene) resize()
-        else dispose()
+        else fail()
       } catch {
-        dispose()
+        fail()
       }
     }
 
