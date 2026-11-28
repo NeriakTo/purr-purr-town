@@ -118,7 +118,7 @@ describeDatabase('匯入命令列', () => {
     expect(first).toEqual({
       code: 0, errors: '',
       summary: {
-        database: database().name, status: 'imported',
+        database: database().name, status: 'imported', mode: 'trial',
         class_id: converted.rows.classes[0].id, batch_id: converted.rows.migration_batches[0].id,
         converter_version: converted.report.converter_version, importer_version: 'v2-import-r4',
         converter_row_counts: {

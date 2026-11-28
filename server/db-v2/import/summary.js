@@ -14,7 +14,7 @@ const knownPathSegments = new Set(`
   tasks title createdAt dueDate salary cycle category studentIds paid
   rows cols grid objects customObjects perspective label color text rotate start end
   dailyQuestBonus latePenalty missingPenalty base tier1 tier2 fish cookie rate
-  decisions cutoverDate options teacherId classStatus schoolYear alias
+  decisions cutoverDate options teacherId classStatus schoolYear alias mode
 `.trim().split(/\s+/))
 
 const dynamicKeyParents = [
@@ -58,7 +58,7 @@ function summarizeVerification(verification) {
   }
 }
 
-export function summarizeImport(database, converted, result, verification) {
+export function summarizeImport(database, converted, result, verification, mode) {
   const { report, rows } = converted
   const errors = [...converted.errors, ...result.errors]
   const legacySeats = rows.students.filter(({ raw }) =>
@@ -66,6 +66,7 @@ export function summarizeImport(database, converted, result, verification) {
   )
   return {
     database,
+    mode,
     status: result.status,
     class_id: result.class_id,
     batch_id: result.batch_id,

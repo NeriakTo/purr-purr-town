@@ -103,7 +103,7 @@ describeDatabase('舊班作業與繳交核對', () => {
     expect(first).toEqual({
       code: 0,
       summary: {
-        database: database().name, status: 'imported', class_id: classId, batch_id: converted.rows.migration_batches[0].id,
+        database: database().name, status: 'imported', mode: 'trial', class_id: classId, batch_id: converted.rows.migration_batches[0].id,
         converter_version: converted.report.converter_version, importer_version: 'v2-import-r4',
         converter_row_counts: {
           classes: 1, students: 3, accounts: 3, transactions: 0, groups: 0, announcements: 0,

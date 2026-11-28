@@ -1,9 +1,13 @@
-export function mapEffects(rows, errors) {
+export function mapEffects(rows, mode, errors) {
   const submissions = new Map(rows.submissions.map(row => [row.id, row]))
   const lineages = new Set()
   const matchedSubmissions = new Set()
   return rows.legacy_effects.map(row => {
     const { id, class_id, student_id, task_id, submission_id, source_path: path } = row
+    const isCandidate = row.link_state === 'candidate'
+    if (mode === 'formal' && isCandidate) {
+      errors.push({ code: 'UNRULED_EFFECT_CANDIDATE', path, value: submission_id })
+    }
     const submission = submissions.get(submission_id)
     if (!submission || submission.class_id !== class_id || submission.task_id !== task_id
       || submission.student_id !== student_id) {
@@ -23,7 +27,7 @@ export function mapEffects(rows, errors) {
       class_id, effect_id: id, student_id, event: null, subject_kind: 'task', subject_key: task_id,
       rule_id: null, rule_rev: null, root_transaction_id: null, status: 'legacy_unresolved',
       origin: 'legacy', lineage_id: id,
-      suggested_transaction_id: row.link_state === 'candidate' ? row.transaction_id : null,
+      suggested_transaction_id: isCandidate ? row.transaction_id : null,
       created_op_id: null, reversed_op_id: null,
     }
   })
