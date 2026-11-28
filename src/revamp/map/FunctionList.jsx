@@ -16,6 +16,7 @@ export default function FunctionList() {
           key={code}
           type="button"
           className="ppt-map-list__row"
+          data-ppt-map-list-function={code}
           onClick={event => openFunction(code, { returnFocus: event.currentTarget })}
         >
           <Icon {...FUNCTION_ICONS[code]} />

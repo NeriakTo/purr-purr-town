@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { readIslandPalette } from './island-palette.js'
 import { buildIslandTerrain, ISLAND_PITCH, ISLAND_WIDTH } from './island-terrain.js'
+import { observeGpuCompletion } from './island-wave-meter.js'
 
 function addLights(scene, palette) {
   const sky = new HemisphereLight(palette.sky, palette.bounce, 1.85)
@@ -121,7 +122,17 @@ export function createIsland(area, onLost) {
       }
     }
 
-    return { resize, draw, dispose }
+    function observeCompletion(complete) {
+      return observeGpuCompletion(context, doc.defaultView, complete)
+    }
+
+    function reportWaveMeasurement(result) {
+      if (__PPT_TEST_HOOKS__) {
+        area.dispatchEvent(new CustomEvent('ppt:island-wave-measurement', { bubbles: true, detail: result }))
+      }
+    }
+
+    return { resize, draw, dispose, observeCompletion, reportWaveMeasurement }
   } catch (error) {
     dispose()
     throw error

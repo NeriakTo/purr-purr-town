@@ -164,9 +164,10 @@ for (const fallback of ['窄版', '減少動態', '禁用 WebGL2']) {
       await expect(page.locator(`${AREA} .ppt-map-nameplate`)).toHaveCount(9)
       await expect(page.locator(AREA)).toHaveCSS('background-color', 'rgb(142, 198, 222)')
       await expect(page.locator(`${AREA} svg`)).toHaveCount(0)
-      await expect(page.locator(`${AREA} img`)).toHaveCount(10)
+      await expect(page.locator(`${AREA} img`)).toHaveCount(11)
       await page.locator(`${AREA} img`).evaluateAll(images => Promise.all(images.map(img => img.decode())))
-      await expect(page.locator(`${AREA} .ppt-town-shadow:visible`)).toHaveCount(0)
+      await expect(page.locator(`${AREA} .ppt-town-shadow:visible`)).toHaveCount(18)
+      await expect(page.locator(`${AREA} .ppt-map-plaza .ppt-town-shadow`)).toHaveCount(0)
     }
     const target = fallback === '窄版' ? '.ppt-map-list button' : `${AREA} button`
     await page.locator(target).first().click()
@@ -369,10 +370,20 @@ for (const pending of [0, 1]) {
     expect(initial.summary.q).toBe(pending)
 
     const map = page.locator('.ppt-map-page')
+    const backdrop = map.locator('img.ppt-map-backdrop')
+    await expect(backdrop).toHaveCount(1)
+    await expect(backdrop).toHaveAttribute('alt', '')
+    await expect(backdrop).toHaveAttribute('aria-hidden', 'true')
+    expect(await backdrop.evaluate(async image => {
+      await image.decode()
+      return image.naturalWidth
+    })).toBeGreaterThan(0)
     const accessibility = await map.ariaSnapshot()
     const screenText = () => map.evaluate(root => ({
       text: root.innerText,
-      names: [...root.querySelectorAll('[title], [aria-label], [alt], [aria-live]')].map(element => element.outerHTML),
+      names: [...root.querySelectorAll('[title], [aria-label], [alt], [aria-live]')]
+        .filter(element => !element.matches('img.ppt-map-backdrop[alt=""][aria-hidden="true"]'))
+        .map(element => element.outerHTML),
     }))
     const enterKeys = () => page.locator(`${AREA} button`).evaluateAll(buttons => buttons.map(button => button.innerText))
     const text = await screenText()
@@ -380,6 +391,7 @@ for (const pending of [0, 1]) {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     const canvas = page.locator(ISLAND)
     await expect(canvas).toHaveCount(1)
+    await expect(backdrop).toHaveCount(0)
     expect(await map.ariaSnapshot()).toEqual(accessibility)
     expect(await screenText()).toEqual(text)
 

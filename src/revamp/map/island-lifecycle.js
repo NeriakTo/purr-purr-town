@@ -1,32 +1,40 @@
+import { createWaveMeter } from './island-wave-meter.js'
+
 const IDLE_MS = 12_000
 const FRAME_MS = 1000 / 30
 const INPUT_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']
 
 // 觀察版面資格。每次重新顯示地圖時，場景、視口觀察和繪製排程各自建立。
-export function watchIsland(area, { load, readLayout }) {
+export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
   const doc = area.ownerDocument
   const browser = doc.defaultView
   const motion = browser.matchMedia('(prefers-reduced-motion: reduce)')
   let session
   let stopped = false
+  let failed = false
+  let waveDecision = null
+  let waveTime = 0
 
-  const currentLayout = () => motion.matches ? null : readLayout(area)
+  const currentLayout = () => readLayout(area)
 
   function refresh() {
     if (stopped) return
     const layout = currentLayout()
-    if (!layout) {
+    if (!layout) failed = false
+    if (!layout || motion.matches || failed) {
       session?.dispose()
       session = null
+      onFallback(Boolean(layout))
       return
     }
+    onFallback(false)
     if (!session) session = beginSession()
     session.update(layout)
   }
 
   function beginSession() {
     const listeners = new AbortController()
-    const startedAt = browser.performance.now()
+    const startedAt = browser.performance.now() - waveTime * 1000
     let inView = false
     let closed = false
     let attempted = false
@@ -36,7 +44,12 @@ export function watchIsland(area, { load, readLayout }) {
     let needsDraw = false
     let lastInput = -Infinity
     let lastDraw = -Infinity
-    let waveTime = 0
+    const meter = createWaveMeter(browser, result => {
+      if (!canDraw() || !currentLayout()) return
+      waveDecision = result
+      scene?.reportWaveMeasurement?.(result)
+      schedule()
+    })
 
     function cancelFrame() {
       if (frame === null) return
@@ -48,10 +61,18 @@ export function watchIsland(area, { load, readLayout }) {
       if (closed) return
       closed = true
       cancelFrame()
+      meter.reset()
       listeners.abort()
       intersection.disconnect()
       scene?.dispose()
       scene = null
+    }
+
+    function fail() {
+      if (closed) return
+      dispose()
+      failed = Boolean(currentLayout())
+      refresh()
     }
 
     function update(layout) {
@@ -68,16 +89,17 @@ export function watchIsland(area, { load, readLayout }) {
         needsDraw = true
         schedule()
       } catch {
-        dispose()
+        fail()
       }
     }
 
     const canDraw = () => !closed && inView && !doc.hidden
-    const canWave = now => now - lastInput < IDLE_MS
+    const canWave = now => !waveDecision?.slow && meter.canSample() && now - lastInput < IDLE_MS
 
     function schedule() {
       if (!canDraw() || !scene) {
         cancelFrame()
+        if (!canDraw()) meter.reset()
         return
       }
       if (frame === null && (needsDraw || canWave(browser.performance.now()))) {
@@ -91,12 +113,20 @@ export function watchIsland(area, { load, readLayout }) {
       const wave = canWave(now)
       if (needsDraw || (wave && now - lastDraw >= FRAME_MS)) {
         try {
-          if (wave) waveTime = (now - startedAt) / 1000
-          scene.draw(waveTime)
+          if (needsDraw) scene.draw(waveTime)
+          else {
+            const nextWave = (now - startedAt) / 1000
+            if (nextWave > waveTime) {
+              waveTime = nextWave
+              const render = () => scene.draw(waveTime)
+              if (waveDecision || !scene.observeCompletion) render()
+              else meter.measure(render, scene.observeCompletion)
+            }
+          }
           lastDraw = now
           needsDraw = false
         } catch {
-          dispose()
+          fail()
           return
         }
       }
@@ -110,16 +140,20 @@ export function watchIsland(area, { load, readLayout }) {
         const { createIsland } = await load()
         if (closed) return
         const layout = currentLayout()
-        if (!layout) {
+        if (!layout || motion.matches) {
           refresh()
           return
         }
+        if (!canDraw()) {
+          attempted = false
+          return
+        }
         update(layout)
-        scene = createIsland(area, dispose)
+        scene = createIsland(area, fail)
         if (scene) resize()
-        else dispose()
+        else fail()
       } catch {
-        dispose()
+        fail()
       }
     }
 

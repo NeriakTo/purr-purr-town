@@ -470,7 +470,7 @@ export function buildIslandTerrain(world, layout, palette) {
           const cc = o ? cP2 : cP
           pcol.push(cc.r, cc.g, cc.b)
         })
-        if (prevOK) pidx.push(n0 - 3, n0, n0 - 2, n0 - 2, n0, n0 + 1, n0 - 2, n0 + 1, n0 - 1, n0 - 1, n0 + 1, n0 + 2)
+        if (prevOK) pidx.push(n0 - 3, n0 - 2, n0, n0 - 2, n0 + 1, n0, n0 - 2, n0 - 1, n0 + 1, n0 - 1, n0 + 2, n0 + 1)
         prevOK = true
       }
     })
