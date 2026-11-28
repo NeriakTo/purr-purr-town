@@ -231,7 +231,7 @@ test('核銷讀取途中改成沒有建成，確定後才失效也無新增待�
   await page.evaluate(() => window.__pptTest.passport.lock())
   backend.releaseRead()
   await expect(compact(page).getByRole('status')).toHaveText('沒有核銷')
-  await expect(page.getByText('這個班沒有建成，不能再記')).toHaveCount(1)
+  await expect(passport(page).getByText('這個班沒有建成，不能再記')).toHaveCount(1)
   expect(backend.submitted).toEqual([])
   expect((await queue(page)).pending).toEqual([])
 })
