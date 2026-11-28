@@ -19,10 +19,10 @@ describe('今日任務的六個入口', () => {
     expect(top()).toMatchObject({ title: '投影模式', size: 'M', content: null, key: null, returnFocus: opener })
   })
 
-  it('任務卡主體：預設寬度，標題是那張卡的作業名', () => {
+  it('任務卡主體：把作業和焦點來源交給工作畫面的點收入口', () => {
     const opener = { id: 'body' }
-    openCheckin(card, opener)
-    expect(top()).toMatchObject({ title: '數學習作 p.12', size: 'M', content: null, key: null, returnFocus: opener })
+    expect(openCheckin(card, opener, (task, trigger) => [task, trigger])).toEqual([card, opener])
+    expect(top()).toBeUndefined()
   })
 
   it('「更多」的四項：記訂正、作廢是 S 級，編輯、上次點收結果是預設寬度；焦點都還給「更多」', () => {

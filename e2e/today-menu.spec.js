@@ -220,7 +220,7 @@ async function openEntry(page, entry, how) {
   return more
 }
 
-test('六個入口：投影模式、任務卡主體、更多的四項用滑鼠、Enter、空白鍵各按一次，開出只有標題的共用視窗；頁面仍是工作畫面；關閉後焦點回到按的那一個（四項回到「更多」）；沒有產生待送', async ({ page }) => {
+test('六個入口：投影模式、任務卡主體、更多的四項用滑鼠、Enter、空白鍵各按一次，任務進點收，其餘開共用視窗；頁面仍是工作畫面；離開或關閉後焦點回到按的那一個（四項回到「更多」）；沒有產生待送', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   await page.evaluate(async () => {
     const { workPage, today } = window.__pptTest
@@ -234,6 +234,20 @@ test('六個入口：投影模式、任務卡主體、更多的四項用滑鼠�
   for (const entry of ENTRIES) {
     for (const how of PRESSES) {
       const opener = await openEntry(page, entry, how)
+      if (entry.name === '任務卡主體') {
+        await expect(page.getByRole('heading', { name: `點收：${entry.title}` })).toBeFocused()
+        const mark = page.locator('.ppt-checkin-card__mark').first()
+        await mark.click()
+        await expect(mark).toHaveAttribute('aria-pressed', 'true')
+        expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()]).toEqual(syncBefore)
+        await mark.click()
+        await expect(mark).toHaveAttribute('aria-pressed', 'false')
+        await expect(dialog).toHaveCount(0)
+        await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
+        await page.getByRole('button', { name: '離開', exact: true }).click()
+        await expect(opener, `${entry.name}／${how} 離開後焦點`).toBeFocused()
+        continue
+      }
       await expect(dialog, `${entry.name}／${how}`).toHaveCount(1)
       await expect(page.locator(MENU), '開視窗前選單已關').toHaveCount(0)
       await expect(dialog.locator('.ppt-dialog__title')).toHaveText(entry.title)
@@ -350,6 +364,15 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   const dialogTitles = []
   for (const opener of [page.locator('.ppt-today__projection'), page.locator('.ppt-today-card__body').first()]) {
     await opener.click()
+    if (await opener.getAttribute('class').then(value => value.includes('ppt-today-card__body'))) {
+      await expect(page.getByRole('heading', { name: '點收：數學習作 p.12', exact: true })).toBeVisible()
+      await expect(opener.locator('.ppt-today-card__detail')).toHaveText('點收中｜已標 0 人')
+      await page.locator('.ppt-checkin-card__mark:not([aria-disabled="true"])').first().click()
+      await expect(opener.locator('.ppt-today-card__detail')).toHaveText('點收中｜已標 1 人')
+      await page.getByRole('button', { name: '離開', exact: true }).click()
+      await expect(opener.locator('.ppt-today-card__detail')).toHaveText('點收到一半，已標 1 人')
+      continue
+    }
     dialogTitles.push(await page.locator('.ppt-dialog__title').textContent())
     await page.keyboard.press('Escape')
   }
@@ -359,7 +382,7 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
     dialogTitles.push(await page.locator('.ppt-dialog__title').textContent())
     await page.keyboard.press('Escape')
   }
-  expect(dialogTitles).toEqual(['投影模式', '數學習作 p.12', ...ITEMS])
+  expect(dialogTitles).toEqual(['投影模式', ...ITEMS])
   const everything = [...collected.texts, ...collected.titles, ...collected.labels, ...dialogTitles].join('\n')
   expect(everything).not.toMatch(/預留|說明|圖例|版本|階段|聯絡簿|可空白|暫無|開始點收|點卡|：/)
 })

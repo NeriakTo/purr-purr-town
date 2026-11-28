@@ -1,0 +1,175 @@
+import { expect, it } from 'vitest'
+import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { splitSubmitBatches } from '../net/batches.js'
+import { setupQueue, scope } from '../ops/ledger-test-support.js'
+import { runStorageTransaction, saveClassState } from '../storage/queue-storage.js'
+import { checkinModel, planCheckin, reconcileDraft } from './checkin-model.js'
+import { discardDraft, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
+
+const queue = setupQueue()
+const taskId = '測試作業'
+const date = '2026-11-28'
+const studentId = number => `測試村民${number}`
+const task = {
+  entity: 'task', key: { task_id: taskId }, rev: 1, value: { title: taskId, due_on: date, voided: false },
+}
+const student = (number, group = null) => ({
+  entity: 'student', key: { student_id: studentId(number) }, rev: 1,
+  value: { name: studentId(number), seat_number: number, enrollment_status: 'enrolled', group_key: group },
+})
+const submission = (number, status = 'pending', assignment = true, rev = 1) => ({
+  entity: 'submission', key: { task_id: taskId, student_id: studentId(number) }, rev,
+  value: { status, assignment_active: assignment },
+})
+const confirmation = (number, proposedStatus = 'missing') => ({
+  entity: 'confirmation', key: { confirmation_id: `測試提議${number}` }, rev: 1,
+  value: { student_id: studentId(number), task_id: taskId, kind: 'leader_proposal', status: 'pending', proposed_status: proposedStatus },
+})
+
+async function seed(count, currentScope = scope) {
+  const rows = [task, ...Array.from({ length: count }, (_, index) => [student(index + 1), submission(index + 1)]).flat()]
+  await runStorageTransaction(queue.db, RECEIPT_APPLY_STORES, 'readwrite', tx => applyReadRowsInTransaction(tx, currentScope, rows))
+}
+
+const fresh = () => openDraft(queue.db, scope, taskId, date)
+const drafts = async () => (await readCheckin(queue.db, scope)).drafts
+const modelNow = async () => checkinModel((await readCheckin(queue.db, scope)).rows, taskId, date)
+const update = (draft, changes) => updateDraft(queue.db, scope, taskId, draft.generation, { ...draft, ...changes })
+const submit = (model, draft, plan = planCheckin(model, draft), operationOptions = queue.options) =>
+  submitCheckin(queue.db, scope, model, draft.generation, plan, { operationOptions })
+
+it('五種資料分開，只有確定有效、未被更動又沒有提議的待收會自動準時', async () => {
+  await seed(4)
+  await queue.seed(student(5))
+  await queue.seed(submission(2, 'pending', false, 2))
+  await queue.seed(submission(3, 'leave', true, 2))
+  await queue.seed(confirmation(4, 'late'))
+  const { model, draft } = await fresh()
+  expect(model.people.map(person => [person.status, person.proposal])).toEqual([
+    ['pending', null], ['unavailable', null], ['leave', null], ['pending', 'late'], ['unavailable', null],
+  ])
+  const plan = planCheckin(model, draft)
+  expect(plan.automatic).toBe(1)
+  expect(plan.proposals).toBe(1)
+  expect(plan.items.map(({ input }) => input)).toEqual([
+    { task_id: taskId, student_id: studentId(1), status: 'on_time', only_if_no_proposal: true },
+  ])
+  await queue.create('submission.propose', { task_id: taskId, student_id: studentId(4), proposed_status: 'pending' })
+  const afterWithdrawal = await modelNow()
+  expect(afterWithdrawal.people[3].proposal).toBe(null)
+  const reconciled = reconcileDraft(draft, afterWithdrawal)
+  expect(reconciled.changes.has(studentId(4))).toBe(true)
+  expect(planCheckin(afterWithdrawal, reconciled).automatic).toBe(1)
+})
+
+it('關閉小隊及待分配時保留已標者、漏標者零筆，並只採班級規則版本做金額估算', async () => {
+  await seed(4)
+  await queue.seed({ ...student(1, 'D'), rev: 2 })
+  await queue.seed({ ...student(2, 'D'), rev: 2 })
+  await queue.seed(confirmation(4))
+  await queue.seed({
+    entity: 'rule', key: { rule_id: '測試扣分' }, rev: 7,
+    value: { kind: 'event', event: 'submission.missing', disabled: false, amount: -17 },
+  })
+  const { draft, model } = await fresh()
+  const edited = await update(draft, {
+    marks: new Map([[studentId(1), 'missing'], [studentId(4), 'leave']]),
+    excludedGroups: new Set(['D', null]),
+  })
+  expect(model.penalty).toEqual({ amount: 17, version: ['測試扣分', 7] })
+  expect((await fresh()).draft).toEqual(edited)
+  const plan = planCheckin(model, edited)
+  expect(plan.retained).toEqual(new Map([['D', 1], [null, 1]]))
+  expect(plan.items.map(({ input }) => input)).toEqual([
+    { task_id: taskId, student_id: studentId(1), status: 'missing' },
+    { task_id: taskId, student_id: studentId(4), status: 'leave' },
+  ])
+  expect(await queue.list()).toEqual([])
+})
+
+it.each([1, 25, 51])('%i 筆同筆交易，交棒按佇列序且拆包沿用實際歸組編號', async count => {
+  await seed(count)
+  const { draft, model } = await fresh()
+  const marked = count === 25 ? new Map(model.people.slice(0, 5).map(person => [person.id, 'missing'])) : new Map()
+  const edited = await update(draft, { marks: marked })
+  const result = await submit(model, edited)
+  const operations = await queue.list()
+  expect(result).toEqual({
+    kind: 'created',
+    handoff: {
+      scope, taskId, batchId: count === 1 ? null : operations[0].op_id,
+      operationIds: operations.map(operation => operation.op_id), studentIds: model.people.map(person => person.id),
+    },
+  })
+  expect(operations.filter(operation => operation.payload.status === 'on_time')).toHaveLength(count === 25 ? 20 : count)
+  expect(operations.every(operation => operation.type === 'submission.set_status' &&
+    (operation.payload.status === 'on_time' ? operation.payload.only_if_no_proposal === true : !Object.hasOwn(operation.payload, 'only_if_no_proposal')))).toBe(true)
+  const requests = splitSubmitBatches({ classId: scope.classId, operations }).bodies.map(JSON.parse)
+  expect(requests.map(body => body.ops.length)).toEqual(count > 50 ? [50, 1] : [count])
+  expect((await drafts()).size).toBe(0)
+})
+
+it.each(['version', 'proposal', 'assignment', 'void', 'rule'])('送出途中遇到 %s 更新就同筆取消並保留原草稿', async kind => {
+  await seed(2)
+  const { draft, model } = await fresh()
+  const edited = await update(draft, { marks: new Map([[studentId(1), 'missing']]) })
+  const change = {
+    version: submission(2, 'leave', true, 2),
+    proposal: confirmation(2),
+    assignment: submission(2, 'pending', false, 2),
+    void: { ...task, rev: 2, value: { ...task.value, voided: true } },
+    rule: { entity: 'rule', key: { rule_id: '測試扣分' }, rev: 7,
+      value: { kind: 'event', event: 'submission.missing', disabled: false, amount: -17 } },
+  }[kind]
+  const updateFromElsewhere = queue.seed(change)
+  const result = await submit(model, edited)
+  await updateFromElsewhere
+  expect(result).toMatchObject({ kind: 'storage_error', code: 'CHECKIN_DATA_CHANGED' })
+  expect(await queue.list()).toEqual([])
+  expect((await drafts()).get(taskId)).toEqual(edited)
+})
+
+it('兩分頁同世代只能送一份，清稿後舊分頁無法留下標記或再送', async () => {
+  await seed(2)
+  const first = await fresh()
+  const second = await fresh()
+  expect(second.draft.generation).toBe(first.draft.generation)
+  const outcomes = await Promise.all([submit(first.model, first.draft), submit(second.model, second.draft)])
+  expect(outcomes.map(result => result.code ?? result.kind).sort()).toEqual(['CHECKIN_DRAFT_CHANGED', 'created'])
+  await expect(update(second.draft, { choice: 'late' })).rejects.toMatchObject({ code: 'CHECKIN_DRAFT_CHANGED' })
+  expect(await queue.list()).toHaveLength(2)
+  expect((await drafts()).size).toBe(0)
+})
+
+it('同一列的舊待送變更用 after_op，其餘讀 confirmed rev，第三筆存不成時不留半包也不刪稿', async () => {
+  await seed(3)
+  const old = await queue.create('submission.set_status', { task_id: taskId, student_id: studentId(1), status: 'pending' })
+  const { model, draft } = await fresh()
+  const plan = planCheckin(model, draft)
+  expect(plan.items.map(item => item.expect)).toEqual([{ after_op: old.operation.op_id }, { rev: 1 }, { rev: 1 }])
+  const id = queue.options.randomUUID()
+  const failure = await submit(model, draft, plan, { ...queue.options, randomUUID: () => id })
+  expect(failure.kind).toBe('storage_error')
+  expect(await queue.list()).toEqual([old.operation])
+  expect((await drafts()).get(taskId)).toEqual(draft)
+  expect((await submit(model, draft)).kind).toBe('created')
+  expect((await queue.list()).slice(1).map(operation => operation.expect)).toEqual(plan.items.map(item => item.expect))
+})
+
+it('沒有合格的人、切班切日或未建成，無法造成一筆寫入，作廢只能捨棄', async () => {
+  await seed(1)
+  const { draft, model } = await fresh()
+  const otherClass = { ...scope, classId: '另一測試班' }
+  await seed(1, otherClass)
+  expect((await readCheckin(queue.db, otherClass)).drafts.size).toBe(0)
+  expect((await openDraft(queue.db, scope, taskId, '2026-11-29')).model.availability).toBe('unavailable')
+  const excluded = await update(draft, { excludedGroups: new Set([null]) })
+  expect(await submit(model, excluded)).toEqual({ kind: 'empty' })
+  await saveClassState(queue.db, scope, { notCreated: true })
+  expect(await submit(model, excluded, planCheckin(model, draft))).toMatchObject({ kind: 'storage_error', code: 'CLASS_NOT_CREATED' })
+  await queue.seed({ ...task, rev: 2, value: { ...task.value, voided: true } })
+  expect((await fresh()).model.availability).toBe('voided')
+  await discardDraft(queue.db, scope, taskId, excluded.generation)
+  expect(await queue.list()).toEqual([])
+  expect((await drafts()).size).toBe(0)
+})

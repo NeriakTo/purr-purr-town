@@ -1,0 +1,110 @@
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
+import { projectRows } from '../data/predicted-data.js'
+import { createOperationBatch, projectors } from '../ops/index.js'
+import {
+  deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
+  listOperationsInTransaction, requestResult, runStorageTransaction, saveDraftInTransaction, StorageError,
+} from '../storage/queue-storage.js'
+import { checkinModel, newDraft, planCheckin, reconcileDraft } from './checkin-model.js'
+
+const DRAFT_STORE = 'checkInDrafts'
+const READ_STORES = ['confirmedRows', 'queuedOps', 'classState', 'localLogin']
+const STORES = [...READ_STORES, DRAFT_STORE]
+const idOf = taskId => JSON.stringify(['teacher-checkin', taskId])
+const options = { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() }
+
+async function readRows(tx, scope, exclude = new Set()) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (login?.accountId !== scope.accountId) throw new StorageError('CHECKIN_SCOPE_CHANGED', '登入已變更')
+  const [rows, queue, state] = await Promise.all([
+    listConfirmedRowsInTransaction(tx, scope),
+    listOperationsInTransaction(tx, scope),
+    getClassStateInTransaction(tx, scope),
+  ])
+  return { rows: projectRows(rows, queue.filter(operation => !exclude.has(operation.op_id)), projectors).rows, state }
+}
+
+export function readCheckin(db, scope) {
+  return runStorageTransaction(db, STORES, 'readonly', async tx => {
+    const [context, records] = await Promise.all([
+      readRows(tx, scope),
+      requestResult(tx.objectStore(DRAFT_STORE).index('byClass').getAll([scope.accountId, scope.classId])),
+    ])
+    const drafts = new Map()
+    for (const { draftId, draft } of records) {
+      if (draft?.taskId && draft.generation && draftId === idOf(draft.taskId)) drafts.set(draft.taskId, draft)
+    }
+    return { ...context, drafts }
+  })
+}
+
+async function storeDraft(tx, scope, taskId, draft) {
+  const value = { ...draft, taskId, generation: options.randomUUID() }
+  await saveDraftInTransaction(tx, scope, idOf(taskId), value)
+  return value
+}
+
+export function openDraft(db, scope, taskId, date) {
+  return runStorageTransaction(db, STORES, 'readwrite', async tx => {
+    const { rows, state } = await readRows(tx, scope)
+    const model = checkinModel(rows, taskId, date)
+    const current = await getDraftInTransaction(tx, scope, idOf(taskId))
+    if (state.notCreated || model.availability !== 'open') return { draft: current ?? newDraft(model), model }
+    const draft = current ? reconcileDraft(current, model) : newDraft(model)
+    return { draft: draft === current && current.date === date ? current : await storeDraft(tx, scope, taskId, { ...draft, date }), model }
+  })
+}
+
+async function checkGeneration(tx, scope, taskId, generation) {
+  const current = await getDraftInTransaction(tx, scope, idOf(taskId))
+  if (!generation || current?.generation !== generation) {
+    throw new StorageError('CHECKIN_DRAFT_CHANGED', '草稿已更新')
+  }
+  return current
+}
+
+export function updateDraft(db, scope, taskId, generation, draft) {
+  return runStorageTransaction(db, ['localLogin', 'classState', DRAFT_STORE], 'readwrite', async tx => {
+    await checkGeneration(tx, scope, taskId, generation)
+    return storeDraft(tx, scope, taskId, draft)
+  })
+}
+
+export function discardDraft(db, scope, taskId, generation) {
+  return runStorageTransaction(db, ['localLogin', DRAFT_STORE], 'readwrite', async tx => {
+    await checkGeneration(tx, scope, taskId, generation)
+    await deleteDraftInTransaction(tx, scope, idOf(taskId))
+  })
+}
+
+export async function submitCheckin(db, scope, model, generation, expected, runtime = getSyncRuntime()) {
+  if (!expected.items.length) return { kind: 'empty' }
+  const { taskId, date } = model
+  const result = await createOperationBatch(db, scope, expected.items, {
+    ...(runtime?.operationOptions ?? options),
+    extraStores: [DRAFT_STORE],
+    async afterCreateInTransaction(tx, batchScope, operations) {
+      const draft = await checkGeneration(tx, batchScope, taskId, generation)
+      // 核對送出前已存在的投影，排除這個交易剛建的操作。
+      const { rows } = await readRows(tx, batchScope, new Set(operations.map(operation => operation.op_id)))
+      const current = checkinModel(rows, taskId, date)
+      const plan = planCheckin(current, draft)
+      if (current.version !== model.version || draft.date !== date ||
+          JSON.stringify(plan.items) !== JSON.stringify(expected.items) ||
+          operations.some((operation, index) => JSON.stringify(operation.expect) !== JSON.stringify(plan.items[index]?.expect))) {
+        throw new StorageError('CHECKIN_DATA_CHANGED', '點收資料已更新')
+      }
+      await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
+    },
+  })
+  if (result.kind !== 'created') return result
+  return {
+    kind: 'created',
+    handoff: {
+      scope: { accountId: scope.accountId, classId: scope.classId }, taskId, batchId: result.batchId,
+      operationIds: result.operations.map(operation => operation.op_id),
+      studentIds: result.operations.map(operation => operation.payload.student_id),
+    },
+  }
+}

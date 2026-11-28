@@ -1,4 +1,6 @@
 import { useCallback, useId, useRef, useState } from 'react'
+import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
+import { DEFAULT_MARK } from '../checkin/checkin-model.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
@@ -6,6 +8,7 @@ import PublishForm from './PublishForm.jsx'
 import TaskCard from './TaskCard.jsx'
 import { openCheckin, openProjection } from './today-entries.js'
 import { PROJECTION_ICON, TODAY_ICON } from './today-icons.js'
+import { taskName } from './today-model.js'
 import { useTodayTasks } from './use-today-tasks.js'
 import './today.css'
 
@@ -13,8 +16,8 @@ import './today.css'
 // 標題列（立體小圖加「今日任務」、右邊投影模式鈕）、「發布新任務」、展開時的表單、任務卡清單（欄內捲動區），
 // 最後是打開時的「更多」選單（不放進捲動區，才不會被裁掉）。
 // 讀到之前只畫標題列與停用的「發布新任務」，不畫任務卡；今天沒有作業時「發布新任務」下面什麼都不放。
-// 畫面上的操作都不建立待送：「發布」停用，其餘入口都開只有標題的共用視窗（today-entries.js）。
-export default function TodayTasks() {
+// 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
+export default function TodayTasks({ checkin } = {}) {
   const today = useTodayTasks()
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
@@ -42,6 +45,19 @@ export default function TodayTasks() {
   function cancelForm() {
     setFormOpen(false)
     publishRef.current?.focus()
+  }
+
+  function openTask(card, opener) {
+    return openCheckin(card, opener, checkin?.open)
+  }
+
+  function decorate(card) {
+    const active = checkin?.active?.taskId === card.taskId
+    const draft = active ? checkin.draft : checkin?.drafts?.get(card.taskId)
+    const meaningful = draft && (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK)
+    if (!active && !meaningful) return card
+    const detail = active ? `點收中｜已標 ${draft.marks.size} 人` : `點收到一半，已標 ${draft.marks.size} 人`
+    return { ...card, detail, label: `${card.title}，${detail}${card.queued ? '，待送' : ''}` }
   }
 
   return (
@@ -73,11 +89,26 @@ export default function TodayTasks() {
         <span>發布新任務</span>
       </button>
       {loaded && formOpen && <PublishForm id={formId} defaults={today.form} onCancel={cancelForm} />}
-      {loaded && today.cards.length > 0 && (
+      {(checkin?.blocked || (!checkin?.active && (checkin?.notice || checkin?.readError))) && (
+        <p className="ppt-checkin-task-message" role="status">{checkin.notice ||
+          (checkin.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
+      )}
+      {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
-          {today.cards.map(card => (
-            <TaskCard key={card.taskId} card={card} menuOpen={menuCard?.taskId === card.taskId} onOpen={openCheckin} onToggleMenu={toggleMenu} />
-          ))}
+          {today.cards.map(card => {
+            const Card = checkin?.blocked || checkin?.readError ? CheckinTaskRow : TaskCard
+            return <Card key={card.taskId} card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
+              onOpen={openTask} onToggleMenu={toggleMenu} />
+          })}
+          {checkin?.voided.map(row => {
+            const card = { taskId: row.key.task_id, title: taskName(row.value) }
+            return <li key={card.taskId} className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId}>
+              <button type="button" className="ppt-today-btn ppt-today-card__body" onClick={event => openTask(card, event.currentTarget)}>
+                <span className="ppt-today-card__name">{card.title}</span>
+                <span className="ppt-today-card__detail">已作廢｜草稿只能捨棄</span>
+              </button>
+            </li>
+          })}
         </ul>
       )}
       {menuCard && <MoreMenu key={menuCard.taskId} card={menuCard} opener={menu.opener} onClose={closeMenu} />}
