@@ -38,7 +38,7 @@ describeDatabase('舊班規則與設定的匯入摘要及版本', () => {
     expect(converted.rows.rules[0].raw.label).toBe(ruleMarker)
     expect(converted.rows.settings_entries.find(row => row.key === 'currency').raw.base.name).toBe(settingMarker)
     const { code, summary } = await run(source)
-    const counts = { rules: 4, rule_versions: 4, settings_entries: 6 }
+    const counts = { rules: 4, rule_versions: 4, settings_entries: 7 }
     expect(code).toBe(0)
     expect(summary).toMatchObject({
       status: 'imported', importer_version: 'v2-import-r8',
