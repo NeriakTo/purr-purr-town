@@ -50,6 +50,16 @@ services:
     networks:
       - backend
 
+  web:
+    image: ${PPT_TEST_WEB_IMAGE:-purrtown-test-web:local}
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    mem_limit: 64m
+    networks:
+      - backend
+
   tunnel:
     image: ${PPT_TEST_CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2025.6.1}
     restart: unless-stopped

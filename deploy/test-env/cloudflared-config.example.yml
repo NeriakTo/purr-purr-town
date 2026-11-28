@@ -4,4 +4,9 @@ ingress:
   - hostname: ppt-test.example.com
     path: ^/api/v2/
     service: http://api:3011
+  - hostname: ppt-test.example.com
+    path: ^/api(/|$)
+    service: http_status:404
+  - hostname: ppt-test.example.com
+    service: http://web:8080
   - service: http_status:404
