@@ -28,6 +28,7 @@ vi.mock('../src/revamp/work/slots/PlazaSlot.jsx', () => ({ default: () => null }
 vi.mock('../src/revamp/work/slots/TodayTasksSlot.jsx', () => ({ default: () => null }))
 // 第一欄上段換成空的替身：標題列的立體小圖也會產生預載連結，內容由村莊日誌自己的測試負責。
 vi.mock('../src/revamp/work/slots/JournalSlot.jsx', () => ({ default: () => null }))
+vi.mock('../src/revamp/work/slots/BoardSlot.jsx', () => ({ default: () => null }))
 // 兩個頁首元件換成替身：記下哪一個被畫、拿到什麼，畫一個看得出是哪一頁的記號。
 vi.mock('../src/revamp/app/slots/MapHeader.jsx', async () => {
   const { createElement } = await import('react')

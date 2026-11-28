@@ -154,6 +154,8 @@ body {
   --ppt-v4-press: #165278;
   --ppt-v4-sand: #FBE6CB;
   --ppt-v4-sand-line: #E8CFA6;
+  --ppt-v4-board-image: url("./v4/board.svg");
+  --ppt-v4-board-paper: #FFFDF6;
   --ppt-v4-tint: #F0F7FB;
   /* 訂正追蹤分隔線與小隊標題列下緣、待分配框（V4 第 49、53、61 行） */
   --ppt-v4-divider: #DDEAF1;

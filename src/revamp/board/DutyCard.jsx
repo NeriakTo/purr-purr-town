@@ -1,0 +1,85 @@
+import { useId, useState } from 'react'
+import LineIcon from '../plaza/LineIcon.jsx'
+import { parseSeats, payState, validSeat } from './board-model.js'
+
+export default function DutyCard({ board, actions }) {
+  const { students, jobs, jobId, roster, paid = {}, pendingPay = false } = board
+  const [selecting, setSelecting] = useState(false)
+  const [draft, setDraft] = useState(null)
+  const [invalid, setInvalid] = useState(false)
+  const formId = useId()
+  const rangeId = useId()
+  const members = roster.map(id => students.find(student => student.id === id)).filter(Boolean)
+  const seats = students.map(student => student.seat).filter(validSeat)
+  const showInput = !roster.length || draft !== null
+  const showRange = invalid && seats.length > 0
+  const payment = payState(roster, paid, pendingPay)
+
+  function submit(event) {
+    event.preventDefault()
+    if (!actions || pendingPay) return
+    const selected = parseSeats(draft ?? '', students)
+    if (!selected) {
+      setInvalid(true)
+      return
+    }
+    actions.setRoster(selected)
+    setDraft(null)
+    setInvalid(false)
+  }
+
+  if (!jobId) {
+    return (
+      <div className="ppt-board__duty">
+        <div className="ppt-board__duty-head"><strong>值日生設定</strong></div>
+        <div className="ppt-board__choices">
+          <button className="ppt-board-btn" type="button" disabled={!actions} onClick={actions?.createJob}>一鍵建立</button>
+          <button className="ppt-board-btn" type="button" disabled={!actions} aria-expanded={selecting}
+            onClick={() => setSelecting(open => !open)}>從現有選擇</button>
+        </div>
+        {selecting && (jobs.length ? (
+          <div className="ppt-board__jobs">
+            {jobs.map(job => <button className="ppt-board-btn" key={job.id} type="button" onClick={() => actions.selectJob(job.id)}>{job.title}</button>)}
+          </div>
+        ) : <p>尚無職務，請先到設定中新增</p>)}
+      </div>
+    )
+  }
+
+  return (
+    <form id={formId} className="ppt-board__duty" onSubmit={submit}>
+      <div className="ppt-board__duty-head">
+        <strong>今日值日生</strong>
+        {showInput ? (
+          <button className="ppt-board-btn" type="submit" title="確定值日生" disabled={!actions || pendingPay}>確定</button>
+        ) : (
+          <button className="ppt-board-btn" type="button"
+            title={payment.kind === 'paid' ? '已發放' : payment.kind === 'pending' ? '待送' : '發放值日薪資'}
+            aria-label={payment.kind === 'paid' ? '已發放' : undefined}
+            disabled={!actions || payment.kind !== 'unpaid'} onClick={actions?.pay}>
+            {payment.kind === 'paid' ? <LineIcon name="ok" /> : payment.kind === 'pending' ? '待送' : '發薪'}
+          </button>
+        )}
+      </div>
+      {members.length > 0 && (
+        <ul className="ppt-board__members">
+          {members.map(member => <li key={member.id}><strong>{member.seat}</strong> 號 {member.name}</li>)}
+        </ul>
+      )}
+      {payment.kind === 'paid' && (
+        <p className="ppt-board__paid">{payment.amount === undefined ? '已發放' : `已發放 ${payment.amount} pt / 人`}</p>
+      )}
+      {showInput ? (
+        <>
+          <input aria-label="值日生座號" placeholder="輸入座號（如 3 12）" autoComplete="off"
+            disabled={!actions || pendingPay} aria-invalid={invalid} aria-describedby={showRange ? rangeId : undefined}
+            value={draft ?? ''} onChange={event => { setDraft(event.target.value); setInvalid(false) }} />
+          {showRange && <p id={rangeId}>座號範圍 {Math.min(...seats)}~{Math.max(...seats)}，空格或逗號分隔</p>}
+        </>
+      ) : (
+        <button className="ppt-board-btn ppt-board__reset" type="button" disabled={!actions || pendingPay}
+          onClick={() => setDraft(members.map(member => member.seat).join(' '))}>重新設定</button>
+      )}
+    </form>
+  )
+}
