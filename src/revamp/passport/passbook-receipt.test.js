@@ -42,4 +42,11 @@ it.each([{ accountId: 'account-b' }, { classId: 'room-b' }, { op_id: 'other-op' 
     expect(ruleRepeatNotice(scope, operation, { ...receipt, ...patch })).toBeNull()
   },
 )
-
+it('不採無效或晚於收件時間的前筆時間，也不採其他操作的警告', () => {
+  const warnings = [
+    { ...warning, prior_at: 'invalid' },
+    { ...warning, prior_at: '2026-11-15T01:00:01Z' },
+  ]
+  expect(ruleRepeatNotice(scope, operation, { ...receipt, warnings })).toBeNull()
+  expect(ruleRepeatNotice(scope, { ...operation, type: 'points.adjust' }, receipt)).toBeNull()
+})
