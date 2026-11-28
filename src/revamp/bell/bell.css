@@ -116,6 +116,14 @@
   box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner);
 }
 
+.ppt-bell__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 @container ppt-shell (max-width: 599px) {
   [data-ppt-bell-slot]:has(.ppt-bell__trigger) {
     position: static;

@@ -5,5 +5,12 @@ export default function ClassBellHeader({ header, scope, ...props }) {
   const Header = header
   const source = useBellSource()
   const active = source?.scope.accountId === scope.accountId && source.scope.classId === scope.classId ? source : null
-  return <Header {...props} bell={active && <Bell model={active.model} onTarget={active.onTarget} />} />
+  return (
+    <>
+      <Header {...props} bell={active && <Bell model={active.model} onTarget={active.onTarget} />} />
+      <div className="ppt-bell__live" aria-live="polite" aria-relevant="additions">
+        {active?.announcements.map(({ id, text }) => <div key={id}>{text}</div>)}
+      </div>
+    </>
+  )
 }
