@@ -1,7 +1,9 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { closeDialog, dialogStack } from '../app/dialog-stack.js'
 import {
-  MORE_ITEMS, openCheckin, openEditTask, openLastCheckinResult, openProjection, openRecordCorrection, openVoidTask,
+  LastCheckinResultMenuContext, MORE_ITEMS, openCheckin, openEditTask, openLastCheckinResult, openProjection, openRecordCorrection, openVoidTask,
 } from './today-entries.js'
 
 // 今日任務的六個入口：都開只有標題與關閉鈕的共用視窗，關閉後焦點回到按的那一個；不經功能代號、沒有視窗鍵。
@@ -25,18 +27,33 @@ describe('今日任務的六個入口', () => {
     expect(top()).toBeUndefined()
   })
 
-  it('「更多」的四項：記訂正、作廢是 S 級，編輯、上次點收結果是預設寬度；焦點都還給「更多」', () => {
+  it('「更多」的記訂正、作廢是 S 級，編輯是預設寬度；三項焦點都還給「更多」', () => {
     const opener = { id: 'more' }
-    for (const [open, title, size] of [[openRecordCorrection, '記訂正', 'S'], [openEditTask, '編輯', 'M'], [openVoidTask, '作廢', 'S'], [openLastCheckinResult, '上次點收結果', 'M']]) {
+    for (const [open, title, size] of [[openRecordCorrection, '記訂正', 'S'], [openEditTask, '編輯', 'M'], [openVoidTask, '作廢', 'S']]) {
       open(card, opener)
       expect(top()).toMatchObject({ title, size, content: null, key: null, returnFocus: opener })
     }
   })
 
-  it('「更多」選單的項目依序是記訂正、編輯、作廢、上次點收結果，各開對應的入口', () => {
-    expect(MORE_ITEMS.map(item => item.label)).toEqual(['記訂正', '編輯', '作廢', '上次點收結果'])
-    expect(MORE_ITEMS.map(item => item.open)).toEqual([openRecordCorrection, openEditTask, openVoidTask, openLastCheckinResult])
-    expect(new Set(MORE_ITEMS.map(item => item.key)).size).toBe(4)
+  it('順序與入口保留，只有可重開的任務卡才追加上次點收結果', () => {
+    const opener = { id: 'more' }
+    const reopen = (task, target) => [task, target]
+    let items
+    function read(value) {
+      items = []
+      renderToStaticMarkup(createElement(LastCheckinResultMenuContext.Provider, { value }, MORE_ITEMS.map(item => {
+        items.push(item)
+        return null
+      })))
+      return items.map(({ key, label }) => [key, label])
+    }
+    const base = [['correction', '記訂正'], ['edit', '編輯'], ['void', '作廢']]
+    expect(read(null)).toEqual(base)
+    expect(items.map(({ open }) => open)).toEqual([openRecordCorrection, openEditTask, openVoidTask])
+    expect(read(reopen)).toEqual([...base, ['last-result', '上次點收結果']])
+    expect(items.at(-1).open(card, opener)).toEqual([card, opener])
+    expect(openLastCheckinResult(card, opener)).toBeUndefined()
+    expect(top()).toBeUndefined()
     expect(Object.isFrozen(MORE_ITEMS)).toBe(true)
   })
 })

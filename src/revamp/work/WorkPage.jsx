@@ -1,4 +1,5 @@
 import { useCheckin } from '../checkin/use-checkin.js'
+import { useCheckinResult } from '../checkin-result/use-checkin-result.js'
 import BoardSlot from './slots/BoardSlot.jsx'
 import JournalSlot from './slots/JournalSlot.jsx'
 import PlazaSlot from './slots/PlazaSlot.jsx'
@@ -12,6 +13,7 @@ import './work-page.css'
 // 容器 1024 以上三欄並排、左兩欄固定在畫面上；1024 以下由上到下排成一欄。外圍的冰藍切面也在 work-page.css。
 export default function WorkPage() {
   const checkin = useCheckin()
+  const result = useCheckinResult(checkin.active?.taskId)
   return (
     <div className="ppt-work-page">
       <div className="ppt-work-col ppt-work-col--journal" data-ppt-work-col="1">
@@ -19,10 +21,10 @@ export default function WorkPage() {
         <BoardSlot />
       </div>
       <div className="ppt-work-col ppt-work-col--today" data-ppt-work-col="2">
-        <TodayTasksSlot checkin={checkin} />
+        <TodayTasksSlot checkin={{ ...checkin, result }} />
       </div>
       <div className="ppt-work-col ppt-work-col--plaza" data-ppt-work-col="3">
-        <PlazaSlot checkin={checkin} />
+        <PlazaSlot checkin={checkin} result={result} />
       </div>
     </div>
   )

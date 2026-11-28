@@ -6,7 +6,7 @@ import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
 import TaskCard from './TaskCard.jsx'
-import { openCheckin, openProjection } from './today-entries.js'
+import { LastCheckinResultMenuContext, openCheckin, openProjection } from './today-entries.js'
 import { PROJECTION_ICON, TODAY_ICON } from './today-icons.js'
 import { taskName } from './today-model.js'
 import { useTodayTasks } from './use-today-tasks.js'
@@ -25,6 +25,8 @@ export default function TodayTasks({ checkin } = {}) {
   const formId = useId()
   const loaded = today !== undefined
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
+  const result = checkin?.result
+  const hasResult = Boolean(menuCard && !checkin?.active && menuCard.taskId === result?.model?.round.taskId)
 
   // 選單那張卡不見了（例如作廢）就把選單關掉。
   if (menu !== null && loaded && menuCard === undefined) setMenu(null)
@@ -49,6 +51,11 @@ export default function TodayTasks({ checkin } = {}) {
 
   function openTask(card, opener) {
     return openCheckin(card, opener, checkin?.open)
+  }
+
+  function reopenResult(card, opener) {
+    if (card.taskId === result?.model?.round.taskId) void result.setHidden(false)
+    opener.focus({ preventScroll: true })
   }
 
   function decorate(card) {
@@ -111,7 +118,9 @@ export default function TodayTasks({ checkin } = {}) {
           })}
         </ul>
       )}
-      {menuCard && <MoreMenu key={menuCard.taskId} card={menuCard} opener={menu.opener} onClose={closeMenu} />}
+      {menuCard && <LastCheckinResultMenuContext.Provider value={hasResult ? reopenResult : null}>
+        <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult])} card={menuCard} opener={menu.opener} onClose={closeMenu} />
+      </LastCheckinResultMenuContext.Provider>}
     </>
   )
 }
