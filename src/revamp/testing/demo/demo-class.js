@@ -12,6 +12,7 @@ const id = suffix => `00000000-0000-4000-8000-${suffix.padStart(12, '0')}`
 export const DEMO_ACCOUNT_ID = id('a001')
 export const DEMO_CLASS_ID = id('c001')
 export const DEMO_SCOPE = Object.freeze({ accountId: DEMO_ACCOUNT_ID, classId: DEMO_CLASS_ID })
+export const DEMO_REVIEW_SCOPE = Object.freeze({ accountId: id('a002'), classId: id('c002') })
 
 const STUDENT_COUNT = 25
 const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F']
