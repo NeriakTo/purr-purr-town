@@ -1,0 +1,319 @@
+.ppt-dialog:has(> .ppt-dialog__body > .ppt-gadgets) {
+  height: min(85dvh, 48rem);
+}
+
+.ppt-dialog__body:has(> .ppt-gadgets) {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ppt-gadgets,
+.ppt-gadgets__content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ppt-gadgets__subtitle {
+  margin: 10px 20px 8px;
+  color: var(--ppt-text-2);
+  font-size: 14px;
+}
+
+.ppt-gadgets__tabs {
+  display: flex;
+  gap: 8px;
+  padding-inline: 16px;
+  border-bottom: 1px solid var(--ppt-v4-line);
+}
+
+.ppt-gadgets__tabs [role="tab"] {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--ppt-r-2) var(--ppt-r-2) 0 0;
+  border-bottom: 3px solid transparent;
+  color: var(--ppt-ocean-press);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ppt-gadgets__tabs [role="tab"]:hover,
+.ppt-gadgets__tabs [aria-selected="true"] {
+  background: var(--ppt-v4-tint);
+}
+
+.ppt-gadgets__tabs [aria-selected="true"] {
+  border-color: var(--ppt-v4-line);
+  border-bottom-color: var(--ppt-ocean-press);
+}
+
+.ppt-gadgets__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container: ppt-gadgets-content / inline-size;
+  padding: 20px 16px 24px;
+}
+
+.ppt-gadgets__controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  margin: 0 auto;
+}
+
+.ppt-gadgets__ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(260px, 100%);
+  aspect-ratio: 1;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ppt-ocean) var(--ppt-gadgets-progress), var(--ppt-v4-line) 0);
+  box-shadow: var(--ppt-v4-sh-card);
+}
+
+.ppt-gadgets__face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--ppt-card);
+}
+
+.ppt-gadgets__clock-cat {
+  position: absolute;
+  top: -25px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ppt-ocean-press);
+}
+
+.ppt-gadgets__time {
+  max-width: 100%;
+  font-size: 48px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.ppt-gadgets__presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(44px, 1fr));
+  gap: 8px;
+  width: min(448px, 100%);
+}
+
+.ppt-gadgets__custom,
+.ppt-gadgets__count,
+.ppt-gadgets__stepper,
+.ppt-gadgets__custom label,
+.ppt-gadgets__actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ppt-gadgets__custom,
+.ppt-gadgets__count,
+.ppt-gadgets__actions {
+  flex-wrap: wrap;
+}
+
+.ppt-gadgets__stepper button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.ppt-gadgets input {
+  box-sizing: border-box;
+  width: 64px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 4px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ppt-gadgets input:disabled {
+  border-style: dashed;
+  background: var(--ppt-dis-bg);
+  color: var(--ppt-dis-fg);
+}
+
+.ppt-gadgets__actions {
+  gap: 12px;
+}
+
+.ppt-gadgets__controls .ppt-button,
+.ppt-gadgets__alert .ppt-button {
+  font-weight: 700;
+}
+
+.ppt-gadgets__actions .ppt-button,
+.ppt-gadgets__alert .ppt-button {
+  min-width: 96px;
+  min-height: 52px;
+  font-size: 18px;
+}
+
+.ppt-gadgets__primary:not(:disabled) {
+  border-color: var(--ppt-v4-press);
+  background: var(--ppt-ocean);
+  color: var(--ppt-on-ocean);
+  box-shadow: var(--ppt-v4-sh-btn);
+}
+
+.ppt-gadgets__primary:not(:disabled):hover {
+  background: var(--ppt-v4-press);
+}
+
+.ppt-gadgets__reel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(448px, 100%);
+  min-height: 220px;
+  padding: 16px;
+  border: 2px dashed var(--ppt-shore);
+  border-radius: var(--ppt-r-4);
+  background: var(--ppt-card);
+  font-size: 18px;
+}
+
+.ppt-gadgets__reel[data-won="true"] {
+  border: 4px solid var(--ppt-ocean-press);
+  box-shadow: var(--ppt-v4-sh-col);
+}
+
+.ppt-gadgets__avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  overflow: hidden;
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-av-bg);
+  color: var(--ppt-ocean-press);
+}
+
+.ppt-gadgets__avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ppt-gadgets__winners {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ppt-gadgets__winners li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 96px;
+  max-width: 100%;
+  padding: 0 2px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ppt-gadgets__winners .ppt-gadgets__avatar {
+  width: 64px;
+  height: 64px;
+}
+
+.ppt-gadgets__empty {
+  margin: 0;
+  color: var(--ppt-text-2);
+  text-align: center;
+}
+
+.ppt-gadgets__overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  overflow: auto;
+  padding: 12px;
+  background: var(--ppt-scrim);
+}
+
+.ppt-gadgets__alert {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 24px 32px;
+  border: 2px solid var(--ppt-ocean-press);
+  border-radius: var(--ppt-r-4);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-sh-3);
+  color: var(--ppt-ocean-press);
+}
+
+.ppt-gadgets__alert strong {
+  font-size: 28px;
+}
+
+.ppt-gadgets__announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ppt-gadgets > .ppt-read-error {
+  margin: 20px;
+}
+
+@container ppt-gadgets-content (max-width: 350px) {
+  .ppt-gadgets__presets {
+    grid-template-columns: repeat(2, minmax(44px, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppt-gadgets .ppt-button {
+    transition: none;
+  }
+}

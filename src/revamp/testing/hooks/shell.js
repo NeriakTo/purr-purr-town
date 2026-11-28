@@ -1,7 +1,7 @@
 import { createElement, Fragment } from 'react'
 import { appStore } from '../../app/app-store.js'
 import { openDialog } from '../../app/dialog-stack.js'
-import { openFunction } from '../../app/functions.js'
+import { openFunction } from '../../app/function-entry.js'
 
 // 測試入口：切換頁面、設定同步摘要的注入值、依功能代號開啟、開只供測試的視窗。
 // 測試視窗的內容只在這裡，產品的視窗不為測試加任何控制項。

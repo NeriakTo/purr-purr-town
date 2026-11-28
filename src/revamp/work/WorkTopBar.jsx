@@ -1,6 +1,7 @@
 import { navigateTo, PAGES } from '../app/app-store.js'
 import { openDialog } from '../app/dialog-stack.js'
-import { FUNCTIONS, openFunction } from '../app/functions.js'
+import { openFunction } from '../app/function-entry.js'
+import { FUNCTIONS } from '../app/functions.js'
 import { FUNCTION_ICONS } from '../map/map-icons.js'
 import Icon from '../ui/Icon.jsx'
 import SyncIndicator from '../ui/SyncIndicator.jsx'

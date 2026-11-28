@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { openFunction } from '../app/functions.js'
+import { openFunction } from '../app/function-entry.js'
 import { readIslandLayout } from './island-layout.js'
 import { watchIsland } from './island-lifecycle.js'
 import MapArtwork from './MapArtwork.jsx'

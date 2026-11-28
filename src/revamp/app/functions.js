@@ -9,7 +9,7 @@ export const FUNCTIONS = Object.freeze([
   { code: 'history', name: '村莊歷史', kind: 'dialog', size: 'L' },
   { code: 'shop', name: '橘喵商店', kind: 'dialog', size: 'L' },
   { code: 'wealth', name: '財富榜', kind: 'dialog', size: 'L' },
-  { code: 'tools', name: '課堂法寶', kind: 'dialog', size: 'L' },
+  { code: 'tools', name: '課堂法寶', kind: 'dialog', size: 'M' },
   { code: 'seating', name: '座位表', kind: 'dialog', size: 'L' },
   { code: 'squads', name: '小隊管理', kind: 'dialog', size: 'L' },
   { code: 'comments', name: '評語助手', kind: 'dialog', size: 'L' },
