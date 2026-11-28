@@ -1,3 +1,5 @@
+import { createWaveMeter } from './island-wave-meter.js'
+
 const IDLE_MS = 12_000
 const FRAME_MS = 1000 / 30
 const INPUT_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']
@@ -10,6 +12,8 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
   let session
   let stopped = false
   let failed = false
+  let waveDecision = null
+  let waveTime = 0
 
   const currentLayout = () => readLayout(area)
 
@@ -30,7 +34,7 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
 
   function beginSession() {
     const listeners = new AbortController()
-    const startedAt = browser.performance.now()
+    const startedAt = browser.performance.now() - waveTime * 1000
     let inView = false
     let closed = false
     let attempted = false
@@ -40,7 +44,12 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
     let needsDraw = false
     let lastInput = -Infinity
     let lastDraw = -Infinity
-    let waveTime = 0
+    const meter = createWaveMeter(browser, result => {
+      if (!canDraw() || !currentLayout()) return
+      waveDecision = result
+      scene?.reportWaveMeasurement?.(result)
+      schedule()
+    })
 
     function cancelFrame() {
       if (frame === null) return
@@ -52,6 +61,7 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
       if (closed) return
       closed = true
       cancelFrame()
+      meter.reset()
       listeners.abort()
       intersection.disconnect()
       scene?.dispose()
@@ -84,11 +94,12 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
     }
 
     const canDraw = () => !closed && inView && !doc.hidden
-    const canWave = now => now - lastInput < IDLE_MS
+    const canWave = now => !waveDecision?.slow && meter.canSample() && now - lastInput < IDLE_MS
 
     function schedule() {
       if (!canDraw() || !scene) {
         cancelFrame()
+        if (!canDraw()) meter.reset()
         return
       }
       if (frame === null && (needsDraw || canWave(browser.performance.now()))) {
@@ -102,8 +113,16 @@ export function watchIsland(area, { load, readLayout, onFallback = () => {} }) {
       const wave = canWave(now)
       if (needsDraw || (wave && now - lastDraw >= FRAME_MS)) {
         try {
-          if (wave) waveTime = (now - startedAt) / 1000
-          scene.draw(waveTime)
+          if (needsDraw) scene.draw(waveTime)
+          else {
+            const nextWave = (now - startedAt) / 1000
+            if (nextWave > waveTime) {
+              waveTime = nextWave
+              const render = () => scene.draw(waveTime)
+              if (waveDecision || !scene.observeCompletion) render()
+              else meter.measure(render, scene.observeCompletion)
+            }
+          }
           lastDraw = now
           needsDraw = false
         } catch {
