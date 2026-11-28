@@ -47,7 +47,7 @@ describeDatabase('舊班商品與背包寫入及操作', () => {
     const result = await importConvertedClass(client, converted, importOptions)
     const classId = result.class_id
     expect(result).toMatchObject({ status: 'imported', counts: { products: 1, inventory_items: 2 } })
-    expect(writes.slice(-3)).toEqual(['settings_entries', 'products', 'inventory_items'])
+    expect(writes.slice(-4)).toEqual(['settings_entries', 'products', 'inventory_items', 'jobs'])
     const { rows: products } = await owner.query('SELECT * FROM ppt.products WHERE class_id = $1', [classId])
     expect(products).toEqual([{
       class_id: classId, product_id: converted.rows.products[0].id, name: shopMarkers.name,

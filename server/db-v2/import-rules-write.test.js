@@ -36,7 +36,7 @@ describeDatabase('舊班規則與一般設定寫入', () => {
     }
     const result = await importConvertedClass(client, converted, importOptions)
     expect(result).toMatchObject({ status: 'imported', counts: { rules: 6, rule_versions: 6, settings_entries: 5 } })
-    expect(writes.slice(-4)).toEqual(['rules', 'rule_versions', 'settings_entries', 'products'])
+    expect(writes.slice(-5)).toEqual(['rules', 'rule_versions', 'settings_entries', 'products', 'jobs'])
     const fresh = await commitClass(owner)
     expect((await owner.query(ruleDetails, [classId])).rows).toEqual((await owner.query(ruleDetails, [fresh.classId])).rows)
 
