@@ -1,0 +1,43 @@
+import { createElement } from 'react'
+import ClassroomGadgets from '../gadgets/ClassroomGadgets.jsx'
+import { appStore } from './app-store.js'
+import { closeDialog, openDialog } from './dialog-stack.js'
+import { findFunction, openFunction as openDefaultFunction } from './functions.js'
+
+function inClass(state, scope) {
+  return state.status === 'ready' && scope !== null && state.scope?.classId === scope.classId
+    && state.scope.accountId === scope.accountId && state.login?.accountId === scope.accountId
+}
+
+export function openFunction(code, options) {
+  if (code !== 'tools') return openDefaultFunction(code, options)
+  const state = appStore.getState()
+  if (!inClass(state, state.scope)) return null
+
+  const { name, size } = findFunction(code)
+  let dismissAlarm = null
+  const id = openDialog({
+    title: name,
+    size,
+    key: 'function:tools',
+    returnFocus: options?.returnFocus,
+    content: createElement(ClassroomGadgets, {
+      watchClass() {
+        function checkClass() {
+          if (!inClass(appStore.getState(), state.scope)) closeDialog(id)
+        }
+        const unsubscribe = appStore.subscribe(checkClass)
+        checkClass()
+        return unsubscribe
+      },
+      registerDismiss(dismiss) {
+        dismissAlarm = dismiss
+      },
+    }),
+    onRequestClose(close) {
+      if (dismissAlarm) dismissAlarm()
+      else close()
+    },
+  })
+  return id
+}

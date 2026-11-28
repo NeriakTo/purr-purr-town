@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { openFunction } from '../app/functions.js'
+import { openFunction } from '../app/function-entry.js'
 import Icon from '../ui/Icon.jsx'
 import { FUNCTION_ICONS } from './map-icons.js'
 import { MAP_FUNCTIONS } from './map-layout.js'
