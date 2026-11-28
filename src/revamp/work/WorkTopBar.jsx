@@ -14,7 +14,6 @@ import './work-topbar.css'
 // 左邊白卡由左到右是地圖鈕、班名欄（上：班名；下：進度條）、達成率、同步指示、鈴鐺的位置；
 // 中間留一段小島的空位；右邊十一顆鈕：九個功能、學生點收、返回列表。
 // 九個功能與返回列表都呼叫 openFunction(代號, { returnFocus })，不自己開視窗、不自己切頁。
-// 鈴鐺的位置是白卡裡 [data-ppt-bell-slot] 那個空容器，鈴鐺那一包把鈴鐺放進去。
 // 達成率讀到之前不畫百分比與填色（格子照留），不先閃 0%。
 const DIALOG_FUNCTIONS = FUNCTIONS.filter(item => item.kind === 'dialog')
 
@@ -27,7 +26,7 @@ function openStudentCheckin(event) {
   openDialog({ title: '學生點收', returnFocus: event.currentTarget })
 }
 
-export default function WorkTopBar({ classroomName, summary, onOpenConnection }) {
+export default function WorkTopBar({ classroomName, summary, onOpenConnection, bell }) {
   const rate = useCompletionRate()
   const loaded = rate !== undefined
   return (
@@ -51,7 +50,7 @@ export default function WorkTopBar({ classroomName, summary, onOpenConnection })
         </div>
         <div className="ppt-work-topbar__status">
           {summary && <SyncIndicator summary={summary} onOpen={onOpenConnection} />}
-          <span className="ppt-work-topbar__bell" data-ppt-bell-slot="" />
+          <div className="ppt-work-topbar__bell" data-ppt-bell-slot="">{bell}</div>
         </div>
       </div>
       <div className="ppt-work-topbar__island" aria-hidden="true" />

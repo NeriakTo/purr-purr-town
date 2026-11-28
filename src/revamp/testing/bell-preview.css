@@ -1,0 +1,26 @@
+.ppt-plaza-card[data-ppt-bell-mark="changed"] {
+  outline: 2px dotted var(--ppt-ocean-press);
+  outline-offset: -2px;
+}
+
+.ppt-plaza-card[data-ppt-bell-mark="replaced"] {
+  outline: 2px solid var(--ppt-ocean-press);
+  outline-offset: -2px;
+}
+
+.ppt-plaza-card[data-ppt-bell-located] {
+  box-shadow: 0 0 0 2px var(--ppt-ocean), 0 0 0 4px var(--ppt-card);
+}
+
+.ppt-bell-preview-mark {
+  position: absolute;
+  inset-block-start: 24px;
+  inset-inline-start: 6px;
+  padding-inline: 3px;
+  border: 1px solid var(--ppt-ocean-press);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-card);
+  color: var(--ppt-ocean-press);
+  font-size: 12px;
+  line-height: 16px;
+}

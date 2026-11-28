@@ -54,7 +54,18 @@
   white-space: nowrap;
 }
 
-/* 鈴鐺的位置：空的時候不佔寬度、畫面上看不出來；放進鈴鐺後接在同步指示右邊 */
+/* 同步指示與鈴鐺在窄頂列一起換行，日期與班名維持原來的群組。 */
+.ppt-map-topbar__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ppt-map-topbar__status:not(:has(button)) {
+  display: contents;
+}
+
+/* 尚未啟用鈴鐺時，不佔頂列空間。 */
 .ppt-map-topbar__bell {
   display: inline-flex;
   flex: none;

@@ -212,6 +212,10 @@
     padding: 4px 10px;
   }
 
+  .ppt-work-topbar__card:has(.ppt-bell__trigger) .ppt-work-topbar__mid {
+    min-width: min-content;
+  }
+
   .ppt-work-topbar__island {
     display: none;
   }
