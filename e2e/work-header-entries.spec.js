@@ -175,7 +175,9 @@ function recordRequests(page) {
 
 const foreignRequests = (urls, origin) => urls.filter(url => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin)
 // 頭像圖是 webp（照 e2e/avatar.spec.js 的判斷：內嵌的 webp 資料或路徑以 .webp 結尾）。
-const isAvatarImage = url => url.startsWith('data:image/webp') || (!url.startsWith('data:') && new URL(url).pathname.endsWith('.webp'))
+// 地圖建築圖也是 webp，檔名為「功能鍵-1x／2x-雜湊」；只扣掉這十個鍵，其餘 webp 一律當頭像檢查。
+const MAP_ARTWORK = /\/(tasks|history|shop|wealth|tools|seating|squads|comments|settings|plaza)-[12]x-[\w-]+\.webp$/
+const isAvatarImage = url => url.startsWith('data:image/webp') || (!url.startsWith('data:') && new URL(url).pathname.endsWith('.webp') && !MAP_ARTWORK.test(new URL(url).pathname))
 const avatarRequests = urls => urls.filter(isAvatarImage)
 
 test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕、開關視窗、切回地圖頁，請求全部是同一個來源，頭像圖只有村民卡用到的那幾張', async ({ page, baseURL }) => {
