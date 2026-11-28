@@ -1,3 +1,4 @@
+import { effectColumns } from './plan-effects.js'
 import { planImport } from './plan.js'
 
 const tableKeys = {
@@ -13,6 +14,7 @@ const tableKeys = {
   comments: ['student_id', 'semester'],
   tasks: ['class_id', 'task_id'],
   submissions: ['class_id', 'task_id', 'student_id'],
+  effects: ['class_id', 'effect_id'],
 }
 
 export const verifiedColumns = {
@@ -49,6 +51,7 @@ export const verifiedColumns = {
     'class_id', 'task_id', 'student_id', 'status', 'rev', 'basis_rev',
     'assignment_active', 'last_op_id', 'legacy_status_at_import',
   ],
+  effects: effectColumns,
 }
 
 function storedRowsSql(table, keys) {
@@ -99,6 +102,7 @@ function plannedRows(plan) {
     comments: plan.comments,
     tasks: plan.tasks,
     submissions: plan.submissions,
+    effects: plan.effects,
   }
   return Object.entries(tables).flatMap(([table, rows]) => rows.map(row => ({
     table_name: table,

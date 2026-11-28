@@ -97,7 +97,7 @@ describeDatabase('舊班作業與繳交核對', () => {
     const classId = converted.rows.classes[0].id
     const counts = {
       classes: 1, class_ownership: 1, migration_batches: 1, students: 3, accounts: 3, transactions: 0,
-      groups: 0, announcements: 0, seating: 1, comments: 0, tasks: 2, submissions: 4,
+      groups: 0, announcements: 0, seating: 1, comments: 0, tasks: 2, submissions: 4, effects: 0,
     }
     const first = await runCli(source)
     expect(first).toEqual({

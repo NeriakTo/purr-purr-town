@@ -112,7 +112,7 @@ describeDatabase('匯入命令列', () => {
     const first = await run(args, { openConnection, source })
     const counts = {
       classes: 1, class_ownership: 1, migration_batches: 1, students: 2, accounts: 2, transactions: 0,
-      groups: 1, announcements: 1, seating: 1, comments: 1, tasks: 0, submissions: 0,
+      groups: 1, announcements: 1, seating: 1, comments: 1, tasks: 0, submissions: 0, effects: 0,
     }
     const converted = convertForImport(source)
     expect(first).toEqual({
