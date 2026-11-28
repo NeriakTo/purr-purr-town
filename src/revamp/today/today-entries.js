@@ -1,8 +1,8 @@
 import { openDialog } from '../app/dialog-stack.js'
 
-// 今日任務的六個入口。現在都開只有標題與關閉鈕的共用視窗（不經功能代號、沒有視窗鍵），
+// 投影模式與「更多」目前開只有標題與關閉鈕的共用視窗（不經功能代號、沒有視窗鍵），
 // 關閉後焦點回到按的那一個（「更多」裡的四項回到「更多」）。之後各包換成真的內容時，只改這裡對應的那一個函式：
-//   投影模式鈕 → 投影模式那一包；任務卡主體 → 點收那一包；記訂正 → 訂正那一包；
+//   投影模式鈕 → 投影模式那一包；記訂正 → 訂正那一包；
 //   編輯、作廢 → 接線那一輪（作廢確認用巢狀小框）；上次點收結果 → 點收結果那一包。
 // card 是 today-model.js 的 buildTodayTasks 算出來的卡；opener 是按的那一個元件。
 
@@ -11,9 +11,9 @@ export function openProjection(opener) {
   return openDialog({ title: '投影模式', returnFocus: opener })
 }
 
-// 任務卡主體：共用視窗預設寬度，標題是那張卡的作業名。
-export function openCheckin(card, opener) {
-  return openDialog({ title: card.title, returnFocus: opener })
+// 任務主體在目前的工作畫面就地點收。
+export function openCheckin(card, opener, enter) {
+  return enter?.(card, opener)
 }
 
 // 「更多」的記訂正：S 級（之後是巢狀小框）。
