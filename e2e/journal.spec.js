@@ -1,4 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { buildPlaza } from '../src/revamp/plaza/plaza-model.js'
+import { DEMO_ROWS, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { buildTodayTasks } from '../src/revamp/today/today-model.js'
+import { completionRate, ratePercent, rateRowsOf } from '../src/revamp/work/completion-rate.js'
 
 const fixedTime = new Date('2026-11-15T09:00:00+08:00')
 const column = '[data-ppt-work-col="1"]'
@@ -234,3 +238,177 @@ test('月曆依星期、週末、鄰月、今天與選取分別畫日期格', as
   await dateRow(page).getByRole('button', backName).click()
   await checkDay(page, { month: november })
 })
+
+test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入口把焦點放回可操作處', async ({ page }) => {
+  await enter(page)
+  const projection = page.getByRole('button', { name: '投影模式', exact: true })
+  await page.locator('header button').first().focus()
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab')
+    if (await toggle(page).evaluate(element => element === document.activeElement)) break
+  }
+  await expect(toggle(page)).toBeFocused()
+  const outline = {
+    'outline-color': 'var(--ppt-focus-outer)', 'outline-width': 'var(--ppt-focus-width)', 'outline-offset': 'var(--ppt-focus-offset)',
+  }
+  const focusShadow = '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'
+  const buttonStyle = { ...outline, 'box-shadow': `${focusShadow}, var(--ppt-v4-sh-btn)` }
+  await checkStyle(toggle(page), buttonStyle)
+  await page.keyboard.press('Tab')
+  await expect(projection).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Space')
+  const controls = calendar(page).getByRole('button')
+  for (const control of await controls.all()) {
+    await page.keyboard.press('Tab')
+    await expect(control).toBeFocused()
+  }
+  await page.keyboard.press('Tab')
+  await expect(projection).toBeFocused()
+
+  await day(page, '2026-11-18').press('Enter')
+  await checkStyle(day(page, '2026-11-18'), { ...outline, 'box-shadow': `${focusShadow}, inset 0 0 0 2px var(--ppt-ocean-press)` })
+  const monthBack = monthRow(page).getByRole('button', backName)
+  const dateBack = dateRow(page).getByRole('button', backName)
+  await monthBack.focus()
+  await checkStyle(monthBack, buttonStyle)
+  await page.keyboard.press('Enter')
+  await expect(day(page, '2026-11-15')).toBeFocused()
+  await checkStyle(day(page, '2026-11-15'), outline)
+  await day(page, '2026-12-01').press('Space')
+  await expect(day(page, '2026-12-01')).toBeFocused()
+  await expect(monthRow(page)).toContainText('2026 年 12 月')
+  await dateBack.focus()
+  await checkStyle(dateBack, buttonStyle)
+  await page.keyboard.press('Enter')
+  await expect(toggle(page)).toBeFocused()
+  await expect(calendar(page)).toBeVisible()
+})
+
+const todayKey = '2026-11-15'
+const otherKey = '2026-11-18'
+const dates = [todayKey, otherKey]
+const seedTasks = [
+  { title: '測試作業一', counts: { on_time: 23, missing: 1 } },
+  { title: '測試作業二', counts: { on_time: 23, late: 1, leave: 1 } },
+  { title: '測試作業三', dueOn: otherKey, counts: { on_time: 8, late: 2, leave: 1 } },
+  { title: '測試作業四', dueOn: '2026-11-14', counts: { on_time: 24 } },
+]
+
+async function checkViewedData(page, check, whenOther) {
+  await enter(page)
+  const seeded = await page.evaluate(tasks => window.__pptTest.workPage.seedTodayTasks(tasks), seedTasks)
+  const rows = [...DEMO_ROWS, ...seeded.tasks, ...seeded.submissions]
+  const before = await readSync(page)
+  await page.evaluate(() => { window.journalStayedOnPage = true })
+  for (const date of [...dates, todayKey]) {
+    if (date === otherKey) {
+      await toggle(page).click()
+      await day(page, date).click()
+    } else if (await calendar(page).isVisible()) {
+      await monthRow(page).getByRole('button', backName).click()
+    }
+    await check({ rows, date, today: todayKey })
+    if (date === otherKey && whenOther) await whenOther()
+    expect(await readSync(page)).toEqual(before)
+  }
+  expect(await page.evaluate(() => window.journalStayedOnPage)).toBe(true)
+}
+
+test('所看日期切換今日任務卡與第二行，發布表單仍用裝置的明天', async ({ page }) => {
+  await checkViewedData(page, async args => {
+    const { cards } = buildTodayTasks(args)
+    await expect(page.getByRole('heading', { name: '今日任務', exact: true })).toBeVisible()
+    await expect(page.locator('.ppt-today-card__name')).toHaveText(cards.map(card => card.title))
+    await expect(page.locator('.ppt-today-card__detail')).toHaveText(cards.map(card => card.detail))
+    const buttons = await page.locator('.ppt-today-card__body').all()
+    for (const [index, button] of buttons.entries()) await expect(button).toHaveAccessibleName(cards[index].label)
+    if (args.date === otherKey) {
+      expect(cards.map(card => card.detail)).toEqual(['截止 11/18｜待收 14｜完成 10/24'])
+      await page.getByRole('button', { name: '發布新任務', exact: true }).click()
+      await expect(page.getByLabel('截止日', { exact: true })).toHaveValue('2026-11-16')
+      await expect(page.getByText('今日發布，可調整截止日期', { exact: true })).toBeVisible()
+      await page.getByRole('button', { name: '取消', exact: true }).click()
+    } else {
+      expect(cards.map(card => card.detail)).toEqual(['截止今天｜待收 1｜完成 23/25', '截止今天｜待收 0｜完成 24/24'])
+    }
+  })
+})
+
+test('所看日期切換村民廣場六格、小隊達成率與完成數，欠交照裝置日期', async ({ page }) => {
+  const villager = seat => page.locator(`[data-ppt-student="${studentIdOf(seat)}"]`)
+  const overdue = seat => villager(seat).getByTitle('欠交', { exact: true })
+  await checkViewedData(page, async args => {
+    const plaza = buildPlaza(args)
+    const tiles = page.locator('[data-ppt-count]')
+    await expect(tiles).toHaveCount(6)
+    await expect.poll(() => tiles.evaluateAll(items => Object.fromEntries(items.map(item => [
+      item.dataset.pptCount, Number(item.querySelector('.ppt-plaza-tile__number').textContent),
+    ])))).toEqual(plaza.counts)
+    for (const squad of plaza.squads) {
+      await expect(page.locator(`[data-ppt-squad="${squad.code}"] .ppt-plaza-squad__pct`)).toHaveText(`${squad.percent}%`)
+    }
+    for (const card of [...plaza.squads.flatMap(squad => squad.cards), ...plaza.unassigned]) {
+      const locator = villager(card.seat)
+      await expect(locator).toHaveAccessibleName(card.label)
+      const progress = locator.locator('.ppt-plaza-card__done')
+      if (card.progress.complete) await expect(progress).toHaveClass(/ppt-plaza-card__done--all/)
+      else await expect(progress).toHaveText(`${card.progress.done}/${card.progress.total}`)
+    }
+    await expect(overdue(25)).toHaveCount(1)
+    await expect(overdue(24)).toHaveCount(0)
+  }, async () => {
+    await day(page, '2026-11-10').click()
+    await expect(overdue(25)).toHaveCount(1)
+    await expect(overdue(24)).toHaveCount(0)
+  })
+})
+
+test('所看日期切換頁首達成率與填色寬度', async ({ page }) => {
+  await checkViewedData(page, async ({ rows, date }) => {
+    const rate = completionRate({ ...rateRowsOf(rows), date })
+    await expect(page.locator('.ppt-work-topbar__rate-value')).toHaveText(`${ratePercent(rate)}%`)
+    await expect.poll(() => page.locator('.ppt-work-topbar__fill').evaluate(element => Number.parseFloat(element.style.width))).toBeCloseTo(rate * 100)
+  })
+})
+
+test('切回工作畫面與重新整理都回到今天並收起月曆', async ({ page }) => {
+  await enter(page)
+  const navigate = name => page.evaluate(value => window.__pptTest.shell.navigate(value), name)
+  const selectDate = async () => {
+    await toggle(page).click()
+    await day(page, otherKey).click()
+    await checkDay(page, { viewed, month: november, selected })
+  }
+  await selectDate()
+  await navigate('map')
+  await expect(page.getByRole('region', { name: '小鎮地圖' })).toBeVisible()
+  await navigate('work')
+  await checkDay(page)
+  await selectDate()
+  await page.reload()
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await navigate('work')
+  await checkDay(page)
+})
+
+for (const picked of [false, true]) {
+  test(`跨午夜後${picked ? '保留明確選取日期' : '一分鐘內跟隨裝置日期'}`, async ({ page }) => {
+    const time = new Date('2026-11-15T23:59:20+08:00')
+    await enter(page, { time, running: true })
+    await checkDay(page)
+    if (picked) {
+      await toggle(page).click()
+      await day(page, otherKey).click()
+      await toggle(page).click()
+    }
+    await page.clock.fastForward(60_000)
+    await expect(dateRow(page).locator('time')).toHaveText(picked ? viewed : '11/16（一）')
+    await expect(dateRow(page).getByRole('button', backName)).toHaveCount(picked ? 1 : 0)
+    await expect(dateRow(page).getByText('今天', { exact: true })).toHaveCount(picked ? 0 : 1)
+    if (picked) {
+      await dateRow(page).getByRole('button', backName).click()
+      await expect(dateRow(page).locator('time')).toHaveText('11/16（一）')
+    }
+  })
+}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import { calendarDays, formatJournalDate, shiftMonth, WEEKDAYS } from './calendar-model.js'
@@ -16,6 +16,9 @@ export default function Journal() {
   const [open, setOpen] = useState(false)
   const [browsedMonth, setBrowsedMonth] = useState(null)
   const calendarId = useId()
+  const toggleRef = useRef(null)
+  const calendarRef = useRef(null)
+  const focusSelection = useRef(false)
   const month = browsedMonth ?? date.slice(0, 7)
   const [year, monthNumber] = month.split('-').map(Number)
   const isToday = date === today
@@ -23,17 +26,26 @@ export default function Journal() {
 
   useEffect(() => backToToday, [])
 
+  useLayoutEffect(() => {
+    if (!focusSelection.current) return
+    focusSelection.current = false
+    calendarRef.current?.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true })
+  }, [date, month])
+
   function toggleCalendar() {
     setBrowsedMonth(null)
     setOpen(!open)
   }
 
   function select(day) {
+    focusSelection.current = day.adjacent
     setBrowsedMonth(null)
-    showDay(day)
+    showDay(day.date)
   }
 
-  function returnToToday() {
+  function returnToToday(fromCalendar) {
+    if (fromCalendar) focusSelection.current = true
+    else toggleRef.current.focus({ preventScroll: true })
     setBrowsedMonth(null)
     backToToday()
   }
@@ -44,6 +56,7 @@ export default function Journal() {
         <h2><Icon src={journalIcon} src2x={journalIcon2x} size={20} />村莊日誌</h2>
         <button
           type="button"
+          ref={toggleRef}
           className="ppt-journal__button ppt-journal__toggle"
           aria-label={toggleLabel}
           title={toggleLabel}
@@ -56,10 +69,10 @@ export default function Journal() {
       </div>
       <div className="ppt-journal__date">
         <time dateTime={date}>{formatJournalDate(date)}</time>
-        {isToday ? <span className="ppt-journal__today">今天</span> : <BackButton onClick={returnToToday} />}
+        {isToday ? <span className="ppt-journal__today">今天</span> : <BackButton onClick={() => returnToToday(false)} />}
       </div>
       {open && (
-        <div id={calendarId} className="ppt-journal__calendar" role="dialog" aria-label="月曆">
+        <div ref={calendarRef} id={calendarId} className="ppt-journal__calendar" role="dialog" aria-label="月曆">
           <div className="ppt-journal__month">
             <button type="button" className="ppt-journal__button" aria-label="上個月" title="上個月" onClick={() => setBrowsedMonth(shiftMonth(month, -1))}>
               <LineIcon name="chevL" />
@@ -68,7 +81,7 @@ export default function Journal() {
             <button type="button" className="ppt-journal__button" aria-label="下個月" title="下個月" onClick={() => setBrowsedMonth(shiftMonth(month, 1))}>
               <LineIcon name="chevR" />
             </button>
-            {!isToday && <BackButton onClick={returnToToday} />}
+            {!isToday && <BackButton onClick={() => returnToToday(true)} />}
           </div>
           <div className="ppt-journal__grid">
             {WEEKDAYS.map(weekday => <span key={weekday}>{weekday}</span>)}
@@ -83,7 +96,7 @@ export default function Journal() {
                 data-weekend={day.weekend || undefined}
                 data-adjacent={day.adjacent || undefined}
                 data-today={day.today || undefined}
-                onClick={() => select(day.date)}
+                onClick={() => select(day)}
               >
                 {day.number}
               </button>
