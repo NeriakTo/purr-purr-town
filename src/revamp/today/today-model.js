@@ -3,7 +3,7 @@ import { NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
 
 // 今日任務要顯示的每一個值（純函式，不讀資料庫、不碰畫面）。
 // 輸入整班的列（預估結果的列，形狀照讀取格式的版本列；pendingOperations 是還沒送到的變更）與日期 YYYY-MM-DD。
-// 輸出今天的任務卡清單與發布表單的預設值。畫面元件只讀這裡的結果。
+// 所看的日期決定任務卡；裝置日期決定發布表單的預設截止日。畫面元件只讀這裡的結果。
 
 // 完成與不進分母的狀態：和村民卡的完成數、頁首的達成率同一組。
 const DONE = new Set(['on_time', 'late', 'makeup'])
@@ -56,11 +56,17 @@ function countsOf(taskId, enrolled, submissions) {
   return { pending, done, total }
 }
 
-function cardOf(task, enrolled, submissions) {
+function monthDay(date) {
+  const [, month, day] = date.split('-').map(Number)
+  return `${month}/${day}`
+}
+
+function cardOf(task, enrolled, submissions, date, today) {
   const taskId = task.key.task_id
   const title = taskName(task.value)
   const { pending, done, total } = countsOf(taskId, enrolled, submissions)
-  const detail = `截止今天｜待收 ${pending}｜完成 ${done}/${total}`
+  const due = date === today ? '截止今天' : `截止 ${monthDay(date)}`
+  const detail = `${due}｜待收 ${pending}｜完成 ${done}/${total}`
   const queued = (task.pendingOperations?.length ?? 0) > 0
   return {
     taskId,
@@ -84,20 +90,21 @@ function byPublished(left, right) {
   return String(left.taskId) < String(right.taskId) ? -1 : 1
 }
 
-export function buildTodayTasks({ rows, date }) {
+export function buildTodayTasks({ rows, date, today = date }) {
   if (!Array.isArray(rows)) throw new TypeError('rows 要是陣列')
   requireDate(date)
+  requireDate(today)
   const of = entity => rows.filter(row => row.entity === entity && row.key && row.value)
   const students = of('student')
   const enrolled = students.filter(student => student.value.enrollment_status === 'enrolled')
   const submissions = new Map(of('submission').map(row => [pairKey(row.key.task_id, row.key.student_id), row.value]))
   const cards = of('task')
     .filter(task => task.value.due_on === date && task.value.voided !== true)
-    .map(task => cardOf(task, enrolled, submissions))
+    .map(task => cardOf(task, enrolled, submissions, date, today))
     .sort(byPublished)
   const taskTypes = taskTypesOf(rows)
   return {
     cards,
-    form: { taskTypes, taskType: taskTypes[0], dueOn: nextDay(date), assigneeCount: defaultTaskAssigneeIds(students).length },
+    form: { taskTypes, taskType: taskTypes[0], dueOn: nextDay(today), assigneeCount: defaultTaskAssigneeIds(students).length },
   }
 }
