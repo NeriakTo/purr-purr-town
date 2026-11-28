@@ -7,7 +7,7 @@ import { mapRules } from './plan-rules.js'
 import { mapSchoolwork } from './plan-schoolwork.js'
 import { mapSettings } from './plan-settings.js'
 
-export const IMPORTER_VERSION = 'v2-import-r5'
+export const IMPORTER_VERSION = 'v2-import-r6'
 export const DEFAULT_IMPORT_MODE = 'trial'
 
 export function isImportMode(mode) {

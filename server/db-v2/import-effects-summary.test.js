@@ -37,7 +37,7 @@ describeDatabase('舊班歷史效果匯入摘要與版本', () => {
     expect(output).not.toContain(converted.rows.legacy_effects[0].transaction_id)
     const summary = JSON.parse(output)
     expect(summary).toMatchObject({
-      mode: 'trial', importer_version: 'v2-import-r5', converter_row_counts: { effects: 2 },
+      mode: 'trial', importer_version: 'v2-import-r6', converter_row_counts: { effects: 2 },
       counts: { effects: 2 }, verification: { ok: true, checked: { effects: 2 } },
     })
     expect(summary.converter_row_counts).not.toHaveProperty('legacy_effects')
