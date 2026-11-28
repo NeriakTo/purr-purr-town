@@ -8,7 +8,7 @@ export default function ClassBellHeader({ header, scope, ...props }) {
   return (
     <>
       <Header {...props} bell={active && <Bell model={active.model} onTarget={active.onTarget} />} />
-      <div className="ppt-bell__live" aria-live="polite" aria-relevant="additions">
+      <div className="ppt-bell__live" role="status" aria-live="polite" aria-atomic="false" aria-relevant="additions">
         {active?.announcements.map(({ id, text }) => <div key={id}>{text}</div>)}
       </div>
     </>

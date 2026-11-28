@@ -1,11 +1,12 @@
 import { createElement } from 'react'
 import { appStore, PAGES } from '../../app/app-store.js'
 import { CONNECTION_DIALOG_TITLE } from '../../app/connection-dialog.js'
+import { readCurrentSyncSummary } from '../../app/current-sync-summary.js'
 import { closeDialog, dialogStack, openDialog } from '../../app/dialog-stack.js'
 import { buildBellModel } from '../../bell/bell-model.js'
 import { publishBell } from '../../bell/bell-source.js'
 import { SEVEN_DAYS_MS } from '../../status/sync-rules.js'
-import { deleteLocalLogin } from '../../storage/queue-storage.js'
+import { deleteLocalLogin, listOperations } from '../../storage/queue-storage.js'
 import { DEMO_SCOPE, studentIdOf } from '../demo/demo-class.js'
 import '../bell-preview.css'
 
@@ -195,6 +196,15 @@ export function create() {
     emit: (sample, events) => set(sample, events),
     complete,
     finishCheckin() { data.checkin = []; show() },
+    async snapshot() {
+      if (!currentDemo()) throw new Error('先進入測試班級')
+      const { db, scope, syncInputs } = appStore.getState()
+      const [records, summary] = await Promise.all([
+        listOperations(db, scope),
+        readCurrentSyncSummary(db, scope, { now: Date.now(), ...syncInputs }),
+      ])
+      return { records, summary }
+    },
     switchClass() { appStore.setCurrentClass({ ...DEMO_SCOPE, classId: 'bell-preview-other-class' }) },
     async signOut() {
       if (!currentDemo()) throw new Error('先進入測試班級')
