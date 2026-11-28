@@ -5,7 +5,7 @@ import {
 } from '../storage/queue-storage.js'
 import { CANCEL_PATH, requiresCancellation } from './cancellation.js'
 import { committedReceiptEvent, markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
-import { prepareSettlement, queueDecisionItem, requireAccount } from './sender-storage.js'
+import { prepareSettlement, queueDecisionItem, requireAccount, settlementStores } from './sender-storage.js'
 
 const ATTENTION_STORES = ['localLogin', 'needsAttention']
 
@@ -38,7 +38,7 @@ export async function retryAttentionCancellation({
     await markExpiredRequest(markRequiresLogin, [action], pending.token)
 
     const { result: written, read, receiptEvent } = await runStorageTransaction(
-      db, [...new Set([...ATTENTION_STORES, ...receiptApplier.stores])], 'readwrite', async tx => {
+      db, settlementStores([...ATTENTION_STORES, ...receiptApplier.stores]), 'readwrite', async tx => {
         requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
         const record = await findRecord(tx, scope, opId)
         if (!record) return { result: { kind: 'not_found' } }

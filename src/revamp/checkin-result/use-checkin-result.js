@@ -1,15 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { testResultSource } from '../testing/hooks/checkin-result.js'
 import { buildCheckinResult } from './result-model.js'
+import { confirmCheckinResult, startCheckinSettlementTracking } from './result-actions.js'
 import { readCheckinHistory, setCheckinHistoryVisibility } from './result-storage.js'
 
 const noControl = { subscribe: () => () => {}, getSnapshot: () => null }
 const control = typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__ ? testResultSource : noControl
+startCheckinSettlementTracking(appStore, getSyncRuntime)
 
 export function useCheckinResult(activeTaskId) {
-  const { db, scope, dataVersion } = useAppState()
+  const { db, scope, dataVersion, syncInputs } = useAppState()
   const [read, setRead] = useState(null)
   const [visibility, setVisibility] = useState(null)
   const fixture = useSyncExternalStore(control.subscribe, control.getSnapshot, noControl.getSnapshot)
@@ -50,7 +53,17 @@ export function useCheckinResult(activeTaskId) {
   }
 
   return {
-    model: round ? buildCheckinResult(round, snapshot) : null,
-    hidden, setHidden, scope, simulate: controlled?.simulate,
+    model: round ? buildCheckinResult(round, { ...snapshot, offline: syncInputs.offline }) : null,
+    hidden, setHidden, scope,
+    async confirm(plan, retryId) {
+      if (!round || appStore.getState().scope !== scope) return 'stale'
+      if (controlled) return controlled.simulate({ roundId: round.roundId, ...plan })
+      const response = await confirmCheckinResult(db, scope, {
+        roundId: round.roundId, plan, retryId,
+        isCurrent: () => appStore.getState().scope === scope && appStore.getState().page === 'work',
+      }, getSyncRuntime())
+      if (response !== 'failed') appStore.notifyDataChanged()
+      return response
+    },
   }
 }

@@ -6,7 +6,7 @@ import {
 } from '../storage/queue-storage.js'
 import {
   accountChanged, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, prepareSettlement, QUEUE_WRITE_STORES,
-  requireAccount, SETTLE_STORES, transition,
+  requireAccount, SETTLE_STORES, settlementStores, transition,
 } from './sender-storage.js'
 import { committedReceiptEvent, markExpiredRequest, sendOperationRequest } from './request-effects.js'
 
@@ -42,15 +42,27 @@ async function changeCancellation({ db, wake }, scope, opId, stores, change) {
 }
 
 export function requestCancellation(context, scope, opId) {
-  return changeCancellation(context, scope, opId, QUEUE_WRITE_STORES, async (tx, operation) => {
-    if (operation.status === 'cancelling') return 'already_cancelling'
-    const status = transition(operation, 'cancel')
-    if (!status) return 'invalid_transition'
-    const updated = await updateOperationInTransaction(tx, scope, opId, {
-      status, cancelSource: TEACHER_SOURCE, nextAttemptAt: 0,
-    })
-    return updated ? 'updated' : 'not_found'
+  const { db, wake } = context
+  return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', tx =>
+    markCancellationInTransaction(tx, scope, opId)).then(kind => {
+    if (kind === 'updated') wake?.()
+    return { kind }
   })
+}
+
+export async function markCancellationInTransaction(tx, scope, opId) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (!login) return 'login_required'
+  if (login.accountId !== scope.accountId) return 'account_mismatch'
+  const operation = await readOperation(tx, scope, opId)
+  if (!operation) return 'not_found'
+  if (operation.status === 'cancelling') return 'already_cancelling'
+  const status = transition(operation, 'cancel')
+  if (!status) return 'invalid_transition'
+  const updated = await updateOperationInTransaction(tx, scope, opId, {
+    status, cancelSource: TEACHER_SOURCE, nextAttemptAt: 0,
+  })
+  return updated ? 'updated' : 'not_found'
 }
 
 export function retryCancellation(context, scope, opId) {
@@ -111,7 +123,7 @@ function cancellationWait(action) {
 }
 
 function writeCancellation(db, scope, sent, action, applier, now) {
-  const stores = [...new Set([...SETTLE_STORES, ...applier.stores])]
+  const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
     const operation = await readOperation(tx, scope, sent.op_id)

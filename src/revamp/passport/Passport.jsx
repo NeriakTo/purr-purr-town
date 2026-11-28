@@ -31,13 +31,13 @@ const ERRORS = {
   save_failed: '變更未能儲存在這台裝置。',
 }
 
-export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement }) {
+export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId }) {
   const { date, today } = useViewedDay()
   const offline = usePassportOffline()
   const data = usePassportData(db, scope, studentId)
   const events = usePassportSettlements(scope)
-  const [tab, setTab] = useState('tasks')
-  const [destination, setDestination] = useState(null)
+  const [tab, setTab] = useState(transactionId ? 'passbook' : 'tasks')
+  const [destination, setDestination] = useState(() => transactionId ? { kind: 'transaction', id: transactionId } : null)
   const [backpackDestination, setBackpackDestination] = useState(null)
   const [edit, setEdit] = useState(null)
   const [failure, setFailure] = useState(null)
