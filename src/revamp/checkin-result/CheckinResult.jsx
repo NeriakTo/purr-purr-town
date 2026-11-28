@@ -1,0 +1,255 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { appStore } from '../app/app-store.js'
+import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
+import { openConnectionDialog } from '../app/connection-dialog.js'
+import { useDialogStack } from '../app/use-app.js'
+import { STATUSES } from '../checkin/checkin-model.js'
+import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import { openToConfirm } from '../plaza/plaza-entries.js'
+import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
+import { planResultConfirmation } from './result-model.js'
+import { useCheckinResult } from './use-checkin-result.js'
+import './checkin-result.css'
+
+const clockFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const numberFormat = new Intl.NumberFormat('zh-TW')
+const statusLabel = mark => STATUSES[mark]?.[0] ?? mark
+const points = amount => numberFormat.format(amount)
+const stage = (scope, round) => ({ scope, roundId: round.roundId })
+const sameRound = (result, identity) => result.scope === identity.scope && result.model?.round.roundId === identity.roundId
+
+function summaryText(model) {
+  const { buckets, restored } = model
+  const waiting = `待送 ${buckets.pending}、需要處理 ${buckets.attention}`
+  return restored ? `已復原 ${buckets.undone}、已放棄沒送出 ${buckets.abandoned}、${waiting}`
+    : `已成立 ${buckets.established}、${waiting}`
+}
+
+function ResultSummary({ model, announce = false, showTitle = false }) {
+  const { round, restored, deduction, estimated, reward, remainingDeduction } = model
+  return <div className="ppt-checkin-result__summary" role={announce ? 'status' : undefined}>
+    <p>
+      {showTitle && <strong>{restored ? `${round.title}，復原 ` : `${round.title} 已送出 `}</strong>}
+      {summaryText(model)}
+    </p>
+    <p className="ppt-checkin-result__effects">
+      {!restored && <span>準時 {model.onTime} 人、沒交 {model.missing} 人</span>}
+      {deduction !== null && <span>{restored ? '扣分退回' : '扣分'} {points(deduction)}{estimated && '（預估）'}</span>}
+      {Boolean(reward) && <span>每日任務獎勵 {reward > 0 ? '+' : '−'}{points(Math.abs(reward))}</span>}
+      {remainingDeduction > 0 && <span>撤不了 {model.rows.filter(row => row.result.state === 'conflict' && row.result.remainingDeduction > 0).length} 筆仍扣 {points(remainingDeduction)}</span>}
+    </p>
+  </div>
+}
+
+function ResultButton({ children, onClick, buttonRef, disabled }) {
+  return <button ref={buttonRef} type="button" className="ppt-button" disabled={disabled} onClick={onClick}>{children}</button>
+}
+
+function RowPoints({ row, restored }) {
+  const { deduction, estimated, reward, remainingDeduction } = row.result
+  return <>
+    {deduction != null && <p>
+      {deduction > 0 && (restored ? '+' : '−')}{points(deduction)}
+      {estimated && deduction !== 0 && '（預估）'}
+    </p>}
+    {remainingDeduction > 0 && <p>扣 {points(remainingDeduction)} 未退</p>}
+    {Boolean(reward) && <p>每日任務獎勵 {reward > 0 ? '+' : '−'}{points(Math.abs(reward))}</p>}
+  </>
+}
+
+function afterCloseFocus(opener, fallback) {
+  requestAnimationFrame(() => {
+    if (!opener?.isConnected) fallback?.()?.focus({ preventScroll: true })
+  })
+}
+
+function openConfirm(identity, opener, { retryId, fallback, failed = false } = {}) {
+  let id
+  const close = () => {
+    closeDialog(id)
+    afterCloseFocus(opener, fallback)
+  }
+  id = openDialog({
+    title: failed ? '沒有存進這台裝置' : '復原這次點收？',
+    key: 'checkin-result-confirm', variant: 'compact', returnFocus: opener,
+    onRequestClose: close,
+    content: <ConfirmBody identity={identity} retryId={retryId} failed={failed} close={close} onFailure={() => {
+      closeDialog(id)
+      openConfirm(identity, opener, { retryId, fallback, failed: true })
+    }} />,
+  })
+  return id
+}
+
+function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
+  const result = useCheckinResult()
+  if (!sameRound(result, identity)) return null
+  const plan = planResultConfirmation(result.model, retryId)
+  const canConfirm = Boolean(result.simulate && (plan.restore.length || plan.abandon.length))
+
+  function confirm() {
+    if (!canConfirm || appStore.getState().scope !== identity.scope) return
+    const response = result.simulate({ roundId: identity.roundId, ...plan })
+    if (response === 'failed') {
+      if (!failed) onFailure()
+    } else if (response === 'updated') {
+      close()
+    }
+  }
+
+  if (failed) return <div className="ppt-checkin-result-confirm">
+    <p className="ppt-checkin-result-confirm__error">這次的復原沒有存進這台裝置，一筆都沒有復原</p>
+    <p>明細與村民卡都沒有改，可以再試一次</p>
+    <NestedActions>
+      <NestedButton onClick={close}>關掉</NestedButton>
+      <NestedButton primary disabled={!canConfirm} onClick={confirm}>再試一次</NestedButton>
+    </NestedActions>
+  </div>
+
+  return <div className="ppt-checkin-result-confirm">
+    <ul>
+      <li>已成立的 {plan.restore.length} 筆各送一筆復原。</li>
+      <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>
+      <li>{plan.uncommitted.length} 筆沒有成立，不用復原。</li>
+    </ul>
+    <p>復原之後不能再取消，要重收請再點收一次。</p>
+    <NestedActions>
+      <NestedButton onClick={close}>取消</NestedButton>
+      <NestedButton primary disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
+    </NestedActions>
+  </div>
+}
+
+function DetailAction({ row, model, identity, fallback }) {
+  const path = row.result.path
+  const action = {
+    blocked: '怎麼處理', retry: '再復原一次', connection: '連線與待送', confirmation: '去待確認', restore: '去改在學',
+  }[path]
+  if (!action || (path === 'blocked' && !row.undo?.blocked)) return null
+
+  function activate(opener) {
+    if (path === 'connection') openConnectionDialog({ returnFocus: opener })
+    if (path === 'confirmation') openToConfirm(opener)
+    if (path === 'retry') openConfirm(identity, opener, { retryId: row.opId, fallback })
+    if (path === 'blocked') {
+      const { card, now, who, hiddenPaths } = row.undo.blocked
+      openUndoBlocked({
+        card, now, who, hiddenPaths, canRefund: false,
+        subject: `${row.name}，${model.round.title}，復原${statusLabel(row.mark)}`,
+        returnFocus: opener,
+      })
+    }
+  }
+
+  return <ResultButton disabled={path === 'restore'} onClick={event => activate(event.currentTarget)}>{action}</ResultButton>
+}
+
+function Detail({ identity }) {
+  const result = useCheckinResult()
+  const heading = useRef(null)
+  if (!sameRound(result, identity)) return null
+  const { model } = result
+  const { round } = model
+  const fallback = () => heading.current
+  return <div className="ppt-checkin-result-detail">
+    <p ref={heading} tabIndex={-1} className="ppt-checkin-result-detail__context">
+      {model.restored ? `${round.title}，復原這次點收的逐筆結果`
+        : `${round.title}，${clockFormat.format(round.createdAt)} 送出 ${model.rows.length} 筆`}
+    </p>
+    <div className="ppt-checkin-result-detail__summary">
+      <ResultSummary model={model} announce />
+      {model.canOpenConfirm && <ResultButton onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
+        復原這次點收
+      </ResultButton>}
+    </div>
+    <div className="ppt-checkin-result-detail__scroll">
+      <table aria-label="點收明細">
+        <thead><tr><th scope="col">學生</th><th scope="col">記成什麼</th><th scope="col">狀態</th><th scope="col">這一筆的加扣分</th></tr></thead>
+        <tbody>{model.rows.map(row => <tr key={row.opId} data-checkin-result-op={row.opId} data-group={row.result.group ?? undefined}>
+          <th scope="row">{row.seat != null && <span className="ppt-checkin-result-detail__seat">{row.seat}</span>}{row.name}</th>
+          <td>{statusLabel(row.mark)}</td>
+          <td>
+            <strong>{row.result.label}</strong>
+            {row.result.note && <p>{row.result.note}</p>}
+            {row.result.reason && <p>{row.result.reason}</p>}
+            {row.result.state === 'conflict' && row.undo?.blocked?.now && <p>{row.undo.blocked.now}</p>}
+            <DetailAction row={row} model={model} identity={identity} fallback={fallback} />
+          </td>
+          <td><RowPoints row={row} restored={model.restored} /></td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </div>
+}
+
+function focusTask(taskId, page) {
+  const task = [...(page?.querySelectorAll('[data-ppt-task]') ?? [])].find(card => card.dataset.pptTask === taskId)
+  const target = task?.querySelector('.ppt-today-card__more') ?? page
+  target?.focus({ preventScroll: true })
+}
+
+export default function CheckinResult({ result }) {
+  const root = useRef(null)
+  const footer = useRef(null)
+  const expandButton = useRef(null)
+  const dialogs = useDialogStack()
+  const { model, hidden, scope, setHidden } = result
+  const open = Boolean(model && !hidden)
+  useEffect(() => closeCheckinResultDialogs, [scope])
+
+  useLayoutEffect(() => {
+    if (!open || !root.current || !footer.current) return undefined
+    const node = root.current
+    const bar = footer.current
+    const column = node.closest('.ppt-work-col--plaza')
+    function measure() {
+      const rect = column.getBoundingClientRect()
+      node.style.setProperty('--checkin-result-left', `${rect.left}px`)
+      node.style.setProperty('--checkin-result-width', `${rect.width}px`)
+      node.style.setProperty('--checkin-result-space', `${bar.offsetHeight + 16}px`)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(column)
+    observer.observe(bar)
+    window.addEventListener('resize', measure)
+    measure()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [open])
+
+  if (!open) return null
+  const identity = stage(scope, model.round)
+  const fallback = () => expandButton.current
+
+  function showDetail(opener) {
+    openDialog({
+      title: '點收明細', size: 'M', key: 'checkin-result-detail',
+      content: <Detail identity={identity} />, returnFocus: opener,
+    })
+  }
+
+  return <div className="ppt-checkin-result-space" ref={root} data-dialog-open={dialogs.length > 0}>
+    <section aria-label={model.restored ? '復原結果' : '點收結果'} className="ppt-checkin-result" ref={footer}>
+      <ResultSummary model={model} showTitle announce={dialogs.length === 0} />
+      <div className="ppt-checkin-result__actions">
+        <ResultButton buttonRef={expandButton} onClick={event => showDetail(event.currentTarget)}>展開逐筆</ResultButton>
+        {model.canOpenConfirm && <ResultButton onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
+          復原這次點收
+        </ResultButton>}
+        <ResultButton onClick={async event => {
+          const page = event.currentTarget.closest('.ppt-page')
+          if (await setHidden(true)) focusTask(model.round.taskId, page)
+        }}>關掉</ResultButton>
+      </div>
+    </section>
+  </div>
+}
+
+// Close a result dialog before changing class or leaving the work page.
+function closeCheckinResultDialogs() {
+  const stack = dialogStack.getStack()
+  const index = stack.findIndex(entry => entry.key === 'checkin-result-detail' || entry.key === 'checkin-result-confirm')
+  if (index !== -1) stack.slice(index).reverse().forEach(entry => closeDialog(entry.id))
+}

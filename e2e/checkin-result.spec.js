@@ -1,0 +1,361 @@
+import { expect, test } from '@playwright/test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import process from 'node:process'
+import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
+
+test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
+
+const evidence = process.env.PPT_CHECKIN_RESULT_SCREENSHOTS
+const title = '數學習作 p.12'
+const otherTitle = '閱讀習作 第三課'
+const footer = '.ppt-checkin-result'
+const dimensions = [[1180, 820], [1440, 900], [390, 844]]
+const button = (root, name) => root.getByRole('button', { name, exact: true })
+const task = (page, label) => page.locator('.ppt-today-card').filter({ hasText: label })
+const detail = page => page.getByRole('dialog', { name: '點收明細', exact: true })
+const confirm = page => page.getByRole('alertdialog', { name: '復原這次點收？', exact: true })
+const result = page => page.locator(footer)
+const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
+const last = page => page.getByRole('menuitem', { name: '上次點收結果', exact: true })
+
+async function openWork(page, size = dimensions[0]) {
+  await page.setViewportSize({ width: size[0], height: size[1] })
+  await page.goto('./')
+  await page.waitForFunction(() => Boolean(window.__pptTest?.checkinResult))
+  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  await returnToWork(page)
+  return page.evaluate(async titles => {
+    const { tasks } = await window.__pptTest.workPage.seedTodayTasks(titles.map(title => ({ title })))
+    return tasks.map(row => row.key.task_id)
+  }, [title, otherTitle])
+}
+
+async function returnToWork(page) {
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.locator('.ppt-plaza-card').first()).toBeVisible()
+}
+
+async function show(page, taskId, patch = {}) {
+  await page.evaluate(options => window.__pptTest.checkinResult.show(options), { taskId, title, ...patch })
+  await expect(result(page)).toBeVisible()
+}
+
+async function finishNormally(page) {
+  await task(page, title).locator('.ppt-today-card__body').click()
+  await expect(page.getByRole('heading', { name: `點收：${title}` })).toBeFocused()
+  await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expect(result(page)).toBeVisible()
+}
+
+async function openDetails(page) {
+  await button(result(page), '展開逐筆').click()
+  await expect(detail(page).getByRole('table')).toBeVisible()
+}
+
+async function jumpToPlaza(page) {
+  const plaza = page.locator('.ppt-work-col--plaza')
+  if (await plaza.evaluate(node => getComputedStyle(node.parentElement).flexDirection === 'column')) {
+    await plaza.evaluate(node => node.scrollIntoView())
+  }
+}
+
+async function snapshot(page, width, label) {
+  if (!evidence) return
+  await mkdir(evidence, { recursive: true })
+  await page.screenshot({ path: join(evidence, `${width}-${label}.png`), animations: 'disabled' })
+}
+
+async function fullDetail(page, width, label) {
+  if (!evidence) return
+  const node = detail(page)
+  const style = await page.addStyleTag({ content: `
+    .ppt-dialog-backdrop:has(.ppt-checkin-result-detail) { position: absolute; display: block; }
+    .ppt-dialog--m:has(.ppt-checkin-result-detail) { margin-inline: auto; height: auto; max-height: none; }
+    .ppt-dialog__body:has(.ppt-checkin-result-detail), .ppt-checkin-result-detail__scroll { display: block; overflow: visible; }
+  ` })
+  const previous = page.viewportSize()
+  try {
+    const height = Math.ceil(await node.evaluate(element => element.getBoundingClientRect().height))
+    await page.setViewportSize({ width, height: Math.max(height + 40, previous.height) })
+    await node.screenshot({ path: join(evidence, `${width}-${label}-視窗全部內容.png`), animations: 'disabled' })
+  } finally {
+    await page.setViewportSize(previous)
+    await style.evaluate(node => node.remove())
+  }
+}
+
+async function measure(page, selector) {
+  return page.evaluate(selector => {
+    const bar = document.querySelector(selector)
+    const plaza = document.querySelector('.ppt-work-col--plaza').getBoundingClientRect()
+    const rect = bar.getBoundingClientRect()
+    const inputs = [...bar.querySelectorAll('button:not([disabled])')].map(node => {
+      const { width, height } = node.getBoundingClientRect()
+      return { name: node.textContent.trim(), width, height }
+    })
+    const visibleText = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT)
+    const sizes = []
+    while (visibleText.nextNode()) {
+      const node = visibleText.currentNode
+      if (node.textContent.trim()) sizes.push(Number.parseFloat(getComputedStyle(node.parentElement).fontSize))
+    }
+    return {
+      viewport: [innerWidth, innerHeight],
+      shellWidth: document.querySelector('.ppt-shell').getBoundingClientRect().width,
+      clientWidth: document.documentElement.clientWidth,
+      height: rect.height, width: rect.width, left: rect.left, bottom: innerHeight - rect.bottom,
+      plazaWidth: plaza.width, plazaLeft: plaza.left,
+      columnDirection: getComputedStyle(document.querySelector('.ppt-work-page')).flexDirection,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      paddingBottom: getComputedStyle(bar).paddingBottom,
+      hidden: getComputedStyle(bar).visibility === 'hidden',
+      minText: Math.min(...sizes), inputs,
+    }
+  }, selector)
+}
+
+async function measureResult(page) {
+  await expect.poll(async () => {
+    const { width, left, plazaWidth, plazaLeft } = await measure(page, footer)
+    return Math.max(Math.abs(plazaWidth - width), Math.abs(plazaLeft - left))
+  }).toBeLessThan(0.05)
+  return measure(page, footer)
+}
+
+function expectGeometry(value, width) {
+  expect(value.overflow).toBe(0)
+  expect(value.width).toBeCloseTo(value.plazaWidth, 1)
+  expect(value.left).toBeCloseTo(value.plazaLeft, 1)
+  expect(value.bottom).toBe(0)
+  expect(value.minText).toBeGreaterThanOrEqual(12)
+  for (const input of value.inputs) {
+    expect(Math.min(input.width, input.height), input.name).toBeGreaterThanOrEqual(44)
+  }
+  if (width !== 390) expect(value.height).toBeLessThanOrEqual(width === 1440 ? 72 : 120)
+}
+
+test('正式本機紀錄隨點收完成保存，重載維持顯示與收起，僅最近作業可由更多重開', async ({ page, context }) => {
+  await openWork(page)
+  await context.setOffline(true)
+  await finishNormally(page)
+  await expect(result(page)).toContainText('待送 25')
+  const original = (await inspect(page)).queue.map(operation => operation.op_id)
+  expect(original).toHaveLength(25)
+  await openDetails(page)
+  await expect(detail(page).locator('tbody tr')).toHaveCount(25)
+  await expect(detail(page).getByRole('status')).toContainText('待送 25')
+  await context.setOffline(false)
+
+  async function reload() {
+    await page.reload()
+    await page.waitForFunction(() => Boolean(window.__pptTest?.studentMode))
+    await page.evaluate(scope => window.__pptTest.studentMode.selectClass(scope), DEMO_SCOPE)
+    await returnToWork(page)
+  }
+  await reload()
+  await expect(result(page)).toBeVisible()
+  await expect(detail(page)).toHaveCount(0)
+  await button(result(page), '關掉').click()
+  await expect(result(page)).toHaveCount(0)
+  await expect(button(task(page, title), '更多')).toBeFocused()
+  await reload()
+  await expect(result(page)).toHaveCount(0)
+
+  const other = button(task(page, otherTitle), '更多')
+  await other.click()
+  await expect(last(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  const more = button(task(page, title), '更多')
+  await more.press('Enter')
+  await page.keyboard.press('End')
+  await expect(last(page)).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(last(page)).toHaveCount(0)
+  await expect(result(page)).toBeVisible()
+  await expect(more).toBeFocused()
+  await expect(detail(page)).toHaveCount(0)
+
+  await task(page, otherTitle).locator('.ppt-today-card__body').click()
+  await expect(result(page)).toHaveCount(0)
+  await button(page, '離開').click()
+  await expect(result(page)).toHaveCount(0)
+  await reload()
+  await expect(result(page)).toHaveCount(0)
+  expect((await inspect(page)).queue.map(operation => operation.op_id)).toEqual(original)
+})
+
+for (const size of dimensions) {
+  const width = size[0]
+  test(`${width} 寬結果、明細、小框、失敗、復原結果、分流與未建成`, async ({ page }) => {
+    const [taskId] = await openWork(page, size)
+    const operationsBefore = await inspect(page)
+    const writes = []
+    page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/ops')) writes.push(request.url()) })
+
+    await task(page, title).locator('.ppt-today-card__body').click()
+    await expect(page.locator('.ppt-checkin-footer')).toBeVisible()
+    const completion = await measure(page, '.ppt-checkin-footer')
+    await button(page, '離開').click()
+    await show(page, taskId, { failOnce: true })
+    const cards = page.locator('.ppt-plaza-card')
+    await expect(cards).toHaveCount(25)
+    await jumpToPlaza(page)
+    await expect(result(page)).toContainText('已成立 21、待送 3、需要處理 1')
+    const initial = await measureResult(page)
+    expectGeometry(initial, width)
+    await snapshot(page, width, '結果列')
+    const lastCardBottom = await cards.last().evaluate(node => {
+      const scroller = document.scrollingElement
+      const previous = scroller.scrollTop
+      scroller.scrollTop = scroller.scrollHeight
+      const clearance = document.querySelector('.ppt-checkin-result').getBoundingClientRect().top - node.getBoundingClientRect().bottom
+      scroller.scrollTop = previous
+      return clearance
+    })
+    expect(lastCardBottom).toBeGreaterThanOrEqual(0)
+
+    const more = button(task(page, title), '更多')
+    await more.click()
+    await expect(last(page)).toBeVisible()
+    await snapshot(page, width, '更多上次點收結果')
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+    await jumpToPlaza(page)
+
+    // 從結果列直接開小框；取消只還焦點，保留相同的逐筆數字。
+    const direct = button(result(page), '復原這次點收')
+    await direct.press('Enter')
+    await expect(confirm(page)).toBeVisible()
+    await expect(detail(page)).toHaveCount(0)
+    await expect(confirm(page)).toContainText('已成立的 21 筆各送一筆復原。')
+    await button(confirm(page), '取消').click()
+    await expect(direct).toBeFocused()
+
+    await openDetails(page)
+    if (width === 390) expect((await measure(page, footer)).hidden).toBe(true)
+    await expect(detail(page).getByRole('columnheader')).toHaveText(['學生', '記成什麼', '狀態', '這一筆的加扣分'])
+    await expect(detail(page).locator('tbody tr')).toHaveCount(25)
+    await expect(detail(page).locator('tbody tr').first()).toContainText('樣本06')
+    await expect(detail(page).getByRole('status')).toContainText('已成立 21、待送 3、需要處理 1')
+    const a11y = await detail(page).ariaSnapshot()
+    const scroll = detail(page).locator('.ppt-checkin-result-detail__scroll')
+    const position = () => detail(page).getByRole('status').evaluate(node => node.getBoundingClientRect().top)
+    const summaryTop = await position()
+    const scrolled = await scroll.evaluate(element => {
+      element.scrollTop = element.scrollHeight
+      const offset = element.scrollTop
+      element.scrollTop = 0
+      return offset
+    })
+    expect(scrolled).toBeGreaterThan(0)
+    expect(await position()).toBe(summaryTop)
+    await snapshot(page, width, '點收明細')
+    await fullDetail(page, width, '點收明細')
+
+    const nested = button(detail(page), '復原這次點收')
+    await nested.click()
+    await expect(confirm(page)).toBeVisible()
+    await expect(confirm(page)).toContainText('還沒送出的 3 筆放棄。')
+    await expect(confirm(page)).toContainText('1 筆沒有成立，不用復原。')
+    await expect(page.locator('.ppt-dialog-backdrop').first()).toHaveAttribute('inert', '')
+    await snapshot(page, width, '復原確認')
+    await button(confirm(page), '確認復原').click()
+    const failed = page.getByRole('alertdialog', { name: '沒有存進這台裝置', exact: true })
+    await expect(failed).toContainText('一筆都沒有復原')
+    expect(await page.locator(`${footer} [role="status"], ${footer} .ppt-checkin-result__summary`).first().textContent()).toContain('已成立 21')
+    await snapshot(page, width, '復原存不進裝置')
+    await button(failed, '再試一次').click()
+    await expect(failed).toHaveCount(0)
+    await expect(detail(page).getByRole('status')).toContainText('已復原 17、已放棄沒送出 1、待送 4、需要處理 3')
+    await expect(detail(page).locator('tbody tr')).toHaveCount(25)
+    await expect(detail(page).getByText('這一筆其實已經送到並成立', { exact: true })).toBeVisible()
+    await snapshot(page, width, '復原後明細')
+    await fullDetail(page, width, '復原後明細')
+
+    const blocked = button(detail(page), '怎麼處理')
+    await blocked.press('Enter')
+    const split = page.getByRole('alertdialog', { name: '這一筆撤不了', exact: true })
+    await expect(split).toContainText('樣本09')
+    await expect(split).toContainText('補交，另一台裝置已修改')
+    await split.press('Shift+Tab')
+    await expect(button(split, '關掉')).toBeFocused()
+    await snapshot(page, width, '撤不了分流')
+    await split.press('Escape')
+    await expect(blocked).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(button(result(page), '展開逐筆')).toBeFocused()
+    await snapshot(page, width, '復原結果列')
+    const restored = await measureResult(page)
+    expectGeometry(restored, width)
+    expect(restored.height).toBe(initial.height)
+
+    await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: true }))
+    await show(page, taskId, { notCreated: true, count: 10 })
+    await snapshot(page, width, '未建成結果列')
+    await openDetails(page)
+    await snapshot(page, width, '未建成明細')
+    await button(detail(page), '復原這次點收').click()
+    await expect(confirm(page)).toContainText('已成立的 0 筆各送一筆復原。')
+    await expect(confirm(page)).toContainText('還沒送出的 9 筆放棄。')
+    await expect(button(confirm(page), '確認復原')).toBeEnabled()
+    await snapshot(page, width, '未建成僅可放棄')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+
+    await show(page, taskId, { notCreated: true, noPending: true, count: 10 })
+    await button(result(page), '復原這次點收').click()
+    await expect(confirm(page)).toContainText('還沒送出的 0 筆放棄。')
+    await expect(button(confirm(page), '確認復原')).toBeDisabled()
+    await snapshot(page, width, '未建成零待送')
+    await page.keyboard.press('Escape')
+
+    await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: false }))
+    await show(page, taskId, { title: '極長作業名稱樣本｜請於閱讀完指定章節後完成三份習作並逐題檢查內容再繳交', pointValue: 100000 })
+    const longTitle = await measureResult(page)
+    expectGeometry(longTitle, width)
+    await snapshot(page, width, '長作業名')
+    if (evidence) {
+      await writeFile(join(evidence, `${width}-尺寸.json`), JSON.stringify({ completion, initial, restored, longTitle, lastCardBottom, listScroll: scrolled, summaryTop }, null, 2))
+      await writeFile(join(evidence, `${width}-可及性樹.yml`), a11y)
+    }
+    expect(writes).toEqual([])
+    expect((await inspect(page)).queue).toEqual(operationsBefore.queue)
+    expect((await inspect(page)).attention).toEqual(operationsBefore.attention)
+  })
+}
+
+test('820、1023、1024、1025 依工作欄斷點讓位，轉寬與閉窗後維持結果', async ({ page }) => {
+  const [taskId] = await openWork(page)
+  await show(page, taskId)
+  const evidenceRows = []
+  async function captureBoundary(width, label) {
+    await page.setViewportSize({ width, height: width === 820 ? 1180 : 768 })
+    await jumpToPlaza(page)
+    const measured = await measureResult(page)
+    expectGeometry(measured, width)
+    const narrow = measured.shellWidth < 1024
+    expect(measured.columnDirection).toBe(narrow ? 'column' : 'row')
+    await openDetails(page)
+    const covered = await measure(page, footer)
+    expect(covered.hidden).toBe(narrow)
+    await snapshot(page, label, '斷點明細')
+    await page.keyboard.press('Escape')
+    await expect(button(result(page), '展開逐筆')).toBeFocused()
+    await snapshot(page, label, '斷點結果列')
+    evidenceRows.push({ label, measured, covered })
+    return measured
+  }
+  for (const width of [820, 1023, 1024, 1025]) {
+    await captureBoundary(width, width)
+  }
+  for (const width of [1023, 1024, 1025]) {
+    const existing = evidenceRows.find(row => row.measured.shellWidth === width)
+    if (existing) continue
+    const previous = evidenceRows.find(row => row.label === width).measured
+    const adjusted = width + (width - previous.shellWidth)
+    const measured = await captureBoundary(adjusted, `容器${width}`)
+    expect(measured.shellWidth).toBe(width)
+  }
+  if (evidence) await writeFile(join(evidence, '斷點尺寸.json'), JSON.stringify(evidenceRows, null, 2))
+})

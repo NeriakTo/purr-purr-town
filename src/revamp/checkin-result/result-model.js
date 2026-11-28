@@ -1,0 +1,119 @@
+// A round owns its original student rows. Evidence is keyed by the original operation;
+// later edits and unrelated operations cannot add or replace rows.
+const pending = {
+  queued: null,
+  sending: '送出中',
+  retry: '還沒送成，稍後自動再試',
+  login: '等重新登入',
+  paused: '同步暫停',
+  blocked: '卡住',
+}
+
+function disposition(state, label, group, next = {}) {
+  return { state, label, group, ...next }
+}
+
+export function describeResultRow(row, { restored = false, notCreated = false } = {}) {
+  const original = row.original ?? { phase: 'unknown' }
+  const undo = restored && original.phase === 'committed' ? row.undo : null
+  if (original.phase === 'rejected') {
+    return disposition('rejected',
+      original.handled ? '沒有成立，已處理' : restored ? '沒有成立，不用復原' : '需要處理',
+      original.handled ? null : 'attention', {
+        reason: original.reason,
+        path: original.handled ? null : row.automatic && original.proposalConflict ? 'confirmation' : 'connection',
+        eligible: 'uncommitted',
+      })
+  }
+  if (original.phase === 'cancelled') {
+    return disposition('cancelled', '已放棄，沒有送出', 'abandoned')
+  }
+  if (original.phase === 'cancelling' || undo?.phase === 'cancelling') {
+    const reason = original.offline || undo?.offline ? '連線後才會完成' : null
+    return disposition('cancelling', '放棄中，等伺服器回覆', 'pending', {
+      reason, estimated: true, deduction: undo ? undo.estimatedDeduction : row.estimatedDeduction,
+    })
+  }
+  if (undo?.phase === 'committed' || undo?.phase === 'already-undone') {
+    return disposition('undone', undo.phase === 'already-undone' ? '這一筆已經復原過' : '已復原', 'undone', {
+      reason: undo.phase === 'already-undone' && undo.refreshed ? '已重新讀取' : undo.warning,
+      deduction: undo.deduction, reward: undo.reward,
+    })
+  }
+  if (undo?.phase === 'conflict' || undo?.phase === 'inactive') {
+    return disposition(undo.phase, undo.phase === 'conflict' ? '撤不了' : '要先恢復', 'attention', {
+      reason: undo.reason,
+      path: undo.retryable && !notCreated ? 'retry' : undo.phase === 'inactive' ? 'restore' : 'blocked',
+      remainingDeduction: original.deduction,
+    })
+  }
+  if (undo && Object.hasOwn(pending, undo.phase)) {
+    return disposition('undo-pending',
+      undo.automatic ? '這一筆其實已經送到並成立' : '復原待送', 'pending', {
+        note: undo.automatic ? '已自動存一筆復原：復原待送' : null,
+        reason: pending[undo.phase], path: ['login', 'paused'].includes(undo.phase) ? 'connection' : null,
+        deduction: undo.estimatedDeduction, estimated: true,
+      })
+  }
+  if (original.phase === 'committed') {
+    return disposition('committed', '已成立', restored ? null : 'established', {
+      eligible: notCreated ? null : 'restore',
+      deduction: restored ? undefined : original.deduction, reward: restored ? undefined : original.reward,
+    })
+  }
+  if (Object.hasOwn(pending, original.phase)) {
+    return disposition('pending', '待送', 'pending', {
+      reason: pending[original.phase], eligible: original.canAbandon === false ? null : 'abandon',
+      path: ['login', 'paused'].includes(original.phase) ? 'connection' : null,
+      deduction: restored ? undefined : row.estimatedDeduction, estimated: true,
+    })
+  }
+  return disposition('unknown', '尚未確認', null)
+}
+
+function sumKnown(rows, field) {
+  if (!rows.length || rows.some(row => !Number.isSafeInteger(row.result[field]))) return null
+  return rows.reduce((total, row) => total + row.result[field], 0)
+}
+
+const priority = { attention: 0, pending: 1 }
+
+export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true } = {}) {
+  const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated }) }))
+  rows.sort((a, b) => (priority[a.result.group] ?? 2) - (priority[b.result.group] ?? 2) ||
+    (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.opId.localeCompare(b.opId))
+  const buckets = { established: 0, undone: 0, abandoned: 0, pending: 0, attention: 0 }
+  const confirmation = { restore: 0, abandon: 0, uncommitted: 0 }
+  let onTime = 0
+  let missing = 0
+  for (const row of rows) {
+    const { group, eligible } = row.result
+    if (group) buckets[group]++
+    if (eligible && (!restored || eligible !== 'uncommitted')) confirmation[eligible]++
+    if (row.mark === 'on_time') onTime++
+    if (row.mark === 'missing') missing++
+  }
+  const unresolved = rows.some(row => row.result.state === 'unknown')
+  const effects = rows.filter(row => ['established', 'pending', 'undone'].includes(row.result.group))
+  const blocked = rows.filter(row => row.result.state === 'conflict')
+  const rewards = rows.filter(row => restored ? row.result.state === 'undone' && row.undo?.phase === 'committed'
+    : row.result.state === 'committed')
+  return {
+    round, restored, rows, onTime, missing, buckets, confirmation,
+    estimated: effects.some(row => row.result.estimated),
+    deduction: unresolved ? null : sumKnown(effects, 'deduction'),
+    reward: sumKnown(rewards, 'reward'),
+    remainingDeduction: sumKnown(blocked, 'remainingDeduction'),
+    canOpenConfirm: !restored || confirmation.restore > 0,
+  }
+}
+
+export function planResultConfirmation(model, retryId) {
+  const targets = model.rows.filter(row => retryId ? row.opId === retryId : true)
+  const plan = { restore: [], abandon: [], uncommitted: [] }
+  for (const row of targets) {
+    const action = retryId && row.result.path === 'retry' ? 'restore' : row.result.eligible
+    if (action && (!model.restored || action === 'restore')) plan[action].push(row.opId)
+  }
+  return plan
+}

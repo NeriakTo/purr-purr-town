@@ -2,14 +2,13 @@ import { expect, test } from '@playwright/test'
 import { DEFAULT_TASK_TYPES } from '../src/revamp/today/today-model.js'
 
 // 今日任務的「更多」選單、六個入口、鍵盤焦點與畫面文字。
-// 選單：三種按法打開、四項依序、整個在視窗內且點得到（沒被捲動區裁掉、沒被第三欄蓋住）、Esc 與點外面與捲動清單都會關、一次只開一個。
-// 入口：投影模式、任務卡主體、更多的四項各開一個只有標題的共用視窗，關閉後焦點回到按的那一個（四項回到「更多」）；不產生待送。
+// 沒有點收紀錄時，更多保留三個既有入口。有紀錄的任務另由點收結果測試驗證。
 const READY = '.ppt-app[data-app-status="ready"]'
 const COL = '.ppt-work-page > [data-ppt-work-col="2"]'
 const CARD = '.ppt-today-card'
 const MORE = '.ppt-today-card__more'
 const MENU = '[role="menu"]'
-const ITEMS = ['記訂正', '編輯', '作廢', '上次點收結果']
+const ITEMS = ['記訂正', '編輯', '作廢']
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 
 async function openWorkPage(page, { width = 1180, height = 820 } = {}) {
@@ -99,7 +98,7 @@ function expectMenuUsable(check, label) {
 }
 
 for (const width of [1180, 390]) {
-  test(`更多選單（寬度 ${width}）：三種按法打開、四項依序且不小於 44 見方；Esc 關閉後焦點回到「更多」；點外面關閉；一次只開一個；關著時項目不在畫面上`, async ({ page }) => {
+  test(`更多選單（寬度 ${width}）：無點收紀錄時三項依序，其餘定位、觸控面積與復焦照常`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height: 820 })
     await seedThree(page)
     const more = page.locator(MORE).first()
@@ -126,7 +125,7 @@ for (const width of [1180, 390]) {
     await expect(page.getByRole('menuitem', { name: '編輯' })).toBeFocused()
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('ArrowUp')
-    await expect(page.getByRole('menuitem', { name: '上次點收結果' })).toBeFocused()
+    await expect(page.getByRole('menuitem', { name: '作廢' })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.locator(MENU)).toHaveCount(0)
     await expect(page.locator(`${CARD} .ppt-today-card__body`).nth(1)).toBeFocused()
@@ -220,7 +219,7 @@ async function openEntry(page, entry, how) {
   return more
 }
 
-test('六個入口：投影模式、任務卡主體、更多的四項用滑鼠、Enter、空白鍵各按一次，任務進點收，其餘開共用視窗；頁面仍是工作畫面；離開或關閉後焦點回到按的那一個（四項回到「更多」）；沒有產生待送', async ({ page }) => {
+test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離開或關閉後復焦且不產生待送', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   await page.evaluate(async () => {
     const { workPage, today } = window.__pptTest
@@ -323,7 +322,7 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
 // 畫面文字的封閉清單：看得到的字、提示文字、按鈕名稱與替身視窗標題只能是這些，加上資料本身（作業名、任務類型、數字）。
 const FIXED = [
   '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '指派對象', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
-  '取消', '發布', '更多', '記訂正', '編輯', '作廢', '上次點收結果',
+  '取消', '發布', '更多', '記訂正', '編輯', '作廢',
 ]
 const TITLES = ['投影模式', '待送']
 const DETAIL = /^截止今天｜待收 \d+｜完成 \d+\/\d+$/

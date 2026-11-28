@@ -1,3 +1,6 @@
+import {
+  HISTORY_STORE, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
+} from '../checkin-result/result-storage.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
@@ -46,13 +49,15 @@ async function storeDraft(tx, scope, taskId, draft) {
 }
 
 export function openDraft(db, scope, taskId, date) {
-  return runStorageTransaction(db, STORES, 'readwrite', async tx => {
+  return runStorageTransaction(db, [...STORES, HISTORY_STORE], 'readwrite', async tx => {
     const { rows, state } = await readRows(tx, scope)
     const model = checkinModel(rows, taskId, date)
     const current = await getDraftInTransaction(tx, scope, idOf(taskId))
     if (state.notCreated || model.availability !== 'open') return { draft: current ?? newDraft(model), model }
     const draft = current ? reconcileDraft(current, model) : newDraft(model)
-    return { draft: draft === current && current.date === date ? current : await storeDraft(tx, scope, taskId, { ...draft, date }), model }
+    const saved = draft === current && current.date === date ? current : await storeDraft(tx, scope, taskId, { ...draft, date })
+    await setCheckinHistoryVisibilityInTransaction(tx, scope, true)
+    return { draft: saved, model }
   })
 }
 
@@ -83,7 +88,7 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
   const { taskId, date } = model
   const result = await createOperationBatch(db, scope, expected.items, {
     ...(runtime?.operationOptions ?? options),
-    extraStores: [DRAFT_STORE],
+    extraStores: [DRAFT_STORE, HISTORY_STORE],
     async afterCreateInTransaction(tx, batchScope, operations) {
       const draft = await checkGeneration(tx, batchScope, taskId, generation)
       // 核對送出前已存在的投影，排除這個交易剛建的操作。
@@ -96,6 +101,7 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
         throw new StorageError('CHECKIN_DATA_CHANGED', '點收資料已更新')
       }
       await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
+      await saveCheckinHistory(tx, batchScope, current, operations)
     },
   })
   if (result.kind !== 'created') return result
