@@ -13,7 +13,7 @@ function disposition(state, label, group, next = {}) {
   return { state, label, group, ...next }
 }
 
-export function describeResultRow(row, { restored = false, notCreated = false } = {}) {
+export function describeResultRow(row, { restored = false, notCreated = false, offline = false } = {}) {
   const original = row.original ?? { phase: 'unknown' }
   const undo = restored && original.phase === 'committed' ? row.undo : null
   if (original.phase === 'rejected') {
@@ -28,8 +28,11 @@ export function describeResultRow(row, { restored = false, notCreated = false } 
   if (original.phase === 'cancelled') {
     return disposition('cancelled', '已放棄，沒有送出', 'abandoned')
   }
+  if (original.phase === 'undecided') {
+    return disposition('unknown', '需要處理', 'attention', { path: 'connection' })
+  }
   if (original.phase === 'cancelling' || undo?.phase === 'cancelling') {
-    const reason = original.offline || undo?.offline ? '連線後才會完成' : null
+    const reason = offline || original.offline || undo?.offline ? '連線後才會完成' : null
     return disposition('cancelling', '放棄中，等伺服器回覆', 'pending', {
       reason, estimated: true, deduction: undo ? undo.estimatedDeduction : row.estimatedDeduction,
     })
@@ -43,8 +46,9 @@ export function describeResultRow(row, { restored = false, notCreated = false } 
   if (undo?.phase === 'conflict' || undo?.phase === 'inactive') {
     return disposition(undo.phase, undo.phase === 'conflict' ? '撤不了' : '要先恢復', 'attention', {
       reason: undo.reason,
-      path: undo.retryable && !notCreated ? 'retry' : undo.phase === 'inactive' ? 'restore' : 'blocked',
-      remainingDeduction: original.deduction,
+      path: undo.retryable && !notCreated ? 'retry' : undo.phase === 'inactive' ? 'restore' :
+        undo.blocked ? 'blocked' : undo.code ? 'connection' : 'blocked',
+      remainingDeduction: Object.hasOwn(undo, 'remainingDeduction') ? undo.remainingDeduction : original.deduction,
     })
   }
   if (undo && Object.hasOwn(pending, undo.phase)) {
@@ -56,8 +60,11 @@ export function describeResultRow(row, { restored = false, notCreated = false } 
       })
   }
   if (original.phase === 'committed') {
+    if (restored && row.abandonRequested && !undo) {
+      return disposition('auto-needed', '這一筆其實已經送到並成立', 'pending')
+    }
     return disposition('committed', '已成立', restored ? null : 'established', {
-      eligible: notCreated ? null : 'restore',
+      eligible: notCreated || row.undo?.phase === 'committed' || row.undo?.phase === 'already-undone' ? null : 'restore',
       deduction: restored ? undefined : original.deduction, reward: restored ? undefined : original.reward,
     })
   }
@@ -78,8 +85,8 @@ function sumKnown(rows, field) {
 
 const priority = { attention: 0, pending: 1 }
 
-export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true } = {}) {
-  const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated }) }))
+export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true, offline = false } = {}) {
+  const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated, offline }) }))
   rows.sort((a, b) => (priority[a.result.group] ?? 2) - (priority[b.result.group] ?? 2) ||
     (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.opId.localeCompare(b.opId))
   const buckets = { established: 0, undone: 0, abandoned: 0, pending: 0, attention: 0 }
@@ -96,7 +103,7 @@ export function buildCheckinResult(round, { notCreated = false, restored = round
   const unresolved = rows.some(row => row.result.state === 'unknown')
   const effects = rows.filter(row => ['established', 'pending', 'undone'].includes(row.result.group))
   const blocked = rows.filter(row => row.result.state === 'conflict')
-  const rewards = rows.filter(row => restored ? row.result.state === 'undone' && row.undo?.phase === 'committed'
+  const rewards = rows.filter(row => restored ? row.result.state === 'undone'
     : row.result.state === 'committed')
   return {
     round, restored, rows, onTime, missing, buckets, confirmation,

@@ -101,7 +101,13 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
         throw new StorageError('CHECKIN_DATA_CHANGED', '點收資料已更新')
       }
       await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
-      await saveCheckinHistory(tx, batchScope, current, operations)
+      const lateRules = rows.filter(row => row.entity === 'rule' && !row.incomplete &&
+        row.value?.kind === 'event' && row.value.event === 'submission.late' && row.value.disabled === false)
+      const lateRule = lateRules.length === 1 ? lateRules[0] : null
+      const lateAmount = lateRule?.value.amount
+      const estimatedLateDeduction = lateRule?.rev > 0 && Number.isSafeInteger(lateAmount) && lateAmount <= 0
+        ? -lateAmount : null
+      await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction }, operations)
     },
   })
   if (result.kind !== 'created') return result

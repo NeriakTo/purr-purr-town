@@ -1,30 +1,72 @@
 import {
-  getClassStateInTransaction, getLocalLoginInTransaction, listOperationsInTransaction,
-  requestResult, runStorageTransaction, writeClassDataInTransaction,
+  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
+  requestResult, runStorageTransaction, serializeEntityKey, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
+import { STATUSES } from '../checkin/checkin-model.js'
+import { describeTransaction, pendingTransactionChanges } from '../ops/ledger-state.js'
+import { taskName } from '../today/today-model.js'
+import { applyResultSettlement } from './result-evidence.js'
 
 export const HISTORY_STORE = 'checkInHistory'
+export const RESULT_STORES = [
+  'localLogin', HISTORY_STORE, 'queuedOps', 'classState', 'needsAttention', 'confirmedRows', 'readOperations', 'readTransactions',
+]
 const keyOf = ({ accountId, classId }) => [accountId, classId]
 
-function getHistory(tx, scope) {
+export function getHistory(tx, scope) {
   return requestResult(tx.objectStore(HISTORY_STORE).get(keyOf(scope)))
 }
 
-export function saveCheckinHistory(tx, scope, model, operations) {
+export function putHistory(tx, round) {
+  return requestResult(tx.objectStore(HISTORY_STORE).put(round))
+}
+
+function estimateDeduction(model, mark, before) {
+  if (['missing', 'late'].includes(before)) return null
+  if (mark === 'missing') return model.penalty?.amount ?? null
+  if (mark === 'late') return model.estimatedLateDeduction ?? null
+  return 0
+}
+
+export async function saveCheckinHistory(tx, scope, model, operations) {
   const people = new Map(model.people.map(person => [person.id, person]))
   const rows = operations.map(operation => {
     const { student_id: studentId, status: mark, only_if_no_proposal: automatic = false } = operation.payload
     const { seat, name, status: before } = people.get(studentId)
     return {
       opId: operation.op_id, studentId, mark, automatic, before, seat, name,
-      estimatedDeduction: mark === 'missing' ? model.penalty?.amount ?? null : 0,
+      estimatedDeduction: estimateDeduction(model, mark, before),
     }
   })
   const first = operations[0]
-  return requestResult(tx.objectStore(HISTORY_STORE).put({
+  const previous = await getHistory(tx, scope)
+  // 開下一輪時，已交給送出器的放棄意圖仍要等原筆結案。
+  const outstanding = [...(previous?.outstanding ?? []),
+    ...(previous?.rows ?? []).filter(awaitingAutomaticUndo).map(row => ({ ...row, taskId: previous.taskId }))]
+  return putHistory(tx, {
     ...scope, roundId: first.op_id, batchId: first.batch_id, createdAt: first.createdAt,
     date: model.date, taskId: model.taskId, title: model.title, rows, hidden: false, restored: false,
-  }))
+    outstanding,
+  })
+}
+
+export function awaitingAutomaticUndo(row) {
+  return row.abandonRequested && !row.undo &&
+    (!row.original || row.original.phase === 'committed' ||
+      row.original.phase === 'undecided')
+}
+
+export async function observeCheckinSettlement(tx, event) {
+  const round = await getHistory(tx, event)
+  if (!round) return
+  const targetId = event.kind === 'committed' ? event.receipt?.result?.undo?.target_op_id : null
+  const matches = row => row.opId === event.op_id || row.undo?.opId === event.op_id ||
+    (row.original?.phase === 'committed' && row.opId === targetId)
+  if (!round.rows.some(matches) && !round.outstanding?.some(matches)) return
+  const rows = round.rows.map(row => matches(row) ? applyResultSettlement(row, round.taskId, event) : row)
+  const outstanding = (round.outstanding ?? []).map(row =>
+    matches(row) ? applyResultSettlement(row, row.taskId, event) : row).filter(awaitingAutomaticUndo)
+  await putHistory(tx, { ...round, rows, outstanding })
 }
 
 export async function setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId) {
@@ -39,20 +81,124 @@ export function setCheckinHistoryVisibility(db, scope, roundId, hidden) {
     setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId))
 }
 
+function queuePhase(operation, index, queue, login) {
+  if (operation.status !== 'queued') return operation.status
+  if (login.requiresLogin === true || operation.lastCode === 'AUTH_EXPIRED' || operation.lastCode === 'AUTH_REQUIRED') return 'login'
+  if (index > 0 && ['paused', 'cancelling'].includes(queue[0].status)) return 'blocked'
+  if (operation.nextAttemptAt > Date.now()) return 'retry'
+  return 'queued'
+}
+
+function readEntity(tx, scope, entity, key) {
+  return requestResult(tx.objectStore('confirmedRows').get([...keyOf(scope), entity, serializeEntityKey(key)]))
+}
+
+async function remainingDeduction(tx, scope, taskId, row, queue) {
+  const effects = row.original?.receipt?.result?.effects_added
+  if (!Array.isArray(effects)) return {}
+  const deductions = effects.filter(effect =>
+    ['submission.missing', 'submission.late'].includes(effect.event) && effect.subject_key === taskId)
+  if (!deductions.length) return { amount: 0 }
+  if (deductions.length !== 1 || !deductions[0].root_transaction_id) return {}
+  const range = IDBKeyRange.bound([...keyOf(scope), row.studentId], [...keyOf(scope), row.studentId, []], false, true)
+  const entries = await requestResult(tx.objectStore('readTransactions').index('byStudentTime').getAll(range))
+  const root = entries.find(entry => entry.transaction_id === deductions[0].root_transaction_id &&
+    entry.kind === 'rule_auto' && entry.op_id === row.opId)
+  if (!root || root.chain_broken) return {}
+  if (root.voided) return { amount: 0 }
+  const current = describeTransaction(root, entries)
+  const amount = current.reversed ? 0 : Math.max(0, -current.effectiveAmount)
+  const pending = pendingTransactionChanges(queue).has(root.transaction_id)
+  return { amount, transactionId: !pending && current.canReverse && amount > 0 ? root.transaction_id : null }
+}
+
+async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
+  const { undo } = row
+  if (undo?.phase === 'already-undone') {
+    const range = IDBKeyRange.bound(keyOf(scope), [...keyOf(scope), []], false, true)
+    const entries = await requestResult(tx.objectStore('readOperations').index('byClassSequence').getAll(range))
+    const refreshed = entries.some(entry => entry.type === 'op.undo' && entry.payload?.target_op_id === row.opId)
+    return { ...row, undo: { ...undo, refreshed } }
+  }
+  if (undo?.phase === 'inactive') {
+    const [task, student] = await Promise.all([
+      readEntity(tx, scope, 'task', { task_id: round.taskId }),
+      readEntity(tx, scope, 'student', { student_id: row.studentId }),
+    ])
+    const enrollment = student?.value?.enrollment_status
+    const taskVoided = task?.value?.voided === true
+    const inactive = ['transferred', 'archived'].includes(enrollment)
+    return { ...row, undo: { ...undo,
+      retryable: Boolean(!task?.incomplete && task?.value?.voided === false && !student?.incomplete &&
+        ['enrolled', 'home_study'].includes(enrollment)),
+      reason: taskVoided ? '要復原請先恢復這份作業' : inactive ? '請先把這位學生改回在學' : undefined,
+    } }
+  }
+  const current = undo?.receipt?.current
+  let card = { basis_changed: 'status-changed', effect_already_active: 'effect-active' }[current?.reason]
+  if (undo?.code !== 'UNDO_CONFLICT' || !card) return row
+  const [submission, student, task, deduction] = await Promise.all([
+    readEntity(tx, scope, 'submission', { task_id: round.taskId, student_id: row.studentId }),
+    readEntity(tx, scope, 'student', { student_id: row.studentId }),
+    readEntity(tx, scope, 'task', { task_id: round.taskId }),
+    remainingDeduction(tx, scope, round.taskId, row, queue),
+  ])
+  if (current.reason === 'basis_changed' && current.last_op_id) {
+    const changedBy = await requestResult(tx.objectStore('readOperations').get([...keyOf(scope), current.last_op_id]))
+    if (changedBy?.type === 'legacy_effect.resolve') card = 'legacy-resolved'
+  }
+  const hasNewerRow = !submission?.incomplete && submission?.rev > current.rev
+  const now = STATUSES[hasNewerRow ? submission.value?.status : current.value?.status]?.[0]
+  if (!now) return row
+  const who = hasNewerRow ? null : current.actor?.name
+  const studentName = student?.value?.name ?? row.name
+  const seat = student?.value?.seat_number ?? row.seat
+  const title = task?.value ? taskName(task.value) : round.title
+  const refundTransactionId = !notCreated && card !== 'legacy-resolved' && deduction.transactionId
+  return { ...row, undo: { ...undo, remainingDeduction: deduction.amount,
+    blocked: { card, now, who, hiddenPaths: ['change-status'], studentName, seat, title, refundTransactionId } } }
+}
+
+export async function readCheckinHistoryInTransaction(tx, scope) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (login?.accountId !== scope.accountId) return null
+  const round = await getHistory(tx, scope)
+  if (!round) return null
+  const [queue, classState, records] = await Promise.all([
+    listOperationsInTransaction(tx, scope), getClassStateInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
+  ])
+  const byOperation = new Map(queue.map((operation, index) => [operation.op_id, { operation, index }]))
+  const attention = new Map(records.map(record => [record.op_id, record]))
+  const rows = await Promise.all(round.rows.map(async saved => {
+    const originalPending = byOperation.get(saved.opId)
+    const undoPending = byOperation.get(saved.undo?.opId)
+    const originalAttention = attention.get(saved.opId)
+    let row = saved
+    if (!row.original && originalAttention) {
+      row = applyResultSettlement(row, round.taskId, { ...originalAttention, kind: 'rejected', inAttention: true })
+    }
+    if (originalPending?.operation.type === 'submission.set_status' &&
+        originalPending.operation.payload.task_id === round.taskId &&
+        originalPending.operation.payload.student_id === row.studentId) {
+      row = { ...row, original: { phase: queuePhase(originalPending.operation, originalPending.index, queue, login) } }
+    } else if (!row.original) {
+      const entry = await requestResult(tx.objectStore('readOperations').get([...keyOf(scope), row.opId]))
+      if (entry?.type === 'submission.set_status' && entry.payload?.task_id === round.taskId &&
+          entry.payload.student_id === row.studentId && Number.isInteger(entry.class_seq)) {
+        row = { ...row, original: { phase: 'committed' } }
+      }
+    } else if (row.original.phase === 'rejected' && originalAttention === undefined && row.original.inAttention) {
+      row = { ...row, original: { ...row.original, handled: true } }
+    }
+    if (undoPending?.operation.type === 'op.undo' &&
+        undoPending.operation.payload.target_op_id === row.opId) {
+      row = { ...row, undo: { ...row.undo, phase: queuePhase(undoPending.operation, undoPending.index, queue, login) } }
+    }
+    return describeUndoEvidence(tx, scope, round, row, queue, classState.notCreated)
+  }))
+  return { round: { ...round, rows }, notCreated: classState.notCreated }
+}
+
 export function readCheckinHistory(db, scope) {
-  return runStorageTransaction(db, ['localLogin', HISTORY_STORE, 'queuedOps', 'classState'], 'readonly', async tx => {
-    const login = await getLocalLoginInTransaction(tx)
-    if (login?.accountId !== scope.accountId) return null
-    const round = await getHistory(tx, scope)
-    if (!round) return null
-    const [queue, classState] = await Promise.all([listOperationsInTransaction(tx, scope), getClassStateInTransaction(tx, scope)])
-    const byOperation = new Map(queue.map(operation => [operation.op_id, operation]))
-    const rows = round.rows.map(row => {
-      const operation = byOperation.get(row.opId)
-      if (!operation || operation.type !== 'submission.set_status' ||
-          operation.payload.task_id !== round.taskId || operation.payload.student_id !== row.studentId) return row
-      return { ...row, original: { phase: operation.status, canAbandon: operation.status !== 'cancelling' } }
-    })
-    return { round: { ...round, rows }, notCreated: classState.notCreated }
-  })
+  return runStorageTransaction(db, RESULT_STORES, 'readonly', tx => readCheckinHistoryInTransaction(tx, scope))
 }

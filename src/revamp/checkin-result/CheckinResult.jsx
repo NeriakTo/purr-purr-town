@@ -1,13 +1,15 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { openConnectionDialog } from '../app/connection-dialog.js'
 import { useDialogStack } from '../app/use-app.js'
 import { STATUSES } from '../checkin/checkin-model.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import { openVillagerPassport } from '../passport/open-passport.js'
 import { openToConfirm } from '../plaza/plaza-entries.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { planResultConfirmation } from './result-model.js'
+import { readCheckinHistory } from './result-storage.js'
 import { useCheckinResult } from './use-checkin-result.js'
 import './checkin-result.css'
 
@@ -49,7 +51,7 @@ function RowPoints({ row, restored }) {
   const { deduction, estimated, reward, remainingDeduction } = row.result
   return <>
     {deduction != null && <p>
-      {deduction > 0 && (restored ? '+' : '−')}{points(deduction)}
+      {deduction !== 0 && ((deduction > 0) === restored ? '+' : '−')}{points(Math.abs(deduction))}
       {estimated && deduction !== 0 && '（預估）'}
     </p>}
     {remainingDeduction > 0 && <p>扣 {points(remainingDeduction)} 未退</p>}
@@ -74,6 +76,7 @@ function openConfirm(identity, opener, { retryId, fallback, failed = false } = {
     key: 'checkin-result-confirm', variant: 'compact', returnFocus: opener,
     onRequestClose: close,
     content: <ConfirmBody identity={identity} retryId={retryId} failed={failed} close={close} onFailure={() => {
+      if (!dialogStack.getStack().some(entry => entry.id === id)) return
       closeDialog(id)
       openConfirm(identity, opener, { retryId, fallback, failed: true })
     }} />,
@@ -83,17 +86,24 @@ function openConfirm(identity, opener, { retryId, fallback, failed = false } = {
 
 function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
   const result = useCheckinResult()
+  const busy = useRef(false)
+  const [saving, setSaving] = useState(false)
   if (!sameRound(result, identity)) return null
   const plan = planResultConfirmation(result.model, retryId)
-  const canConfirm = Boolean(result.simulate && (plan.restore.length || plan.abandon.length))
+  const canConfirm = !saving && Boolean(plan.restore.length || plan.abandon.length)
 
-  function confirm() {
-    if (!canConfirm || appStore.getState().scope !== identity.scope) return
-    const response = result.simulate({ roundId: identity.roundId, ...plan })
-    if (response === 'failed') {
-      if (!failed) onFailure()
-    } else if (response === 'updated') {
-      close()
+  async function confirm() {
+    if (busy.current || !canConfirm || appStore.getState().scope !== identity.scope) return
+    busy.current = true
+    setSaving(true)
+    try {
+      const response = await result.confirm(plan, retryId)
+      if (appStore.getState().scope !== identity.scope) return
+      if (response === 'failed' && !failed) onFailure()
+      if (response === 'updated') close()
+    } finally {
+      busy.current = false
+      setSaving(false)
     }
   }
 
@@ -120,6 +130,15 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
   </div>
 }
 
+async function readBlocked(identity, row) {
+  if (!row.undo.receipt) return row.undo.blocked
+  const { db } = appStore.getState()
+  const snapshot = await readCheckinHistory(db, identity.scope).catch(() => null)
+  if (snapshot?.round.roundId !== identity.roundId) return null
+  const current = snapshot.round.rows.find(item => item.opId === row.opId)
+  return current?.undo?.opId === row.undo.opId ? current.undo.blocked : null
+}
+
 function DetailAction({ row, model, identity, fallback }) {
   const path = row.result.path
   const action = {
@@ -127,21 +146,35 @@ function DetailAction({ row, model, identity, fallback }) {
   }[path]
   if (!action || (path === 'blocked' && !row.undo?.blocked)) return null
 
-  function activate(opener) {
+  async function activate(opener) {
     if (path === 'connection') openConnectionDialog({ returnFocus: opener })
     if (path === 'confirmation') openToConfirm(opener)
     if (path === 'retry') openConfirm(identity, opener, { retryId: row.opId, fallback })
     if (path === 'blocked') {
-      const { card, now, who, hiddenPaths } = row.undo.blocked
+      const stackTop = dialogStack.getStack().at(-1)?.id
+      const target = await readBlocked(identity, row)
+      if (!target || appStore.getState().scope !== identity.scope || !opener.isConnected ||
+          dialogStack.getStack().at(-1)?.id !== stackTop) return
+      const { card, now, who, hiddenPaths, studentName = row.name, title = model.round.title } = target
       openUndoBlocked({
-        card, now, who, hiddenPaths, canRefund: false,
-        subject: `${row.name}，${model.round.title}，復原${statusLabel(row.mark)}`,
+        card, now, who, hiddenPaths, canRefund: Boolean(target.refundTransactionId),
+        subject: `${studentName}，${title}，復原${statusLabel(row.mark)}`,
         returnFocus: opener,
+        async onPath(path, { close }) {
+          if (path !== 'refund-deduction') return
+          const dialogId = dialogStack.getStack().at(-1)?.id
+          const current = await readBlocked(identity, row)
+          if (!current?.refundTransactionId || appStore.getState().scope !== identity.scope ||
+              dialogStack.getStack().at(-1)?.id !== dialogId) return
+          close()
+          const title = current.seat == null ? current.studentName : `${current.seat}號 ${current.studentName}`
+          openVillagerPassport({ studentId: row.studentId, title }, opener, { transactionId: current.refundTransactionId })
+        },
       })
     }
   }
 
-  return <ResultButton disabled={path === 'restore'} onClick={event => activate(event.currentTarget)}>{action}</ResultButton>
+  return <ResultButton disabled={path === 'restore'} onClick={event => { void activate(event.currentTarget) }}>{action}</ResultButton>
 }
 
 function Detail({ identity }) {

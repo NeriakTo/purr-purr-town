@@ -4,6 +4,7 @@
 
 /* 標題下一行小字：緊接在標題下面。小框標題的下外距是 8（ui.css），這裡收回那 8。 */
 .ppt-undo-blocked__subject {
+  overflow-wrap: anywhere;
   margin: -8px 0 0;
   color: var(--ppt-text-2);
   font-size: 13px;
