@@ -1,8 +1,10 @@
+import { useLayoutEffect, useRef } from 'react'
 import { openFunction } from '../app/functions.js'
+import { readIslandLayout } from './island-layout.js'
+import { watchIsland } from './island-lifecycle.js'
 import { BUILDING_POSITIONS, MAP_FUNCTIONS, PLAZA_POSITION, positionStyle } from './map-layout.js'
 
-// 地圖卡：海色底的地圖區，上面九顆有名牌的按鈕與中央廣場。可點的都是網頁按鈕，
-// 之後的即時 3D 小島、建築圖、淡影疊在這一層下面或按鈕裡面，載不到時就是現在這個樣子。
+// 地圖卡：即時小島鋪在海色底和按鈕之間。建築圖與淡影會擺在按鈕裡。
 // 每顆按鈕和清單、頂列一樣呼叫 openFunction(代號, { returnFocus: 按的那一顆 })；廣場等同「進入小鎮」。
 // 地圖區、按鈕、名牌、廣場都不設 z-index、opacity、filter、transform 這類會自成圖層的樣式（之後的淡影靠相乘疊色）。
 function openFrom(code) {
@@ -10,9 +12,15 @@ function openFrom(code) {
 }
 
 export default function TownMap() {
+  const area = useRef(null)
+  useLayoutEffect(() => watchIsland(area.current, {
+    load: () => import('./island-scene.js'),
+    readLayout: readIslandLayout,
+  }), [])
+
   return (
     <div className="ppt-map-sheet ppt-map-mapcard">
-      <div className="ppt-map-area" data-ppt-map-area="">
+      <div ref={area} className="ppt-map-area" data-ppt-map-area="">
         {MAP_FUNCTIONS.map(({ code, name }) => (
           <button
             key={code}
