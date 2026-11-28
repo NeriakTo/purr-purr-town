@@ -218,4 +218,8 @@ body {
   --ppt-map-3d-sun: #FFF4E2;
   --ppt-map-3d-trunk: #8B6A4A;
   --ppt-map-3d-wood-mid: #B98556;
+
+  /* 地圖建築淡影 */
+  --ppt-map-cast-shadow: rgb(203, 207, 214);
+  --ppt-map-contact-shadow: rgb(178, 186, 196);
 }

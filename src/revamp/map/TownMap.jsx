@@ -1,26 +1,53 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useCallback, useState } from 'react'
 import { openFunction } from '../app/functions.js'
 import { readIslandLayout } from './island-layout.js'
 import { watchIsland } from './island-lifecycle.js'
+import MapArtwork from './MapArtwork.jsx'
+import { mapArtworkUrl, readMapArtwork } from './map-artwork.js'
 import { BUILDING_POSITIONS, MAP_FUNCTIONS, PLAZA_POSITION, positionStyle } from './map-layout.js'
 
-// 地圖卡：即時小島鋪在海色底和按鈕之間。建築圖與淡影會擺在按鈕裡。
-// 每顆按鈕和清單、頂列一樣呼叫 openFunction(代號, { returnFocus: 按的那一顆 })；廣場等同「進入小鎮」。
-// 地圖區、按鈕、名牌、廣場都不設 z-index、opacity、filter、transform 這類會自成圖層的樣式（之後的淡影靠相乘疊色）。
 function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
 export default function TownMap() {
-  const area = useRef(null)
-  useLayoutEffect(() => watchIsland(area.current, {
-    load: () => import('./island-scene.js'),
-    readLayout: readIslandLayout,
-  }), [])
+  const [artwork, setArtwork] = useState(null)
+
+  const attachArea = useCallback(node => {
+    const browser = node.ownerDocument.defaultView
+    const highDensity = browser.matchMedia('(min-resolution: 1.5dppx)')
+    const updateArtwork = () => {
+      const sizes = readMapArtwork(node)
+      const density = highDensity.matches ? 2 : 1
+      setArtwork(previous => previous?.sizes === sizes && previous?.density === density ? previous : { sizes, density })
+    }
+    updateArtwork()
+    const observer = new browser.ResizeObserver(updateArtwork)
+    observer.observe(node)
+    browser.addEventListener('resize', updateArtwork)
+    highDensity.addEventListener('change', updateArtwork)
+    const stopIsland = watchIsland(node, {
+      load: () => import('./island-scene.js'),
+      readLayout: target => readIslandLayout(target, readMapArtwork(target)),
+    })
+    return () => {
+      stopIsland()
+      observer.disconnect()
+      browser.removeEventListener('resize', updateArtwork)
+      highDensity.removeEventListener('change', updateArtwork)
+    }
+  }, [])
+
+  function renderArtwork(code) {
+    const size = artwork?.sizes?.[code]
+    if (!size) return null
+    const src = mapArtworkUrl(code, artwork.density)
+    return <MapArtwork key={src} src={src} size={size} plaza={code === 'plaza'} />
+  }
 
   return (
     <div className="ppt-map-sheet ppt-map-mapcard">
-      <div ref={area} className="ppt-map-area" data-ppt-map-area="">
+      <div ref={attachArea} className="ppt-map-area" data-ppt-map-area="">
         {MAP_FUNCTIONS.map(({ code, name }) => (
           <button
             key={code}
@@ -30,10 +57,12 @@ export default function TownMap() {
             style={positionStyle(BUILDING_POSITIONS[code])}
             onClick={openFrom(code)}
           >
+            {renderArtwork(code)}
             <span className="ppt-map-nameplate">{name}</span>
           </button>
         ))}
         <button type="button" className="ppt-map-plaza" style={positionStyle(PLAZA_POSITION)} onClick={openFrom('enter-town')}>
+          {renderArtwork('plaza')}
           <span className="ppt-map-plaza__name">進入小鎮</span>
         </button>
       </div>

@@ -73,7 +73,7 @@ for (const [width, height, ratio] of [[1440, 975, 1], [1180, 820, 2], [1024, 770
       expect(Math.abs(data.buffer[0] - factor * (data.inner[2] - data.inner[0]))).toBeLessThanOrEqual(1)
       expect(Math.abs(data.buffer[1] - factor * (data.inner[3] - data.inner[1]))).toBeLessThanOrEqual(1)
       expect(data).toMatchObject({ dpr: ratio, first: true, pointer: 'none', z: 'auto', hidden: 'true', tab: -1 })
-      const hits = await page.locator(AREA).evaluate(area => [...area.querySelectorAll('button')].map(button => [button, button.firstElementChild].every(node => {
+      const hits = await page.locator(AREA).evaluate(area => [...area.querySelectorAll('button')].map(button => [button, button.querySelector('.ppt-map-nameplate, .ppt-map-plaza__name')].every(node => {
         const { x, y, width, height } = node.getBoundingClientRect()
         return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') === button
       })))
@@ -163,7 +163,10 @@ for (const fallback of ['窄版', '減少動態', '禁用 WebGL2']) {
     if (fallback !== '窄版') {
       await expect(page.locator(`${AREA} .ppt-map-nameplate`)).toHaveCount(9)
       await expect(page.locator(AREA)).toHaveCSS('background-color', 'rgb(142, 198, 222)')
-      await expect(page.locator(`${AREA} img, ${AREA} svg`)).toHaveCount(0)
+      await expect(page.locator(`${AREA} svg`)).toHaveCount(0)
+      await expect(page.locator(`${AREA} img`)).toHaveCount(10)
+      await page.locator(`${AREA} img`).evaluateAll(images => Promise.all(images.map(img => img.decode())))
+      await expect(page.locator(`${AREA} .ppt-town-shadow:visible`)).toHaveCount(0)
     }
     const target = fallback === '窄版' ? '.ppt-map-list button' : `${AREA} button`
     await page.locator(target).first().click()
@@ -197,7 +200,7 @@ test('疊層：保持名牌 RGBA 和點擊，名牌外的海與陸可分辨', as
   const canvas = page.locator(ISLAND)
   await expect(canvas).toHaveCount(1)
   const points = await page.locator(AREA).evaluate(area => {
-    const plates = [...area.querySelectorAll('button span')].map(plate => {
+    const plates = [...area.querySelectorAll('.ppt-map-nameplate, .ppt-map-plaza__name')].map(plate => {
       const rect = plate.getBoundingClientRect()
       return [Math.floor(rect.left + 4), Math.floor(rect.top + rect.height / 2)]
     })
@@ -211,7 +214,7 @@ test('疊層：保持名牌 RGBA 和點擊，名牌外的海與陸可分辨', as
   const before = await imagePixels(page, withCanvas, points)
   const after = await imagePixels(page, withoutCanvas, points)
   const hit = await page.locator(AREA).evaluate(area => [...area.querySelectorAll('button')].map(button => {
-    const { x, y, width, height } = button.firstElementChild.getBoundingClientRect()
+    const { x, y, width, height } = button.querySelector('.ppt-map-nameplate, .ppt-map-plaza__name').getBoundingClientRect()
     return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') === button
   }))
   await record(info, '取樣座標與 RGBA', { points, before, after, hit })
@@ -224,9 +227,10 @@ test('疊層：保持名牌 RGBA 和點擊，名牌外的海與陸可分辨', as
 test('淡影：真草地維持綠分量，受控畫布逐通道驗相乘', async ({ page }, info) => {
   await enterMap(page)
   await expect(page.locator(ISLAND)).toHaveCount(1)
+  await page.addStyleTag({ content: '.ppt-town-shadow { visibility: hidden }' })
   const candidates = await page.locator(AREA).evaluate(area => [...area.querySelectorAll('.ppt-map-building')].flatMap((button, index) => {
     const r = button.getBoundingClientRect()
-    return [-15, 0, 15].map(dx => ({ index, point: [Math.floor(r.left + r.width / 2 + dx), Math.floor(r.bottom - 8)] }))
+    return [-50, -45, 45, 50].map(dx => ({ index, point: [Math.floor(r.left + r.width / 2 + dx), Math.floor(r.bottom - 8)] }))
   }))
   const bare = await page.screenshot({ path: info.outputPath('草地原色.png') })
   const ground = await imagePixels(page, bare, candidates.map(candidate => candidate.point))
@@ -272,7 +276,7 @@ test('淡影：真草地維持綠分量，受控畫布逐通道驗相乘', async
   const result = baseGreen.map((value, i) => value * tint[i] / 255)
   const layers = await page.locator(AREA).evaluate(area => {
     const properties = ['z-index', 'opacity', 'filter', 'transform', 'isolation', 'mix-blend-mode', 'will-change', 'contain']
-    const elements = new Set(area.querySelectorAll('button, button > span:not([data-island-shadow-test])'))
+    const elements = new Set(area.querySelectorAll('button, .ppt-map-nameplate, .ppt-map-plaza__name, .ppt-town-building-art, .ppt-town-plaza-art'))
     for (let node = area.querySelector('[data-island-shadow-test]').parentElement; node; node = node.parentElement) {
       elements.add(node)
       if (node === area) break
