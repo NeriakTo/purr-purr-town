@@ -5,6 +5,7 @@ import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
+import PublishResult from './PublishResult.jsx'
 import TaskCard from './TaskCard.jsx'
 import { openCheckin, openProjection } from './today-entries.js'
 import { PROJECTION_ICON, TODAY_ICON } from './today-icons.js'
@@ -93,6 +94,7 @@ export default function TodayTasks({ checkin } = {}) {
         <p className="ppt-checkin-task-message" role="status">{checkin.notice ||
           (checkin.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
       )}
+      <PublishResult publishRef={publishRef} />
       {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
           {today.cards.map(card => {

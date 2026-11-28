@@ -10,5 +10,11 @@ import { buildTodayTasks } from './today-model.js'
 export function useTodayTasks() {
   const projected = useProjectedRows(projectors)
   const { date, today } = useViewedDay()
-  return useMemo(() => (projected === undefined ? undefined : buildTodayTasks({ rows: projected.rows, date, today })), [projected, date, today])
+  return useMemo(() => {
+    if (projected === undefined) return undefined
+    const { rows } = projected
+    const model = buildTodayTasks({ rows, date, today })
+    const knownTaskIds = rows.filter(row => row.entity === 'task' && row.rev !== null).map(row => row.key.task_id)
+    return { ...model, form: { ...model.form, knownTaskIds } }
+  }, [projected, date, today])
 }
