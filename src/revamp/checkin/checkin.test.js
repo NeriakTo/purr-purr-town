@@ -1,8 +1,9 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { readCheckinHistory, setCheckinHistoryVisibility } from '../checkin-result/result-storage.js'
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { setupQueue, scope } from '../ops/ledger-test-support.js'
-import { runStorageTransaction, saveClassState } from '../storage/queue-storage.js'
+import { CLASS_DATA_STORES, runStorageTransaction, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
 import { checkinModel, planCheckin, reconcileDraft } from './checkin-model.js'
 import { discardDraft, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
 
@@ -107,6 +108,74 @@ it.each([1, 25, 51])('%i 筆同筆交易，交棒按佇列序且拆包沿用實�
   const requests = splitSubmitBatches({ classId: scope.classId, operations }).bodies.map(JSON.parse)
   expect(requests.map(body => body.ops.length)).toEqual(count > 50 ? [50, 1] : [count])
   expect((await drafts()).size).toBe(0)
+})
+
+it('本輪紀錄由班級資料清單涵蓋', () => {
+  expect(CLASS_DATA_STORES).toContain('checkInHistory')
+})
+
+it('點收與本輪紀錄同時成立，黏性顯示及下一輪覆寫依班級隔離', async () => {
+  await seed(2)
+  const { model, draft } = await fresh()
+  const edited = await update(draft, { marks: new Map([[studentId(1), 'missing']]) })
+  const outcome = await submit(model, edited)
+  const { round } = await readCheckinHistory(queue.db, scope)
+  expect(outcome.kind).toBe('created')
+  expect(round).toMatchObject({
+    ...scope, taskId, date, batchId: outcome.handoff.batchId, title: taskId, hidden: false,
+    rows: [
+      { opId: outcome.handoff.operationIds[0], studentId: studentId(1), mark: 'missing', seat: 1, estimatedDeduction: null },
+      { opId: outcome.handoff.operationIds[1], studentId: studentId(2), mark: 'on_time', seat: 2, automatic: true },
+    ],
+  })
+  expect((await drafts()).size).toBe(0)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, true)).toBe(true)
+  expect((await readCheckinHistory(queue.db, scope)).round.hidden).toBe(true)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, false)).toBe(true)
+  await openDraft(queue.db, scope, taskId, '2026-11-29')
+  expect((await readCheckinHistory(queue.db, scope)).round.hidden).toBe(false)
+  await queue.seed(student(3), submission(3))
+  const next = await fresh()
+  expect((await readCheckinHistory(queue.db, scope)).round.hidden).toBe(true)
+  const second = await submit(next.model, next.draft)
+  const last = (await readCheckinHistory(queue.db, scope)).round
+  expect(last).toMatchObject({
+    roundId: second.handoff.operationIds[0], batchId: null, hidden: false,
+    rows: [{ studentId: studentId(3) }],
+  })
+  expect(last.rows).toHaveLength(1)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, true)).toBe(false)
+  expect(await readCheckinHistory(queue.db, { ...scope, classId: '別班' })).toBeNull()
+  await saveLocalLogin(queue.db, { accountId: '其他測試帳號' })
+  expect(await readCheckinHistory(queue.db, scope)).toBeNull()
+})
+
+it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，空送出不建紀錄', async () => {
+  await seed(1)
+  const first = await fresh()
+  const empty = { ...first.draft, excludedGroups: new Set([null]) }
+  expect(await submit(first.model, empty)).toEqual({ kind: 'empty' })
+  expect(await readCheckinHistory(queue.db, scope)).toBeNull()
+  expect((await submit(first.model, first.draft)).kind).toBe('created')
+  await queue.seed(student(2), submission(2))
+  const { model, draft } = await fresh()
+  const previous = await readCheckinHistory(queue.db, scope)
+  const queued = await queue.list()
+
+  const realPut = IDBObjectStore.prototype.put
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (...args) {
+    const request = realPut.apply(this, args)
+    if (this.name === 'checkInHistory') request.addEventListener('success', () => this.transaction.abort(), { once: true })
+    return request
+  })
+  try {
+    expect(await submit(model, draft)).toMatchObject({ kind: 'storage_error' })
+  } finally {
+    put.mockRestore()
+  }
+  expect(await queue.list()).toEqual(queued)
+  expect((await drafts()).get(taskId)).toEqual(draft)
+  expect(await readCheckinHistory(queue.db, scope)).toEqual(previous)
 })
 
 it.each(['version', 'proposal', 'assignment', 'void', 'rule'])('送出途中遇到 %s 更新就同筆取消並保留原草稿', async kind => {
