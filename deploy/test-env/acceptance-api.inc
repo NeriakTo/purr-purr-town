@@ -9,4 +9,6 @@ location ^~ /api/v2/ {
     proxy_pass http://api:3011;
 }
 
+# Match the tunnel: without this, the prefix above answers /api/v2 with a 301.
+location = /api/v2 { return 404; }
 location ~ ^/api(/|$) { return 404; }
