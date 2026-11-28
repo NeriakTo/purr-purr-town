@@ -1,5 +1,5 @@
-import { createElement, useId, useLayoutEffect, useRef, useState } from 'react'
-import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { createElement, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
@@ -7,12 +7,17 @@ import { openNestedDialog } from '../nested/nested-dialog.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import PassportBackpack from './PassportBackpack.jsx'
 import PassportEdit from './PassportEdit.jsx'
+import PassportPassbook, { PassportCorrection } from './PassportPassbook.jsx'
 import PassportTasks from './PassportTasks.jsx'
 import PassportUse from './PassportUse.jsx'
-import { usePassportData, usePassportOffline, usePassportSettlements, writePassport } from './passport-data.js'
+import { activePassport, readPassport, usePassportData, usePassportOffline, usePassportSettlements, writePassport } from './passport-data.js'
 import { changedEditFields, EDIT_LABELS, editFields, editPlan, LOCKED, monthDay, passportModel, submissionPlan } from './passport-model.js'
 import { taskUndoConflicts } from './passport-undo.js'
+import { passbookConflicts, passbookConflictPaths } from './passbook-conflicts.js'
+import { passbookModel, undoUseTarget } from './passbook-model.js'
+import { usePassbook } from './use-passbook.js'
 import './passport.css'
+import './passbook.css'
 
 const TABS = [['tasks', '任務'], ['passbook', '存摺與操作'], ['edit', '編輯資料']]
 const ERRORS = {
@@ -32,6 +37,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const data = usePassportData(db, scope, studentId)
   const events = usePassportSettlements(scope)
   const [tab, setTab] = useState('tasks')
+  const [destination, setDestination] = useState(null)
+  const [backpackDestination, setBackpackDestination] = useState(null)
   const [edit, setEdit] = useState(null)
   const [failure, setFailure] = useState(null)
   const [saved, setSaved] = useState([])
@@ -42,7 +49,12 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const tabId = useId()
   const tabs = useRef({})
   const taskPanel = useRef(null)
-  const model = data && passportModel(data, studentId, date, today)
+  const model = useMemo(() => data && passportModel(data, studentId, date, today), [data, studentId, date, today])
+  const book = useMemo(() => model && passbookModel(data, studentId, model), [data, studentId, model])
+  const passbook = usePassbook({ db, scope, studentId, date, today, model, data, book, events })
+  const latest = useRef(null)
+  useLayoutEffect(() => { latest.current = { book, model, passbook } })
+  useLayoutEffect(() => () => { latest.current = null }, [])
   const conflicts = model ? taskUndoConflicts(data, studentId, model) : []
   const locked = data?.state.notCreated === true
   const draft = edit?.draft ?? (model && editFields(model.student))
@@ -80,6 +92,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   function select(next, opener, keyboard = false) {
     if (tab === next) return
     leave(() => {
+      setDestination(null)
       setTab(next)
       setEdit(null)
       setEditConflict(false)
@@ -92,7 +105,9 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     const key = event.key
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
     event.preventDefault()
-    const next = key === 'Home' ? 'tasks' : key === 'End' ? 'edit' : tab === 'tasks' ? 'edit' : 'tasks'
+    const index = TABS.findIndex(([key]) => key === tab)
+    const next = key === 'Home' ? 'tasks' : key === 'End' ? 'edit' :
+      TABS[(index + (key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length][0]
     select(next, event.currentTarget, true)
   }
 
@@ -176,20 +191,98 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     trackChild(id)
   }
 
+  function focusTask(taskId, preferCurrent = true) {
+    setTab('tasks')
+    requestAnimationFrame(() => {
+      const row = [...(taskPanel.current?.querySelectorAll('[data-task-id]') ?? [])]
+        .find(element => element.dataset.taskId === taskId)
+      const status = preferCurrent && row?.querySelector('button[aria-pressed="true"]:not(:disabled)')
+      const destination = status || row?.querySelector('button:not(:disabled)')
+      if (destination) destination.focus()
+      else if (row) { row.tabIndex = -1; row.focus() }
+    })
+  }
+
+  function openCorrection(group, opener) {
+    const id = openNestedDialog({
+      title: '修正交易紀錄', returnFocus: opener,
+      content: ({ close }) => (
+        <PassportCorrection group={group} close={close} submit={action => latest.current?.passbook.submit(action)} />
+      ),
+    })
+    trackChild(id)
+  }
+
+  function refundTarget(conflict, book, snapshot) {
+    const target = snapshot.attention.find(record => record.op_id === conflict.id)?.operation?.payload.target_op_id
+    return target && book.groups.find(group => group.root.op_id === target &&
+      group.taskId === conflict.taskId && group.reverse && group.effectiveAmount < 0 && !group.pending)
+  }
+
+  async function freshPath(id) {
+    const snapshot = await readPassport(db, scope, studentId).catch(() => null)
+    if (!snapshot || !latest.current || !activePassport(db, scope) || dialogStack.getStack().at(-1)?.id !== id) return null
+    const model = passportModel(snapshot, studentId, date, today)
+    return model && { model, book: passbookModel(snapshot, studentId, model), snapshot }
+  }
+
   function showUndoConflict(conflict, opener) {
     const id = openUndoBlocked({
-      ...conflict, returnFocus: opener, canRefund: false,
-      onPath: (path, { close }) => {
-        if (path !== 'change-status') return
-        close()
-        requestAnimationFrame(() => {
-          const row = [...(taskPanel.current?.querySelectorAll('[data-task-id]') ?? [])]
-            .find(element => element.dataset.taskId === conflict.taskId)
-          row?.querySelector('button:not(:disabled)')?.focus()
-        })
+      ...conflict, returnFocus: opener, canRefund: Boolean(refundTarget(conflict, book, data)),
+      onPath: async (path, { close }) => {
+        const fresh = await freshPath(id)
+        if (!fresh) return
+        if (path === 'change-status') {
+          const { model } = fresh
+          if (![...model.current, ...model.history].some(task => task.id === conflict.taskId)) return
+          close()
+          focusTask(conflict.taskId, false)
+        } else if (path === 'refund-deduction') {
+          const group = refundTarget(conflict, fresh.book, fresh.snapshot)
+          if (!group) return
+          close()
+          setDestination({ kind: 'transaction', id: group.root.transaction_id })
+          setTab('passbook')
+        }
       },
     })
     trackChild(id)
+  }
+
+  function showPassbookConflict(conflict, opener) {
+    const paths = passbookConflictPaths(conflict, book, model)
+    const possible = ['correct-again', 'record-adjustment', 'undo-use', 'manual-add-back']
+    const id = openUndoBlocked({
+      ...conflict, returnFocus: opener,
+      hiddenPaths: possible.filter(path => !paths[path]),
+      onPath: async (path, { close }) => {
+        const fresh = await freshPath(id)
+        if (!fresh) return
+        const { book, model } = fresh
+        const target = passbookConflictPaths(conflict, book, model)[path]
+        if (!target) return
+        close()
+        if (path === 'undo-use') setBackpackDestination({ id: target })
+        else if (path === 'correct-again') {
+          setDestination({ kind: 'transaction', id: target.root.transaction_id })
+          requestAnimationFrame(() => {
+            if (!latest.current || !activePassport(db, scope) || taskPanel.current?.closest('[inert]')) return
+            if (!taskPanel.current?.getClientRects().length) return
+            const row = taskPanel.current.querySelector('[data-transaction-id="' + CSS.escape(target.root.transaction_id) + '"]')
+            openCorrection(target, row ?? opener)
+          })
+        } else setDestination({ kind: 'manual', ...target })
+      },
+    })
+    trackChild(id)
+  }
+
+  function restoreUse(item) {
+    const target = undoUseTarget(item, book)
+    if (!target) return
+    void passbook.submit({
+      type: 'op.undo', itemId: item.key.item_id, itemName: item.value.product_name, target, label: '復原使用',
+    })
   }
 
   const results = saved.map(({ operation, label }) => {
@@ -232,7 +325,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       <p className="ppt-passport-subtitle">村民護照</p>
       {model ? (
         <div className="ppt-passport-columns">
-          <PassportBackpack model={model} date={date} today={today} locked={locked} offline={offline} onUse={onUse} />
+          <PassportBackpack model={model} date={date} today={today} locked={locked} offline={offline} onUse={onUse}
+            book={book} passbook={passbook} destination={backpackDestination} onRestore={restoreUse} />
           <div className="ppt-passport-main">
             <div role="tablist" aria-label="村民護照" className="ppt-passport-tabs">
               {TABS.map(([key, label]) => (
@@ -240,7 +334,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   ref={element => { tabs.current[key] = element }}
                   id={tabId + key}
                   aria-controls={key === tab ? tabId + '-panel' : undefined}
-                  aria-selected={tab === key} disabled={key === 'passbook'}
+                  aria-selected={tab === key}
                   tabIndex={tab === key ? 0 : -1} onKeyDown={onTabKey}
                   onClick={event => select(key, event.currentTarget)}>{label}</button>
               ))}
@@ -253,6 +347,17 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   <li key={id}>{label} · {outcome}{code === 'STALE_STATE' && '，資料已更新'}</li>
                 ))}
               </ul>
+            )}
+            {tab === 'passbook' && (
+              <div aria-live="polite">
+                {passbook.results.length > 0 && (
+                  <ul className="ppt-passport-results">
+                    {passbook.results.map(({ id, label, outcome, attention }) => (
+                      <li key={id}>{label} · {outcome}{attention?.code === 'STALE_STATE' && '，資料已更新'}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
             <div role="tabpanel" id={tabId + '-panel'} aria-labelledby={tabId + tab} ref={taskPanel}>
               {tab === 'tasks' ? (
@@ -267,6 +372,15 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   supplement={import.meta.env.MODE === 'test' ? supplement : undefined}
                   disabled={locked || busy} onStatus={(id, status) => mark([id], status)} onBatch={onBatch} />
                 </>
+              ) : tab === 'passbook' ? (
+                <PassportPassbook book={book} control={passbook} locked={locked} destination={destination}
+                  onCorrect={openCorrection} onTask={focusTask} onBackpack={id => setBackpackDestination({ id })}
+                  conflictButtons={passbookConflicts(data, book).map(conflict => (
+                    <button type="button" className="ppt-button" key={conflict.id}
+                      onClick={event => showPassbookConflict(conflict, event.currentTarget)}>
+                      {conflict.subject} · 這一筆撤不了
+                    </button>
+                  ))} />
               ) : (
                 <PassportEdit model={model} draft={draft} disabled={locked || busy}
                   setDraft={next => { if (!editConflict) setFailure(null); setEdit({ base: edit?.base ?? draft, draft: next }) }}

@@ -99,7 +99,7 @@ for (const [width, height] of SIZE) {
   })
 }
 
-test('窄版放大等效重排、前後循環、焦點框與停用分頁', async ({ page }) => {
+test('窄版放大等效重排、前後循環、焦點框與三個分頁', async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 })
   await enter(page, { rows: [...SAMPLE, student(1, { name: '測試姓名'.repeat(12) })] })
   await openCard(page)
@@ -118,9 +118,16 @@ test('窄版放大等效重排、前後循環、焦點框與停用分頁', async
   expect(ring.width).toBe('3px')
   expect(ring.color).toBe('rgb(23, 86, 125)')
   await page.keyboard.press('ArrowRight')
+  await expect(tab(page, '存摺與操作')).toBeFocused()
+  await expect(tab(page, '存摺與操作')).toHaveAttribute('aria-selected', 'true')
+  await expect(dialog.getByRole('tabpanel', { name: '存摺與操作' })).toBeVisible()
+  await page.keyboard.press('ArrowRight')
   await expect(tab(page, '編輯資料')).toBeFocused()
   await expect(tab(page, '編輯資料')).toHaveAttribute('aria-selected', 'true')
-  await expect(tab(page, '存摺與操作')).toBeDisabled()
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(page, '任務')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(tab(page, '編輯資料')).toBeFocused()
   await button(dialog, '新增規則').click()
   await expect(dialog.getByRole('textbox', { name: '關鍵字' })).toBeVisible()
   const editing = await measurements(page, 312)
@@ -180,9 +187,12 @@ for (const [width, height] of SIZE.slice(0, 3)) {
     await expect(itemButton(page, 'held-a')).toBeFocused()
     await tab(page, '任務').focus()
     await page.keyboard.press('ArrowRight')
+    await expect(tab(page, '存摺與操作')).toBeFocused()
+    await expect(tab(page, '存摺與操作')).toHaveAttribute('aria-selected', 'true')
+    await expect(passport(page).getByRole('tabpanel', { name: '存摺與操作' })).toBeVisible()
+    await page.keyboard.press('ArrowRight')
     await expect(tab(page, '編輯資料')).toBeFocused()
     await expect(tab(page, '編輯資料')).toHaveAttribute('aria-selected', 'true')
-    await expect(tab(page, '存摺與操作')).toBeDisabled()
     await expect(passport(page).getByText('尚未設定任何規則')).toBeVisible()
     await shot(page, '編輯與空規則')
     for (const word of ['游泳', '直笛']) {

@@ -1,0 +1,123 @@
+.ppt-passbook {
+  container: ppt-passbook / inline-size;
+  display: grid;
+  gap: 12px;
+}
+
+.ppt-passbook h3 { margin-bottom: 6px; }
+
+.ppt-passbook-rules {
+  margin-block: 4px;
+  padding-inline: 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+}
+
+.ppt-passbook-rules summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.ppt-passbook-rules .ppt-passport-actions { padding-bottom: 8px; }
+.ppt-passbook-rule-notice:not(:empty) { margin-top: 12px; }
+
+.ppt-passbook-manual {
+  display: grid;
+  grid-template-columns: minmax(88px, 1fr) minmax(120px, 2fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.ppt-passbook :is(label, input), .ppt-passbook-correction :is(label, input) {
+  min-width: 0;
+}
+
+.ppt-passbook label, .ppt-passbook-correction label {
+  display: grid;
+  gap: 4px;
+}
+
+.ppt-passbook input, .ppt-passbook-correction input {
+  min-height: 44px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  color: var(--ppt-text);
+  background: var(--ppt-card);
+  font: inherit;
+}
+
+.ppt-passbook input:disabled {
+  color: var(--ppt-dis-fg);
+  background: var(--ppt-dis-bg);
+  border-color: var(--ppt-dis-line);
+  border-style: dashed;
+  opacity: 1;
+  -webkit-text-fill-color: var(--ppt-dis-fg);
+}
+
+.ppt-passbook input::placeholder {
+  color: var(--ppt-text-2);
+  opacity: 1;
+}
+
+.ppt-passbook input:disabled::placeholder { color: var(--ppt-dis-fg); }
+
+.ppt-passbook-period, .ppt-passbook-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ppt-passbook-period button[aria-pressed="true"] {
+  background: var(--ppt-ocean-tint);
+  border-color: var(--ppt-ocean-press);
+  color: var(--ppt-ocean-press);
+  font-weight: 700;
+}
+
+.ppt-passbook-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1.2fr) minmax(40px, .45fr) minmax(44px, .5fr) minmax(0, 1.75fr);
+  align-items: start;
+  gap: 4px 8px;
+  border-bottom: 1px solid var(--ppt-line-2);
+  padding: 6px 4px;
+}
+
+.ppt-passbook-table-head { font-weight: 700; }
+.ppt-passbook-row[data-voided] > span { text-decoration: line-through; }
+.ppt-passbook-amount, .ppt-passbook-balance { font-variant-numeric: tabular-nums; }
+.ppt-passbook-description small { display: block; }
+.ppt-passbook-child { background: var(--ppt-ocean-tint); }
+.ppt-passbook-child, .ppt-passbook-table-head { font-size: 13px; }
+.ppt-passbook-row-actions { display: grid; gap: 4px; }
+.ppt-passbook-row-actions > span { font-size: 13px; }
+.ppt-passbook-correction { display: grid; gap: 8px; }
+.ppt-passbook-correction dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 0; margin: 0; }
+.ppt-passbook-correction dd { margin: 0; overflow-wrap: anywhere; }
+
+.ppt-passport-used li:focus-within {
+  outline: 2px solid var(--ppt-ocean-press);
+  outline-offset: 2px;
+  border-radius: var(--ppt-r-2);
+}
+
+@container ppt-passbook (width < 440px) {
+  .ppt-passbook-row { grid-template-columns: 42px minmax(0, 1fr) minmax(48px, auto); }
+  .ppt-passbook-balance, .ppt-passbook-table-head .ppt-passbook-action { display: none; }
+  .ppt-passbook-action { grid-column: 2 / -1; }
+}
+
+@container ppt-passbook (width < 360px) {
+  .ppt-passbook-manual { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  .ppt-passbook-manual > button { grid-column: 1 / -1; justify-self: start; }
+}
+
+@container ppt-passbook (width < 275px) {
+  .ppt-passbook-manual { grid-template-columns: minmax(0, 1fr); }
+}
