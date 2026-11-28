@@ -11,10 +11,8 @@ export function committedReceiptEvent(scope, operation, receipt) {
   if (receipt?.status !== 'committed' || receipt.op_id !== operation?.op_id ||
       (receipt.op_type != null && receipt.op_type !== operation.type)) return
   const event = { ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result }
-  const warnings = Array.isArray(receipt.warnings) ? receipt.warnings : []
-  if (warnings.length) return { ...event, warnings }
-  // 無警告時，保留既有通知的可列舉欄位。
-  return Object.defineProperty(event, 'warnings', { value: warnings })
+  // 收據有警告才帶 warnings；沒有時事件形狀與原本相同。
+  return Array.isArray(receipt.warnings) && receipt.warnings.length ? { ...event, warnings: receipt.warnings } : event
 }
 
 const expiredCodes = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED'])

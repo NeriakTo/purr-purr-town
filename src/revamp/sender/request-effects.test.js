@@ -12,13 +12,11 @@ it('成立通知照帶警告陣列及既有欄位', () => {
   expect(event.warnings).toBe(warnings)
 })
 
-it('空陣列原樣交付，缺漏或非陣列的警告可讀為空陣列', () => {
-  const warnings = []
-  expect(committedReceiptEvent(scope, operation, { ...receipt, warnings }).warnings).toBe(warnings)
-  for (const value of [undefined, null, { code: 'POSSIBLE_DUPLICATE' }]) {
+it('沒有警告時不帶 warnings 欄位，事件形狀與原本相同', () => {
+  for (const value of [[], undefined, null, { code: 'POSSIBLE_DUPLICATE' }]) {
     const event = committedReceiptEvent(scope, operation, { ...receipt, warnings: value })
-    expect(event).toHaveProperty('warnings', [])
-    expect({ ...event }).toEqual({ ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result })
+    expect(event).toStrictEqual({ ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result })
+    expect(Object.getOwnPropertyNames(event)).not.toContain('warnings')
   }
 })
 
