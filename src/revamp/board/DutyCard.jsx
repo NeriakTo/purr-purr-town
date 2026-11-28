@@ -3,7 +3,8 @@ import LineIcon from '../plaza/LineIcon.jsx'
 import { parseSeats, payState, validSeat } from './board-model.js'
 
 export default function DutyCard({ board, actions }) {
-  const { students, jobs, jobId, roster, paid = {}, pendingPay = false } = board
+  const { students, jobs, jobId, roster, paid = {}, pendingPay = false, pendingRoster = false,
+    rosterRejected, payRejected } = board
   const [selecting, setSelecting] = useState(false)
   const [draft, setDraft] = useState(null)
   const [invalid, setInvalid] = useState(false)
@@ -13,19 +14,23 @@ export default function DutyCard({ board, actions }) {
   const seats = students.map(student => student.seat).filter(validSeat)
   const showInput = !roster.length || draft !== null
   const showRange = invalid && seats.length > 0
-  const payment = payState(roster, paid, pendingPay)
+  const payment = payState(board.eligibleRoster ?? roster, paid, pendingPay || pendingRoster)
+  const paidCount = Object.keys(paid).length
+  const amounts = new Set(Object.values(paid))
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
-    if (!actions || pendingPay) return
+    if (!actions || pendingPay || pendingRoster) return
     const selected = parseSeats(draft ?? '', students)
     if (!selected) {
       setInvalid(true)
       return
     }
-    actions.setRoster(selected)
-    setDraft(null)
-    setInvalid(false)
+    const result = await actions.setRoster(selected)
+    if (result?.kind === 'created') {
+      setDraft(current => current === draft ? null : current)
+      setInvalid(false)
+    }
   }
 
   if (!jobId) {
@@ -33,8 +38,8 @@ export default function DutyCard({ board, actions }) {
       <div className="ppt-board__duty">
         <div className="ppt-board__duty-head"><strong>值日生設定</strong></div>
         <div className="ppt-board__choices">
-          <button className="ppt-board-btn" type="button" disabled={!actions} onClick={actions?.createJob}>一鍵建立</button>
-          <button className="ppt-board-btn" type="button" disabled={!actions} aria-expanded={selecting}
+          <button className="ppt-board-btn" type="button" disabled={!actions?.createJob} onClick={actions?.createJob}>一鍵建立</button>
+          <button className="ppt-board-btn" type="button" disabled={!actions?.selectJob} aria-expanded={selecting}
             onClick={() => setSelecting(open => !open)}>從現有選擇</button>
         </div>
         {selecting && (jobs.length ? (
@@ -51,13 +56,13 @@ export default function DutyCard({ board, actions }) {
       <div className="ppt-board__duty-head">
         <strong>今日值日生</strong>
         {showInput ? (
-          <button className="ppt-board-btn" type="submit" title="確定值日生" disabled={!actions || pendingPay}>確定</button>
+          <button className="ppt-board-btn" type="submit" title="確定值日生" disabled={!actions || pendingPay || pendingRoster}>確定</button>
         ) : (
           <button className="ppt-board-btn" type="button"
-            title={payment.kind === 'paid' ? '已發放' : payment.kind === 'pending' ? '待送' : '發放值日薪資'}
+            title={payment.kind === 'paid' ? '已發放' : pendingPay ? '待送' : '發放值日薪資'}
             aria-label={payment.kind === 'paid' ? '已發放' : undefined}
-            disabled={!actions || payment.kind !== 'unpaid'} onClick={actions?.pay}>
-            {payment.kind === 'paid' ? <LineIcon name="ok" /> : payment.kind === 'pending' ? '待送' : '發薪'}
+            disabled={!actions || pendingRoster || payment.kind !== 'unpaid'} onClick={actions?.pay}>
+            {payment.kind === 'paid' ? <LineIcon name="ok" /> : pendingPay ? '待送' : '發薪'}
           </button>
         )}
       </div>
@@ -66,18 +71,23 @@ export default function DutyCard({ board, actions }) {
           {members.map(member => <li key={member.id}><strong>{member.seat}</strong> 號 {member.name}</li>)}
         </ul>
       )}
-      {payment.kind === 'paid' && (
-        <p className="ppt-board__paid">{payment.amount === undefined ? '已發放' : `已發放 ${payment.amount} pt / 人`}</p>
-      )}
+      {pendingRoster && <p role="status">待送</p>}
+      {rosterRejected && <p role="alert">值日名單沒有存</p>}
+      {payRejected && <p role="alert">發薪沒成功</p>}
+      {payment.kind === 'paid' && <p className="ppt-board__paid">
+        {payment.amount !== undefined ? `已發放 ${payment.amount} pt / 人` :
+          amounts.size > 1 ? '已發放，各人點數不同' : '已發放'}
+      </p>}
+      {payment.kind !== 'paid' && paidCount > 0 && <p className="ppt-board__paid">已發給 {paidCount} 人</p>}
       {showInput ? (
         <>
           <input aria-label="值日生座號" placeholder="輸入座號（如 3 12）" autoComplete="off"
-            disabled={!actions || pendingPay} aria-invalid={invalid} aria-describedby={showRange ? rangeId : undefined}
+            disabled={!actions || pendingPay || pendingRoster} aria-invalid={invalid} aria-describedby={showRange ? rangeId : undefined}
             value={draft ?? ''} onChange={event => { setDraft(event.target.value); setInvalid(false) }} />
           {showRange && <p id={rangeId}>座號範圍 {Math.min(...seats)}~{Math.max(...seats)}，空格或逗號分隔</p>}
         </>
       ) : (
-        <button className="ppt-board-btn ppt-board__reset" type="button" disabled={!actions || pendingPay}
+        <button className="ppt-board-btn ppt-board__reset" type="button" disabled={!actions || pendingPay || pendingRoster}
           onClick={() => setDraft(members.map(member => member.seat).join(' '))}>重新設定</button>
       )}
     </form>

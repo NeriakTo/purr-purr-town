@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
-import { useAppState, useProjectedRows } from '../app/use-app.js'
+import { useAppState } from '../app/use-app.js'
 import { machineDate, useDeviceDate } from '../map/today.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import { openBoardEditor } from './board-editor.js'
 import DutyCard from './DutyCard.jsx'
-import { buildBoard } from './board-model.js'
+import { useBoardData } from './board-data.js'
 import { useBoardPreview } from './board-preview.js'
 import boardIcon from './icons/board.png?no-inline'
 import boardIcon2x from './icons/board@2x.png?no-inline'
@@ -14,10 +14,10 @@ import './board.css'
 export default function Board() {
   const { scope } = useAppState()
   const date = machineDate(useDeviceDate())
-  const projected = useProjectedRows()
   const preview = useBoardPreview(scope, date)
-  const board = projected && { ...buildBoard(projected.rows, date), ...preview?.data }
-  const duty = board && <DutyCard key={JSON.stringify([scope?.accountId, scope?.classId, date, board.jobId])} board={board} actions={preview?.actions} />
+  const live = useBoardData(scope, date)
+  const board = live && (preview ? { ...live.data, eligibleRoster: undefined, ...preview.data } : live.data)
+  const duty = board && <DutyCard key={JSON.stringify([scope?.accountId, scope?.classId, date, board.jobId])} board={board} actions={preview?.actions ?? live.actions} />
   const longRoster = board?.roster.length > 4
   const closeEditor = useRef(null)
   useLayoutEffect(() => () => closeEditor.current?.(), [scope, date])

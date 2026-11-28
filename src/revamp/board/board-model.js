@@ -5,7 +5,7 @@ export function buildBoard(rows, date) {
   let jobId = null
   let roster = []
   for (const { entity, key, value } of rows) {
-    if (entity === 'student' && value.enrollment_status === 'enrolled') {
+    if (entity === 'student' && ['enrolled', 'home_study'].includes(value.enrollment_status)) {
       students.push({ id: key.student_id, seat: value.seat_number, name: value.name })
     }
     if (entity === 'job' && !value.disabled) {
