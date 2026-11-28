@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 
 const AREA = '.ppt-map-area'
@@ -6,6 +7,12 @@ const WHEN = new Date('2026-11-15T09:00:00+08:00')
 const SCENE_CHUNK = /island-scene-[\w-]+\.js$/
 
 test.use({ timezoneId: 'Asia/Taipei' })
+
+async function record(info, name, data) {
+  const path = info.outputPath(name + '.json')
+  await writeFile(path, JSON.stringify(data, null, 2))
+  await info.attach(name, { path, contentType: 'application/json' })
+}
 
 async function capture(page) {
   await page.addInitScript(() => {
@@ -82,7 +89,7 @@ for (const [width, height, ratio] of [[1440, 975, 1], [1180, 820, 2], [1024, 770
         expect(frame.triangles).toBeLessThanOrEqual(60_000)
         expect(frame.calls).toBeLessThanOrEqual(80)
       }
-      await info.attach('內框與畫格量測', { body: JSON.stringify({ data, probe }, null, 2), contentType: 'application/json' })
+      await record(info, '內框與畫格量測', { data, probe })
     })
   })
 }
@@ -170,3 +177,263 @@ for (const fallback of ['窄版', '減少動態', '禁用 WebGL2']) {
     expect(errors).toEqual([])
   })
 }
+
+async function imagePixels(page, screenshot, points) {
+  return page.evaluate(async ({ url, points }) => {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')
+    context.drawImage(image, 0, 0)
+    return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data])
+  }, { url: 'data:image/png;base64,' + screenshot.toString('base64'), points })
+}
+
+test('疊層：保持名牌 RGBA 和點擊，名牌外的海與陸可分辨', async ({ page }, info) => {
+  await enterMap(page)
+  const canvas = page.locator(ISLAND)
+  await expect(canvas).toHaveCount(1)
+  const points = await page.locator(AREA).evaluate(area => {
+    const plates = [...area.querySelectorAll('button span')].map(plate => {
+      const rect = plate.getBoundingClientRect()
+      return [Math.floor(rect.left + 4), Math.floor(rect.top + rect.height / 2)]
+    })
+    const { x, y, width, height } = area.getBoundingClientRect()
+    return [...plates, [Math.floor(x + width * .015), Math.floor(y + height * .25)], [Math.floor(x + width * .4), Math.floor(y + height * .35)]]
+  })
+  const withCanvas = await page.screenshot({ path: info.outputPath('真畫布.png') })
+  await canvas.evaluate(node => { node.style.visibility = 'hidden' })
+  const withoutCanvas = await page.screenshot({ path: info.outputPath('隱藏畫布.png') })
+  await canvas.evaluate(node => { node.style.visibility = '' })
+  const before = await imagePixels(page, withCanvas, points)
+  const after = await imagePixels(page, withoutCanvas, points)
+  const hit = await page.locator(AREA).evaluate(area => [...area.querySelectorAll('button')].map(button => {
+    const { x, y, width, height } = button.firstElementChild.getBoundingClientRect()
+    return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') === button
+  }))
+  await record(info, '取樣座標與 RGBA', { points, before, after, hit })
+  expect.soft(before.slice(0, 10)).toEqual(after.slice(0, 10))
+  expect.soft(hit).toEqual(Array(10).fill(true))
+  expect(before[10]).not.toEqual(before[11])
+  expect(before[11]).not.toEqual(after[11])
+})
+
+test('淡影：真草地維持綠分量，受控畫布逐通道驗相乘', async ({ page }, info) => {
+  await enterMap(page)
+  await expect(page.locator(ISLAND)).toHaveCount(1)
+  const candidates = await page.locator(AREA).evaluate(area => [...area.querySelectorAll('.ppt-map-building')].flatMap((button, index) => {
+    const r = button.getBoundingClientRect()
+    return [-15, 0, 15].map(dx => ({ index, point: [Math.floor(r.left + r.width / 2 + dx), Math.floor(r.bottom - 8)] }))
+  }))
+  const bare = await page.screenshot({ path: info.outputPath('草地原色.png') })
+  const ground = await imagePixels(page, bare, candidates.map(candidate => candidate.point))
+  const candidate = ground.findIndex(([r, g, b]) => g > r + 25 && g > b + 10)
+  expect(candidate).toBeGreaterThanOrEqual(0)
+  const { index, point } = candidates[candidate]
+  const entry = page.locator(`${AREA} .ppt-map-building`).nth(index)
+  const tint = [203, 207, 214]
+  const baseGreen = [80, 195, 110]
+  const putShadow = () => entry.evaluate((button, { point, tint }) => {
+    const r = button.getBoundingClientRect()
+    const css = getComputedStyle(button)
+    const x = point[0] - r.left - parseFloat(css.borderLeftWidth) - 4
+    const y = point[1] - r.top - parseFloat(css.borderTopWidth) - 4
+    const shadow = document.createElement('span')
+    shadow.dataset.islandShadowTest = ''
+    shadow.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:9px;height:9px;background:rgb(${tint.join(',')});mix-blend-mode:multiply;pointer-events:none`
+    button.append(shadow)
+  }, { point, tint })
+  const removeShadow = () => entry.locator('[data-island-shadow-test]').evaluate(node => node.remove())
+  await putShadow()
+  const shaded = await page.screenshot({ path: info.outputPath('草地相乘.png') })
+  const [realShade] = await imagePixels(page, shaded, [point])
+  expect.soft(realShade[1]).toBeGreaterThan(Math.max(realShade[0], realShade[2]))
+  expect.soft(realShade[1]).toBeLessThan(ground[candidate][1])
+  await removeShadow()
+
+  await page.locator(AREA).evaluate((area, bg) => {
+    area.querySelector('canvas').style.visibility = 'hidden'
+    const canvas = document.createElement('canvas')
+    canvas.className = 'ppt-map-island'
+    canvas.setAttribute('aria-hidden', 'true')
+    const context = canvas.getContext('2d')
+    context.fillStyle = 'rgb(' + bg.join(',') + ')'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    area.prepend(canvas)
+  }, baseGreen)
+  const controlled = await page.screenshot({ path: info.outputPath('受控綠底.png') })
+  await putShadow()
+  const controlledShade = await page.screenshot({ path: info.outputPath('受控相乘.png') })
+  const [before] = await imagePixels(page, controlled, [point])
+  const [after] = await imagePixels(page, controlledShade, [point])
+  const result = baseGreen.map((value, i) => value * tint[i] / 255)
+  const layers = await page.locator(AREA).evaluate(area => {
+    const properties = ['z-index', 'opacity', 'filter', 'transform', 'isolation', 'mix-blend-mode', 'will-change', 'contain']
+    const elements = new Set(area.querySelectorAll('button, button > span:not([data-island-shadow-test])'))
+    for (let node = area.querySelector('[data-island-shadow-test]').parentElement; node; node = node.parentElement) {
+      elements.add(node)
+      if (node === area) break
+    }
+    return [...elements].map(node => ({
+      class: node.className, styles: Object.fromEntries(properties.map(property => [property, getComputedStyle(node).getPropertyValue(property)])),
+    }))
+  })
+  await record(info, '真草地、受控 RGBA 與共同祖先', { point, index, ground: ground[candidate], realShade, before, after, result, layers })
+  expect(before).toEqual([...baseGreen, 255])
+  for (const [i, value] of result.entries()) expect.soft(Math.abs(after[i] - value)).toBeLessThanOrEqual(3)
+  for (const { styles } of layers) {
+    expect(styles).toMatchObject({
+      'z-index': 'auto', opacity: '1', filter: 'none', transform: 'none',
+      isolation: 'auto', 'mix-blend-mode': 'normal', 'will-change': 'auto',
+    })
+    expect(styles.contain).not.toMatch(/layout|paint|content|strict/)
+  }
+})
+
+test('失去繪圖環境時清掉畫布、停止繪製，縮放與操作不重試', async ({ page }) => {
+  await capture(page)
+  await enterMap(page)
+  const canvas = page.locator(ISLAND)
+  await expect(canvas).toHaveCount(1)
+  await canvas.evaluate(node => node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
+  await expect(canvas).toHaveCount(0)
+  const before = await page.evaluate(() => window.islandProbe)
+  await page.setViewportSize({ width: 1200, height: 840 })
+  await page.locator(`${AREA} button`).first().click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  expect(await page.evaluate(() => window.islandProbe)).toEqual(before)
+  await expect(canvas).toHaveCount(0)
+})
+
+test('延遲載入：初次隱藏、零尺寸及匯入未回就離頁時都不建畫布', async ({ page }) => {
+  await capture(page)
+  await page.addInitScript(() => {
+    const style = document.createElement('style')
+    style.id = 'test-zero-map'
+    style.textContent = '.ppt-map-area { display: none }'
+    document.addEventListener('DOMContentLoaded', () => document.head.append(style))
+  })
+  let requested = false
+  let release
+  const delay = new Promise(resolve => { release = resolve })
+  await page.route(SCENE_CHUNK, async route => {
+    requested = true
+    await delay
+    await route.continue()
+  })
+  try {
+    await enterMap(page)
+    const area = page.locator(AREA)
+    await expect(area).toBeHidden()
+    expect(requested).toBe(false)
+    await page.locator('#test-zero-map').evaluate(style => { style.textContent = '.ppt-map-area { height: 2px }' })
+    await expect(area).toHaveCSS('height', '2px')
+    expect(requested).toBe(false)
+    await page.locator('#test-zero-map').evaluate(style => style.remove())
+    await expect.poll(() => requested).toBe(true)
+    await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+    await expect(area).toHaveCount(0)
+    const loaded = page.waitForResponse(SCENE_CHUNK)
+    release()
+    await loaded
+    expect(await page.evaluate(() => window.islandProbe.attempts)).toBe(0)
+    await page.evaluate(() => window.__pptTest.shell.navigate('map'))
+    await expect(page.locator(ISLAND)).toHaveCount(1)
+    expect(await page.evaluate(() => window.islandProbe.attempts)).toBe(1)
+  } finally {
+    release()
+  }
+})
+
+for (const pending of [0, 1]) {
+  test(`佇列 ${pending} 筆：整筆資料、同步摘要及既有文字不受地圖層影響`, async ({ page, baseURL }, info) => {
+    const requests = []
+    page.on('request', event => requests.push(event.url()))
+    // 先斷開動態以取同頁文字、可及和焦點基準，再在相同 DOM 啟動真的畫布。
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await enterMap(page)
+    if (pending) await page.evaluate(() => window.__pptTest.demoClass.createPending(1))
+    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
+    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    const queue = () => page.evaluate(() => window.__pptTest.bell.snapshot())
+    const initial = await queue()
+    expect(initial.records).toHaveLength(pending)
+    expect(initial.summary.q).toBe(pending)
+
+    const map = page.locator('.ppt-map-page')
+    const accessibility = await map.ariaSnapshot()
+    const screenText = () => map.evaluate(root => ({
+      text: root.innerText,
+      names: [...root.querySelectorAll('[title], [aria-label], [alt], [aria-live]')].map(element => element.outerHTML),
+    }))
+    const enterKeys = () => page.locator(`${AREA} button`).evaluateAll(buttons => buttons.map(button => button.innerText))
+    const text = await screenText()
+    const keys = await enterKeys()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const canvas = page.locator(ISLAND)
+    await expect(canvas).toHaveCount(1)
+    expect(await map.ariaSnapshot()).toEqual(accessibility)
+    expect(await screenText()).toEqual(text)
+
+    await page.locator(`${AREA} button`).first().focus()
+    const seen = []
+    for (let index = 0; index < keys.length; index++) {
+      seen.push(await page.evaluate(() => document.activeElement.innerText))
+      await page.keyboard.press('Tab')
+    }
+    expect(seen).toEqual(keys)
+    const snapshots = [await queue()]
+    await page.locator(`${AREA} button`).first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    snapshots.push(await queue())
+    await page.locator('.ppt-map-plaza').click()
+    await expect(page.locator('[data-page=work]')).toBeVisible()
+    snapshots.push(await queue())
+    await page.evaluate(() => window.__pptTest.shell.navigate('map'))
+    await expect(canvas).toHaveCount(1)
+    await page.setViewportSize({ width: 390, height: 888 })
+    await expect(canvas).toHaveCount(0)
+    snapshots.push(await queue())
+    await page.setViewportSize({ width: 1180, height: 820 })
+    await expect(canvas).toHaveCount(1)
+    await page.locator('.ppt-map-entry input').check()
+    await expect.poll(() => page.evaluate(() => window.__pptTest.mapPage.readEntryPage())).toBe('work')
+    snapshots.push(await queue())
+    expect(snapshots).toEqual(Array(snapshots.length).fill(initial))
+    expect(requests.filter(url => new URL(url).origin !== new URL(baseURL).origin)).toEqual([])
+    await record(info, '逐步完整佇列和同步摘要', { initial, snapshots, requests, seen })
+  })
+}
+
+test('正式選班相同路徑：未進班、直接工作、窄地圖皆不載入場景，回寬只下載一次', async ({ page }, info) => {
+  const requests = []
+  page.on('request', request => { if (SCENE_CHUNK.test(request.url())) requests.push(request.url()) })
+  await capture(page)
+  await enterMap(page, 390, 888)
+  await expect(page.locator('.ppt-map-deco')).toBeVisible()
+  expect(requests).toEqual([])
+  await page.locator('.ppt-map-entry input').check()
+  await expect.poll(() => page.evaluate(() => window.__pptTest.mapPage.readEntryPage())).toBe('work')
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.reload()
+  await page.waitForFunction(() => Boolean(window.__pptTest?.mapPage))
+  await expect(page.locator('[data-page=map]')).toHaveCount(0)
+  expect(requests).toEqual([])
+  await page.evaluate(() => window.__pptTest.mapPage.reenter())
+  await expect(page.locator('[data-page=work]')).toBeVisible()
+  expect(requests).toEqual([])
+  expect(await page.evaluate(() => window.islandProbe.attempts)).toBe(0)
+  await page.evaluate(() => window.__pptTest.shell.navigate('map'))
+  await expect(page.locator(ISLAND)).toHaveCount(1)
+  await page.setViewportSize({ width: 390, height: 888 })
+  await expect(page.locator(ISLAND)).toHaveCount(0)
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await expect(page.locator(ISLAND)).toHaveCount(1)
+  expect(requests).toHaveLength(1)
+  await record(info, '場景區塊請求', requests)
+})
