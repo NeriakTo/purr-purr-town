@@ -30,13 +30,13 @@ export function saveCheckinHistory(tx, scope, model, operations) {
 export async function setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId) {
   const round = await getHistory(tx, scope)
   if (!round || round.hidden === hidden || (roundId && round.roundId !== roundId)) return false
-  await requestResult(tx.objectStore(HISTORY_STORE).put({ ...round, hidden }))
+  await writeClassDataInTransaction(tx, scope, () => requestResult(tx.objectStore(HISTORY_STORE).put({ ...round, hidden })))
   return true
 }
 
 export function setCheckinHistoryVisibility(db, scope, roundId, hidden) {
   return runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readwrite', tx =>
-    writeClassDataInTransaction(tx, scope, () => setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId)))
+    setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId))
 }
 
 export function readCheckinHistory(db, scope) {

@@ -148,6 +148,8 @@ it('點收與本輪紀錄同時成立，黏性顯示及下一輪覆寫依班級�
   expect(await readCheckinHistory(queue.db, { ...scope, classId: '別班' })).toBeNull()
   await saveLocalLogin(queue.db, { accountId: '其他測試帳號' })
   expect(await readCheckinHistory(queue.db, scope)).toBeNull()
+  await expect(setCheckinHistoryVisibility(queue.db, scope, last.roundId, true))
+    .rejects.toMatchObject({ code: 'ACCOUNT_MISMATCH' })
 })
 
 it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，空送出不建紀錄', async () => {
