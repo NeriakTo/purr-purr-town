@@ -1,0 +1,29 @@
+services:
+  tunnel:
+    profiles: [tunnel]
+
+  entry:
+    image: nginx:1.28.0-alpine
+    mem_limit: 64m
+    depends_on:
+      - api
+      - web
+    ports:
+      - "127.0.0.1:${PPT_TEST_LOCAL_PORT:-4181}:8080"
+    volumes:
+      - type: bind
+        source: ./${PPT_TEST_LOCAL_INGRESS:-acceptance-web.conf}
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./acceptance-api.inc
+        target: /etc/nginx/acceptance-api.inc
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      backend:
+        ipv4_address: "${PPT_TEST_TUNNEL_IP:-172.31.209.10}"
+      egress: {}
