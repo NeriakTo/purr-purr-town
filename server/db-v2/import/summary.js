@@ -72,7 +72,10 @@ export function summarizeImport(database, converted, result, verification, mode)
     batch_id: result.batch_id,
     converter_version: report.converter_version,
     importer_version: IMPORTER_VERSION,
-    converter_row_counts: Object.fromEntries(converterTables.map(table => [table, report.row_counts[table]])),
+    converter_row_counts: {
+      ...Object.fromEntries(converterTables.map(table => [table, report.row_counts[table]])),
+      effects: report.row_counts.legacy_effects,
+    },
     counts: result.counts,
     error_counts: countByCode(errors),
     error_paths: errors.slice(0, maxDetails).map(({ path }) => maskErrorPath(path)),

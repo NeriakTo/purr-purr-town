@@ -5,7 +5,7 @@ import { mapEffects } from './plan-effects.js'
 import { mapTransactions } from './plan-ledger.js'
 import { mapSchoolwork } from './plan-schoolwork.js'
 
-export const IMPORTER_VERSION = 'v2-import-r4'
+export const IMPORTER_VERSION = 'v2-import-r5'
 export const DEFAULT_IMPORT_MODE = 'trial'
 
 export function isImportMode(mode) {

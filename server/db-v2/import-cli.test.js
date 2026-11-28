@@ -120,9 +120,9 @@ describeDatabase('匯入命令列', () => {
       summary: {
         database: database().name, status: 'imported', mode: 'trial',
         class_id: converted.rows.classes[0].id, batch_id: converted.rows.migration_batches[0].id,
-        converter_version: converted.report.converter_version, importer_version: 'v2-import-r4',
+        converter_version: converted.report.converter_version, importer_version: 'v2-import-r5',
         converter_row_counts: {
-          classes: 1, students: 2, accounts: 2, transactions: 0, groups: 1, announcements: 1, seats: 1, comments: 1, tasks: 0, submissions: 0,
+          classes: 1, students: 2, accounts: 2, transactions: 0, groups: 1, announcements: 1, seats: 1, comments: 1, tasks: 0, submissions: 0, effects: 0,
         },
         counts, error_counts: {}, error_paths: [], notice_counts: { MISSING_SEAT_NUMBER: 1 },
         duplicate_seat_numbers: [], legacy_seat_only_count: 1, seating_source: 'source',
