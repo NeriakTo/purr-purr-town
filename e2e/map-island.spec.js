@@ -370,10 +370,20 @@ for (const pending of [0, 1]) {
     expect(initial.summary.q).toBe(pending)
 
     const map = page.locator('.ppt-map-page')
+    const backdrop = map.locator('img.ppt-map-backdrop')
+    await expect(backdrop).toHaveCount(1)
+    await expect(backdrop).toHaveAttribute('alt', '')
+    await expect(backdrop).toHaveAttribute('aria-hidden', 'true')
+    expect(await backdrop.evaluate(async image => {
+      await image.decode()
+      return image.naturalWidth
+    })).toBeGreaterThan(0)
     const accessibility = await map.ariaSnapshot()
     const screenText = () => map.evaluate(root => ({
       text: root.innerText,
-      names: [...root.querySelectorAll('[title], [aria-label], [alt], [aria-live]')].map(element => element.outerHTML),
+      names: [...root.querySelectorAll('[title], [aria-label], [alt], [aria-live]')]
+        .filter(element => !element.matches('img.ppt-map-backdrop[alt=""][aria-hidden="true"]'))
+        .map(element => element.outerHTML),
     }))
     const enterKeys = () => page.locator(`${AREA} button`).evaluateAll(buttons => buttons.map(button => button.innerText))
     const text = await screenText()
@@ -381,6 +391,7 @@ for (const pending of [0, 1]) {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     const canvas = page.locator(ISLAND)
     await expect(canvas).toHaveCount(1)
+    await expect(backdrop).toHaveCount(0)
     expect(await map.ariaSnapshot()).toEqual(accessibility)
     expect(await screenText()).toEqual(text)
 
