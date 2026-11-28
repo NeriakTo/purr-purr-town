@@ -12,7 +12,7 @@
 
 匯入班級、擁有者、批次、學生、點數帳戶與交易，包含轉換器產生的期初調整。來源快照保留完整原始資料。
 
-同時匯入小組、公告、座位、評語、作業、繳交、歷史效果、規則、規則版本、一般設定、商品與背包。成功匯入的 `counts` 有十八個表名，含零筆。每班都有一列座位資料。
+同時匯入小組、公告、座位、評語、作業、繳交、歷史效果、規則、規則版本、一般設定、商品、背包、職務、值日及值日職務設定。成功匯入的 `counts` 有二十個表名，含零筆。每班都有一列座位資料。
 
 ## 回傳與診斷
 
@@ -70,6 +70,15 @@
 | `INVALID_IMPORTED_INVENTORY_PRODUCT` | 轉換後的背包物品指不到同班計畫寫入的商品。來源若指不到任何商品，轉換器先回 `ORPHAN_PRODUCT`。 |
 | `IGNORED_INVENTORY_PRODUCT` | 背包只連到被略過的舊商品清單，整班保留待確認。 |
 | `LEGACY_STORE_ITEMS_NEEDS_RULING` | 來源只有 `storeItems`，舊班級載入與設定還原所採用的商品不同，整班保留待確認。 |
+| `INVALID_IMPORTED_JOB` | 職務的職稱、薪資、週期、圖示或分類不合法。 |
+| `DUPLICATE_IMPORTED_JOB` | 同班職務目標編號重複。 |
+| `INVALID_IMPORTED_JOB_REFERENCE` | 指派找不到同班計畫寫入的職務。 |
+| `INVALID_IMPORTED_JOB_ASSIGNEE` | 指派找不到同班計畫寫入的學生。 |
+| `DUPLICATE_IMPORTED_JOB_ASSIGNEE` | 同一職務的名單內有重複學生，路徑指向重複項。 |
+| `INVALID_IMPORTED_DUTY` | 同班值日超過一列，或日期、名單、已付旗標不合法。 |
+| `INVALID_IMPORTED_DUTY_STUDENT` | 值日名單找不到同班計畫寫入的學生。 |
+| `DUPLICATE_IMPORTED_DUTY_STUDENT` | 值日名單內有重複學生，路徑指向重複項。 |
+| `INVALID_IMPORTED_DUTY_JOB` | 值日職務設定找不到同班計畫寫入的職務。 |
 
 | 提示碼 | 觸發條件 |
 | --- | --- |
@@ -99,7 +108,7 @@
 | `class_ownership` | `class_id`、`teacher_id` | 同一班級編號、`options.teacherId`。 |
 | `migration_batches` | `class_id`、`batch_id` | `rows.migration_batches[0].class_id`、`.id`。 |
 | | `converter_version`、`source_hash`、`decisions`、`cutover_date`、`validation_errors` | 批次列的同名欄位。 |
-| | `importer_version` | `v2-import-r7`（`IMPORTER_VERSION`）。 |
+| | `importer_version` | `v2-import-r8`（`IMPORTER_VERSION`）。 |
 | | `converter_notices` | `converted.report.notices`。 |
 | | `import_notices` | 匯入對照產生的提示。 |
 | | `import_options` | 已提供的四個已知匯入參數，保留顯式 null。 |
@@ -133,9 +142,9 @@
 
 ## 交易與退回
 
-每班使用一筆 READ COMMITTED 交易。開啟交易後，先拿和 OP-01 相同的 `ppt.class.create:` 班級鎖，再查既有班級與批次。同一班、同版同批次回 `already_imported`，即使呼叫端改傳選填參數，仍保留上次資料。同班的既有批次匯入版本不同時優先回 `IMPORTER_VERSION_CONFLICT`。同版異批或班級已存在但缺批次時回 `CLASS_ALREADY_EXISTS`。兩種拒絕均退回交易，`counts` 為空。新班依序寫班級、擁有者、批次、學生、帳戶，直接寫入資料列，毋須執行操作、發動獎懲或推進班級序號。
+每班使用一筆 READ COMMITTED 交易。開啟交易後，先拿和 OP-01 相同的 `ppt.class.create:` 班級鎖，再查既有班級與批次。同一班、同版同批次回 `already_imported`，即使呼叫端改傳選填參數，仍保留上次資料。同班的既有批次匯入版本不同時優先回 `IMPORTER_VERSION_CONFLICT`，包含既有 r7 班級重送到 r8 的情況。同版異批或班級已存在但缺批次時回 `CLASS_ALREADY_EXISTS`。兩種拒絕均退回交易，`counts` 為空。新班依序寫班級、擁有者、批次、學生、帳戶，直接寫入資料列，毋須執行操作、發動獎懲或推進班級序號。
 
-帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位、評語、作業、繳交、效果、規則、規則版本、設定、商品與背包。從作業到背包各以最多 500 列一批寫入，十八張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵及規則指向目前版本的外鍵在 `COMMIT` 檢查。
+帳戶之後、寫小組之前，先寫點數交易，再依序寫小組、公告、座位、評語、作業、繳交、效果、規則、規則版本、設定、商品、背包、職務、值日及值日職務設定。從作業到值日各以最多 500 列一批寫入，值日職務設定另寫單列，並併入 `settings_entries` 筆數。二十張表一起提交或退回。交易指向帳戶的外鍵立即檢查，指向同表交易的三條外鍵及規則指向目前版本的外鍵在 `COMMIT` 檢查。
 
 提交前於同一交易查重複座號和帳戶。重複僅計 `enrolled`、`home_study` 且座號非空的學生。帳戶的餘額與累計分別比對該生交易的 `amount`、`earned_delta` 合計，沒有交易時以 0 核對。任何一項不符即退回整班。預檢拒絕或 SQL 例外時，新班在所有表都為零列。SQL 例外在回滾後向呼叫端拋出。
 
@@ -261,7 +270,7 @@
 
 建班預設逐鍵補入缺少的 `currency`、`ruleCategories`、`shopMeta`、`taskTypes`，明示空清單原樣寫入。 `automation.latePenalty`、`missingPenalty`、`dailyQuestBonus` 依序對到 `submission.late`、`submission.missing`、`daily_quest.complete`。每個事件金額缺省時各自用建班值，明示 0 原樣寫入。只有整組 `behaviorRules` 缺席才補三條預設手動規則；空清單表示該班沒有手動規則。預設內容依建班預設函式，匯入直接寫表。
 
-來源設定須符合新版格式，無效項目退回整班。 `agentLimits`、`correctionOverdueGraceDays`、`dutyJobId` 不在本段寫入範圍。舊點數交易與歷史效果的規則欄位留空。匯入完成後，啟用班可用 OP-38 和 OP-39 改版、停用手動規則，或用 OP-14 依事件規則處理遲交。
+來源設定須符合新版格式，無效項目退回整班。 `dutyJobId` 隨值日寫入。`agentLimits`、`correctionOverdueGraceDays` 由新版功能管理。舊點數交易與歷史效果的規則欄位留空。匯入完成後，啟用班可用 OP-38 和 OP-39 改版、停用手動規則，或用 OP-14 依事件規則處理遲交。
 
 ## 商品與背包
 
@@ -277,15 +286,35 @@
 
 來源有 `shop` 時只採 `shop.products`，空清單照空。兩代清單都缺席才補六項建班預設，單位 `cookie` 且庫存等於初始庫存。只有 `storeItems`，或背包指到未選用清單時，拒絕整班並回報上表對應代碼。兩代清單如觸發轉換器的重複編號或不明參照錯誤，沿用原有的就緒檢查。
 
+## 職務、值日與值日職務設定
+
+| 資料表 | 欄位 | 對照 |
+| --- | --- | --- |
+| `jobs` | `class_id`、`job_id` | 班級編號及轉換器產生的職務編號。 |
+| | `title`、`salary`、`icon`、`cycle`、`category` | 來源同名欄位。職稱須為 1 至 100 字，薪資須為 0 至 100000 整數。週期接受 `daily`、`weekly`、`monthly`、`semester`、`once`。圖示或分類缺欄時存 SQL NULL。 |
+| | `assignee_ids` | 依職務聚合，同班學生編號按來源順序存為陣列，無指派存空陣列。 |
+| | `disabled`、`origin`、`rev`、`last_op_id` | `false`、`migration`、1、SQL NULL。補出的建班職務使用 `origin = op`。 |
+| `daily_duties` | `class_id`、`duty_date`、`student_ids` | 班級編號、存檔的有效日及同班學生對照編號，名單保留來源順序。 |
+| | `rev`、`last_op_id` | 1、SQL NULL。 |
+| `settings_entries` | `class_id`、`key`、`value`、`rev`、`last_op_id` | 同班、`dutyJobId`、對照後的同班職務編號（JSON 字串）或明示的 JSON null、1、SQL NULL。來源缺鍵時維持零列，來源職務懸空時沿用轉換器的 `ORPHAN_JOB` 拒絕整班。 |
+
+只有整組 `jobs` 缺席時補班長、衛生長、路隊長三個每週職務，編號比照 `ppt.class_default_id(class_id, 'job', code)`。明示空清單保留零列。
+
+值日最多一列。日期須為有效的 `YYYY-MM-DD`，保留存檔日期。個別缺少 `studentIds` 或 `paid` 時以空陣列及 `false` 解讀。有效日期即使名單為空也寫當日列。整組缺席，或日期空、名單空且未付時，值日表維持零列。有名單或已付而缺少有效日期時拒絕整班。
+
+匯入保留帳本既有薪資交易及批次快照裡的原始 `paid`，無新增薪資或薪資效果。OP-28 預設以來源註記略過匯入的一次性職務，其餘週期依期別首日判斷，值日職務交由 OP-30。OP-30 預設略過切換日前的日期，老師明示 `include_legacy_periods` 時沿用既有流程。
+
+切換日的名單照存，啟用班可以用 OP-30 發當日薪資，重送依新版薪資效果攔重。舊薪資交易與 `paid: false` 均無法判定該日是否已發。試匯前若遇到切換日當天或其後標示 `paid: true` 的來源，先核對舊帳。舊班封存時 OP-30 會被拒絕，日後解封且要發切換日薪資前，須先核對舊帳。
+
 ## 匯入後核對
 
-`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對十八張匯入表，批次的 `imported_at` 除外。交易的 `occurred_at`、`effective_at` 與規則版本的 `effective_at` 轉成 PostgreSQL 的 `timestamptz` 比對瞬間，其餘欄位以 JSONB 比對。規則以 `class_id`、`rule_id` 核對，規則版本的主鍵另含 `rev`，設定以 `class_id`、`key` 核對。作業、繳交、效果、商品及背包依完整主鍵核對。效果使用 `class_id`、`effect_id`，作業日期以臺灣日期字串比較。商品使用 `class_id`、`product_id`，價格是 JSONB 數值比較。背包使用 `class_id`、`item_id`。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
+`verifyImportedClass(client, converted, options)` 重建匯入計畫並以同一個唯讀查詢核對二十張匯入表，批次的 `imported_at` 除外。交易的 `occurred_at`、`effective_at` 與規則版本的 `effective_at` 轉成 PostgreSQL 的 `timestamptz` 比對瞬間，其餘欄位以 JSONB 比對。規則以 `class_id`、`rule_id` 核對，規則版本的主鍵另含 `rev`，設定以 `class_id`、`key` 核對。作業、繳交、效果、商品及背包依完整主鍵核對。效果使用 `class_id`、`effect_id`，作業日期以臺灣日期字串比較。商品使用 `class_id`、`product_id`，價格是 JSONB 數值比較。背包使用 `class_id`、`item_id`。職務使用 `class_id`、`job_id`，薪資比較數值。值日使用 `class_id`、`duty_date`，日期比較 `YYYY-MM-DD`，兩表的名單比較陣列順序。計畫遭拒會直接回 `{ ok: false, reason: 'PLAN_REJECTED' }`。
 
 其他結果回 `{ ok, checked, mismatches }`。`checked` 以表名為鍵，計算雙方都有且進行欄位比對的列，包含零筆。差異項目為 `{ table, key, field, kind }`，`key` 是定位該列的鍵值物件。`kind` 為 `missing`（少列）、`extra`（多列）或 `different`（欄位不同），少列或多列時 `field` 為 `null`。
 
 核對不一致時，程式只回報差異。已提交的匯入需要退回時，處理方式見 [交易與退回](#交易與退回)。
 
-命令列成功或拒絕時的診斷只列計數、固定表欄名稱及遮罩後的錯誤路徑。摘要包含規則、規則版本及設定的實寫和核對計數，省略規則名稱與設定內容。學生姓名、交易理由、舊交易編號、作業標題、學生舊鍵、快照及提示原值均保留於來源或匯入資料，摘要省略這些值。
+命令列成功或拒絕時的診斷只列計數、固定表欄名稱及遮罩後的錯誤路徑。摘要包含規則、規則版本及設定的實寫和核對計數，省略規則名稱與設定內容。學生姓名、交易理由、舊交易編號、作業標題、學生舊鍵、快照及提示原值均保留於來源或匯入資料，摘要省略這些值。職務欄值、值日名單、指派路徑中的職務舊鍵及核對差異的列識別碼也會遮罩。
 
 ## 命令列入口
 
@@ -312,7 +341,7 @@ node server/db-v2/import/cli.js '<來源檔>' --database '<資料庫名稱>' \
 | `database`、`status`、`class_id`、`batch_id` | 指定目標庫、匯入狀態及轉換後的班級和批次編號。 |
 | `mode` | 本次使用的模式，`trial` 或 `formal`。 |
 | `converter_version`、`importer_version` | 本次使用的轉換和匯入版本。 |
-| `converter_row_counts`、`counts` | 轉換器的白名單表計數及本次實寫筆數。來源白名單含手動規則 `rules`、設定列 `settings_entries`、商品 `products`、背包 `inventory_items`，歷史效果用 `effects` 為鍵。規則版本由匯入器建立，列在實寫與核對計數。商品的來源計數涵蓋轉換器取得的兩代清單，實寫計數依選用清單或建班預設計算。 |
+| `converter_row_counts`、`counts` | 轉換器的白名單表計數及本次實寫筆數。來源白名單含手動規則 `rules`、設定列 `settings_entries`、商品 `products`、背包 `inventory_items`，歷史效果用 `effects` 為鍵。規則版本由匯入器建立，列在實寫與核對計數。商品的來源計數涵蓋轉換器取得的兩代清單，實寫計數依選用清單或建班預設計算。來源白名單也含 `jobs`、`job_assignments`、`daily_duties`，指派聚合進職務，值日職務設定併入 `settings_entries`。來源缺職務時來源計數為 0，實寫為 3。 |
 | `error_counts`、`error_paths`、`notice_counts` | 依代碼計數，錯誤路徑最多 50 筆。陣列序號及固定名稱原樣保留，來源自訂鍵與其餘名稱遮罩為 `*`。 |
 | `duplicate_seat_numbers`、`legacy_seat_only_count`、`seating_source` | 重複座號的整數及學生路徑、只有舊 `seatNumber` 的學生數、座位來源 `source` 或 `default`。 |
 | `verification` | `ok`、`checked`、`mismatch_count`、最多 50 筆只包含 `table`、`field` 及 `kind` 的 `mismatches`。匯入遭拒時為 `null`。 |

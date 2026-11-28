@@ -62,7 +62,7 @@ describeDatabase('舊班教室資料匯入', () => {
     const { rows: [batch] } = await owner.query(
       'SELECT importer_version FROM ppt.migration_batches WHERE class_id = $1', [classId],
     )
-    expect(batch.importer_version).toBe('v2-import-r7')
+    expect(batch.importer_version).toBe('v2-import-r8')
   })
 
   it.each([

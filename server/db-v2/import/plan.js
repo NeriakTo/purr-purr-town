@@ -10,7 +10,7 @@ import { mapSchoolwork } from './plan-schoolwork.js'
 import { mapSettings } from './plan-settings.js'
 import { mapShop } from './plan-shop.js'
 
-export const IMPORTER_VERSION = 'v2-import-r7'
+export const IMPORTER_VERSION = 'v2-import-r8'
 export const DEFAULT_IMPORT_MODE = 'trial'
 
 export function isImportMode(mode) {
