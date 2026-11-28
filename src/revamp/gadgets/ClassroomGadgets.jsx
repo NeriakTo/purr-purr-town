@@ -4,6 +4,7 @@ import ReadErrorBoundary from '../app/ReadErrorBoundary.jsx'
 import { useConfirmedRows } from '../app/use-app.js'
 import FocusClock from './FocusClock.jsx'
 import LuckyDraw from './LuckyDraw.jsx'
+import { eligibleDrawStudents } from './draw.js'
 import { useFocusClock } from './use-focus-clock.js'
 import './gadgets.css'
 
@@ -29,11 +30,7 @@ function GadgetPanels({ registerDismiss }) {
   const [tab, setTab] = useState('clock')
   const [announcement, setAnnouncement] = useState('')
   const rows = useConfirmedRows('student')
-  const students = useMemo(() => rows?.filter(row => row.value !== null).map(({ key, value }) => ({
-    id: key.student_id,
-    name: value.name ?? '',
-    avatar: value.avatar ?? null,
-  })), [rows])
+  const students = useMemo(() => eligibleDrawStudents(rows), [rows])
   const clock = useFocusClock()
   const content = useRef(null)
   const scroll = useRef(null)

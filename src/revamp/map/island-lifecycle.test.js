@@ -68,8 +68,8 @@ describe('即時小島的啟停', () => {
     expect(h.scenes[0].draw).toHaveBeenCalledWith(0)
     h.change(715)
     h.change(715)
-    expect(h.scenes[0].resize).toHaveBeenCalledTimes(2)
     h.step(16)
+    expect(h.scenes[0].resize).toHaveBeenCalledTimes(2)
     h.change(710, 0)
     expect(h.scenes[0].dispose).toHaveBeenCalledTimes(1)
     expect(h.intersections[0].disconnect).toHaveBeenCalledTimes(1)
@@ -83,6 +83,26 @@ describe('即時小島的啟停', () => {
     stop()
     expect(h.observeSize[0].disconnect).toHaveBeenCalledTimes(1)
     expect(h.frames.size).toBe(0)
+  })
+
+  it('縮放保留上一格，並在同一個繪製回呼套用最新尺寸與重畫', async () => {
+    const h = setup({ width: 700 })
+    const stop = h.start()
+    h.intersect(true)
+    await h.loadAt(0)
+    h.step(16)
+    const [{ resize, draw }] = h.scenes
+    const calls = []
+    resize.mockImplementation(({ width }) => { calls.push(['resize', width]) })
+    draw.mockImplementation(seconds => { calls.push(['draw', seconds]) })
+
+    h.change(710)
+    h.change(720)
+    expect(calls).toEqual([])
+    expect(h.frames.size).toBe(1)
+    h.step(16)
+    expect(calls).toEqual([['resize', 720], ['draw', 0]])
+    stop()
   })
 
   it('舊匯入、舊觀察器及離頁後的回呼不掛載也不繪製', async () => {

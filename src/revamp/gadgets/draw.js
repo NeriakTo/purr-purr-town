@@ -1,3 +1,13 @@
+const DEPARTED = new Set(['transferred', 'archived'])
+
+export function eligibleDrawStudents(rows) {
+  return rows?.filter(({ value }) => value !== null && !DEPARTED.has(value.enrollment_status)).map(({ key, value }) => ({
+    id: key.student_id,
+    name: value.name ?? '',
+    avatar: value.avatar ?? null,
+  }))
+}
+
 export function drawCountWithin(count, total) {
   return Math.max(1, Math.min(count, total))
 }

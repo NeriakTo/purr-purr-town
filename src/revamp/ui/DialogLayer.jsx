@@ -98,13 +98,19 @@ export default function DialogLayer() {
 
   useEffect(() => installDialogGuards(document, dialogStack), [])
 
-  // 視窗開著時頁面不捲動。
-  useEffect(() => {
+  // 在畫面更新前鎖住捲動。有佔位捲軸時保留原本的空間，讓背景維持同寬。
+  useLayoutEffect(() => {
     if (!hasDialogs) return undefined
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const { body, documentElement: root } = document
+    const previousOverflow = body.style.overflow
+    const previousGutter = root.style.scrollbarGutter
+    if (window.innerWidth > root.clientWidth && getComputedStyle(root).scrollbarGutter === 'auto') {
+      root.style.scrollbarGutter = 'stable'
+    }
+    body.style.overflow = 'hidden'
     return () => {
-      document.body.style.overflow = previous
+      body.style.overflow = previousOverflow
+      root.style.scrollbarGutter = previousGutter
     }
   }, [hasDialogs])
 
