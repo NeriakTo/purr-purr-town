@@ -213,6 +213,6 @@ describeDatabase('舊班作業與繳交寫入', () => {
         (SELECT count(*)::int FROM ppt.agent_calls WHERE class_id = $1) AS agent_calls
     `, [classId])
     expect(rows).toEqual([{ batches: 1, operations: 0, agent_calls: 0 }])
-    expect(batchVersion.rows).toEqual([{ importer_version: 'v2-import-r6' }])
+    expect(batchVersion.rows).toEqual([{ importer_version: 'v2-import-r7' }])
   })
 })

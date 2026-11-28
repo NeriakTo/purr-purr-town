@@ -2,7 +2,7 @@ import { IMPORTER_VERSION } from './plan.js'
 
 const converterTables = [
   'classes', 'students', 'accounts', 'transactions', 'groups', 'announcements', 'seats', 'comments',
-  'tasks', 'submissions', 'rules', 'settings_entries',
+  'tasks', 'submissions', 'rules', 'settings_entries', 'products', 'inventory_items',
 ]
 const maxDetails = 50
 const knownPathSegments = new Set(`
