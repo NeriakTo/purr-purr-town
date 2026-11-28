@@ -4,7 +4,7 @@ import {
   runStorageTransaction, saveNeedsAttentionInTransaction,
 } from '../storage/queue-storage.js'
 import { CANCEL_PATH, requiresCancellation } from './cancellation.js'
-import { markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
+import { committedReceiptEvent, markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
 import { prepareSettlement, queueDecisionItem, requireAccount } from './sender-storage.js'
 
 const ATTENTION_STORES = ['localLogin', 'needsAttention']
@@ -15,7 +15,7 @@ async function findRecord(tx, scope, opId) {
 }
 
 export async function retryAttentionCancellation({
-  db, transport, receiptApplier, clock, markRequiresLogin, onReadNeeded, onSettled,
+  db, transport, receiptApplier, clock, markRequiresLogin, onReadNeeded, onSettled, onReceipt,
 }, { accountId, classId }, opId) {
   const scope = { accountId, classId }
   try {
@@ -37,7 +37,7 @@ export async function retryAttentionCancellation({
     })
     await markExpiredRequest(markRequiresLogin, [action], pending.token)
 
-    const { result: written, read } = await runStorageTransaction(
+    const { result: written, read, receiptEvent } = await runStorageTransaction(
       db, [...new Set([...ATTENTION_STORES, ...receiptApplier.stores])], 'readwrite', async tx => {
         requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
         const record = await findRecord(tx, scope, opId)
@@ -53,11 +53,15 @@ export async function retryAttentionCancellation({
         } else {
           await deleteNeedsAttentionInTransaction(tx, scope, opId)
         }
-        return { result: { kind: 'settled', code, outcome: settled.outcome }, read: settled.read }
+        return {
+          result: { kind: 'settled', code, outcome: settled.outcome }, read: settled.read,
+          receiptEvent: committedReceiptEvent(scope, record.operation, action.receipt),
+        }
       },
     )
     if (read) notify(onReadNeeded, read)
     if (written.outcome) notify(onSettled, { ...scope, op_id: opId, outcome: written.outcome })
+    if (receiptEvent) notify(onReceipt, receiptEvent)
     return written
   } catch (error) {
     return requestFailure(error)

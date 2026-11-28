@@ -27,6 +27,7 @@ export function createSyncRuntime({
 }) {
   const listeners = new Set()
   const settledListeners = new Set()
+  const receiptListeners = new Set()
   const readListeners = new Set()
   const canSend = typeof locks?.request === 'function'
   let state = Object.freeze({ status: backendOrigin ? 'waiting_for_database' : 'not_configured', sender: null })
@@ -137,7 +138,10 @@ export function createSyncRuntime({
       if (marked) store.notifyDataChanged()
       return marked
     }
-    const requestContext = Object.freeze({ db, transport, clock, receiptApplier, markRequiresLogin, onReadNeeded, onSettled })
+    function onReceipt(event) {
+      for (const listener of [...receiptListeners]) notify(listener, event)
+    }
+    const requestContext = Object.freeze({ db, transport, clock, receiptApplier, markRequiresLogin, onReadNeeded, onSettled, onReceipt })
     const sender = createSender({
       ...requestContext, relayPassStore, locks,
       onStateChange() {
@@ -274,6 +278,7 @@ export function createSyncRuntime({
     getState: () => state,
     subscribe: listener => subscribeTo(listeners, listener),
     subscribeSettled: listener => subscribeTo(settledListeners, listener),
+    subscribeReceipt: listener => subscribeTo(receiptListeners, listener),
     subscribeReadState: listener => subscribeTo(readListeners, listener),
     getReadState: scope => parts?.read.getState(scope) ?? null,
     getTransport: () => assemble()?.requestContext.transport ?? null,

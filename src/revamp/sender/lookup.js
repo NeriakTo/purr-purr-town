@@ -3,7 +3,7 @@ import { decideReceipts } from '../queue/receipts.js'
 import {
   getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
-import { markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
+import { committedReceiptEvent, markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
 import {
   prepareSettlement, QUEUE_WRITE_STORES, queueDecisionItem, removalActions, requireAccount, SETTLE_STORES, transition,
 } from './sender-storage.js'
@@ -40,6 +40,7 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     const results = []
+    const receiptEvents = new Map()
     let read
     for (const action of actions) {
       const { op_id: opId } = action
@@ -68,14 +69,16 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
       operations.delete(opId)
       read = earliestRead(read, settled.read)
       results.push({ op_id: opId, kind: 'settled', outcome: settled.outcome, ...metadata })
+      const event = committedReceiptEvent(scope, operation, action.receipt)
+      if (event) receiptEvents.set(opId, event)
     }
-    return { results, read }
+    return { results, read, receiptEvents }
   })
 }
 
 export async function lookupOperations(context, { accountId, classId }, opIds) {
   const scope = { accountId, classId }
-  const { db, transport, markRequiresLogin, onReadNeeded, onSettled } = context
+  const { db, transport, markRequiresLogin, onReadNeeded, onSettled, onReceipt } = context
   const results = []
   try {
     for (const ids of chunkLookupIds(opIds)) {
@@ -96,6 +99,8 @@ export async function lookupOperations(context, { accountId, classId }, opIds) {
       if (written.read) notify(onReadNeeded, written.read)
       for (const item of written.results) {
         if (item.outcome) notify(onSettled, { ...scope, op_id: item.op_id, outcome: item.outcome })
+        const event = written.receiptEvents.get(item.op_id)
+        if (event) notify(onReceipt, event)
       }
       let index = 0
       for (const id of ids) {
