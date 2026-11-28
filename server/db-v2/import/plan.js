@@ -1,6 +1,7 @@
 import { CONVERTER_VERSION } from '../../migration/convert.js'
 
 import { mapAnnouncements, mapComments, mapGroups, mapSeating } from './plan-classroom.js'
+import { mapEffects } from './plan-effects.js'
 import { mapTransactions } from './plan-ledger.js'
 import { mapSchoolwork } from './plan-schoolwork.js'
 
@@ -265,6 +266,7 @@ export function planImport(converted, options = {}) {
     seating: mapSeating(classId, rows.settings_entries, rows.seats, errors),
     comments: mapComments(rows.comments, errors, importNotices),
     ...mapSchoolwork(rows, errors),
+    effects: mapEffects(rows, errors),
     ownership: { class_id: classId, teacher_id: options.teacherId },
     notices: [...converterNotices, ...importNotices],
     batch: mapBatch(batch, rows.migration_sources[0].raw, converterNotices, importNotices, options),
