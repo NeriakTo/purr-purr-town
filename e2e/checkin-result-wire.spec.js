@@ -1,0 +1,283 @@
+import { expect, test } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
+import process from 'node:process'
+import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+
+const origin = process.env.PPT_BACKEND_ORIGIN
+const title = '測試作業' + 'CHECKIN'.repeat(17)
+const footer = page => page.locator('.ppt-checkin-result')
+const detail = page => page.getByRole('dialog', { name: '點收明細' })
+const compact = (page, name = '復原這次點收？') => page.getByRole('alertdialog', { name, exact: true })
+const button = (root, name) => root.getByRole('button', { name, exact: true })
+const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
+
+test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
+test.skip(!origin, '需要本機受控收據位址')
+
+async function work(page, seed = false, reload = false) {
+  if (reload) await page.reload()
+  else await page.goto('./')
+  await page.waitForFunction(() => Boolean(window.__pptTest?.checkin))
+  if (seed) await page.evaluate(() => window.__pptTest.demoClass.enter())
+  else await page.evaluate(scope => window.__pptTest.studentMode.selectClass(scope), DEMO_SCOPE)
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await expect(page.locator('.ppt-plaza-card').first()).toBeVisible()
+  if (seed) {
+    await page.evaluate(async title => {
+      await window.__pptTest.workPage.seedTodayTasks([{ title }])
+      await window.__pptTest.board.loadConfirmed({ rows: [], token: 'a'.repeat(64) })
+    }, title)
+  }
+}
+
+async function finish(page) {
+  await page.locator('.ppt-today-card__body').filter({ hasText: title }).click()
+  await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
+  await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expect(footer(page)).toBeVisible()
+  return (await page.evaluate(() => window.__pptTest.checkin.handoffs()))[0]
+}
+
+async function confirmDialog(page) {
+  await button(footer(page), '復原這次點收').click()
+  const confirm = button(compact(page), '確認復原')
+  await expect(confirm).toBeEnabled()
+  return confirm
+}
+
+function deferred() {
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  return { waiting, release }
+}
+
+async function backend(context, mixed) {
+  expect(new URL(origin).hostname).toBe('127.0.0.1')
+  const fixedTime = new Date().toISOString()
+  const submitted = []
+  const cancelled = []
+  const receipts = new Map()
+  const retryHeld = deferred()
+  const undoHeld = deferred()
+  const rows = new Map()
+  const stream = []
+  const transactions = []
+  let seq = 1
+  let originals
+  let retryArrived = false
+  let lostUndo = false
+  const defaultResult = { noop: true, transactions: [], effects_added: [], effects_reversed: [] }
+
+  function receipt(op_id, status, code, more) {
+    const committed = status === 'committed'
+    const output = {
+      op_id, status, code, result: defaultResult, changes: [], warnings: [], replayed: false,
+      class_seq: committed ? ++seq : null, committed_at: committed ? fixedTime : null, ...more,
+    }
+    receipts.set(op_id, output)
+    return output
+  }
+
+  function commitOriginal(op, effects) {
+    const { task_id, student_id, status } = op.payload
+    const change = { entity: 'submission', key: { task_id, student_id }, rev: 2, prev_rev: 1,
+      last_op_id: op.op_id, value: { status, assignment_active: true } }
+    rows.set(student_id, change)
+    const saved = receipt(op.op_id, 'committed', 'OK', { changes: [change], result: {
+      ...defaultResult, noop: false, effects_added: effects, transactions: effects.map(effect => effect.root_transaction_id),
+    } })
+    stream.push({ op_id: op.op_id, class_seq: seq, type: op.type, payload: op.payload, actor_kind: 'teacher',
+      committed_at: fixedTime, client_time: op.client_time })
+    transactions.push(...effects.map(effect => ({
+      transaction_id: effect.root_transaction_id, class_seq: seq, student_id, kind: 'rule_auto',
+      amount: effect.amount, earned_delta: 0, op_id: op.op_id, origin: 'op', reason: '測試扣分',
+      effective_at: fixedTime, occurred_at: fixedTime,
+    })))
+    return saved
+  }
+
+  await context.route(`${origin}/api/v2/**`, async route => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON()
+    const reply = json => route.fulfill({ json })
+    if (path.endsWith('/read/classes')) return reply({ server_time: fixedTime, classes: [] })
+    if (path.endsWith('/read/state') || path.endsWith('/read/changes')) {
+      const full = path.endsWith('/state')
+      const after = body.since_seq ?? 0
+      const ledger = transactions.filter(row => row.class_seq > after)
+      const operations = stream.filter(row => row.class_seq > after)
+      return reply({ server_time: fixedTime, class_id: body.class_id, class_seq: seq,
+        rows: [...rows.values()], legacy_effects: [], payroll: [], agent_batches: [],
+        ...(full ? { transactions: { items: ledger, next: null }, operations: { items: operations, next: null } }
+          : { full: false, since_seq: after, transactions: ledger, operations }),
+      })
+    }
+    if (path.endsWith('/ops/cancel')) {
+      const id = body.op_id
+      cancelled.push(id)
+      return reply({ server_time: fixedTime, receipt: receipts.get(id) ?? receipt(id, 'cancelled', 'OP_CANCELLED') })
+    }
+    if (!path.endsWith('/ops')) return route.abort()
+    submitted.push(...body.ops)
+    if (body.ops[0].type === 'submission.set_status') {
+      if (!originals) {
+        originals = body.ops
+        if (mixed) {
+          const [first, second, ...rest] = originals
+          const results = [
+            commitOriginal(first, [{ event: 'submission.missing', subject_key: first.payload.task_id, amount: -20,
+              root_transaction_id: '測試原始扣分' }]),
+            receipt(second.op_id, 'rejected', 'STALE_STATE', {
+              current: { proposal: { confirmation_id: '測試提議', proposed_status: 'late' } },
+            }),
+            ...rest.map(op => ({ op_id: op.op_id, status: 'retry', code: 'SERVER_BUSY' })),
+          ]
+          return reply({ server_time: fixedTime, receipts: results, class_seq: seq })
+        }
+      }
+      retryArrived = true
+      if (mixed && !receipts.has(body.ops[0].op_id)) commitOriginal(body.ops[0], [])
+      await retryHeld.waiting
+      return route.abort()
+    }
+    const results = body.ops.map(op => {
+      const target = op.payload.target_op_id
+      if (receipts.has(op.op_id)) return { ...receipts.get(op.op_id), replayed: true }
+      if (target === originals[0].op_id) {
+        const previous = rows.get(originals[0].payload.student_id)
+        rows.set(originals[0].payload.student_id, { ...previous, rev: 3, value: { ...previous.value, status: 'makeup' } })
+        return receipt(op.op_id, 'rejected', 'UNDO_CONFLICT', {
+          current: { reason: 'basis_changed', rev: 3, value: { status: 'makeup' } },
+        })
+      }
+      return receipt(op.op_id, 'committed', 'OK', { result: { ...defaultResult,
+        undo: { target_op_id: target }, effects_reversed: [{ event: 'daily_quest.complete', effective_amount: 5 }],
+      } })
+    })
+    if (!lostUndo) {
+      lostUndo = true
+      undoHeld.release()
+      return route.abort()
+    }
+    return reply({ server_time: fixedTime, receipts: results, class_seq: seq })
+  })
+  return { submitted, cancelled, receipts, retryHeld, undoHeld, stream, transactions,
+    get retryArrived() { return retryArrived } }
+}
+
+test('混合一輪存入故障不掉筆，雙分頁、重載與回應遺失各只建立一筆復原', async ({ page, context }, info) => {
+  const api = await backend(context, true)
+  await work(page, true)
+  const handoff = await finish(page)
+  const [first, second, raced, ...rest] = handoff.operationIds
+  await expect(footer(page)).toContainText('已成立 1、待送 23、需要處理 1')
+  await expect(footer(page)).toContainText('扣分 20（預估）')
+  await expect.poll(() => api.retryArrived).toBe(true)
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value) {
+      const request = put.call(this, value)
+      if (this.name === 'checkInHistory' && value.restored) {
+        IDBObjectStore.prototype.put = put
+        request.addEventListener('success', () => this.transaction.abort(), { once: true })
+      }
+      return request
+    }
+  })
+  await (await confirmDialog(page)).click()
+  const failure = compact(page, '沒有存進這台裝置')
+  await expect(failure).toBeVisible()
+  await page.screenshot({ path: info.outputPath('本機失敗回滾.png') })
+  const afterFailure = (await inspect(page)).queue
+  expect(afterFailure.map(op => op.op_id)).toEqual([raced, ...rest])
+  expect(afterFailure.every(op => op.status === 'sending')).toBe(true)
+  await button(failure, '關掉').click()
+
+  const peer = await context.newPage()
+  await work(peer)
+  const [firstConfirm, secondConfirm] = await Promise.all([confirmDialog(page), confirmDialog(peer)])
+  await expect(compact(page)).toContainText('已成立的 1 筆各送一筆復原。')
+  await expect(compact(page)).toContainText('還沒送出的 23 筆放棄。')
+  await expect(compact(page)).toContainText('1 筆沒有成立，不用復原。')
+  await page.screenshot({ path: info.outputPath('1180-混合確認.png') })
+  await Promise.all([firstConfirm.evaluate(node => node.click()), secondConfirm.evaluate(node => node.click())])
+  await expect.poll(async () => (await inspect(page)).queue.filter(op => op.type === 'op.undo').length).toBe(1)
+  expect((await inspect(page)).queue.filter(op => op.status === 'cancelling').map(op => op.op_id)).toEqual([raced, ...rest])
+  api.retryHeld.release()
+  await api.undoHeld.waiting
+  await work(peer, false, true)
+  await expect(footer(peer)).toContainText('已放棄沒送出 22')
+  await expect.poll(async () => (await inspect(peer)).queue.length, { timeout: 25000 }).toBe(0)
+  await expect(footer(peer)).toContainText('已復原 1、已放棄沒送出 22、待送 0、需要處理 2')
+  await expect(footer(peer)).toContainText('每日任務獎勵 −5')
+  expect(new Set(api.cancelled)).toEqual(new Set([raced, ...rest]))
+  const attempts = api.submitted.filter(op => op.type === 'op.undo')
+  const targets = new Map([first, raced].map(id => [id, new Set(attempts.filter(op => op.payload.target_op_id === id).map(op => op.op_id))]))
+  expect([...targets.values()].map(ids => ids.size)).toEqual([1, 1])
+  expect(attempts.every(op => targets.has(op.payload.target_op_id))).toBe(true)
+  expect(attempts.length).toBeGreaterThan(2)
+  expect(api.submitted.every(op => ['op.undo', 'submission.set_status'].includes(op.type))).toBe(true)
+  const snapshot = await inspect(peer)
+  expect(snapshot.attention.map(record => record.op_id)).toContain(second)
+  await writeFile(info.outputPath('送出與收據.json'), JSON.stringify({ handoff, submitted: api.submitted,
+    cancelled: api.cancelled, receipts: [...api.receipts.values()], attention: snapshot.attention }, null, 2))
+
+  for (const width of [1440, 1180, 390]) {
+    await peer.setViewportSize({ width, height: 844 })
+    await peer.screenshot({ path: info.outputPath(`${width}-混合復原結果.png`) })
+  }
+  await button(footer(peer), '展開逐筆').click()
+  await expect(detail(peer).locator('tbody tr')).toHaveCount(25)
+  const row = detail(peer).locator(`[data-checkin-result-op="${first}"]`)
+  const blocked = button(row, '怎麼處理')
+  await peer.evaluate(async ({ operations, transactions }) => {
+    await window.__pptTest.studentMode.writeStream('operations', operations)
+    await window.__pptTest.studentMode.writeStream('transactions', transactions)
+  }, { operations: api.stream, transactions: api.transactions })
+  await blocked.click()
+  const box = compact(peer, '這一筆撤不了')
+  await expect(box).toContainText(title)
+  await expect(box.locator('dd').first()).toHaveText('補交')
+  expect(await box.locator('.ppt-undo-blocked__subject').evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+  expect(await peer.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  await peer.screenshot({ path: info.outputPath('390-長作業名撤不了.png') })
+  await button(box, '關掉').click()
+  await expect(blocked).toBeFocused()
+  await blocked.click()
+  await button(box, '去退扣分').click()
+  const transaction = peer.getByRole('dialog').locator('[data-transaction-id="測試原始扣分"]')
+  await expect(transaction).toBeFocused()
+  await expect(transaction).toContainText('-20')
+  await expect(button(transaction, '退回這筆')).toBeEnabled()
+  await peer.screenshot({ path: info.outputPath('390-存摺精確落點.png') })
+  await peer.keyboard.press('Escape')
+  const proposal = detail(peer).locator(`[data-checkin-result-op="${second}"]`)
+  await expect(button(proposal, '去待確認')).toBeVisible()
+  await expect(button(footer(peer), '復原這次點收')).toHaveCount(0)
+})
+
+for (const notCreated of [false, true]) {
+  test(`${notCreated ? '未建成班' : '全部待送'}按確認只放棄，25 筆保留在明細`, async ({ page, context }, info) => {
+    const api = await backend(context, false)
+    await work(page, true)
+    const handoff = await finish(page)
+    await expect.poll(() => api.retryArrived).toBe(true)
+    if (notCreated) await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: true }))
+    await expect(footer(page)).toContainText('已成立 0、待送 25、需要處理 0')
+    const action = await confirmDialog(page)
+    await expect(compact(page)).toContainText('已成立的 0 筆各送一筆復原。')
+    await expect(compact(page)).toContainText('還沒送出的 25 筆放棄。')
+    await page.screenshot({ path: info.outputPath('全部放棄-確認.png') })
+    await action.click()
+    await expect.poll(async () => (await inspect(page)).queue.map(op => op.status)).toEqual(Array(25).fill('cancelling'))
+    api.retryHeld.release()
+    await expect(footer(page)).toContainText('已復原 0、已放棄沒送出 25、待送 0、需要處理 0')
+    expect(api.submitted.every(op => op.type === 'submission.set_status')).toBe(true)
+    expect(api.cancelled).toEqual(handoff.operationIds)
+    await button(footer(page), '展開逐筆').click()
+    await expect(detail(page).getByText('已放棄，沒有送出', { exact: true })).toHaveCount(25)
+    await page.screenshot({ path: info.outputPath('全部放棄-結果.png') })
+    await writeFile(info.outputPath('放棄收據.json'), JSON.stringify({ notCreated, handoff,
+      cancelled: api.cancelled, receipts: [...api.receipts.values()] }, null, 2))
+  })
+}

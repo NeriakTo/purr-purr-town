@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { scope, setupQueue } from '../ops/ledger-test-support.js'
+import { storeCursorRead } from '../read/read-storage.js'
+import { registerSettlementObserver, writeReceipts } from '../sender/sender-storage.js'
+import { deleteNeedsAttention, listOperationsInTransaction, runStorageTransaction, saveClassState,
+  saveNeedsAttention } from '../storage/queue-storage.js'
+import { confirmCheckinResult, queueAutomaticCheckinUndos } from './result-actions.js'
+import { buildCheckinResult, planResultConfirmation } from './result-model.js'
+import { HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveCheckinHistory } from './result-storage.js'
+
+const queue = setupQueue()
+const taskId = '作業樣本'
+const applier = {
+  stores: RECEIPT_APPLY_STORES,
+  applyReceipt: async () => ({ sequence: 'next' }),
+  observeSubmitSequence: async () => {},
+}
+const runtime = { wake: vi.fn() }
+
+beforeEach(() => {
+  runtime.operationOptions = queue.options
+  runtime.wake.mockClear()
+  registerSettlementObserver({ stores: [HISTORY_STORE], onSettlement: observeCheckinSettlement })
+})
+afterEach(() => registerSettlementObserver())
+
+function seed(...operations) {
+  return runStorageTransaction(queue.db, [HISTORY_STORE, 'queuedOps'], 'readwrite', async tx => {
+    const queueRows = await listOperationsInTransaction(tx, scope)
+    const originals = operations.map(id => queueRows.find(row => row.op_id === id))
+    return saveCheckinHistory(tx, scope, {
+      taskId, date: '2026-11-28', title: taskId, penalty: { amount: 20 },
+      people: originals.map(({ payload }, index) => ({ id: payload.student_id, seat: index + 1, name: '村民', status: 'pending' })),
+    }, originals)
+  })
+}
+
+async function original(studentId) {
+  return (await queue.create('submission.set_status', { task_id: taskId, student_id: studentId, status: 'missing' })).operation.op_id
+}
+
+function settle(opId, status, fields = {}) {
+  const result = { noop: true, transactions: [], effects_added: [], effects_reversed: [] }
+  const receipt = { op_id: opId, status, result, changes: [], ...fields }
+  const code = receipt.code ?? 'OK'
+  const type = status !== 'rejected' ? 'remove' : code === 'ALREADY_UNDONE' ? 'remove_and_read' : 'needs_attention'
+  return writeReceipts(queue.db, scope, { actions: [{ op_id: opId, type, receipt, code }] }, applier, Date.now)
+}
+
+async function confirmation() {
+  const snapshot = await readCheckinHistory(queue.db, scope)
+  return { roundId: snapshot.round.roundId, plan: planResultConfirmation(buildCheckinResult(snapshot.round, snapshot)) }
+}
+const confirm = (selection) => confirmCheckinResult(queue.db, scope, selection, runtime)
+
+it('本輪寫入失敗，混合復原的新增及放棄全部回滾，原筆仍可重試', async () => {
+  const first = await original('1')
+  const second = await original('2')
+  await seed(first, second)
+  await settle(first, 'committed')
+  const selection = await confirmation()
+  expect(selection.plan).toEqual({ restore: [first], abandon: [second], uncommitted: [] })
+  const insert = IDBObjectStore.prototype.put
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (value) {
+    if (this.name === HISTORY_STORE) {
+      const request = insert.call(this, value)
+      request.addEventListener('success', () => this.transaction.abort())
+      return request
+    }
+    return insert.call(this, value)
+  })
+  try {
+    expect(await confirm(selection)).toBe('failed')
+    expect(await queue.list()).toMatchObject([{ op_id: second, status: 'queued' }])
+    expect(await confirmation()).toEqual(selection)
+    expect(runtime.wake).not.toHaveBeenCalled()
+  } finally {
+    spy.mockRestore()
+  }
+  expect(await confirm(selection)).toBe('updated')
+  expect(await queue.list()).toMatchObject([
+    { op_id: second, status: 'cancelling' }, { type: 'op.undo', payload: { target_op_id: first } },
+  ])
+})
+
+it('競態與重讀沿用同一復原編號，原筆放棄時成立也只建一次', async () => {
+  const first = await original('1')
+  const second = await original('2')
+  await seed(first, second)
+  await settle(first, 'committed')
+  const selection = await confirmation()
+  expect((await Promise.all([confirm(selection), confirm(selection)])).sort()).toEqual(['stale', 'updated'])
+  const [, undo] = await queue.list()
+  await settle(second, 'committed')
+  await Promise.all([queueAutomaticCheckinUndos(queue.db, scope.accountId, runtime),
+    queueAutomaticCheckinUndos(queue.db, scope.accountId, runtime)])
+  const operations = await queue.list()
+  expect(operations).toMatchObject([
+    { op_id: undo.op_id, payload: { target_op_id: first } },
+    { type: 'op.undo', payload: { target_op_id: second } },
+  ])
+  await settle(undo.op_id, 'rejected', { code: 'ALREADY_UNDONE' })
+  await settle(operations[1].op_id, 'committed')
+  expect(await confirm(selection)).toBe('stale')
+  expect(await queueAutomaticCheckinUndos(queue.db, scope.accountId, runtime)).toBe(false)
+  expect(await queue.list()).toEqual([])
+  const snapshot = await readCheckinHistory(queue.db, scope)
+  expect(buildCheckinResult(snapshot.round, snapshot).buckets).toMatchObject({ undone: 2, attention: 0 })
+  await storeCursorRead(queue.db, scope, { stream: 'operations', class_seq: 3,
+    items: [{ op_id: '先成立的復原', type: 'op.undo', class_seq: 3, payload: { target_op_id: first } }],
+  })
+  const refreshed = await readCheckinHistory(queue.db, scope)
+  expect(refreshed.round.rows[0].undo).toMatchObject({ phase: 'already-undone', refreshed: true })
+})
+
+it('新一輪覆寫前留下的放棄意圖仍會結案，結案交易中止會保留原筆', async () => {
+  const first = await original('1')
+  await seed(first)
+  expect(await confirm(await confirmation())).toBe('updated')
+  const next = await original('2')
+  await seed(next)
+  registerSettlementObserver({ stores: [HISTORY_STORE], async onSettlement(tx, event) {
+    await observeCheckinSettlement(tx, event)
+    tx.abort()
+  } })
+  await expect(settle(first, 'committed')).rejects.toThrow()
+  expect(await queue.list()).toMatchObject([{ op_id: first, status: 'cancelling' }, { op_id: next }])
+  registerSettlementObserver({ stores: [HISTORY_STORE], onSettlement: observeCheckinSettlement })
+  await settle(first, 'committed')
+  expect(await queueAutomaticCheckinUndos(queue.db, scope.accountId, runtime)).toBe(true)
+  expect(await queue.list()).toMatchObject([{ op_id: next }, { type: 'op.undo', payload: { target_op_id: first } }])
+  expect((await readCheckinHistory(queue.db, scope)).round.rows.map(row => row.opId)).toEqual([next])
+})
+
+it('未建成班只標記放棄，結案後原明細仍在', async () => {
+  const first = await original('1')
+  await seed(first)
+  await saveClassState(queue.db, scope, { notCreated: true })
+  expect(await confirm(await confirmation())).toBe('updated')
+  expect(await queue.list()).toMatchObject([{ op_id: first, status: 'cancelling' }])
+  await settle(first, 'cancelled')
+  const snapshot = await readCheckinHistory(queue.db, scope)
+  expect(snapshot.round.rows).toMatchObject([{ opId: first, original: { phase: 'cancelled' } }])
+  expect(await queue.list()).toEqual([])
+})
+
+it('金額只採結案實額，缺少證據收起合計', async () => {
+  const first = await original('1')
+  const second = await original('2')
+  await seed(first, second)
+  const amounts = { noop: false, transactions: ['交易樣本'], effects_added: [
+    { event: 'submission.missing', subject_key: taskId, amount: -17 },
+    { event: 'daily_quest.complete', amount: 4 },
+  ], effects_reversed: [] }
+  await settle(first, 'committed', { result: amounts })
+  const mixed = await readCheckinHistory(queue.db, scope)
+  expect(buildCheckinResult(mixed.round, mixed)).toMatchObject({ deduction: 37, reward: 4, estimated: true })
+  await settle(second, 'committed', { result: { ...amounts, effects_added: [{ event: 'submission.missing', subject_key: taskId }] } })
+  const settled = await readCheckinHistory(queue.db, scope)
+  expect(buildCheckinResult(settled.round, settled)).toMatchObject({ deduction: null, reward: 4, estimated: false })
+})
+
+it('只有本輪拒絕計入需要處理，面板結案後仍保留原列', async () => {
+  const first = await original('1')
+  const other = await original('2')
+  await seed(first)
+  await settle(first, 'rejected', { code: 'STALE_STATE' })
+  await settle(other, 'rejected', { code: 'STALE_STATE' })
+  const operation = { accountId: scope.accountId, classId: scope.classId, op_id: first }
+  await saveNeedsAttention(queue.db, scope, operation, { reason: 'STALE_STATE' })
+  const before = await readCheckinHistory(queue.db, scope)
+  expect(buildCheckinResult(before.round, before).buckets.attention).toBe(1)
+  await deleteNeedsAttention(queue.db, scope, first)
+  const after = await readCheckinHistory(queue.db, scope)
+  const model = buildCheckinResult(after.round, after)
+  expect(model.buckets.attention).toBe(0)
+  expect(model.rows.map(row => [row.opId, row.result.label])).toEqual([[first, '沒有成立，已處理']])
+})
+
+it('未註冊觀察者時，結案交易不會開啟本輪紀錄', async () => {
+  registerSettlementObserver()
+  const first = await original('1')
+  await seed(first)
+  const applyReceipt = vi.spyOn(applier, 'applyReceipt')
+  try {
+    await settle(first, 'committed')
+    expect(Array.from(applyReceipt.mock.calls[0][0].objectStoreNames)).toEqual(
+      ['classState', 'confirmedRows', 'localLogin', 'needsAttention', 'queuedOps', 'queuedTargets'])
+    expect(await queue.list()).toEqual([])
+  } finally {
+    applyReceipt.mockRestore()
+  }
+})
