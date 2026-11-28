@@ -8,7 +8,7 @@
       "height": 94,
       "bytes": 23630,
       "sha256": "74d0f5a6a08350a2ca390154e5256c806f9dc23bd366d98bb58b3177944879fb",
-      "byteLimit": "待定版",
+      "byteLimit": 23630,
       "sceneSha256": "50d89d54b0b94bb59724bdef3550f390c275fd43b26c9ea4f4b766a2a0266cc4",
       "fingerprintExemption": "裝飾帶的背景場景不納入指紋"
     },
@@ -20,9 +20,57 @@
       "height": 188,
       "bytes": 61676,
       "sha256": "e1f98608c5bd5220d7bfef060142c2af7e4617d2e04a1a83d8f9e328d1d3fde2",
-      "byteLimit": "待定版",
+      "byteLimit": 61676,
       "sceneSha256": "50d89d54b0b94bb59724bdef3550f390c275fd43b26c9ea4f4b766a2a0266cc4",
       "fingerprintExemption": "裝飾帶的背景場景不納入指紋"
+    },
+    {
+      "file": "island-1024-2x.webp",
+      "kind": "island",
+      "density": 2,
+      "width": 1376,
+      "height": 909,
+      "bytes": 68642,
+      "sha256": "d13c65f976e65161f99a92a13e3edab484918d9a9472aaa6c231f1fdeb13379c",
+      "byteLimit": 68642,
+      "sceneSha256": "f96e70c9c7a39c530b1ae50be5f4de53a5ea7853be75d257aae33dd77ac0805c",
+      "containerWidth": 1024,
+      "innerFrame": [
+        688,
+        454.609375
+      ]
+    },
+    {
+      "file": "island-1180-2x.webp",
+      "kind": "island",
+      "density": 2,
+      "width": 1688,
+      "height": 1115,
+      "bytes": 92452,
+      "sha256": "bdfd0e095b956e0ab90432135f26c192ba8962e8da9e22364cf6cb3ff74b0d3e",
+      "byteLimit": 92452,
+      "sceneSha256": "325fff9c95461a770d1a8634b4b86eb8b625608ecdaacaeed7b22d01ba59624a",
+      "containerWidth": 1180,
+      "innerFrame": [
+        844,
+        557.84375
+      ]
+    },
+    {
+      "file": "island-1440-2x.webp",
+      "kind": "island",
+      "density": 2,
+      "width": 2208,
+      "height": 1459,
+      "bytes": 128116,
+      "sha256": "fa6dcce075cd3dceb3c098ac7881d0cbe39c2db6a8584247ad8fe2ac7aae922e",
+      "byteLimit": 128116,
+      "sceneSha256": "2f4cfa8ca5153d75811c7acdd65082234061fe49d69146b68c49607a88600ca6",
+      "containerWidth": 1440,
+      "innerFrame": [
+        1104,
+        729.90625
+      ]
     }
   ]
 }

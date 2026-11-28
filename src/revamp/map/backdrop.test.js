@@ -74,3 +74,10 @@ it.each(manifest.assets)('$file 的場景輸入及圖檔與清單相符', asset 
   expect(image.byteLength, message).toBe(asset.bytes)
   expect(sha256(image), message).toBe(asset.sha256)
 })
+
+it.each(manifest.assets)('$file 未超過位元組上限', asset => {
+  const message = `${asset.file} 的位元組上限必須是有限數值`
+  expect(Number.isFinite(asset.byteLimit), message).toBe(true)
+  const bytes = read('./backdrop/' + asset.file).byteLength
+  expect(bytes, `${asset.file} 超過位元組上限`).toBeLessThanOrEqual(asset.byteLimit)
+})
