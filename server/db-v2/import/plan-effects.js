@@ -1,3 +1,9 @@
+export const effectColumns = [
+  'class_id', 'effect_id', 'student_id', 'event', 'subject_kind', 'subject_key',
+  'rule_id', 'rule_rev', 'root_transaction_id', 'status', 'origin', 'lineage_id',
+  'suggested_transaction_id', 'created_op_id', 'reversed_op_id',
+]
+
 export function mapEffects(rows, mode, errors) {
   const submissions = new Map(rows.submissions.map(row => [row.id, row]))
   const lineages = new Set()

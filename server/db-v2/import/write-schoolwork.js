@@ -1,3 +1,5 @@
+import { effectColumns } from './plan-effects.js'
+
 const batchSize = 500
 
 async function insertRows(client, table, columns, rows) {
@@ -26,4 +28,22 @@ export function insertSubmissions(client, rows) {
     'class_id', 'task_id', 'student_id', 'status', 'rev', 'basis_rev',
     'assignment_active', 'last_op_id', 'legacy_status_at_import',
   ], rows)
+}
+
+export function insertEffects(client, rows) {
+  return insertRows(client, 'effects', effectColumns, rows)
+}
+
+export async function checkWrittenEffects(client, plan) {
+  const { rows: [actual] } = await client.query(`
+    SELECT count(*)::int AS total,
+      count(*) FILTER (WHERE status = 'legacy_unresolved')::int AS unresolved,
+      count(*) FILTER (WHERE status = 'active')::int AS active
+    FROM ppt.effects WHERE class_id = $1
+  `, [plan.class_id])
+  const expected = plan.effects.length
+  if (actual.total === expected && actual.unresolved === expected && actual.active === 0) return []
+  return [{
+    code: 'WRITTEN_EFFECTS_MISMATCH', path: plan.classRow.source_path, value: { expected, ...actual },
+  }]
 }
