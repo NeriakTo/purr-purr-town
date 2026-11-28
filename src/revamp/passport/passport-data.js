@@ -5,13 +5,13 @@ import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
-import { listReadOperations, listStudentTransactions } from '../read/read-queries.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 
 const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'derivedState']
+const LEDGER_STORES = ['readTransactions', 'readOperations']
 const fallbackOptions = { randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now }
 const writes = new Set()
 
@@ -48,15 +48,26 @@ async function readPassportRows(tx, scope) {
   ])
   if (login?.accountId !== scope.accountId) return null
   const { rows } = projectRows(confirmed, queue, projectors)
-  return { confirmed, rows, queue, attention, state, effects: derived?.legacy_effects ?? [] }
+  return { confirmed, rows, queue, attention, state, effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
+}
+
+function readStream(tx, store, index, prefix) {
+  const range = IDBKeyRange.bound(prefix, [...prefix, []], false, true)
+  return requestResult(tx.objectStore(store).index(index).getAll(range))
+}
+
+async function readPassportWithLedger(tx, scope, studentId) {
+  const prefix = [scope.accountId, scope.classId]
+  const [data, transactions, operations] = await Promise.all([
+    readPassportRows(tx, scope),
+    readStream(tx, 'readTransactions', 'byStudentTime', [...prefix, studentId]),
+    readStream(tx, 'readOperations', 'byClassSequence', prefix),
+  ])
+  return data && { ...data, transactions, operations }
 }
 
 export async function readPassport(db, scope, studentId) {
-  const [data, transactions, operations] = await Promise.all([
-    runStorageTransaction(db, STORES, 'readonly', tx => readPassportRows(tx, scope)),
-    listStudentTransactions(db, scope, studentId), listReadOperations(db, scope),
-  ])
-  return data && { ...data, transactions, operations }
+  return runStorageTransaction(db, [...STORES, ...LEDGER_STORES], 'readonly', tx => readPassportWithLedger(tx, scope, studentId))
 }
 
 export function usePassportData(db, scope, studentId) {
@@ -80,7 +91,7 @@ export function usePassportSettlements(scope) {
     const runtime = getSyncRuntime()
     const store = event => {
       if (!sameScope(scope, event)) return
-      setEvents(previous => ({ ...previous, [event.op_id]: event }))
+      setEvents(previous => ({ ...previous, [event.op_id]: { ...previous[event.op_id], ...event } }))
     }
     const stopSettled = runtime?.subscribeSettled(store)
     const stopReceipt = runtime?.subscribeReceipt(event => store({ ...event, outcome: 'committed' }))
@@ -99,14 +110,16 @@ function wake(runtime) {
   runtime?.wake()
 }
 
-export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false }) {
+export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false, includeLedger = false }) {
   const key = JSON.stringify(['passport', scope.accountId, scope.classId, studentId])
   if (writes.has(key)) return { kind: 'busy' }
   writes.add(key)
   const runtime = getSyncRuntime()
   let rejected
   const isCurrent = () => activePassport(db, scope)
-  const read = () => runStorageTransaction(db, STORES, 'readonly', tx => readPassportRows(tx, scope))
+  const stores = includeLedger ? [...STORES, ...LEDGER_STORES] : STORES
+  const readRows = tx => includeLedger ? readPassportWithLedger(tx, scope, studentId) : readPassportRows(tx, scope)
+  const read = () => runStorageTransaction(db, stores, 'readonly', readRows)
   const build = async () => {
     if (!isCurrent()) return { kind: 'changed' }
     const result = await read()
@@ -129,9 +142,9 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
       ? await single(db, scope, first.input, checkedOptions)
       : await createOperationBatch(db, scope, prepared.items, {
         ...checkedOptions,
-        extraStores: ['needsAttention', 'derivedState'],
+        extraStores: ['needsAttention', 'derivedState', ...(includeLedger ? LEDGER_STORES : [])],
         async afterCreateInTransaction(tx, scope, operations) {
-          const saved = await readPassportRows(tx, scope)
+          const saved = await readRows(tx)
           if (!saved || !isCurrent()) {
             rejected = { kind: 'changed' }
             throw new Error('班級已切換')

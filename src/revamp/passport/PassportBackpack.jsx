@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import { formatDeviceDate, machineDate } from '../map/today.js'
 import { ENROLLMENT, monthDay } from './passport-model.js'
+import { undoUseTarget } from './passbook-model.js'
 
 const number = new Intl.NumberFormat('zh-TW')
 
@@ -11,11 +12,31 @@ function itemUseDate(value) {
   return Number.isNaN(date.getTime()) ? '' : monthDay(machineDate(formatDeviceDate(date)))
 }
 
-export default function PassportBackpack({ model, date, today, locked, offline, onUse }) {
+export default function PassportBackpack({ model, date, today, locked, offline, onUse, book, passbook, destination, onRestore }) {
   const { student, group, jobs, balance, currency, currencyNames, held, used, done, total } = model
   const [expanded, setExpanded] = useState(false)
   const [usedOpen, setUsedOpen] = useState(false)
+  const [lastDestination, setLastDestination] = useState(null)
   const heading = useRef(null)
+  const usedList = useRef(null)
+  if (destination !== lastDestination) {
+    setLastDestination(destination)
+    if (destination) {
+      setExpanded(true)
+      setUsedOpen(true)
+    }
+  }
+  useLayoutEffect(() => {
+    if (!destination) return
+    const frame = requestAnimationFrame(() => {
+      const row = [...(usedList.current?.children ?? [])].find(node => node.dataset.itemId === destination.id)
+      const target = row?.querySelector('button:not(:disabled)') ?? row
+      row?.scrollIntoView({ block: 'nearest' })
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [destination])
+  const restoreResults = passbook.results.filter(row => row.itemId)
   const progress = (date === today ? '今日' : monthDay(date)) + ' ' + done + '/' + total
   const point = currencyNames?.base?.name || '積分'
   const fish = currencyNames?.tier1?.name || '小魚乾'
@@ -63,17 +84,40 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
               </button>
             ))}
           </div>
+          <div aria-live="polite">
+            {restoreResults.length > 0 && (
+              <ul className="ppt-passport-results">
+                {restoreResults.map(row => {
+                  const canReturn = book.groups.some(group => group.item?.key.item_id === row.itemId && group.returnTarget)
+                  return (
+                    <li key={row.id}>
+                      {row.outcome === '已存好' ? '已復原：' + row.itemName :
+                        row.outcome === '待送' ? row.itemName + ' · 復原待送' : row.itemName + ' · 沒存成'}
+                      {row.outcome === '已存好' && canReturn && <small>回到背包，購買那一筆可以退貨</small>}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+          {passbook.failure?.action.itemId && <p role="alert">復原使用 · 沒存成</p>}
           {used.length > 0 && (
             <div className="ppt-passport-used">
               <button type="button" className="ppt-button" aria-expanded={usedOpen}
                 aria-label={usedOpen ? '收起已使用的道具' : '展開已使用的道具'} onClick={() => setUsedOpen(!usedOpen)}>
                 已使用 {used.length} 項 <span aria-hidden="true">{usedOpen ? '▾' : '▸'}</span>
               </button>
-              {usedOpen && <ul>{used.map(item => {
+              {usedOpen && <ul ref={usedList}>{used.map(item => {
                 const date = itemUseDate(item.usedAt)
-                return <li key={item.key.item_id} data-item-id={item.key.item_id} tabIndex={-1}>
-                  {item.value.product_name}{date && <small>{date} 使用</small>}
-                </li>
+                const target = undoUseTarget(item, book)
+                const pending = target && book.pendingUndo.has(target.op_id)
+                return (
+                  <li key={item.key.item_id} data-item-id={item.key.item_id} tabIndex={-1}>
+                    {item.value.product_name}{date && <small>{date} 使用</small>}
+                    {target && <button type="button" className="ppt-button" disabled={locked || passbook.writing || pending}
+                      onClick={() => onRestore(item)}>復原使用</button>}
+                  </li>
+                )
               })}</ul>}
             </div>
           )}

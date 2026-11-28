@@ -15,14 +15,14 @@ function requireText(value, label) {
   if (typeof value !== 'string' || !value) throw new TypeError(`${label}要是非空字串`)
 }
 
-export function openUndoBlocked({ card, subject, now, who = null, canRefund = true, onPath, returnFocus } = {}) {
+export function openUndoBlocked({ card, subject, now, who = null, canRefund = true, hiddenPaths = [], onPath, returnFocus } = {}) {
   const spec = CARDS.get(card)
   if (!spec) throw new TypeError(`沒有這一張撤不了小框：${String(card)}`)
   requireText(subject, '標題下一行小字')
   requireText(now, '「現在」那一列')
   if (who !== null && typeof who !== 'string') throw new TypeError('「誰改的」那一列要是字串或 null')
   if (typeof canRefund !== 'boolean') throw new TypeError('canRefund 要是 true 或 false')
-  const paths = spec.paths.filter(path => canRefund || !path.needsRefund)
+  const paths = spec.paths.filter(path => (canRefund || !path.needsRefund) && !hiddenPaths.includes(path.pathKey))
   if (paths.some(path => !path.closesOnly) && typeof onPath !== 'function') {
     throw new TypeError(`撤不了小框 ${card} 有帶到別處的路，要給 onPath`)
   }
