@@ -9,6 +9,10 @@ const defaultJobs = [
 const cycles = new Set(['daily', 'weekly', 'monthly', 'semester', 'once'])
 const categories = new Set(['cadre', 'cleaning', 'other'])
 
+function validLegacyId(value) {
+  return (typeof value === 'string' && value !== '') || Number.isFinite(value)
+}
+
 function jobRow(classId, jobId, { title, salary, icon, cycle, category }, origin) {
   return {
     class_id: classId, job_id: jobId, title, salary, icon: icon ?? null, cycle, category: category ?? null,
@@ -26,6 +30,7 @@ function mapJobs(rows, jobsSetting, classId, errors) {
   const jobs = new Map()
   for (const { id, raw, source_path: path } of rows.jobs) {
     const validFields = {
+      id: validLegacyId(raw.id),
       title: typeof raw.title === 'string' && raw.title !== '' && [...raw.title].length <= 100,
       salary: Number.isInteger(raw.salary) && raw.salary >= 0 && raw.salary <= 100000,
       cycle: cycles.has(raw.cycle),
@@ -51,7 +56,7 @@ function assignJobs(rows, jobs, studentIds, errors) {
     const roster = assignees.get(jobId)
     if (!roster) {
       errors.push({ code: 'INVALID_IMPORTED_JOB_REFERENCE', path, value: jobId })
-    } else if (!studentIds.has(studentId)) {
+    } else if (!validLegacyId(raw) || !studentIds.has(studentId)) {
       errors.push({ code: 'INVALID_IMPORTED_JOB_ASSIGNEE', path, value: raw })
     } else if (roster.has(studentId)) {
       errors.push({ code: 'DUPLICATE_IMPORTED_JOB_ASSIGNEE', path, value: raw })
@@ -91,7 +96,7 @@ function mapDailyDuties(rows, studentsByLegacyId, errors) {
   for (const [index, legacyId] of studentIds.entries()) {
     const studentId = studentsByLegacyId.get(String(legacyId))
     const studentPath = path + '/studentIds/' + index
-    if (!studentId) {
+    if (!validLegacyId(legacyId) || !studentId) {
       errors.push({ code: 'INVALID_IMPORTED_DUTY_STUDENT', path: studentPath, value: legacyId })
     } else if (roster.has(studentId)) {
       errors.push({ code: 'DUPLICATE_IMPORTED_DUTY_STUDENT', path: studentPath, value: legacyId })
@@ -106,7 +111,7 @@ function mapDutyJobSetting(source, sourceJobs, jobs, errors) {
   if (!source) return null
   const { raw, class_id, source_path: path } = source
   const jobId = raw === null ? null : sourceJobs.find(row => String(row.legacy_id) === String(raw))?.id
-  if (raw !== null && !jobs.some(job => job.job_id === jobId)) {
+  if (raw !== null && (!validLegacyId(raw) || !jobs.some(job => job.job_id === jobId))) {
     errors.push({ code: 'INVALID_IMPORTED_DUTY_JOB', path, value: raw })
     return null
   }

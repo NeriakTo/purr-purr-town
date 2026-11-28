@@ -70,7 +70,7 @@
 | `INVALID_IMPORTED_INVENTORY_PRODUCT` | 轉換後的背包物品指不到同班計畫寫入的商品。來源若指不到任何商品，轉換器先回 `ORPHAN_PRODUCT`。 |
 | `IGNORED_INVENTORY_PRODUCT` | 背包只連到被略過的舊商品清單，整班保留待確認。 |
 | `LEGACY_STORE_ITEMS_NEEDS_RULING` | 來源只有 `storeItems`，舊班級載入與設定還原所採用的商品不同，整班保留待確認。 |
-| `INVALID_IMPORTED_JOB` | 職務的職稱、薪資、週期、圖示或分類不合法。 |
+| `INVALID_IMPORTED_JOB` | 職務的來源編號、職稱、薪資、週期、圖示或分類不合法。 |
 | `DUPLICATE_IMPORTED_JOB` | 同班職務目標編號重複。 |
 | `INVALID_IMPORTED_JOB_REFERENCE` | 指派找不到同班計畫寫入的職務。 |
 | `INVALID_IMPORTED_JOB_ASSIGNEE` | 指派找不到同班計畫寫入的學生。 |

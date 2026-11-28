@@ -153,3 +153,36 @@ it('值日職務缺鍵保持缺列，明確空值保持 JSON null 計畫', () =>
     class_id: planSource(source).class_id, key: 'dutyJobId', value: null, rev: 1, last_op_id: null,
   })
 })
+
+it('保留數字來源鍵與轉換器的字串比對', () => {
+  const source = dutySource()
+  const { settings, students } = source.data
+  students[0].id = 72
+  settings.jobs[0].id = 19
+  settings.jobAssignments = { 19: [72] }
+  settings.dailyDuty.studentIds = ['72']
+  settings.dutyJobId = 19
+  const converted = convertDuty(source)
+  const plan = planImport(converted, importOptions)
+  expect(plan.errors).toEqual([])
+  expect(plan.jobs[0].assignee_ids).toEqual([converted.rows.students[0].id])
+  expect(plan.daily_duties[0].student_ids).toEqual([converted.rows.students[0].id])
+  expect(plan.dutyJobSetting.value).toBe(converted.rows.jobs[0].id)
+})
+
+it.each([
+  [source => { source.data.settings.dutyJobId = [dutyMarkers.jobId] },
+    'INVALID_IMPORTED_DUTY_JOB', '/data/settings/dutyJobId'],
+  [source => { source.data.settings.dailyDuty.studentIds = [[dutyMarkers.studentId]] },
+    'INVALID_IMPORTED_DUTY_STUDENT', dutyPath + '/studentIds/0'],
+  [source => { source.data.settings.jobAssignments[dutyMarkers.jobId] = [[dutyMarkers.studentId]] },
+    'INVALID_IMPORTED_JOB_ASSIGNEE', assignmentPath + '/0'],
+  [source => { source.data.settings.jobs[0].id = [dutyMarkers.jobId] },
+    'INVALID_IMPORTED_JOB', jobPath + '/0/id'],
+])('拒絕可轉成同名文字但型別不合法的來源識別碼 %#', (change, code, path) => {
+  const source = dutySource()
+  change(source)
+  const converted = convertDuty(source)
+  expect(converted.errors).toEqual([])
+  expect(planImport(converted, importOptions).errors).toContainEqual(expect.objectContaining({ code, path }))
+})
