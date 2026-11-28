@@ -37,7 +37,7 @@ describeDatabase('舊班匯入', () => {
       batch_id: converted.rows.migration_batches[0].id,
       errors: [],
       notices: [],
-      counts: { classes: 1, class_ownership: 1, migration_batches: 1, students: 0, accounts: 0, transactions: 0, groups: 0, announcements: 0, seating: 1, comments: 0, tasks: 0, submissions: 0, effects: 0, rules: 6, rule_versions: 6, settings_entries: 5 },
+      counts: { classes: 1, class_ownership: 1, migration_batches: 1, students: 0, accounts: 0, transactions: 0, groups: 0, announcements: 0, seating: 1, comments: 0, tasks: 0, submissions: 0, effects: 0, rules: 6, rule_versions: 6, settings_entries: 5, products: 6, inventory_items: 0 },
     })
     const { rows } = await owner.query(
       'SELECT batch_id FROM ppt.migration_batches WHERE class_id = $1', [result.class_id],
