@@ -1,0 +1,117 @@
+.ppt-dialog:has(> .ppt-dialog__body > .ppt-board-editor) {
+  height: min(696px, calc(100dvh - 32px));
+  border-color: var(--ppt-v4-line);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-v4-sh-col);
+}
+
+.ppt-dialog:has(> .ppt-dialog__body > .ppt-board-editor) .ppt-dialog__header {
+  background: var(--ppt-v4-tint);
+}
+
+.ppt-board-editor {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.ppt-board-editor h3,
+.ppt-board-editor label {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ppt-board-editor__add {
+  display: grid;
+  gap: 4px;
+}
+
+.ppt-board-editor__add > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ppt-board-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 58px;
+  padding: 9px 10px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.ppt-board-editor__add textarea {
+  min-height: 44px;
+}
+
+.ppt-board-editor__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-v4-r-col);
+  box-shadow: var(--ppt-v4-sh-card);
+}
+
+.ppt-board-editor__row[data-dirty="true"] {
+  border-color: var(--ppt-ocean);
+}
+
+.ppt-board-editor__buttons {
+  display: grid;
+  gap: 6px;
+}
+
+.ppt-board-editor .ppt-board-btn--primary:enabled {
+  border-color: var(--ppt-ocean-press);
+  background: var(--ppt-ocean);
+  color: var(--ppt-card);
+  font-weight: 700;
+}
+
+.ppt-board-editor__palette {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ppt-board-editor [data-board-color]:enabled {
+  background: var(--ppt-board-note-color);
+}
+
+.ppt-board-editor [aria-pressed="true"] {
+  border-color: var(--ppt-ocean-press);
+  box-shadow: inset 0 0 0 2px var(--ppt-ocean-press);
+}
+
+.ppt-board-editor__status,
+.ppt-board-editor__conflict {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.ppt-board-editor__conflict,
+.ppt-board-editor__removal {
+  padding: 6px 8px;
+  border: 1px solid var(--ppt-v4-sand-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-v4-board-paper);
+}
+
+.ppt-board-editor__removal {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}

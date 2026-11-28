@@ -177,3 +177,12 @@
   background: var(--ppt-card);
   font-size: 14px;
 }
+
+.ppt-board__badge {
+  margin-inline-start: 4px;
+  padding: 0 3px;
+  border: 1px solid var(--ppt-ocean);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-card);
+  font-size: 12px;
+}

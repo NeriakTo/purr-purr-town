@@ -12,6 +12,7 @@ function openSample(sample) {
     jobId: null,
     roster: [],
     notes: [],
+    activity: [],
     paid: {},
     pendingPay: false,
     ...sample,
@@ -23,6 +24,10 @@ function openSample(sample) {
     setBoardPreview({ scope, date, data, actions })
   }
 
+  function publishNotes(notes, entry) {
+    update({ notes, activity: [...data.activity.filter(item => item.id !== entry.id), entry] })
+  }
+
   const actions = {
     createJob() {
       const job = { id: 'duty', title: '值日生', salary: 100 }
@@ -31,9 +36,32 @@ function openSample(sample) {
     selectJob: jobId => update({ jobId }),
     setRoster: roster => update({ roster }),
     pay: () => update({ pendingPay: true }),
+    addNote(text) {
+      const id = globalThis.crypto.randomUUID()
+      publishNotes([...data.notes, { id, text, color: 0, rotation: 0 }], { id, kind: 'adding' })
+    },
+    saveNote(id, { text, color }) {
+      const before = data.notes.find(note => note.id === id)
+      publishNotes(data.notes.map(note => note.id === id ? { ...note, text, color } : note), { id, kind: 'saving', before })
+    },
+    removeNote(id) {
+      const note = data.notes.find(note => note.id === id)
+      publishNotes(data.notes.filter(item => item.id !== id), { id, kind: 'removing', text: note.text })
+    },
   }
   update({})
   return {
+    settleAnnouncement(id, confirmedText) {
+      const entry = data.activity.find(item => item.id === id)
+      if (entry?.kind === 'removing') publishNotes(data.notes, { id, kind: 'removed' })
+      if (entry?.kind === 'adding' || entry?.kind === 'saving') {
+        if (entry.before && confirmedText !== undefined) {
+          publishNotes(data.notes.map(note => note.id === id ? { ...entry.before, text: confirmedText } : note), { id, kind: 'conflict' })
+        } else {
+          publishNotes(data.notes, { id, kind: 'saved' })
+        }
+      }
+    },
     settlePay() {
       if (!data.pendingPay) return
       const salary = data.jobs.find(job => job.id === data.jobId).salary
@@ -51,5 +79,6 @@ export function create() {
   return Object.freeze({
     seed(input) { sample = openSample(input) },
     settlePay() { sample?.settlePay() },
+    settleAnnouncement(id, confirmedText) { sample?.settleAnnouncement(id, confirmedText) },
   })
 }
