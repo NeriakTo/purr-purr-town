@@ -86,12 +86,8 @@ for (const [width, left, middle] of [[1440, 260, 280], [1180, 220, 240], [1024, 
         'pointer-events': 'none',
       })
     }
-    // 第一欄的掛載點還是空的：欄框沒有字、沒有可點的東西；第二欄放今日任務、第三欄放村民廣場（內容由各自的測試負責）。三欄都不另外命名成區域
-    for (const n of [1]) {
-      expect(await page.locator(col(n)).evaluate(element => ({
-        text: element.textContent, children: element.children.length, role: element.getAttribute('role'), label: element.getAttribute('aria-label'),
-      }))).toEqual({ text: '', children: 0, role: null, label: null })
-    }
+    // 三欄都已放入各自的內容，由各自的測試負責；欄框不另外命名成區域。
+    expect(await page.locator(col(1)).evaluate(element => ({ role: element.getAttribute('role'), label: element.getAttribute('aria-label') }))).toEqual({ role: null, label: null })
     expect(await page.locator(col(2)).evaluate(element => ({ role: element.getAttribute('role'), label: element.getAttribute('aria-label') }))).toEqual({ role: null, label: null })
     expect(await page.locator(col(3)).evaluate(element => ({ role: element.getAttribute('role'), label: element.getAttribute('aria-label') }))).toEqual({ role: null, label: null })
     await expect(page.getByRole('region', { name: '工作畫面' })).toHaveCount(1)

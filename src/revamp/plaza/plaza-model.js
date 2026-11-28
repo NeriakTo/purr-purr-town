@@ -107,18 +107,19 @@ function cardLabel(card) {
   return parts.join('，')
 }
 
-function requireInput(rows, date) {
+function requireInput(rows, date, today) {
   if (!Array.isArray(rows)) throw new TypeError('rows 要是陣列')
   if (typeof date !== 'string' || !DATE.test(date)) throw new TypeError('date 要是 YYYY-MM-DD')
+  if (typeof today !== 'string' || !DATE.test(today)) throw new TypeError('today 要是 YYYY-MM-DD')
 }
 
-export function buildPlaza({ rows, date }) {
-  requireInput(rows, date)
+export function buildPlaza({ rows, date, today = date }) {
+  requireInput(rows, date, today)
   const of = entity => rows.filter(row => row.entity === entity && row.value && row.key)
   const students = of('student').sort(bySeat)
   const liveTasks = of('task').filter(task => task.value.voided !== true && typeof task.value.due_on === 'string')
   const dueTasks = liveTasks.filter(task => task.value.due_on === date)
-  const pastTasks = liveTasks.filter(task => task.value.due_on < date)
+  const pastTasks = liveTasks.filter(task => task.value.due_on < today)
   const submissions = new Map(of('submission').map(row => [pairKey(row.key.task_id, row.key.student_id), row.value]))
   const balances = new Map(of('account').map(row => [row.key.student_id, row.value.balance]))
   const groups = new Map(of('group').map(row => [row.key.group_key, row.value]))
