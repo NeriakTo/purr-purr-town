@@ -2,7 +2,8 @@ import { appStore } from '../../app/app-store.js'
 import {
   createOperations, getLocalLogin, listOperations, saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
-import { DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+import { DEMO_REVIEW_SCOPE, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 
 // 測試入口：寫入假資料班級並進入該班，建立待送、需要處理，把待送標成暫停，把登入紀錄改成到期。
 // 寫進真的本機資料庫，畫面走真的讀取路徑；每次寫完發一次資料變更通知。
@@ -72,15 +73,45 @@ async function expireLogin() {
   appStore.notifyDataChanged()
 }
 
-function wantsDemo() {
-  const search = globalThis.location?.search
-  return typeof search === 'string' && new URLSearchParams(search).get('demo') === '1'
+async function enterReview() {
+  const db = await appStore.whenDatabaseReady()
+  const now = Date.now()
+  if (!await seedDemoReview(db, { now })) return
+  appStore.setCurrentClass(DEMO_REVIEW_SCOPE)
+  appStore.notifyDataChanged()
+
+  let day = reviewDeviceDay(now)
+  const timer = setInterval(() => {
+    if (appStore.getCurrentClass()?.classId !== DEMO_REVIEW_SCOPE.classId) {
+      clearInterval(timer)
+      return
+    }
+    const now = Date.now()
+    const nextDay = reviewDeviceDay(now)
+    if (nextDay === day) return
+    seedDemoReview(db, { now, refresh: true }).then(ready => {
+      if (!ready) {
+        clearInterval(timer)
+        return
+      }
+      day = nextDay
+      appStore.notifyDataChanged()
+    }).catch(reportDemoError)
+  }, 60_000)
+}
+
+function reportDemoError(error) {
+  console.error('寫入假資料班級失敗', error)
 }
 
 export function create() {
   const api = Object.freeze({ enter, createPending, createNeedsAttention, pauseOnePending, expireLogin })
-  if (wantsDemo()) {
-    enter().catch(error => console.error('寫入假資料班級失敗', error))
+  const params = new URLSearchParams(globalThis.location?.search)
+  const demo = params.get('demo')
+  const scenario = params.get('scenario')
+  if (demo === '1') {
+    const open = scenario === 'review' ? enterReview : enter
+    open().catch(reportDemoError)
   }
   return api
 }
