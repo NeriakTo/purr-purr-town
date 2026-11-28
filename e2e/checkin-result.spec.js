@@ -190,11 +190,22 @@ for (const size of dimensions) {
     const completion = await measure(page, '.ppt-checkin-footer')
     await button(page, '離開').click()
     await show(page, taskId, { failOnce: true })
+    const cards = page.locator('.ppt-plaza-card')
+    await expect(cards).toHaveCount(25)
     await jumpToPlaza(page)
     await expect(result(page)).toContainText('已成立 21、待送 3、需要處理 1')
     const initial = await measure(page, footer)
     expectGeometry(initial, width)
     await snapshot(page, width, '結果列')
+    const lastCardBottom = await cards.last().evaluate(node => {
+      const scroller = document.scrollingElement
+      const previous = scroller.scrollTop
+      scroller.scrollTop = scroller.scrollHeight
+      const clearance = document.querySelector('.ppt-checkin-result').getBoundingClientRect().top - node.getBoundingClientRect().bottom
+      scroller.scrollTop = previous
+      return clearance
+    })
+    expect(lastCardBottom).toBeGreaterThanOrEqual(0)
 
     const more = button(task(page, title), '更多')
     await more.click()
@@ -297,7 +308,7 @@ for (const size of dimensions) {
     expectGeometry(longTitle, width)
     await snapshot(page, width, '長作業名')
     if (evidence) {
-      await writeFile(join(evidence, `${width}-尺寸.json`), JSON.stringify({ completion, initial, restored, longTitle, listScroll: scrolled, summaryTop }, null, 2))
+      await writeFile(join(evidence, `${width}-尺寸.json`), JSON.stringify({ completion, initial, restored, longTitle, lastCardBottom, listScroll: scrolled, summaryTop }, null, 2))
       await writeFile(join(evidence, `${width}-可及性樹.yml`), a11y)
     }
     expect(writes).toEqual([])
