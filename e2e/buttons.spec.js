@@ -105,17 +105,18 @@ for (const width of [1180, 390]) {
   test.describe(`${width} 寬按鈕`, () => {
     test.use({ viewport: { width, height: width === 1180 ? 820 : 844 } })
 
-    test('點收的主要、摘要和狀態選項', async ({ page }, info) => {
+    // 完成列的摘要改成常駐文字，不再是按鈕；一般按鈕改驗同一畫面頁首的「離開」。
+    test('點收的主要、一般和狀態選項', async ({ page }, info) => {
       await enter(page, { rows: [], effects: [], operations: [] })
       await page.evaluate(title => window.__pptTest.workPage.seedTodayTasks([{ title }]), title)
       await page.locator('.ppt-today-card__body').filter({ hasText: title }).click()
       const footer = page.locator('.ppt-checkin-footer')
       const complete = button(footer, '完成點收')
-      const summary = footer.locator('.ppt-checkin-summary')
+      const leave = button(page.locator('.ppt-checkin-head'), '離開')
       const selected = footer.locator('button[data-ppt-status][aria-pressed="true"]')
       await page.locator('.ppt-checkin-card__mark').first().click()
       await verify(complete, '主要', info)
-      await verify(summary, '一般', info)
+      await verify(leave, '一般', info)
       await verify(selected, '已選狀態', info)
       const marker = await selected.evaluate(element => {
         const style = getComputedStyle(element, '::after')

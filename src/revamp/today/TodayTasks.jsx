@@ -7,7 +7,7 @@ import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
 import PublishResult from './PublishResult.jsx'
 import TaskCard from './TaskCard.jsx'
-import { LastCheckinResultMenuContext, openCheckin, openProjection } from './today-entries.js'
+import { DiscardCheckinDraftMenuContext, LastCheckinResultMenuContext, openCheckin, openProjection } from './today-entries.js'
 import { PROJECTION_ICON, TODAY_ICON } from './today-icons.js'
 import { taskName } from './today-model.js'
 import { useTodayTasks } from './use-today-tasks.js'
@@ -28,6 +28,10 @@ export default function TodayTasks({ checkin } = {}) {
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
   const result = checkin?.result
   const hasResult = Boolean(menuCard && !checkin?.active && menuCard.taskId === result?.model?.round.taskId)
+
+  const menuActive = menuCard && checkin?.active?.taskId === menuCard.taskId
+  const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
+  const canDiscard = Boolean(menuDraft?.generation && !checkin.busy && !(menuActive && checkin.active.stale))
 
   // 選單那張卡不見了（例如作廢）就把選單關掉。
   if (menu !== null && loaded && menuCard === undefined) setMenu(null)
@@ -121,7 +125,9 @@ export default function TodayTasks({ checkin } = {}) {
         </ul>
       )}
       {menuCard && <LastCheckinResultMenuContext.Provider value={hasResult ? reopenResult : null}>
-        <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult])} card={menuCard} opener={menu.opener} onClose={closeMenu} />
+        <DiscardCheckinDraftMenuContext.Provider value={canDiscard ? checkin.discardFromMenu : null}>
+          <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])} card={menuCard} opener={menu.opener} onClose={closeMenu} />
+        </DiscardCheckinDraftMenuContext.Provider>
       </LastCheckinResultMenuContext.Provider>}
     </>
   )

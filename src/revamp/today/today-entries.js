@@ -41,14 +41,18 @@ const commonItems = Object.freeze([
 ])
 
 export const LastCheckinResultMenuContext = createContext(null)
+export const DiscardCheckinDraftMenuContext = createContext(null)
 
 // MoreMenu 負責定位、按鈕與鍵盤。由最近一輪的入口提供選單最後一項，僅在這張卡符合時掛載。
 export const MORE_ITEMS = Object.freeze({
   map(renderItem) {
-    return createElement(LastCheckinResultMenuContext.Consumer, null, reopen => {
-      const items = reopen ? [...commonItems, item('last-result', '上次點收結果',
-        (card, opener) => openLastCheckinResult(card, opener, reopen))] : commonItems
-      return items.map(renderItem)
-    })
+    return createElement(LastCheckinResultMenuContext.Consumer, null, reopen =>
+      createElement(DiscardCheckinDraftMenuContext.Consumer, null, discard => {
+        const items = [...commonItems]
+        if (reopen) items.push(item('last-result', '上次點收結果',
+          (card, opener) => openLastCheckinResult(card, opener, reopen)))
+        if (discard) items.push(item('discard-draft', '捨棄草稿', discard))
+        return items.map(renderItem)
+      }))
   },
 })

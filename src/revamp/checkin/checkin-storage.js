@@ -1,5 +1,5 @@
 import {
-  HISTORY_STORE, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
+  HISTORY_STORE, getHistory, putHistory, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
 } from '../checkin-result/result-storage.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
@@ -7,7 +7,7 @@ import { projectRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import {
   deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
-  listOperationsInTransaction, requestResult, runStorageTransaction, saveDraftInTransaction, StorageError,
+  listOperationsInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError,
 } from '../storage/queue-storage.js'
 import { checkinModel, newDraft, planCheckin, reconcileDraft } from './checkin-model.js'
 
@@ -28,8 +28,19 @@ async function readRows(tx, scope, exclude = new Set()) {
   return { rows: projectRows(rows, queue.filter(operation => !exclude.has(operation.op_id)), projectors).rows, state }
 }
 
-export function readCheckin(db, scope) {
-  return runStorageTransaction(db, STORES, 'readonly', async tx => {
+async function resolveStudentVersions(tx, scope, model, operations = []) {
+  const versions = new Map(operations.map(operation => [operation.payload.student_id, operation.expect]))
+  await Promise.all(model.people.filter(person => person.status === 'pending' && !versions.has(person.id)).map(async person => {
+    versions.set(person.id, await resolveExpectInTransaction(tx, scope, {
+      entity: 'submission', key: { task_id: model.taskId, student_id: person.id },
+    }))
+  }))
+  return versions
+}
+
+export function readCheckin(db, scope, activeTask) {
+  const stores = activeTask ? [...STORES, 'queuedTargets'] : STORES
+  return runStorageTransaction(db, stores, 'readonly', async tx => {
     const [context, records] = await Promise.all([
       readRows(tx, scope),
       requestResult(tx.objectStore(DRAFT_STORE).index('byClass').getAll([scope.accountId, scope.classId])),
@@ -38,7 +49,10 @@ export function readCheckin(db, scope) {
     for (const { draftId, draft } of records) {
       if (draft?.taskId && draft.generation && draftId === idOf(draft.taskId)) drafts.set(draft.taskId, draft)
     }
-    return { ...context, drafts }
+    if (!activeTask) return { ...context, drafts }
+    const model = checkinModel(context.rows, activeTask.taskId, activeTask.date)
+    const localVersions = await resolveStudentVersions(tx, scope, model)
+    return { ...context, drafts, model, localVersions }
   })
 }
 
@@ -94,20 +108,20 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
       // 核對送出前已存在的投影，排除這個交易剛建的操作。
       const { rows } = await readRows(tx, batchScope, new Set(operations.map(operation => operation.op_id)))
       const current = checkinModel(rows, taskId, date)
-      const plan = planCheckin(current, draft)
+      // 這個交易剛新增索引，送出對象要用每筆操作入列前取得的版次。
+      const localVersions = await resolveStudentVersions(tx, batchScope, current, operations)
+      const plan = planCheckin(current, draft, localVersions)
       if (current.version !== model.version || draft.date !== date ||
           JSON.stringify(plan.items) !== JSON.stringify(expected.items) ||
           operations.some((operation, index) => JSON.stringify(operation.expect) !== JSON.stringify(plan.items[index]?.expect))) {
         throw new StorageError('CHECKIN_DATA_CHANGED', '點收資料已更新')
       }
       await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
-      const lateRules = rows.filter(row => row.entity === 'rule' && !row.incomplete &&
-        row.value?.kind === 'event' && row.value.event === 'submission.late' && row.value.disabled === false)
-      const lateRule = lateRules.length === 1 ? lateRules[0] : null
-      const lateAmount = lateRule?.value.amount
-      const estimatedLateDeduction = lateRule?.rev > 0 && Number.isSafeInteger(lateAmount) && lateAmount <= 0
-        ? -lateAmount : null
-      await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction }, operations)
+      await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction: current.latePenalty?.amount }, operations)
+      if (plan.skipped.length) {
+        const round = await getHistory(tx, batchScope)
+        await putHistory(tx, { ...round, skipped: plan.skipped })
+      }
     },
   })
   if (result.kind !== 'created') return result

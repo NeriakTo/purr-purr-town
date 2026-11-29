@@ -359,3 +359,36 @@ test('820、1023、1024、1025 依工作欄斷點讓位，轉寬與閉窗後維�
   }
   if (evidence) await writeFile(join(evidence, '斷點尺寸.json'), JSON.stringify(evidenceRows, null, 2))
 })
+
+test('兩個復原入口先聚焦取消，Enter 和 Esc 零操作並還焦，重開讀取最新筆數', async ({ page }) => {
+  const [taskId] = await openWork(page)
+  const before = await inspect(page)
+  await show(page, taskId)
+  const direct = button(result(page), '復原這次點收')
+  for (const key of ['Enter', 'Escape']) {
+    await direct.click()
+    await expect(button(confirm(page), '取消')).toBeFocused()
+    await expect(confirm(page)).toContainText('3 筆放棄')
+    await page.keyboard.press(key)
+    await expect(confirm(page)).toHaveCount(0)
+    await expect(direct).toBeFocused()
+  }
+  await openDetails(page)
+  const nested = button(detail(page), '復原這次點收')
+  for (const key of ['Enter', 'Escape']) {
+    await nested.click()
+    await expect(button(confirm(page), '取消')).toBeFocused()
+    if (key === 'Enter') {
+      await expect(confirm(page)).toContainText('3 筆放棄')
+      await show(page, taskId, { noPending: true })
+    }
+    await expect(confirm(page)).toContainText('0 筆放棄')
+    await expect(confirm(page)).toContainText('24 筆各送一筆復原')
+    await expect(confirm(page)).toContainText('1 筆沒有成立')
+    await page.keyboard.press(key)
+    await expect(confirm(page)).toHaveCount(0)
+    await expect(nested).toBeFocused()
+  }
+  expect((await inspect(page)).queue).toEqual(before.queue)
+  await expect(detail(page).getByRole('status')).toContainText('已成立 24')
+})

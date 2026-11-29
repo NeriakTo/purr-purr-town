@@ -75,6 +75,7 @@ function openConfirm(identity, opener, { retryId, fallback, failed = false } = {
     title: failed ? '沒有存進這台裝置' : '復原這次點收？',
     key: 'checkin-result-confirm', variant: 'compact', returnFocus: opener,
     onRequestClose: close,
+    initialFocus: failed ? undefined : '.ppt-checkin-result-confirm__cancel',
     content: <ConfirmBody identity={identity} retryId={retryId} failed={failed} close={close} onFailure={() => {
       if (!dialogStack.getStack().some(entry => entry.id === id)) return
       closeDialog(id)
@@ -88,7 +89,16 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
   const result = useCheckinResult()
   const busy = useRef(false)
   const [saving, setSaving] = useState(false)
-  if (!sameRound(result, identity)) return null
+  const ready = sameRound(result, identity)
+  const cancel = useRef(null)
+  useLayoutEffect(() => {
+    const button = cancel.current
+    const dialog = button?.closest('[data-ppt-dialog]')
+    if (ready && !failed && dialog && document.activeElement === dialog) {
+      button.focus({ preventScroll: true })
+    }
+  }, [ready, failed])
+  if (!ready) return null
   const plan = planResultConfirmation(result.model, retryId)
   const canConfirm = !saving && Boolean(plan.restore.length || plan.abandon.length)
 
@@ -117,14 +127,14 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
   </div>
 
   return <div className="ppt-checkin-result-confirm">
-    <ul>
+    <ul role="list">
       <li>已成立的 {plan.restore.length} 筆各送一筆復原。</li>
       <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>
       <li>{plan.uncommitted.length} 筆沒有成立，不用復原。</li>
     </ul>
-    <p>復原之後不能再取消，要重收請再點收一次。</p>
+    <p><strong>復原之後不能再取消，要重收請再點收一次。</strong></p>
     <NestedActions>
-      <NestedButton onClick={close}>取消</NestedButton>
+      <ResultButton buttonRef={cancel} className="ppt-checkin-result-confirm__cancel" onClick={close}>取消</ResultButton>
       <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
     </NestedActions>
   </div>
@@ -209,7 +219,14 @@ function Detail({ identity }) {
             <DetailAction row={row} model={model} identity={identity} fallback={fallback} />
           </td>
           <td><RowPoints row={row} restored={model.restored} /></td>
-        </tr>)}</tbody>
+        </tr>)}
+          {round.skipped?.map(({ studentId, seat, name, reason }) => <tr key={studentId}>
+            <th scope="row">{seat != null && <span className="ppt-checkin-result-detail__seat">{seat}</span>}{name}</th>
+            <td>—</td>
+            <td><strong>沒送出</strong><p>{reason}</p></td>
+            <td>—</td>
+          </tr>)}
+        </tbody>
       </table>
     </div>
   </div>

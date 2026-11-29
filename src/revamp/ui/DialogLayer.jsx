@@ -43,10 +43,12 @@ function DialogFrame({ entry, isTop, depth }) {
   const panelRef = useRef(null)
   const titleId = useId()
 
-  // 開啟時把鍵盤焦點移進視窗本身（不直接落在某個按鈕上，免得 Enter 誤觸）。
+  // 預設聚焦視窗，只有明確指定安全操作時才直接聚焦該控制項。
+  const { initialFocus } = entry
   useLayoutEffect(() => {
-    panelRef.current?.focus()
-  }, [])
+    const panel = panelRef.current
+    if (!initialFocus || !tryFocus(panel?.querySelector(initialFocus), FALLBACK_FOCUS)) panel?.focus()
+  }, [initialFocus])
 
   // 巢狀確認小框（variant 'compact'）：role 是 alertdialog，沒有頂端標題列與關閉鈕，標題放在小框最上面，接著放內容。
   // 遮罩、層級、inert、data-ppt-dialog 與開啟時的焦點都和一般視窗相同。
