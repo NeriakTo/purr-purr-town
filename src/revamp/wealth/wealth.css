@@ -1,0 +1,172 @@
+.ppt-dialog--s:has(.ppt-wealth) {
+  height: min(700px, calc(100dvh - 32px));
+}
+
+.ppt-dialog__header:has(+ .ppt-dialog__body > .ppt-wealth) {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+/* 品牌字樣僅作視覺呈現，共用視窗的可及名稱沿用功能入口。 */
+.ppt-dialog__header:has(+ .ppt-dialog__body > .ppt-wealth) .ppt-dialog__title::before {
+  content: "呼嚕嚕" / "";
+}
+
+.ppt-dialog__body:has(> .ppt-wealth) {
+  display: flex;
+  padding: 0;
+}
+
+.ppt-wealth {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  container: wealth / inline-size;
+}
+
+.ppt-wealth p { margin: 0; }
+
+.ppt-wealth__summary,
+.ppt-wealth__top,
+.ppt-wealth__list,
+.ppt-wealth__footer,
+.ppt-wealth__status {
+  padding-inline: 16px;
+}
+
+.ppt-wealth__summary,
+.ppt-wealth__top p {
+  font-size: 12px;
+  color: var(--ppt-text-2);
+  overflow-wrap: anywhere;
+}
+
+.ppt-wealth__top { padding-block: 10px 2px; }
+
+.ppt-wealth__periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.ppt-wealth__periods [aria-checked="true"] {
+  color: var(--ppt-on-ocean);
+  background: var(--ppt-ocean-press);
+}
+
+.ppt-wealth__list {
+  flex: 1 1 0;
+  min-height: 4rem;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.ppt-wealth__list:focus-visible {
+  outline-offset: -3px;
+}
+
+.ppt-wealth__table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0 6px;
+}
+
+.ppt-wealth__rank-col { width: 62px; }
+.ppt-wealth__balance-col { width: 88px; }
+.ppt-wealth__points-col { width: 106px; }
+
+.ppt-wealth__table th,
+.ppt-wealth__table td {
+  padding: 6px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.ppt-wealth__table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  border-bottom: 1px solid var(--ppt-line-2);
+  background: var(--ppt-paper);
+  color: var(--ppt-text-2);
+  font-size: 12px;
+}
+
+.ppt-wealth__table thead th:first-child { text-align: center; }
+.ppt-wealth__table .ppt-wealth__number { text-align: end; font-variant-numeric: tabular-nums; }
+.ppt-wealth__number strong { font-size: 16px; }
+
+.ppt-wealth__table tbody tr {
+  --row-border: 1px solid var(--ppt-line);
+  height: 60px;
+}
+
+.ppt-wealth__table tbody tr[data-top="five"] { --row-border: 1px solid var(--ppt-shore); }
+.ppt-wealth__table tbody tr[data-top="three"] { --row-border: 3px double var(--ppt-ocean-press); }
+
+.ppt-wealth__table tbody :is(th, td) {
+  background: var(--ppt-card);
+  border-block: var(--row-border);
+}
+
+.ppt-wealth__table tbody td:first-child {
+  border-inline-start: var(--row-border);
+  border-radius: var(--ppt-r-3) 0 0 var(--ppt-r-3);
+}
+
+.ppt-wealth__table tbody td:last-child {
+  border-inline-end: var(--row-border);
+  border-radius: 0 var(--ppt-r-3) var(--ppt-r-3) 0;
+}
+
+.ppt-wealth__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  width: 44px;
+  min-height: 44px;
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-ocean-tint);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 17px;
+}
+
+.ppt-wealth__table [data-top] .ppt-wealth__badge { background: var(--ppt-wood-pale); }
+
+.ppt-wealth__villager { display: flex; align-items: center; gap: 8px; }
+.ppt-wealth__villager > div { min-width: 0; }
+.ppt-wealth__villager .ppt-avatar { flex: none; border: 1px solid var(--ppt-box-line); }
+
+.ppt-wealth small {
+  display: block;
+  color: var(--ppt-text-2);
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 400;
+}
+
+.ppt-wealth .ppt-wealth__status { padding-block: 12px; }
+
+.ppt-wealth__footer {
+  border-top: 1px solid var(--ppt-line-2);
+  padding-block: 8px;
+}
+
+.ppt-wealth__footer p { margin-bottom: 6px; color: var(--ppt-danger); }
+.ppt-wealth__footer .ppt-button { width: 100%; }
+
+@container wealth (max-width: 420px) {
+  .ppt-wealth__summary,
+  .ppt-wealth__top,
+  .ppt-wealth__list,
+  .ppt-wealth__footer { padding-inline: 12px; }
+
+  .ppt-wealth__villager .ppt-avatar { display: none; }
+  .ppt-wealth__balance-col { width: 62px; }
+  .ppt-wealth__points-col { width: 80px; }
+}
