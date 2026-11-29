@@ -30,11 +30,12 @@ export async function getHistory(tx, scope) {
   return historyRounds(await requestResult(tx.objectStore(HISTORY_STORE).get(keyOf(scope))))
 }
 
-export function putHistory(tx, rounds) {
+export function putHistory(tx, rounds, newRoundId) {
   const excess = rounds.length - HISTORY_LIMIT
   if (excess > 0) {
     const expired = new Set(rounds.slice().reverse()
-      .filter(round => !round.outstanding?.length && !round.rows.some(awaitingAutomaticUndo))
+      .filter(round => round.roundId !== newRoundId && round.hidden &&
+        !round.outstanding?.length && !round.rows.some(awaitingAutomaticUndo))
       .sort((a, b) => a.createdAt - b.createdAt)
       .slice(0, excess))
     rounds = rounds.filter(round => !expired.has(round))
@@ -73,7 +74,7 @@ export async function saveCheckinHistory(tx, scope, model, operations, skipped) 
     ...(skipped?.length ? { skipped } : {}),
   }
   return putHistory(tx, [next, ...history.filter(round => round.taskId !== model.taskId)
-    .map(round => round.hidden ? round : { ...round, hidden: true })])
+    .map(round => round.hidden ? round : { ...round, hidden: true })], next.roundId)
 }
 
 export function awaitingAutomaticUndo(row) {
