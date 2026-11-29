@@ -11,19 +11,23 @@ function retryReceipt(opId, code) {
   return { op_id: opId ?? null, status: 'retry', code }
 }
 
-async function submitOne({ pool, config, hooks }, op, actor, logger) {
+async function submitOne({ pool, config, hooks }, op, actor, checkinRound, logger) {
   try {
     return await writeTransaction(pool, config, async client => {
-      const { rows: [{ receipt }] } = await client.query(
-        'SELECT ppt.submit_operation($1::jsonb, $2::jsonb) AS receipt', [op, actor],
-      )
+      const { rows: [{ receipt }] } = checkinRound === undefined
+        ? await client.query('SELECT ppt.submit_operation($1::jsonb, $2::jsonb) AS receipt', [op, actor])
+        : await client.query('SELECT ppt.submit_checkin_operation($1::jsonb, $2::jsonb, $3::jsonb) AS receipt',
+          [op, actor, checkinRound])
       await hooks?.beforeCommit?.(op)
       return receipt
     })
   } catch (error) {
     const failure = error instanceof RequestError ? error : new RequestError('INTERNAL_ERROR')
+    const opId = typeof op.op_id === 'string' ? op.op_id : null
+    // PostgreSQL 的 JSONB 不接受空字元與無效的 Unicode 跳脫。
+    if (checkinRound !== undefined && failure.sqlState === '22P05') return retryReceipt(opId, 'BAD_ENVELOPE')
     logError(logger, submitPath, failure)
-    return retryReceipt(typeof op.op_id === 'string' ? op.op_id : null, failure.code)
+    return retryReceipt(opId, failure.code)
   }
 }
 
@@ -43,7 +47,7 @@ async function processOperations(context, envelope, actor, logger) {
   for (const op of envelope.ops) {
     const receipt = stopped
       ? retryReceipt(op.op_id, 'NOT_PROCESSED')
-      : await submitOne(context, buildOperation(op, envelope), actor, logger)
+      : await submitOne(context, buildOperation(op, envelope), actor, envelope.checkin_round, logger)
     receipts.push(receipt)
     triggerCommentGeneration(context.commentGeneration, op, envelope.class_id, receipt)
     stopped ||= receipt.status === 'retry' && stopCodes.has(receipt.code)
@@ -58,11 +62,13 @@ async function buildSubmitResponse({ pool, clock }, classId, receipts) {
 
 export function registerSubmitRoute(app, context) {
   const { pool, authenticateTeacher } = context
-  app.post(submitPath, { onRequest: authenticateTeacher }, async request => {
+  app.post(submitPath, { onRequest: authenticateTeacher }, async (request, reply) => {
     const { actor } = request.teacherSession
     const envelope = request.body
+    if (envelope?.checkin_round !== undefined) reply.header('Cache-Control', 'no-store')
     validateSubmitEnvelope(envelope)
-    await precheckClassAccess(pool, envelope.class_id, actor, envelope.ops[0])
+    const firstOp = envelope.checkin_round === undefined ? envelope.ops[0] : undefined
+    await precheckClassAccess(pool, envelope.class_id, actor, firstOp)
     const receipts = await processOperations(context, envelope, actor, app.log)
     return buildSubmitResponse(context, envelope.class_id, receipts)
   })
