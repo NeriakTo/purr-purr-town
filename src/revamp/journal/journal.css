@@ -43,6 +43,7 @@
 .ppt-journal__toggle[aria-expanded="true"] {
   --button-edge: var(--ppt-button-focus);
   --button-face: var(--ppt-ocean-tint);
+  border-width: 2px;
 }
 
 .ppt-journal__toggle[aria-expanded="true"] svg {
@@ -142,10 +143,23 @@
   --button-ink: var(--ppt-text-2-wood);
 }
 
-.ppt-journal__grid button[aria-pressed="true"],
+.ppt-journal__grid button[aria-pressed="true"]:not([data-today]) {
+  --button-face: var(--ppt-card);
+  --button-edge: var(--ppt-button-flat-edge);
+  --button-ink: var(--ppt-button-focus);
+  --button-floor: inset 0 0 0 2px var(--ppt-button-focus);
+  font-weight: 700;
+}
+
 .ppt-journal__grid button[data-today] {
+  /* 月曆列距只有 1 px，把實底畫在下一列上方。 */
+  z-index: 1;
   --button-face: var(--ppt-ocean-tint);
   --button-edge: var(--ppt-button-focus);
   --button-ink: var(--ppt-button-focus);
   font-weight: 700;
+}
+
+.ppt-journal__grid button:focus-visible {
+  z-index: 2;
 }

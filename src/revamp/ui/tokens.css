@@ -95,6 +95,7 @@
   --ppt-button-status-pressed: #E0EDF4;
   --ppt-button-pending-edge: #68747C;
   --ppt-button-flat-edge: #8396A1;
+  --ppt-button-radius: 9px;
   /* 頭像底 */
   --ppt-av-bg: #EAF4F7;
   /* 圓角四級、陰影三級 */

@@ -11,7 +11,7 @@
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--button-edge, var(--ppt-button-edge));
-  border-radius: 9px;
+  border-radius: var(--ppt-button-radius);
   background: var(--button-face, var(--ppt-card));
   color: var(--button-ink, var(--ppt-button-ink));
   /* 外陰影保留 44 px 點擊盒與各頁原本的排版高度。 */
@@ -119,6 +119,10 @@
   color: var(--ppt-button-disabled-ink);
   font-weight: 400;
   cursor: not-allowed;
+}
+
+.ppt-today-form .ppt-today-btn--primary:disabled {
+  font-weight: 700;
 }
 
 :is(.ppt-button, .ppt-dialog__close, .ppt-today-btn, .ppt-today__publish):is(:focus-visible, :has(> input:focus-visible)) {
