@@ -1,0 +1,113 @@
+import { expect, it } from 'vitest'
+import { planImport } from '../../../server/db-v2/import/plan.js'
+import { convertForImport, importOptions, importSource, importStudent } from '../../../server/db-v2/test-support/import-fixtures.js'
+import { taskName } from '../today/today-model.js'
+import { splitSubmitBatches } from './batches.js'
+import { encodeRelayRequest } from './relay-envelope.js'
+
+const maxRequestBytes = 512 * 1024
+const studentCount = 100
+const date = '2026-09-01'
+const createdAt = date + 'T01:00:00.000Z'
+const classId = '00000000-0000-4000-8000-000000000001'
+const taskId = '00000000-0000-4000-8000-000000000002'
+const relayPass = '測試"\\通行碼'
+const uuid = (namespace, index) => '00000000-0000-4000-8000-' + namespace + String(index).padStart(11, '0')
+const byteLength = text => new TextEncoder().encode(text).length
+
+function measureBody(bodyText) {
+  return {
+    direct: byteLength(bodyText),
+    gas: byteLength(encodeRelayRequest({
+      path: '/api/v2/ops', token: '0'.repeat(64), relayPass, bodyText,
+    })),
+  }
+}
+
+const testName = index => '測試' + String(index + 1).padStart(2, '0')
+const testStudents = Array.from({ length: studentCount }, (_, index) => ({
+  student_id: uuid(1, index),
+  seat: index + 1,
+  name: testName(index),
+}))
+
+function measureRound(title, students = testStudents, ids = { classId, taskId }) {
+  const { classId, taskId } = ids
+  const originals = students.slice(0, -1).map((student, index) => ({
+    op_id: uuid(2, index),
+    ...student,
+    mark: 'on_time',
+    automatic: true,
+    before: 'pending',
+    estimated_deduction: 0,
+  }))
+  const roundId = originals[0].op_id
+  const snapshot = {
+    v: 1,
+    round_id: roundId,
+    task_id: taskId,
+    title,
+    view_date: date,
+    device_created_at: createdAt,
+    originals,
+    skipped: [{ ...students.at(-1), reason: 'PROPOSAL_PENDING' }],
+  }
+  const operations = originals.map(({ op_id, student_id }, index) => ({
+    v: 1,
+    batch_id: roundId,
+    op_id,
+    type: 'submission.set_status',
+    payload: { task_id: taskId, student_id, status: 'on_time', only_if_no_proposal: true },
+    expect: { rev: 1 },
+    client_time: createdAt,
+    client_seq: index + 1,
+  }))
+  const { bodies, blocked } = splitSubmitBatches({ classId, operations, relayPass })
+  expect(blocked).toBeNull()
+  const envelopes = bodies.map(body => ({ ...JSON.parse(body), checkin_round: snapshot }))
+  const segments = envelopes.map(envelope => ({
+    operations: envelope.ops.length,
+    ...measureBody(JSON.stringify(envelope)),
+  }))
+  expect(segments.map(segment => segment.operations)).toEqual([50, 49])
+
+  const first = envelopes[0]
+  const single = measureBody(JSON.stringify({ ...first, ops: first.ops.slice(0, 1) }))
+  return { snapshot: byteLength(JSON.stringify(snapshot)), segments, single }
+}
+
+it('量測百人名冊的完整快照在兩段直接與轉送請求中的大小', () => {
+  const shortTitle = measureRound('測試作業1')
+  const limitTitle = measureRound('測試作業1' + '"'.repeat(4091))
+  console.info(JSON.stringify({ shortTitle, limitTitle }))
+  for (const segment of [...shortTitle.segments, ...limitTitle.segments]) {
+    expect(segment.direct).toBeLessThanOrEqual(maxRequestBytes)
+    expect(segment.gas).toBeLessThanOrEqual(maxRequestBytes)
+  }
+})
+
+it('匯入接受的長標題使完整快照即使只搭配一筆原操作也超過請求上限', () => {
+  const importedTitle = '測試作業1' + '測'.repeat(179_995)
+  const source = importSource(testStudents.map(({ student_id, seat, name }) => importStudent(seat, { id: student_id, name })))
+  source.data.logs = [{
+    date,
+    tasks: [{ id: taskId, title: importedTitle, type: '作業', createdAt: date, dueDate: date }],
+    status: Object.fromEntries(source.data.students.map(({ id }) => [id, { [taskId]: false }])),
+  }]
+  const { errors, tasks: [task], submissions, students } = planImport(convertForImport(source), importOptions)
+  expect(errors).toEqual([])
+  expect(submissions).toHaveLength(studentCount)
+  expect(submissions.every(row => row.assignment_active && row.status === 'pending')).toBe(true)
+  expect(taskName(task)).toBe(importedTitle)
+
+  const imported = measureRound(
+    taskName(task),
+    students.map(({ student_id, seat_number: seat, name }) => ({ student_id, seat, name })),
+    { classId: task.class_id, taskId: task.task_id },
+  )
+  console.info(JSON.stringify({ imported }))
+  for (const segment of [...imported.segments, imported.single]) {
+    expect(segment.direct).toBeGreaterThan(maxRequestBytes)
+    expect(segment.gas).toBeGreaterThan(maxRequestBytes)
+  }
+})
