@@ -8,7 +8,7 @@ import { addClass } from './test-support/operations.js'
 import { commitOperation, createTask } from './test-support/schoolwork.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 
-async function addMaskingClass(client) {
+async function addTextClass(client) {
   const fixture = await addClass(client, { students: ['enrolled', 'enrolled', 'transferred', 'archived'] })
   await setViewStudentNames(client, fixture)
   await authorizeAgent(client, fixture.classId)
@@ -28,66 +28,71 @@ async function readTaskTitle(database, classId, taskId) {
   })
 }
 
-describeDatabase('小野檢視表的姓名遮罩', () => {
+describeDatabase('檢視表原樣保留來源文字', () => {
   const database = useTestDatabase()
 
-  it('03:393 作業標題與老師 OP-18 備註同時遮完整姓名和去姓名字', async () => {
+  it('作業標題與老師的訂正備註保留完整姓名和簡稱', async () => {
     const { client } = database()
-    const { classId, studentId } = await addMaskingClass(client)
-    const text = '王小明與大文'
+    const { classId, studentId } = await addTextClass(client)
+    const text = '測試01與02'
     const taskId = await addTitledTask(client, classId, text)
     const { correctionId } = await createRound(client, { classId, taskId, studentId }, { note: text })
-    expect(await readTaskTitle(database(), classId, taskId)).toBe('1號與2號')
+    expect(await readTaskTitle(database(), classId, taskId)).toBe(text)
     await withViewRole(database(), 'ppt_agent', async (agent) => {
       const rows = await readAgentView(agent, 'corrections', classId)
-      expect(rows.find(row => row.correction_id === correctionId)?.note).toBe('1號與2號')
+      expect(rows.find(row => row.correction_id === correctionId)?.note).toBe(text)
     })
   })
 
-  it('03:426 作業標題遮半形、全形、定位字元及四字姓名末兩字', async () => {
+  it('作業標題保留半形、全形、定位字元及四字姓名末兩字', async () => {
     const { client } = database()
-    const { classId } = await addMaskingClass(client)
-    const taskId = await addTitledTask(client, classId, 'Page 12｜王 小明｜王　小明｜王\t小明｜小華')
-    expect(await readTaskTitle(database(), classId, taskId)).toBe('Page 12｜1號｜1號｜1號｜3號')
+    const { classId } = await addTextClass(client)
+    const text = 'Page 12｜測 試01｜測　試01｜測\t試01｜03'
+    const taskId = await addTitledTask(client, classId, text)
+    expect(await readTaskTitle(database(), classId, taskId)).toBe(text)
   })
 
   const columns = Object.values(maskedColumns).flatMap(columnsByName => Object.values(columnsByName))
   for (const { view, column, write, match } of columns) {
-    it(`${view}.${column} 以來源操作寫入後遮成座號`, async () => {
+    it(`${view}.${column} 以來源操作寫入後保留原文`, async () => {
       const { client } = database()
-      const fixture = await addMaskingClass(client)
-      await write(client, fixture, '王小明交件')
+      const fixture = await addTextClass(client)
+      const text = '測試01交件'
+      await write(client, fixture, text)
       await withViewRole(database(), 'ppt_agent', async (agent) => {
         const rows = await readAgentView(agent, view, fixture.classId)
-        expect(rows).toContainEqual(expect.objectContaining({ ...match, [column]: '1號交件' }))
+        expect(rows).toContainEqual(expect.objectContaining({ ...match, [column]: text }))
       })
     })
   }
 
-  it('已轉出與封存學生的姓名仍遮成座號', async () => {
+  it('作業標題保留已轉出與封存學生的姓名', async () => {
     const { client } = database()
-    const { classId } = await addMaskingClass(client)
-    const taskId = await addTitledTask(client, classId, '歐陽小華、司馬大中')
-    expect(await readTaskTitle(database(), classId, taskId)).toBe('3號、4號')
+    const { classId } = await addTextClass(client)
+    const text = '測試03、測試04'
+    const taskId = await addTitledTask(client, classId, text)
+    expect(await readTaskTitle(database(), classId, taskId)).toBe(text)
   })
 
-  it('別班同名者不加入候選座號，別班獨有姓名保留原文', async () => {
+  it('作業標題保留本班同名者及別班獨有姓名', async () => {
     const { client } = database()
-    const { classId } = await addMaskingClass(client)
+    const { classId } = await addTextClass(client)
     const other = await addClass(client, { students: ['enrolled', 'enrolled', 'enrolled'] })
-    await setViewStudentNames(client, other, ['林小天', '王小明', '張大山'])
+    await setViewStudentNames(client, other, ['測試05', '測試01', '測試06'])
     await authorizeAgent(client, other.classId)
-    const taskId = await addTitledTask(client, classId, '王小明、林小天')
-    expect(await readTaskTitle(database(), classId, taskId)).toBe('1號、林小天')
+    const text = '測試01、測試05'
+    const taskId = await addTitledTask(client, classId, text)
+    expect(await readTaskTitle(database(), classId, taskId)).toBe(text)
   })
 
-  it('有預設村民姓名的班級依座號處理末兩字撞名', async () => {
+  it('作業標題原樣保留預設村民名稱及其簡稱', async () => {
     const { client } = database()
     const fixture = await addClass(client, { students: ['enrolled', 'enrolled', 'enrolled'] })
     const { classId } = fixture
-    await setViewStudentNames(client, { classId, studentIds: [fixture.studentId] }, ['王小明'])
+    await setViewStudentNames(client, { classId, studentIds: [fixture.studentId] }, ['測試01'])
     await authorizeAgent(client, classId)
-    const taskId = await addTitledTask(client, classId, '王小明、村民、3號村民')
-    expect(await readTaskTitle(database(), classId, taskId)).toBe('1號、2號或3號、3號')
+    const text = '測試01、村民、3號村民'
+    const taskId = await addTitledTask(client, classId, text)
+    expect(await readTaskTitle(database(), classId, taskId)).toBe(text)
   })
 })
