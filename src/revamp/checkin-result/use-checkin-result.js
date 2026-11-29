@@ -51,7 +51,7 @@ export function useCheckinResult(activeTaskId, roundId) {
       return true
     }
     try {
-      const changed = fromCard ? await reopenCheckinHistoryFromCard(db, scope, target.roundId, target.taskId, date, today)
+      const changed = fromCard ? await reopenCheckinHistoryFromCard(db, scope, target.roundId, target.taskId, date)
         : await setCheckinHistoryVisibility(db, scope, target.roundId, next)
       if (appStore.getState().scope !== scope) return false
       if (fromCard && !changed) return false

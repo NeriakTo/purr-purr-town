@@ -1,6 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react'
 import { describeResultRow } from '../checkin-result/result-model.js'
-import { checkinRoundIsFromDay } from '../checkin-result/result-storage.js'
 import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
 import { DEFAULT_MARK } from '../checkin/checkin-model.js'
 import { useViewedDay } from '../journal/viewed-day.js'
@@ -23,7 +22,7 @@ import './today.css'
 // 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
 export default function TodayTasks({ checkin } = {}) {
   const today = useTodayTasks()
-  const { date, today: deviceDay } = useViewedDay()
+  const { date } = useViewedDay()
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
   const publishRef = useRef(null)
@@ -71,7 +70,7 @@ export default function TodayTasks({ checkin } = {}) {
   function canReopen(card) {
     const snapshot = result?.resultForTask(card.taskId)
     const round = snapshot?.round
-    return round && round.date === date && checkinRoundIsFromDay(round, deviceDay) &&
+    return round && round.date === date &&
       checkin.active?.taskId !== card.taskId && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
       !(round.restored && card.pending > 0 && !round.rows.some(row =>
         describeResultRow(row, { restored: true, notCreated: snapshot.notCreated }).group === 'pending'))

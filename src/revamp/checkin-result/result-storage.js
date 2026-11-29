@@ -123,11 +123,11 @@ export function revealCheckinHistoryWithAttention(db, scope, roundId) {
   })
 }
 
-export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId, date, today) {
+export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId, date) {
   return runStorageTransaction(db, ['localLogin', HISTORY_STORE, 'checkInDrafts'], 'readwrite', async tx => {
     const history = await getHistory(tx, scope)
     const round = history.find(item => item.taskId === taskId)
-    if (round?.roundId !== roundId || round.date !== date || !checkinRoundIsFromDay(round, today)) return false
+    if (round?.roundId !== roundId || round.date !== date) return false
     const draft = await getDraftInTransaction(tx, scope, JSON.stringify(['teacher-checkin', taskId]))
     if (draft?.generation) return false
     if (round.hidden) await setCheckinHistoryVisibilityInTransaction(tx, scope, false, roundId)
