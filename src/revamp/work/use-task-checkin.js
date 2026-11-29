@@ -89,22 +89,23 @@ export function useTaskCheckin(checkin, localResult) {
 
   function show(request, type, snapshot) {
     if (!request.isCurrent()) return
-    setSelected({ view, card: request.card, opener: request.opener, type, snapshot })
+    setSelected({ view, card: request.card, opener: request.opener, type, snapshot, request })
   }
 
-  async function query(request, roundId) {
-    const { signal } = request.controller
+  async function query(request, roundId, dialogSignal) {
+    const signal = dialogSignal ? AbortSignal.any([request.controller.signal, dialogSignal]) : request.controller.signal
+    if (signal.aborted || !request.isCurrent()) return { kind: 'stopped' }
     if (requiresLogin) return { kind: 'login_required' }
     if (!navigator.onLine) return { kind: 'offline' }
     if (!token) return { kind: 'route_unavailable' }
     const runtime = getSyncRuntime()
-    const transport = request.transport ??= runtime?.getCheckinRoundContext(signal)
-    const response = await fetchCheckinRound(transport, { classId: scope.classId, taskId: request.card.taskId, roundId },
-      { token, signal })
-    if (!request.isCurrent()) return { kind: 'stopped' }
+    const transport = runtime?.getCheckinRoundContext(signal)
+    const response = await fetchCheckinRound(transport, { classId: scope.classId, taskId: request.card.taskId, roundId,
+      includeUndoEligibility: true }, { token, signal })
+    if (signal.aborted || !request.isCurrent()) return { kind: 'stopped' }
     if (response.kind === 'round') {
       const session = await getLocalLogin(db).catch(() => null)
-      if (!request.isCurrent()) return { kind: 'stopped' }
+      if (signal.aborted || !request.isCurrent()) return { kind: 'stopped' }
       if (session?.accountId !== scope.accountId || session.token !== token || session.requiresLogin) {
         cache.clear()
         setSelected(null)
@@ -202,10 +203,22 @@ export function useTaskCheckin(checkin, localResult) {
   const pinned = active?.snapshot?.round
   const refreshPinned = useEffectEvent(() => {
     const request = current.current
-    if (request?.ready && request.isCurrent() && pinned && !request.refreshing) {
-      request.refreshing = true
-      void query(request, pinned.roundId).finally(() => { request.refreshing = false })
+    if (!request?.ready || !request.isCurrent() || !pinned) return
+    if (active.type !== 'remote' && request.refreshing) return
+    request.refreshRequested = true
+    if (request.refreshing) return
+    request.refreshing = true
+    async function update() {
+      try {
+        do {
+          request.refreshRequested = false
+          await query(request, pinned.roundId)
+        } while (request.refreshRequested && request.isCurrent())
+      } finally {
+        request.refreshing = false
+      }
     }
+    void update()
   })
   useEffect(() => {
     refreshPinned()
@@ -244,6 +257,12 @@ export function useTaskCheckin(checkin, localResult) {
     active?.type === 'remote' ? active.snapshot : null
   ))
   const isRemote = active?.type === 'remote'
+  const request = active?.request
+  const remoteSource = isRemote ? {
+    db, token, isCurrent: request.isCurrent,
+    refresh: signal => query(request, pinned.roundId, signal),
+    getSnapshot: () => cache.getSnapshot().get(pinned.roundId),
+  } : null
   const visible = Boolean(snapshot && (pinned || (!active && localResult.visible)))
   const overview = active?.type === 'overview' ? {
     taskId: active.card.taskId, title: active.card.title, date,
@@ -258,7 +277,7 @@ export function useTaskCheckin(checkin, localResult) {
     open, overview, loadingTask: active?.type === 'loading' ? active.card.taskId : null,
     knownForTask: taskId => latestKnown(rounds, taskId),
     result: {
-      ...localResult, visible, cache,
+      ...localResult, visible, cache, snapshot, remoteSource,
       model: snapshot ? buildCheckinResult(snapshot.round, { ...snapshot, offline: syncInputs.offline, remote: isRemote }) : null,
       setHidden: closeResult,
     },

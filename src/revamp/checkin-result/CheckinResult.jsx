@@ -9,9 +9,11 @@ import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { openToConfirm } from '../plaza/plaza-entries.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { confirmRemoteCheckinResult } from './result-actions.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
 import { mergeLocalEvidence } from './round-evidence.js'
-import { readCheckinHistory } from './result-storage.js'
+import { readCheckinHistory, readRemoteCheckinResult } from './result-storage.js'
 import { useCheckinResult } from './use-checkin-result.js'
 import './checkin-result.css'
 
@@ -19,16 +21,34 @@ const clockFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'n
 const numberFormat = new Intl.NumberFormat('zh-TW')
 const statusLabel = mark => STATUSES[mark]?.[0] ?? mark
 const points = amount => numberFormat.format(amount)
-const stage = (scope, round) => ({ scope, roundId: round.roundId })
-const sameRound = (result, identity) => result.scope === identity.scope && result.model?.round.roundId === identity.roundId
+const stage = (scope, round, remoteSource) => ({ scope, roundId: round.roundId, taskId: round.taskId, remoteSource })
+const sameRound = (result, identity) => result.scope === identity.scope &&
+  result.model?.round.roundId === identity.roundId && result.model.round.taskId === identity.taskId
 const emptyRounds = new Map()
 const emptyCache = { subscribe: () => () => {}, getSnapshot: () => emptyRounds }
 
 function summaryText(model) {
   const { buckets, restored } = model
   const waiting = `待送 ${buckets.pending}、需要處理 ${buckets.attention}`
+  const unconfirmed = model.remote && model.unconfirmed ? `、${model.unconfirmed} 筆尚未確認` : ''
+  if (restored && model.remote) return `已復原 ${buckets.undone}、已成立 ${buckets.established}、${waiting}${unconfirmed}`
   return restored ? `已復原 ${buckets.undone}、已放棄沒送出 ${buckets.abandoned}、${waiting}`
-    : `已成立 ${buckets.established}、${waiting}${model.remote && model.unconfirmed ? `、${model.unconfirmed} 筆尚未確認` : ''}`
+    : `已成立 ${buckets.established}、${waiting}${unconfirmed}`
+}
+
+function useProjectedRemote(snapshot) {
+  const { db, scope, dataVersion } = useAppState()
+  const [read, setRead] = useState(null)
+  useEffect(() => {
+    if (!snapshot || !db || !scope) return undefined
+    let live = true
+    readRemoteCheckinResult(db, scope, snapshot).then(
+      projected => { if (live) setRead({ scope, snapshot, projected }) },
+      () => { if (live) setRead({ scope, snapshot, projected: null }) },
+    )
+    return () => { live = false }
+  }, [db, scope, dataVersion, snapshot])
+  return read?.scope === scope && read?.snapshot === snapshot ? read.projected : snapshot
 }
 
 function ResultSummary({ model, announce = false }) {
@@ -69,17 +89,19 @@ function afterCloseFocus(opener, fallback) {
 
 function openConfirm(identity, opener, { retryId, fallback, failed = false } = {}) {
   let id
+  const isOpen = () => dialogStack.getStack().some(entry => entry.id === id)
   const close = () => {
     closeDialog(id)
     afterCloseFocus(opener, fallback)
   }
+  const Body = identity.remoteSource ? RemoteConfirmBody : LocalConfirmBody
   id = openDialog({
     title: failed ? '沒有存進這台裝置' : '復原這次點收？',
     key: 'checkin-result-confirm', variant: 'compact', returnFocus: opener,
     onRequestClose: close,
     initialFocus: failed ? undefined : '.ppt-checkin-result-confirm__cancel',
-    content: <ConfirmBody identity={identity} retryId={retryId} failed={failed} close={close} onFailure={() => {
-      if (!dialogStack.getStack().some(entry => entry.id === id)) return
+    content: <Body identity={identity} retryId={retryId} failed={failed} close={close} isOpen={isOpen} onFailure={() => {
+      if (!isOpen()) return
       closeDialog(id)
       openConfirm(identity, opener, { retryId, fallback, failed: true })
     }} />,
@@ -87,11 +109,45 @@ function openConfirm(identity, opener, { retryId, fallback, failed = false } = {
   return id
 }
 
-function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
-  const result = useCheckinResult(undefined, identity.roundId)
+function LocalConfirmBody(props) {
+  const { identity } = props
+  const result = useCheckinResult(identity.taskId, identity.roundId)
+  return <ConfirmBody {...props} result={sameRound(result, identity) ? result : null} />
+}
+
+function RemoteConfirmBody({ identity, close, retryId, isOpen, ...props }) {
+  const { remoteSource: source, scope, taskId, roundId } = identity
+  const [result, setResult] = useState(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    const isCurrent = () => !controller.signal.aborted && isOpen() && source.isCurrent()
+    async function prepare() {
+      const read = await source.refresh(controller.signal)
+      if (!isCurrent()) return
+      const snapshot = read.kind === 'round' && source.getSnapshot()
+      if (!snapshot || snapshot.round.roundId !== roundId || snapshot.round.taskId !== taskId) return close()
+      const projected = await readRemoteCheckinResult(source.db, scope, snapshot)
+      if (!isCurrent()) return
+      if (!projected) return close()
+      const model = buildCheckinResult(projected.round, { ...projected, remote: true })
+      if (!planResultConfirmation(model, retryId).restore.length) return close()
+      setResult({ model, confirm: async plan => {
+        const response = await confirmRemoteCheckinResult(scope, source, { taskId, roundId, plan, isCurrent }, getSyncRuntime())
+        if (response === 'updated') appStore.notifyDataChanged()
+        if (response === 'stale' && isOpen()) close()
+        return response
+      } })
+    }
+    void prepare().catch(() => { if (isCurrent()) close() })
+    return () => controller.abort()
+  }, [close, isOpen, retryId, roundId, scope, source, taskId])
+  return <ConfirmBody {...props} identity={identity} retryId={retryId} close={close} result={result} />
+}
+
+function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
   const busy = useRef(false)
   const [saving, setSaving] = useState(false)
-  const ready = sameRound(result, identity)
+  const ready = Boolean(result)
   const cancel = useRef(null)
   useLayoutEffect(() => {
     const button = cancel.current
@@ -100,9 +156,9 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
       button.focus({ preventScroll: true })
     }
   }, [ready, failed])
-  if (!ready) return null
-  const plan = planResultConfirmation(result.model, retryId)
-  const canConfirm = !saving && Boolean(plan.restore.length || plan.abandon.length)
+  if (!ready && !identity.remoteSource) return null
+  const plan = ready ? planResultConfirmation(result.model, retryId) : null
+  const canConfirm = !saving && Boolean(plan && (plan.restore.length || plan.abandon.length))
 
   async function confirm() {
     if (busy.current || !canConfirm || appStore.getState().scope !== identity.scope) return
@@ -119,7 +175,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
     }
   }
 
-  if (failed) return <div className="ppt-checkin-result-confirm">
+  if (failed && ready) return <div className="ppt-checkin-result-confirm">
     <p className="ppt-checkin-result-confirm__error">這次的復原沒有存進這台裝置，一筆都沒有復原</p>
     <p>明細與村民卡都沒有改，可以再試一次</p>
     <NestedActions>
@@ -129,12 +185,12 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
   </div>
 
   return <div className="ppt-checkin-result-confirm">
-    <ul role="list">
+    {plan && <><ul role="list">
       <li>已成立的 {plan.restore.length} 筆各送一筆復原。</li>
-      <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>
-      <li>{plan.uncommitted.length} 筆沒有成立，不用復原。</li>
+      {!identity.remoteSource && <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>}
+      {!identity.remoteSource && <li>{plan.uncommitted.length} 筆沒有成立，不用復原。</li>}
     </ul>
-    <p><strong>復原之後不能再取消，要重收請再點收一次。</strong></p>
+    <p><strong>復原之後不能再取消，要重收請再點收一次。</strong></p></>}
     <NestedActions>
       <ResultButton buttonRef={cancel} className="ppt-checkin-result-confirm__cancel" onClick={close}>取消</ResultButton>
       <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
@@ -145,8 +201,12 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
 async function readBlocked(identity, row) {
   if (!row.undo.receipt) return row.undo.blocked
   const { db } = appStore.getState()
-  const snapshot = await readCheckinHistory(db, identity.scope, { roundId: identity.roundId }).catch(() => null)
-  if (snapshot?.round.roundId !== identity.roundId) return null
+  const remote = identity.remoteSource?.getSnapshot()
+  const snapshot = await (identity.remoteSource ?
+    (remote && readRemoteCheckinResult(db, identity.scope, remote).catch(() => null)) :
+    readCheckinHistory(db, identity.scope, identity).catch(() => null))
+  if (snapshot?.round.roundId !== identity.roundId || snapshot.round.taskId !== identity.taskId ||
+      (identity.remoteSource && !identity.remoteSource.isCurrent())) return null
   const current = snapshot.round.rows.find(item => item.opId === row.opId)
   return current?.undo?.opId === row.undo.opId ? current.undo.blocked : null
 }
@@ -190,14 +250,15 @@ function DetailAction({ row, model, identity, fallback }) {
 }
 
 function Detail({ identity, cache = emptyCache, remoteOnly }) {
-  const result = useCheckinResult(undefined, identity.roundId)
+  const result = useCheckinResult(identity.taskId, identity.roundId, !remoteOnly)
   const { scope, syncInputs } = useAppState()
   const rounds = useSyncExternalStore(cache.subscribe, cache.getSnapshot, emptyCache.getSnapshot)
   const heading = useRef(null)
-  if (scope !== identity.scope) return null
   const remote = rounds.get(identity.roundId)
+  const projected = useProjectedRemote(remoteOnly ? remote : null)
+  if (scope !== identity.scope) return null
   const local = !remoteOnly && sameRound(result, identity) ? result.snapshot : null
-  const snapshot = mergeLocalEvidence(local, remote)
+  const snapshot = remoteOnly ? projected : mergeLocalEvidence(local, remote)
   if (!snapshot) return null
   const model = buildCheckinResult(snapshot.round, { ...snapshot, offline: syncInputs.offline, remote: remoteOnly })
   const { round } = model
@@ -227,9 +288,10 @@ function Detail({ identity, cache = emptyCache, remoteOnly }) {
             {row.result.note && <p>{row.result.note}</p>}
             {row.result.reason && <p>{row.result.reason}</p>}
             {row.result.state === 'conflict' && row.undo?.blocked?.now && <p>{row.undo.blocked.now}</p>}
-            {!model.remote && <DetailAction row={row} model={model} identity={identity} fallback={fallback} />}
+            {(!model.remote || row.undo) && <DetailAction row={row} model={model} identity={identity} fallback={fallback} />}
           </td>
-          <td><RowPoints row={row} restored={model.restored || row.result.state === 'undone'} /></td>
+          <td><RowPoints row={row} restored={(!model.remote && model.restored) ||
+            ['undone', 'undo-pending'].includes(row.result.state)} /></td>
         </tr>)}
           {round.skipped?.map(({ studentId, seat, name, reason }) => <tr key={studentId}>
             <th scope="row">{seat != null && <span className="ppt-checkin-result-detail__seat">{seat}</span>}{name}</th>
@@ -254,10 +316,15 @@ export default function CheckinResult({ result }) {
   const footer = useRef(null)
   const expandButton = useRef(null)
   const dialogs = useDialogStack()
-  const { model, visible, scope, setHidden } = result
+  const { visible, scope, setHidden, remoteSource } = result
+  const { syncInputs } = useAppState()
+  const projected = useProjectedRemote(remoteSource ? result.snapshot : null)
+  const model = projected ? buildCheckinResult(projected.round, { ...projected, remote: true, offline: syncInputs.offline })
+    : result.model
   const open = visible
   const roundId = open ? model.round.roundId : null
-  useEffect(() => closeCheckinResultDialogs, [scope, roundId])
+  const remote = Boolean(remoteSource)
+  useEffect(() => closeCheckinResultDialogs, [scope, roundId, remote])
 
   useLayoutEffect(() => {
     if (!open || !root.current || !footer.current) return undefined
@@ -282,7 +349,7 @@ export default function CheckinResult({ result }) {
   }, [open])
 
   if (!open) return null
-  const identity = stage(scope, model.round)
+  const identity = stage(scope, model.round, remoteSource)
   const fallback = () => expandButton.current
   const { buckets } = model
   const attention = buckets.attention ? `${buckets.attention} 筆需要處理` : null

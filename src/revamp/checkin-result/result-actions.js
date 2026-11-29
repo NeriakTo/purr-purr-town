@@ -84,6 +84,42 @@ export async function confirmCheckinResult(db, scope, { roundId, plan, retryId, 
   return 'updated'
 }
 
+export async function confirmRemoteCheckinResult(scope, source, { roundId, taskId, plan, isCurrent }, runtime) {
+  const { db, token, getSnapshot } = source
+  function eligible() {
+    const current = getSnapshot()
+    if (!isCurrent() || current?.round.roundId !== roundId || current.round.taskId !== taskId) return null
+    const rows = plan.restore.map(id => current.round.rows.find(row => row.opId === id))
+    return rows.length && !plan.abandon.length && rows.every(row =>
+      row?.undoCode === 'OK' && !row.undo && row.original?.receipt?.status === 'committed') ? rows : null
+  }
+  const rows = eligible()
+  if (!rows) return 'stale'
+  const result = await createUndoOperations(db, scope, itemsFor(rows.map(row => ({ ...row, taskId }))), {
+    ...(runtime?.operationOptions ?? options),
+    extraStores: [HISTORY_STORE],
+    async afterCreateInTransaction(tx, _scope, operations) {
+      const login = await getLocalLoginInTransaction(tx)
+      if (login?.accountId !== scope.accountId || login.token !== token || login.requiresLogin ||
+          (await getHistory(tx, scope)).some(round => round.roundId === roundId)) throw stale()
+
+      // 這批剛寫入的復原屬於同一筆交易，重疊只查交易前已有的操作。
+      const batchIds = new Set(operations.map(op => op.op_id))
+      const index = tx.objectStore('queuedTargets').index('byOperation')
+      const targets = await Promise.all(operations.map(op => requestResult(index.getAll(op.op_id))))
+      const byTarget = tx.objectStore('queuedTargets').index('byTarget')
+      const related = await Promise.all(targets.flat().map(({ entity, entityKey }) =>
+        requestResult(byTarget.getAll([scope.accountId, scope.classId, entity, entityKey]))))
+      if (related.flat().some(op => !batchIds.has(op.op_id)) || !eligible()) throw stale()
+    },
+  })
+  if (result.kind !== 'created') {
+    return result.code === STALE || ['undo_pending', 'undo_target_pending'].includes(result.kind) ? 'stale' : 'failed'
+  }
+  runtime?.wake()
+  return 'updated'
+}
+
 const awaitingCreation = row => row.abandonRequested && row.original?.phase === 'committed' && !row.undo
 
 export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
