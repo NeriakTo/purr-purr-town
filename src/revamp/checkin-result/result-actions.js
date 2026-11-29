@@ -6,7 +6,7 @@ import {
 } from '../storage/queue-storage.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
 import {
-  getHistory, HISTORY_STORE, observeCheckinSettlement, putHistory, readCheckinHistory,
+  getHistory, historyRounds, HISTORY_STORE, observeCheckinSettlement, putHistory, readCheckinHistory,
   readCheckinHistoryInTransaction, RESULT_STORES,
 } from './result-storage.js'
 
@@ -37,14 +37,14 @@ function queuedUndo(row, operation, automatic = false) {
 
 export async function confirmCheckinResult(db, scope, { roundId, plan, retryId, isCurrent = () => true }, runtime) {
   try {
-    const snapshot = await readCheckinHistory(db, scope)
+    const snapshot = await readCheckinHistory(db, scope, { roundId })
     if (!isCurrent() || snapshot?.round.roundId !== roundId || !samePlan(plan, planResultConfirmation(
       buildCheckinResult(snapshot.round, snapshot), retryId))) return 'stale'
     if (!plan.restore.length && !plan.abandon.length) return 'stale'
     const { taskId } = snapshot.round
     const items = plan.restore.map(id => ({ ...snapshot.round.rows.find(row => row.opId === id), taskId }))
     async function apply(tx, operations) {
-      const current = await readCheckinHistoryInTransaction(tx, scope)
+      const current = await readCheckinHistoryInTransaction(tx, scope, { roundId })
       if (!isCurrent() || current?.round.roundId !== roundId ||
           !samePlan(plan, planResultConfirmation(buildCheckinResult(current.round, current), retryId))) throw stale()
       const undos = new Map(operations.map(operation => [operation.payload.target_op_id, operation]))
@@ -52,7 +52,9 @@ export async function confirmCheckinResult(db, scope, { roundId, plan, retryId, 
         if (await markCancellationInTransaction(tx, scope, opId) !== 'updated') throw stale()
       }
       // 把儲存中的證據留在原輪，佇列即時狀態由讀取時補上。
-      const round = await getHistory(tx, scope)
+      const history = await getHistory(tx, scope)
+      const round = history.find(item => item.roundId === roundId)
+      if (!round) throw stale()
       const rows = round.rows.map(row => {
         const undo = undos.get(row.opId)
         if (undo) return queuedUndo(current.round.rows.find(item => item.opId === row.opId), undo)
@@ -60,7 +62,7 @@ export async function confirmCheckinResult(db, scope, { roundId, plan, retryId, 
         return row
       })
       if (!isCurrent()) throw stale()
-      await putHistory(tx, { ...round, rows, restored: true })
+      await putHistory(tx, history.map(item => item === round ? { ...round, rows, restored: true } : item))
     }
     if (items.length) {
       const result = await createUndoOperations(db, scope, itemsFor(items), {
@@ -88,7 +90,8 @@ export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
   const rounds = await runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readonly', async tx => {
     if ((await getLocalLoginInTransaction(tx))?.accountId !== accountId) return []
     const store = tx.objectStore(HISTORY_STORE)
-    return requestResult(store.getAll(IDBKeyRange.bound([accountId], [accountId, []], false, true)))
+    const records = await requestResult(store.getAll(IDBKeyRange.bound([accountId], [accountId, []], false, true)))
+    return records.flatMap(historyRounds)
   })
   let created = false
   for (const round of rounds) {
@@ -99,14 +102,16 @@ export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
     const result = await createUndoOperations(db, scope, itemsFor(items), {
       ...(runtime?.operationOptions ?? options), extraStores: [HISTORY_STORE],
       async afterCreateInTransaction(tx, scope, operations) {
-        const current = await getHistory(tx, scope)
+        const history = await getHistory(tx, scope)
+        // 建立復原前，原意圖可能已被同一作業的新一輪移進 outstanding。
+        const current = history.find(item => item.taskId === round.taskId)
         if (!current || (await getClassStateInTransaction(tx, scope)).notCreated) throw stale()
         const remaining = [...current.rows, ...(current.outstanding ?? [])].filter(awaitingCreation)
         const undos = new Map(operations.map(operation => [operation.payload.target_op_id, operation]))
         if (operations.some(operation => !remaining.some(row => row.opId === operation.payload.target_op_id))) throw stale()
         const rows = current.rows.map(row => undos.has(row.opId) ? queuedUndo(row, undos.get(row.opId), true) : row)
         const outstanding = (current.outstanding ?? []).filter(row => !undos.has(row.opId))
-        await putHistory(tx, { ...current, rows, outstanding })
+        await putHistory(tx, history.map(item => item === current ? { ...current, rows, outstanding } : item))
       },
     })
     created ||= result.kind === 'created'
