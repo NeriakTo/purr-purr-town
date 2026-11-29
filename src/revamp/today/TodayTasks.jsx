@@ -29,7 +29,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
   const menuActive = menuCard && checkin?.active?.taskId === menuCard.taskId
   const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
-  const hasResult = Boolean(menuCard && !checkin?.active && !meaningfulCheckinDraft(menuDraft) && canReopen(menuCard))
+  const hasResult = Boolean(menuCard && !checkin?.active && !meaningfulCheckinDraft(menuDraft) && canReopen(menuCard, true))
   const canDiscard = Boolean(menuDraft?.generation && !checkin.busy && !(menuActive && checkin.active.stale))
 
   // 選單那張卡不見了（例如作廢）就把選單關掉。
@@ -62,14 +62,14 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
     void taskCheckin?.open(card, opener, { viewOnly: true })
   }
 
-  function canReopen(card) {
+  function canReopen(card, allowUnknown = false) {
     const snapshot = taskCheckin?.result.resultForTask(card.taskId) ?? taskCheckin?.knownForTask(card.taskId)
     const round = snapshot?.round
     if (checkin?.blocked || checkin?.readError || checkin?.active?.taskId === card.taskId) return false
     const availability = checkin?.taskAvailability(card.taskId)
     return round ? !(round.restored && availability?.canMark && !round.rows.some(row =>
         describeResultRow(row, { restored: true, notCreated: snapshot.notCreated }).group === 'pending'))
-      : Boolean(availability?.hasRows && !availability.canMark)
+      : Boolean(allowUnknown && availability?.hasRows && !availability.canMark)
   }
 
   function decorate(card) {
