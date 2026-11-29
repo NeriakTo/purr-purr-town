@@ -26,7 +26,7 @@ async function work(page, seed = false, reload = false, titles = [title]) {
   await expect(page.locator('.ppt-plaza-card').first()).toBeVisible()
   if (seed) {
     await page.evaluate(async titles => {
-      await window.__pptTest.workPage.seedTodayTasks(titles.map(title => ({ title })))
+      if (titles.length) await window.__pptTest.workPage.seedTodayTasks(titles.map(title => ({ title })))
       await window.__pptTest.board.loadConfirmed({ rows: [], token: 'a'.repeat(64) })
     }, titles)
   }
@@ -56,7 +56,7 @@ function deferred() {
   return { waiting, release }
 }
 
-async function backend(context, mixed) {
+async function backend(context, mixed, { commitAll = false } = {}) {
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const fixedTime = new Date().toISOString()
   const submitted = []
@@ -66,6 +66,10 @@ async function backend(context, mixed) {
   const retryHeld = deferred()
   const undoHeld = deferred()
   const rows = new Map()
+  const rounds = new Map()
+  const reads = []
+  let registered = 0
+  let readOverride
   const stream = []
   const transactions = []
   let seq = 1
@@ -87,8 +91,9 @@ async function backend(context, mixed) {
   function commitOriginal(op, effects) {
     const { task_id, student_id, status } = op.payload
     const change = { entity: 'submission', key: { task_id, student_id }, rev: 2, prev_rev: 1,
+      prev_value: { status: 'pending', assignment_active: true },
       last_op_id: op.op_id, value: { status, assignment_active: true } }
-    rows.set(student_id, change)
+    rows.set(JSON.stringify([task_id, student_id]), change)
     const saved = receipt(op.op_id, 'committed', 'OK', { changes: [change], result: {
       ...defaultResult, noop: false, effects_added: effects, transactions: effects.map(effect => effect.root_transaction_id),
     } })
@@ -102,10 +107,19 @@ async function backend(context, mixed) {
     return saved
   }
 
-  await context.route(`${origin}/api/v2/**`, async route => {
+  const install = peer => peer.route(`${origin}/api/v2/**`, async route => {
     const path = new URL(route.request().url()).pathname
     const body = route.request().postDataJSON()
     const reply = json => route.fulfill({ json })
+    if (path.endsWith('/read/checkin-round')) {
+      reads.push(body)
+      if (readOverride) return readOverride(route, body)
+      const round = [...rounds.values()].filter(item => item.task_id === body.task_id &&
+        (!body.round_id || body.round_id === item.round_id)).sort((a, b) => b.registered_seq - a.registered_seq)[0] ?? null
+      return reply({ v: 1, server_time: fixedTime, class_seq: seq, round,
+        receipts: (round?.originals ?? []).filter(row => receipts.has(row.op_id))
+          .map(({ op_id }) => ({ op_id, receipt: receipts.get(op_id), undo_receipt: null })) })
+    }
     if (path.endsWith('/read/classes')) return reply({ server_time: fixedTime, classes: [] })
     if (path.endsWith('/read/state') || path.endsWith('/read/changes')) {
       const full = path.endsWith('/state')
@@ -127,6 +141,17 @@ async function backend(context, mixed) {
     envelopes.push(body)
     submitted.push(...body.ops)
     if (body.ops[0].type === 'submission.set_status') {
+      const snapshot = body.checkin_round
+      if ((mixed || commitAll) && snapshot && !rounds.has(snapshot.round_id)) {
+        rounds.set(snapshot.round_id, { ...snapshot, batch_id: body.batch_id, created_by: DEMO_SCOPE.accountId,
+          registered_at: fixedTime, registered_seq: ++registered })
+      }
+      if (commitAll) {
+        const results = body.ops.map((op, index) => commitOriginal(op, index ? [] : [
+          { event: 'submission.missing', subject_key: op.payload.task_id, amount: -20, root_transaction_id: '測試扣分1' },
+        ]))
+        return reply({ server_time: fixedTime, receipts: results, class_seq: seq })
+      }
       if (!originals) {
         originals = body.ops
         if (mixed) {
@@ -151,8 +176,9 @@ async function backend(context, mixed) {
       const target = op.payload.target_op_id
       if (receipts.has(op.op_id)) return { ...receipts.get(op.op_id), replayed: true }
       if (target === originals[0].op_id) {
-        const previous = rows.get(originals[0].payload.student_id)
-        rows.set(originals[0].payload.student_id, { ...previous, rev: 3, value: { ...previous.value, status: 'makeup' } })
+        const key = JSON.stringify([originals[0].payload.task_id, originals[0].payload.student_id])
+        const previous = rows.get(key)
+        rows.set(key, { ...previous, rev: 3, value: { ...previous.value, status: 'makeup' } })
         return receipt(op.op_id, 'rejected', 'UNDO_CONFLICT', {
           current: { reason: 'basis_changed', rev: 3, value: { status: 'makeup' } },
         })
@@ -168,7 +194,9 @@ async function backend(context, mixed) {
     }
     return reply({ server_time: fixedTime, receipts: results, class_seq: seq })
   })
-  return { submitted, envelopes, cancelled, receipts, retryHeld, undoHeld, stream, transactions,
+  await install(context)
+  return { submitted, envelopes, cancelled, receipts, retryHeld, undoHeld, stream, transactions, rounds, reads, install,
+    setReadOverride: override => { readOverride = override },
     get retryArrived() { return retryArrived } }
 }
 
@@ -430,3 +458,84 @@ test('點收畫面送出的原筆名單、順序和快照一致', async ({ page,
     api.retryHeld.release()
   }
 })
+
+const taskBody = (page, title) => page.locator('.ppt-today-card__body').filter({ hasText: title })
+const drafts = page => page.evaluate(() => window.__pptTest.checkin.drafts())
+const seedTasks = (page, tasks) => page.evaluate(tasks => window.__pptTest.workPage.seedTodayTasks(tasks), tasks)
+const confirmed = (page, rows) => page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), rows)
+
+async function openPeer(browser, api, rows) {
+  const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
+  await api.install(context)
+  const page = await context.newPage()
+  await work(page, true, false, [])
+  await confirmed(page, rows)
+  return { context, page }
+}
+
+for (const partial of [false, true]) {
+  test(`另一台開來源機${partial ? '部分送達' : '同步完成'}的原輪，查看維持草稿與送出數`, async ({ page, context, browser }) => {
+    const api = await backend(context, partial, { commitAll: !partial })
+    await work(page, true, false, [])
+    const { tasks, submissions } = await seedTasks(page, [{ title: '測試作業1' }])
+    const taskId = tasks[0].key.task_id
+    await confirmed(page, [{
+      entity: 'confirmation', key: { confirmation_id: '測試提議1' }, rev: 1,
+      value: { task_id: taskId, student_id: studentIdOf(25), kind: 'leader_proposal', status: 'pending', proposed_status: 'late' },
+    }])
+    await taskBody(page, '測試作業1').click()
+    await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
+    await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+    await expect.poll(() => api.rounds.size).toBe(1)
+    if (!partial) await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
+    const raw = [...api.rounds.values()][0]
+    expect(raw.skipped).toHaveLength(1)
+    // 乙機可能已由班級同步取得後續護照修正。這裡讓可標人數為零，獨立驗證開原輪。
+    const peer = await openPeer(browser, api, [...tasks, ...submissions.map(row => ({
+      ...row, rev: 9, value: { ...row.value, status: 'on_time' },
+    }))])
+    try {
+      const before = await drafts(peer.page)
+      await taskBody(peer.page, '測試作業1').click()
+      await expect(peer.page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', raw.round_id)
+      await expect(footer(peer.page)).toContainText(partial ? '1 筆已成立' : '24 筆已成立')
+      await expect(footer(peer.page)).toContainText('0 筆待送')
+      await expect(button(footer(peer.page), '復原這次點收')).toHaveCount(0)
+      await footer(peer.page).getByRole('button', { name: '展開逐筆', exact: false }).click()
+      const first = detail(peer.page).locator(`[data-checkin-result-op="${raw.round_id}"]`)
+      await expect(first).toContainText('待收')
+      await expect(first).toContainText('−20')
+      await expect(detail(peer.page)).toContainText('學生點收待確認')
+      await expect(detail(peer.page).getByText('尚未確認', { exact: true })).toHaveCount(partial ? 22 : 0)
+      await expect(button(detail(peer.page), '復原這次點收')).toHaveCount(0)
+      expect(await drafts(peer.page)).toEqual(before)
+      expect((await inspect(peer.page)).queue).toEqual([])
+    } finally {
+      await peer.context.close()
+    }
+  })
+}
+
+for (const [name, status, error] of [
+  ['查無原輪', 200, null],
+  ['舊版路由', 404, { message: 'Route POST:/api/v2/read/checkin-round not found', error: 'Not Found', statusCode: 404 }],
+  ['作業查無', 404, { error: { code: 'NOT_FOUND' } }],
+]) {
+  test(`${name}退回逐人現況，關掉後回到原作業卡`, async ({ page, context }) => {
+    const api = await backend(context, false)
+    if (error) api.setReadOverride(route => route.fulfill({ status, json: error }))
+    await work(page, true, false, [])
+    await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 21, late: 1, missing: 1, leave: 1, exempt: 1 } }])
+    const card = taskBody(page, '測試作業1')
+    await card.click()
+    const plaza = page.locator('.ppt-plaza')
+    await expect(plaza).toContainText('現況｜測試作業1')
+    await expect(plaza.locator('[data-result-status="miss"]')).toHaveCount(1)
+    await expect(footer(page)).toHaveCount(0)
+    await button(plaza, '關掉').click()
+    await expect(card).toBeFocused()
+    expect(api.reads).toHaveLength(1)
+    expect(await drafts(page)).toEqual([])
+    expect(api.submitted).toEqual([])
+  })
+}
