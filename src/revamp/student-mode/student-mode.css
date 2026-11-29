@@ -94,12 +94,17 @@
   overflow-wrap: anywhere;
 }
 
+.ppt-student-mode__choice:has(input:checked) {
+  --button-floor: inset 0 0 0 2px var(--ppt-button-focus), 0 var(--button-travel) 0 var(--button-base);
+}
+
 .ppt-student-mode__choice input {
   position: absolute;
-  inset: 0;
+  /* 絕對定位以標籤內框為準，讓原生單選覆蓋兩側各 1 px 的邊框。 */
+  inset: -1px;
   margin: 0;
-  inline-size: 100%;
-  block-size: 100%;
+  inline-size: calc(100% + 2px);
+  block-size: calc(100% + 2px);
   opacity: 0;
   cursor: pointer;
 }
@@ -178,15 +183,32 @@
 
 .ppt-student-mode__status { font-size: 13px; font-weight: 700; }
 
-.ppt-student-mode__card[data-card-state="queued"] .ppt-student-mode__status {
-  color: var(--ppt-ocean-press);
+.ppt-student-mode__card[data-card-state="waiting"]:not([aria-disabled="true"]) {
+  --button-edge: var(--ppt-button-pending-edge);
+  --button-base: var(--button-edge);
+  border-style: dashed;
 }
 
-.ppt-student-mode__card[data-card-state="sent"] .ppt-student-mode__status {
-  color: var(--ppt-prop-fg);
+.ppt-student-mode__card[data-card-state="queued"]:not([aria-disabled="true"]) {
+  --button-face: var(--ppt-ocean-tint);
+  --button-edge: var(--ppt-ocean);
+  --button-base: var(--button-edge);
+  --button-ink: var(--ppt-ocean-press);
+  border-style: dashed;
 }
 
-.ppt-student-mode__card:is([data-card-state="recorded"], [data-card-state="rejected"]) .ppt-student-mode__status {
+.ppt-student-mode__card[data-card-state="sent"]:not([aria-disabled="true"]) {
+  --button-face: var(--ppt-prop-bg);
+  --button-edge: var(--ppt-prop-fg);
+  --button-base: var(--button-edge);
+  --button-ink: var(--ppt-prop-fg);
+}
+
+.ppt-student-mode__card:is([data-card-state="recorded"], [data-card-state="rejected"]) {
+  /* 提示期間暫停操作，卡面保留警示樣式。 */
+  --button-floor: 0 var(--button-travel) 0 var(--ppt-miss-fg);
+  border: 3px double var(--ppt-miss-fg);
+  background: var(--ppt-warn-tint);
   color: var(--ppt-miss-fg);
 }
 
@@ -202,6 +224,8 @@
 }
 
 .ppt-student-mode__intents .ppt-student-mode__choice > span {
+  display: grid;
+  place-items: center;
   min-block-size: 56px;
   padding-inline: 4px;
   font-size: 18px;

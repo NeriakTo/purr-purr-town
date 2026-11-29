@@ -78,6 +78,7 @@
 @container ppt-shell (width < 1024px) {
   .ppt-checkin-result {
     min-height: calc(116px + env(safe-area-inset-bottom, 0px));
+    row-gap: 1px;
   }
 
   .ppt-checkin-result-space[data-dialog-open="true"] .ppt-checkin-result {
