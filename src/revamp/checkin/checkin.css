@@ -8,13 +8,6 @@
   font-size: 14px;
 }
 
-.ppt-checkin button {
-  min-width: var(--checkin-target);
-  min-height: var(--checkin-target);
-  font: inherit;
-  cursor: pointer;
-}
-
 .ppt-checkin :focus {
   scroll-margin-block: 16px calc(var(--checkin-footer-space) + 16px);
 }
@@ -73,9 +66,16 @@
   align-items: center;
   gap: 6px;
   margin-inline-start: auto;
-  border: 0;
-  background: transparent;
-  color: var(--ppt-text);
+  padding-inline: 6px;
+  font-size: inherit;
+}
+
+.ppt-checkin-area__toggle[aria-checked="true"] {
+  --button-face: var(--ppt-ok-bg);
+  --button-edge: var(--ppt-ok-fg);
+  --button-base: var(--ppt-ok-fg);
+  --button-ink: var(--ppt-ok-fg);
+  --button-pressed: var(--ppt-button-status-pressed);
 }
 
 .ppt-checkin-area__toggle::after {
@@ -88,7 +88,7 @@
 }
 
 .ppt-checkin-area__toggle[aria-checked="true"]::after {
-  background: radial-gradient(circle at 20px 50%, var(--ppt-card) 4px, transparent 5px), var(--ppt-ocean-press);
+  background: radial-gradient(circle at 20px 50%, var(--ppt-ok-fg) 4px, transparent 5px), var(--ppt-ok-bg);
 }
 
 .ppt-checkin-grid {
@@ -139,10 +139,6 @@
   justify-content: center;
   gap: 2px;
   padding: 0 3px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ppt-text);
   font-size: 12px;
   line-height: 1.15;
   text-align: start;
@@ -150,7 +146,6 @@
 
 .ppt-checkin .ppt-checkin-card__passport {
   align-items: center;
-  border-inline-start: 1px solid var(--ppt-v4-line);
   gap: 4px;
 }
 
@@ -158,15 +153,13 @@
   justify-content: flex-start;
   padding: 4px;
   min-width: 0;
+  --button-status-face: var(--checkin-status-bg);
+  --button-status-ink: var(--checkin-status-fg);
 }
 .ppt-checkin-card__row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 1px 4px; min-width: 0; }
 .ppt-checkin-card__seat { padding-inline: 3px; border: 1px solid var(--ppt-btn-line); border-radius: 5px; }
 
-.ppt-checkin-card__mark[aria-disabled="true"] {
-  cursor: default;
-}
 .ppt-checkin-card[data-status="pending"][data-locked="true"] { --checkin-status-bg: var(--ppt-dis-bg); }
-.ppt-checkin-card[data-status="pending"][data-locked="true"] .ppt-checkin-card__mark { background: var(--ppt-dis-bg); }
 
 .ppt-checkin-card__name {
   display: -webkit-box;
@@ -194,23 +187,10 @@
   color: var(--ppt-ocean-press);
 }
 
-.ppt-checkin-button, .ppt-checkin-primary {
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: 8px;
-  padding: 0 8px;
-  background: var(--ppt-card);
-  color: var(--ppt-text);
-}
-.ppt-checkin-primary, .ppt-checkin-button[aria-pressed="true"] {
-  background: var(--ppt-ocean);
-  color: var(--ppt-card);
-  border-color: var(--ppt-ocean);
-}
-.ppt-checkin button:disabled, .ppt-checkin-task button:disabled {
-  background: var(--ppt-dis-bg);
-  color: var(--ppt-dis-fg);
-  border-color: var(--ppt-v4-line);
-  cursor: default;
+.ppt-checkin-footer .ppt-button {
+  padding-inline: 8px;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .ppt-checkin-footer {
@@ -231,7 +211,13 @@
   color: var(--ppt-text);
 }
 
-.ppt-checkin-footer[hidden], .ppt-checkin-detail[hidden], .ppt-checkin[data-keyboard="true"] .ppt-checkin-footer { display: none; }
+.ppt-checkin-footer[hidden], .ppt-checkin-detail[hidden], .ppt-checkin[data-keyboard="true"] .ppt-checkin-footer .ppt-button {
+  padding-inline: 8px;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.ppt-checkin-footer { display: none; }
 
 .ppt-checkin-footer__summary { flex: 1 1 auto; min-width: 0; }
 .ppt-checkin-summary {
@@ -241,10 +227,6 @@
   text-align: start;
   gap: 2px 8px;
   padding: 0 8px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: 8px;
-  background: var(--ppt-card);
-  color: inherit;
   font-weight: 700;
 }
 .ppt-checkin-detail {
@@ -282,7 +264,13 @@
 .ppt-checkin-task-message { font-size: 12px; }
 
 @media (max-width: 610px) {
-  .ppt-checkin-footer { inset-inline: 4px; padding-inline: 6px; font-size: 12px; gap: 2px 4px; }
+  .ppt-checkin-footer .ppt-button {
+  padding-inline: 8px;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.ppt-checkin-footer { inset-inline: 4px; padding-inline: 6px; font-size: 12px; gap: 2px 4px; }
   .ppt-checkin-footer__summary { flex-basis: 100%; }
   .ppt-checkin-choice { margin-inline-end: auto; gap: 2px; }
   .ppt-checkin-choice .ppt-checkin-button { padding-inline: 3px; }

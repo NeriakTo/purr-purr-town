@@ -125,7 +125,6 @@
 }
 
 .ppt-passport-tabs [aria-selected="true"],
-.ppt-passport-actions [aria-pressed="true"]:not(:disabled),
 .ppt-passport-enrollment label:has(input:checked):not(:has(input:disabled)) {
   color: var(--ppt-ocean-press);
   background: var(--ppt-ocean-tint);

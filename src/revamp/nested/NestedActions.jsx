@@ -7,13 +7,11 @@ export function NestedActions({ children }) {
   return <div className="ppt-nested-actions">{children}</div>
 }
 
-// 小框裡的按鈕。一般按鈕是 .ppt-button 現在的樣子；primary 是主要按鈕（海洋藍底與框、白字、粗體）；
-// 停用時不論一般或主要，都是 .ppt-button 停用的樣子。
-export function NestedButton({ primary = false, disabled = false, onClick, children }) {
+export function NestedButton({ primary = false, disabled = false, onClick, children, className }) {
   return (
     <button
       type="button"
-      className={primary ? 'ppt-button ppt-nested-button--primary' : 'ppt-button'}
+      className={primary ? 'ppt-button ppt-nested-button--primary' : ['ppt-button', className].filter(Boolean).join(' ')}
       disabled={disabled}
       onClick={onClick}
     >

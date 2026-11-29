@@ -43,8 +43,8 @@ function ResultSummary({ model, announce = false, showTitle = false }) {
   </div>
 }
 
-function ResultButton({ children, onClick, buttonRef, disabled }) {
-  return <button ref={buttonRef} type="button" className="ppt-button" disabled={disabled} onClick={onClick}>{children}</button>
+function ResultButton({ children, onClick, buttonRef, disabled, className }) {
+  return <button ref={buttonRef} type="button" className={['ppt-button', className].filter(Boolean).join(' ')} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 function RowPoints({ row, restored }) {
@@ -112,7 +112,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
     <p>明細與村民卡都沒有改，可以再試一次</p>
     <NestedActions>
       <NestedButton onClick={close}>關掉</NestedButton>
-      <NestedButton primary disabled={!canConfirm} onClick={confirm}>再試一次</NestedButton>
+      <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>再試一次</NestedButton>
     </NestedActions>
   </div>
 
@@ -125,7 +125,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
     <p>復原之後不能再取消，要重收請再點收一次。</p>
     <NestedActions>
       <NestedButton onClick={close}>取消</NestedButton>
-      <NestedButton primary disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
+      <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
     </NestedActions>
   </div>
 }
@@ -191,7 +191,7 @@ function Detail({ identity }) {
     </p>
     <div className="ppt-checkin-result-detail__summary">
       <ResultSummary model={model} announce />
-      {model.canOpenConfirm && <ResultButton onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
+      {model.canOpenConfirm && <ResultButton className="ppt-button--caution" onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
         復原這次點收
       </ResultButton>}
     </div>
@@ -268,7 +268,7 @@ export default function CheckinResult({ result }) {
       <ResultSummary model={model} showTitle announce={dialogs.length === 0} />
       <div className="ppt-checkin-result__actions">
         <ResultButton buttonRef={expandButton} onClick={event => showDetail(event.currentTarget)}>展開逐筆</ResultButton>
-        {model.canOpenConfirm && <ResultButton onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
+        {model.canOpenConfirm && <ResultButton className="ppt-button--caution" onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
           復原這次點收
         </ResultButton>}
         <ResultButton onClick={async event => {

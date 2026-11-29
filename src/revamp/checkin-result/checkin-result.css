@@ -11,11 +11,12 @@
   display: grid;
   gap: 3px;
   min-height: 84px;
-  padding: 4px 8px calc(3px + env(safe-area-inset-bottom, 0px));
-  border: 2px solid var(--ppt-ocean-press);
+  padding: 4px 8px calc(5px + env(safe-area-inset-bottom, 0px));
+  border: 2px solid var(--ppt-button-primary-edge);
+  border-inline-start: 6px solid var(--ppt-ocean);
   border-bottom: 0;
   border-radius: 12px 12px 0 0;
-  background: var(--ppt-card);
+  background: var(--ppt-ocean-tint);
   color: var(--ppt-text);
   font-size: 12px;
   line-height: 15px;
@@ -30,6 +31,18 @@
 
 .ppt-checkin-result__summary strong {
   margin-inline-end: 8px;
+  color: var(--ppt-button-focus);
+}
+
+.ppt-checkin-result__summary strong::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 7px;
+  margin: 0 7px 2px 1px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
 }
 
 .ppt-checkin-result__effects {
@@ -79,7 +92,7 @@
     align-items: center;
     gap: 8px;
     min-height: 72px;
-    padding-block: 3px calc(3px + env(safe-area-inset-bottom, 0px));
+    padding-block: 3px calc(5px + env(safe-area-inset-bottom, 0px));
   }
 }
 
