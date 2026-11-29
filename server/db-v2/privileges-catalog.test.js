@@ -207,7 +207,7 @@ async function assertRoleSettings(client) {
 }
 
 const expectedAgentViews = [
-  'accounts', 'agent_calls', 'classes', 'confirmations', 'corrections', 'daily_duties',
+  'accounts', 'agent_calls', 'class_settings', 'classes', 'confirmations', 'corrections', 'daily_duties',
   'groups', 'held_batches', 'job_assignees', 'jobs', 'operations', 'rule_versions', 'rules',
   'students', 'submissions', 'tasks', 'transactions',
 ]
@@ -367,7 +367,7 @@ describeDatabase('資料庫權限清點', () => {
     }
   })
 
-  it('小野 schema 只包含契約的十七個檢視表與兩支函式', async () => {
+  it('小野 schema 只包含契約的十八個檢視表與兩支函式', async () => {
     expect(await agentSchemaObjects(database().client)).toEqual([
       ...expectedAgentViews.map(name => 'v:' + name),
       'f:agent_submit(text, text, jsonb, text)',

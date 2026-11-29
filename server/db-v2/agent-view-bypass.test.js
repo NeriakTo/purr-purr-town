@@ -107,15 +107,15 @@ describeDatabase('小野檢視表的資料庫權限', () => {
     })
   })
 
-  it('X23 小野與老師提交同一訂正備註，只有小野原文保留', async () => {
+  it('X23 小野、老師與匯入的訂正備註皆保留原文', async () => {
     const { classId, correctionIds } = await addSchoolworkViewFixture(database())
     await withViewRole(database(), 'ppt_agent', async (agent) => {
       const rows = await readAgentView(agent, 'corrections', classId)
       const notes = Object.fromEntries(rows.map(row => [row.correction_id, row.note]))
       expect(notes).toEqual({
-        [correctionIds.agent]: '請王小明重寫',
-        [correctionIds.teacher]: '請1號重寫',
-        [correctionIds.imported]: '請1號重寫',
+        [correctionIds.agent]: '請測試01重寫',
+        [correctionIds.teacher]: '請測試01重寫',
+        [correctionIds.imported]: '請測試01重寫',
       })
     })
   })

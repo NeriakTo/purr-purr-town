@@ -23,7 +23,7 @@ export const maskedViewColumns = {
   jobs: ['title', 'icon', 'category'],
 }
 
-export const sampleStudentNames = ['王小明', '陳大文', '歐陽小華', '司馬大中']
+export const sampleStudentNames = ['測試01', '測試02', '測試03', '測試04']
 
 function viewTextSource(view, columns, write, match = {}) {
   return Object.fromEntries(columns.map((column) => [
@@ -82,8 +82,8 @@ export async function setViewStudentNames(client, { classId, studentIds }, names
 }
 
 async function seedViewGroup(client, { classId, studentId }) {
-  const groupKey = '組王小明'
-  await commitOperation(client, saveGroup(classId, { group_key: groupKey, name: '陳大文組' }))
+  const groupKey = '組測試01'
+  await commitOperation(client, saveGroup(classId, { group_key: groupKey, name: '測試02組' }))
   await commitOperation(client, assignStudentGroups(classId, [
     { student_id: studentId, group_key: groupKey, expect: { rev: 1 } },
   ]))
@@ -92,17 +92,17 @@ async function seedViewGroup(client, { classId, studentId }) {
 async function seedViewLedger(client, fixture) {
   const { classId } = fixture
   const adjust = adjustment(fixture, 20)
-  adjust.payload.reason = '王小明理由'
+  adjust.payload.reason = '測試01理由'
   await commitOperation(client, adjust)
   const rule = saveRule(classId, {
-    name: '王小明舊規則', icon: '歐陽小華圖', category: '司馬大中類', amount: 5,
+    name: '測試01舊規則', icon: '測試03圖', category: '測試04類', amount: 5,
   })
   const ruleId = rule.payload.rule_id
   await commitOperation(client, rule)
   const applied = agentApplyRule(fixture, ruleId)
   await commitOperation(client, applied)
   await commitOperation(client, saveRule(classId, {
-    ...rule.payload, name: '陳大文新規則', amount: 8,
+    ...rule.payload, name: '測試02新規則', amount: 8,
   }, 1))
   return { ruleId, adjustId: adjust.op_id, appliedId: applied.op_id }
 }
@@ -119,7 +119,7 @@ export async function addClassViewFixture(client) {
 async function seedViewTask(client, { classId, studentIds }) {
   const [first, second, transferred] = studentIds
   const task = createTask(classId, {
-    title: '王 小明和小華的作業', task_type: '王　小明類', page_text: 'Page 12，王小明和小明',
+    title: '測 試01和03的作業', task_type: '測　試01類', page_text: 'Page 12，測試01和01',
     assignee_ids: [first, second],
   })
   await commitOperation(client, task)
@@ -136,7 +136,7 @@ async function seedViewTask(client, { classId, studentIds }) {
 async function seedViewCorrections(database, { classId, studentIds }, taskId) {
   const { client } = database
   const [first, second, transferred] = studentIds
-  const note = '請王小明重寫'
+  const note = '請測試01重寫'
   const teacherRound = await createRound(client, { classId, taskId, studentId: first }, { note })
   const agentOp = requireRound({ classId, taskId, studentId: second }, { note })
   const { receipts } = await withViewRole(database, 'ppt_agent', agent =>
@@ -154,7 +154,7 @@ async function seedViewCorrections(database, { classId, studentIds }, taskId) {
 async function seedViewDuties(client, { classId, studentIds }) {
   const [first, second, transferred] = studentIds
   const jobId = await addPayrollJob(client, classId, [transferred, first], {
-    title: '王小明值日', cycle: 'daily', icon: '歐陽小華圖', category: '司馬大中類',
+    title: '測試01值日', cycle: 'daily', icon: '測試03圖', category: '測試04類',
   })
   const dutyDate = '2026-11-22'
   await commitOperation(client, setDuty(classId, dutyDate, [second, first, transferred]))

@@ -1,17 +1,7 @@
 CREATE VIEW ppt_agent.tasks WITH (security_barrier = true) AS
-SELECT t.class_id, t.task_id,
-       ppt_agent.mask_student_names(t.title, m.roster) AS title,
-       ppt_agent.mask_student_names(t.task_type, m.roster) AS task_type,
-       ppt_agent.mask_student_names(t.page_text, m.roster) AS page_text,
+SELECT t.class_id, t.task_id, t.title, t.task_type, t.page_text,
        t.published_on, t.due_on, t.semester, t.voided
 FROM ppt.tasks t
-CROSS JOIN LATERAL (
-  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'seat_number', s.seat_number, 'name', s.name
-  )), '[]'::jsonb) AS roster
-  FROM ppt.students s
-  WHERE s.class_id = t.class_id
-) m
 WHERE EXISTS (
   SELECT 1 FROM ppt.class_authorizations a
   WHERE a.class_id = t.class_id AND a.actor_kind = 'agent'
@@ -34,38 +24,16 @@ WHERE s.assignment_active
 CREATE VIEW ppt_agent.corrections WITH (security_barrier = true) AS
 SELECT c.class_id, c.correction_id, c.task_id, c.student_id, c.round,
        c.status, c.due_on, c.overdue_on,
-       CASE WHEN EXISTS (
-         SELECT 1 FROM ppt.operations o
-         WHERE o.class_id = c.class_id AND o.type = 'correction.require' AND o.status = 'committed'
-           AND o.actor_kind = 'agent' AND o.payload->>'correction_id' = c.correction_id
-       ) THEN c.note ELSE ppt_agent.mask_student_names(c.note, m.roster) END AS note,
-       c.rev
+       c.note, c.rev
 FROM ppt.corrections c
-CROSS JOIN LATERAL (
-  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'seat_number', s.seat_number, 'name', s.name
-  )), '[]'::jsonb) AS roster
-  FROM ppt.students s
-  WHERE s.class_id = c.class_id
-) m
 WHERE EXISTS (
   SELECT 1 FROM ppt.class_authorizations a
   WHERE a.class_id = c.class_id AND a.actor_kind = 'agent'
 );
 
 CREATE VIEW ppt_agent.jobs WITH (security_barrier = true) AS
-SELECT j.class_id, j.job_id,
-       ppt_agent.mask_student_names(j.title, m.roster) AS title, j.salary,
-       ppt_agent.mask_student_names(j.icon, m.roster) AS icon, j.cycle,
-       ppt_agent.mask_student_names(j.category, m.roster) AS category, j.disabled
+SELECT j.class_id, j.job_id, j.title, j.salary, j.icon, j.cycle, j.category, j.disabled
 FROM ppt.jobs j
-CROSS JOIN LATERAL (
-  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'seat_number', s.seat_number, 'name', s.name
-  )), '[]'::jsonb) AS roster
-  FROM ppt.students s
-  WHERE s.class_id = j.class_id
-) m
 WHERE EXISTS (
   SELECT 1 FROM ppt.class_authorizations a
   WHERE a.class_id = j.class_id AND a.actor_kind = 'agent'
