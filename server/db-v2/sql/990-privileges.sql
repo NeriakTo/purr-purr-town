@@ -25,6 +25,13 @@ ALTER FUNCTION ppt_agent.agent_submit(text, text, jsonb, text) SECURITY DEFINER;
 
 GRANT USAGE ON SCHEMA ppt TO ppt_web, ppt_backup;
 GRANT SELECT ON ALL TABLES IN SCHEMA ppt TO ppt_web, ppt_backup;
+DO $$
+BEGIN
+  IF pg_catalog.to_regclass('ppt.checkin_rounds') IS NOT NULL THEN
+    REVOKE ALL ON ppt.checkin_rounds FROM ppt_web, ppt_backup;
+  END IF;
+END;
+$$;
 GRANT EXECUTE ON FUNCTION ppt.submit_operation(jsonb, jsonb),
   ppt.cancel_operation(text, text, jsonb) TO ppt_web;
 GRANT EXECUTE ON FUNCTION ppt.can_access_class(text, jsonb) TO ppt_web;
