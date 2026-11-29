@@ -1,5 +1,5 @@
 import {
-  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
+  getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
   requestResult, runStorageTransaction, serializeEntityKey, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 import { STATUSES } from '../checkin/checkin-model.js'
@@ -79,6 +79,17 @@ export async function setCheckinHistoryVisibilityInTransaction(tx, scope, hidden
 export function setCheckinHistoryVisibility(db, scope, roundId, hidden) {
   return runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readwrite', tx =>
     setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId))
+}
+
+export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId) {
+  return runStorageTransaction(db, ['localLogin', HISTORY_STORE, 'checkInDrafts'], 'readwrite', async tx => {
+    const round = await getHistory(tx, scope)
+    if (round?.roundId !== roundId || round.taskId !== taskId) return false
+    const draft = await getDraftInTransaction(tx, scope, JSON.stringify(['teacher-checkin', taskId]))
+    if (draft?.generation) return false
+    if (round.hidden) await setCheckinHistoryVisibilityInTransaction(tx, scope, false, roundId)
+    return true
+  })
 }
 
 function queuePhase(operation, index, queue, login) {

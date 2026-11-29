@@ -204,7 +204,7 @@ export function useCheckin() {
     })
   })
 
-  async function open(card, opener) {
+  async function open(card, opener, reopenResult) {
     return run(async () => {
       if (!db || !scope) return
       const previous = current.current
@@ -213,6 +213,8 @@ export function useCheckin() {
         return
       }
       if (previous?.scope === scope && !await flush(previous)) return
+      if (!previous && reopenResult && await reopenResult()) return
+      if (appStore.getState().scope !== scope || appStore.getState().db !== db) return
       const session = { db, scope, date, taskId: card.taskId, opener, write: Promise.resolve() }
       try {
         const result = await openDraft(db, scope, card.taskId, date)
@@ -335,7 +337,7 @@ export function useCheckin() {
           publishCheckinEvent({ kind: 'completed', ...result.handoff })
         } else if (result.code === 'CHECKIN_DATA_CHANGED') {
           refresh(value => value + 1)
-          setNotice('點收資料已更新，請重新讀取後再送出。')
+          setNotice('點收資料剛更新，請再按一次完成點收。')
         } else if (result.code === 'CHECKIN_DRAFT_CHANGED') {
           session.stale = new Error(DRAFT_CHANGED)
           setNotice(DRAFT_CHANGED)

@@ -6,6 +6,7 @@ import { useDialogStack } from '../app/use-app.js'
 import { STATUSES } from '../checkin/checkin-model.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
+import LineIcon from '../plaza/LineIcon.jsx'
 import { openToConfirm } from '../plaza/plaza-entries.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { planResultConfirmation } from './result-model.js'
@@ -27,13 +28,10 @@ function summaryText(model) {
     : `已成立 ${buckets.established}、${waiting}`
 }
 
-function ResultSummary({ model, announce = false, showTitle = false }) {
-  const { round, restored, deduction, estimated, reward, remainingDeduction } = model
+function ResultSummary({ model, announce = false }) {
+  const { restored, deduction, estimated, reward, remainingDeduction } = model
   return <div className="ppt-checkin-result__summary" role={announce ? 'status' : undefined}>
-    <p>
-      {showTitle && <strong>{restored ? `${round.title}，復原 ` : `${round.title} 已送出 `}</strong>}
-      {summaryText(model)}
-    </p>
+    <p>{summaryText(model)}</p>
     <p className="ppt-checkin-result__effects">
       {!restored && <span>準時 {model.onTime} 人、沒交 {model.missing} 人</span>}
       {deduction !== null && <span>{restored ? '扣分退回' : '扣分'} {points(deduction)}{estimated && '（預估）'}</span>}
@@ -43,8 +41,9 @@ function ResultSummary({ model, announce = false, showTitle = false }) {
   </div>
 }
 
-function ResultButton({ children, onClick, buttonRef, disabled, className }) {
-  return <button ref={buttonRef} type="button" className={['ppt-button', className].filter(Boolean).join(' ')} disabled={disabled} onClick={onClick}>{children}</button>
+function ResultButton({ children, onClick, buttonRef, disabled, className, label }) {
+  return <button ref={buttonRef} type="button" className={['ppt-button', className].filter(Boolean).join(' ')}
+    aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 function RowPoints({ row, restored }) {
@@ -243,8 +242,8 @@ export default function CheckinResult({ result }) {
   const footer = useRef(null)
   const expandButton = useRef(null)
   const dialogs = useDialogStack()
-  const { model, hidden, scope, setHidden } = result
-  const open = Boolean(model && !hidden)
+  const { model, visible, scope, setHidden } = result
+  const open = visible
   useEffect(() => closeCheckinResultDialogs, [scope])
 
   useLayoutEffect(() => {
@@ -272,6 +271,8 @@ export default function CheckinResult({ result }) {
   if (!open) return null
   const identity = stage(scope, model.round)
   const fallback = () => expandButton.current
+  const { buckets } = model
+  const attention = buckets.attention ? `${buckets.attention} 筆需要處理` : null
 
   function showDetail(opener) {
     openDialog({
@@ -282,11 +283,25 @@ export default function CheckinResult({ result }) {
 
   return <div className="ppt-checkin-result-space" ref={root} data-dialog-open={dialogs.length > 0}>
     <section aria-label={model.restored ? '復原結果' : '點收結果'} className="ppt-checkin-result" ref={footer}>
-      <ResultSummary model={model} showTitle announce={dialogs.length === 0} />
+      {model.restored ? <ResultSummary model={model} announce={dialogs.length === 0} /> :
+        <div className="ppt-checkin-receipt" role={dialogs.length === 0 ? 'status' : undefined}>
+          <div className="ppt-checkin-receipt__context">
+            <span className="ppt-checkin-receipt__icon"><LineIcon name="ok" /></span>
+            <p><strong>點收完成</strong><span title={model.round.title}>{model.round.title}</span></p>
+          </div>
+          <div className="ppt-checkin-receipt__counts">
+            <span><b>{buckets.established}</b> 筆已成立</span>
+            <span><b>{buckets.pending}</b> 筆待送</span>
+          </div>
+        </div>}
       <div className="ppt-checkin-result__actions">
-        <ResultButton buttonRef={expandButton} onClick={event => showDetail(event.currentTarget)}>展開逐筆</ResultButton>
+        <ResultButton buttonRef={expandButton} label={attention ? `展開逐筆，${attention}` : undefined}
+          onClick={event => showDetail(event.currentTarget)}>
+          <span className="ppt-checkin-result__action-label"><LineIcon name="chevD" />展開逐筆</span>
+          {attention && <span className="ppt-checkin-result__attention">{attention}</span>}
+        </ResultButton>
         {model.canOpenConfirm && <ResultButton className="ppt-button--caution" onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
-          復原這次點收
+          <span className="ppt-checkin-result__action-label"><LineIcon name="re" />復原這次點收</span>
         </ResultButton>}
         <ResultButton onClick={async event => {
           const page = event.currentTarget.closest('.ppt-page')

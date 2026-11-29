@@ -53,6 +53,9 @@ export function balanceBadge(balance, currency) {
 }
 
 const pairKey = (taskId, studentId) => JSON.stringify([taskId, studentId])
+export function plazaTaskStatus({ liveTaskIds, submissions }, taskId, studentId) {
+  return liveTaskIds.has(taskId) ? statusOf(submissions.get(pairKey(taskId, studentId))) : NOT_ASSIGNED
+}
 const flagOf = code => (typeof code === 'string' && FLAG_CODE.test(code) ? code.toLowerCase() : 'none')
 const hasGroup = code => typeof code === 'string' && code !== ''
 
@@ -118,6 +121,7 @@ export function buildPlaza({ rows, date, today = date }) {
   const of = entity => rows.filter(row => row.entity === entity && row.value && row.key)
   const students = of('student').sort(bySeat)
   const liveTasks = of('task').filter(task => task.value.voided !== true && typeof task.value.due_on === 'string')
+  const liveTaskIds = new Set(liveTasks.map(row => row.key.task_id))
   const dueTasks = liveTasks.filter(task => task.value.due_on === date)
   const pastTasks = liveTasks.filter(task => task.value.due_on < today)
   const submissions = new Map(of('submission').map(row => [pairKey(row.key.task_id, row.key.student_id), row.value]))
@@ -196,6 +200,7 @@ export function buildPlaza({ rows, date, today = date }) {
   const outsideSquadCard = student => cardOf(student, 'none')
   return {
     hasTasks,
+    taskStatuses: { liveTaskIds, submissions },
     counts,
     squads,
     unassigned: enrolled.filter(student => !hasGroup(student.value.group_key)).map(outsideSquadCard),

@@ -16,6 +16,7 @@ const task = (page, label) => page.locator('.ppt-today-card').filter({ hasText: 
 const detail = page => page.getByRole('dialog', { name: '點收明細', exact: true })
 const confirm = page => page.getByRole('alertdialog', { name: '復原這次點收？', exact: true })
 const result = page => page.locator(footer)
+const expand = page => result(page).getByRole('button', { name: /^展開逐筆/ })
 const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
 const last = page => page.getByRole('menuitem', { name: '上次點收結果', exact: true })
 
@@ -49,7 +50,7 @@ async function finishNormally(page) {
 }
 
 async function openDetails(page) {
-  await button(result(page), '展開逐筆').click()
+  await expand(page).click()
   await expect(detail(page).getByRole('table')).toBeVisible()
 }
 
@@ -139,7 +140,7 @@ test('正式本機紀錄隨點收完成保存，重載維持顯示與收起，�
   await openWork(page)
   await context.setOffline(true)
   await finishNormally(page)
-  await expect(result(page)).toContainText('待送 25')
+  await expect(result(page)).toContainText('25 筆待送')
   const original = (await inspect(page)).queue.map(operation => operation.op_id)
   expect(original).toHaveLength(25)
   await openDetails(page)
@@ -201,7 +202,8 @@ for (const size of dimensions) {
     const cards = page.locator('.ppt-plaza-card')
     await expect(cards).toHaveCount(25)
     await jumpToPlaza(page)
-    await expect(result(page)).toContainText('已成立 21、待送 3、需要處理 1')
+    await expect(result(page).locator('.ppt-checkin-receipt__counts')).toHaveText(['21 筆已成立3 筆待送'])
+    await expect(expand(page)).toHaveAccessibleName('展開逐筆，1 筆需要處理')
     const initial = await measureResult(page)
     expectGeometry(initial, width)
     await snapshot(page, width, '結果列')
@@ -263,7 +265,7 @@ for (const size of dimensions) {
     await button(confirm(page), '確認復原').click()
     const failed = page.getByRole('alertdialog', { name: '沒有存進這台裝置', exact: true })
     await expect(failed).toContainText('一筆都沒有復原')
-    expect(await page.locator(`${footer} [role="status"], ${footer} .ppt-checkin-result__summary`).first().textContent()).toContain('已成立 21')
+    await expect(result(page).locator('.ppt-checkin-receipt__counts')).toContainText('21 筆已成立')
     await snapshot(page, width, '復原存不進裝置')
     await button(failed, '再試一次').click()
     await expect(failed).toHaveCount(0)
@@ -284,7 +286,7 @@ for (const size of dimensions) {
     await split.press('Escape')
     await expect(blocked).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(button(result(page), '展開逐筆')).toBeFocused()
+    await expect(expand(page)).toBeFocused()
     await snapshot(page, width, '復原結果列')
     const restored = await measureResult(page)
     expectGeometry(restored, width)
@@ -341,7 +343,7 @@ test('820、1023、1024、1025 依工作欄斷點讓位，轉寬與閉窗後維�
     expect(covered.hidden).toBe(narrow)
     await snapshot(page, label, '斷點明細')
     await page.keyboard.press('Escape')
-    await expect(button(result(page), '展開逐筆')).toBeFocused()
+    await expect(expand(page)).toBeFocused()
     await snapshot(page, label, '斷點結果列')
     evidenceRows.push({ label, measured, covered })
     return measured
@@ -448,21 +450,6 @@ test('關掉後作業卡重開同一輪，重載、換日、換班與切任務�
   await expect(page.locator('.ppt-checkin')).toBeVisible()
 })
 
-test('復原結案的作業可開始新一輪', async ({ page, context }) => {
-  await openWork(page)
-  await context.setOffline(true)
-  await finishNormally(page)
-  const body = task(page, title).locator('.ppt-today-card__body')
-  await expect(body).toContainText('已點收')
-  await button(result(page), '復原這次點收').click()
-  await button(confirm(page), '確認復原').click()
-  await expect(result(page)).toHaveAttribute('aria-label', '復原結果')
-  await button(result(page), '關掉').click()
-  await expect(body).toContainText('待收 25')
-  await body.click()
-  await expect(page.locator('.ppt-checkin')).toBeVisible()
-})
-
 test('結果列用成立與待送計數，拒絕由逐筆入口提示', async ({ page }) => {
   const [taskId] = await openWork(page)
   await show(page, taskId, { count: 23 })
@@ -472,4 +459,59 @@ test('結果列用成立與待送計數，拒絕由逐筆入口提示', async ({
   await expect(status).not.toContainText(/準時|扣分|需要處理/)
   await button(result(page), '展開逐筆，1 筆需要處理').click()
   await expect(button(detail(page), '去待確認')).toBeVisible()
+})
+
+test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ page, context }) => {
+  const [taskId] = await openWork(page)
+  await context.setOffline(true)
+  const body = task(page, title).locator('.ppt-today-card__body')
+  await body.click()
+  await expect(page.locator('.ppt-checkin')).toBeVisible()
+  await button(page.locator('.ppt-checkin-footer'), '離開').click()
+  const rawDraft = state => page.evaluate(async ({ taskId, scope, state }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('ppt-revamp')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('checkInDrafts', state === 'save' ? 'readwrite' : 'readonly')
+        const store = tx.objectStore('checkInDrafts')
+        const key = [scope.accountId, scope.classId, JSON.stringify(['teacher-checkin', taskId])]
+        const read = store.get(key)
+        read.onsuccess = () => {
+          if (state === 'read') window.newerCheckinDraft = read.result
+          else {
+            const next = window.newerCheckinDraft
+            next.draft.generation = crypto.randomUUID()
+            next.draft.choice = 'late'
+            store.put(next)
+          }
+        }
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  }, { scope: DEMO_SCOPE, taskId, state })
+  await rawDraft('read')
+  await finishNormally(page)
+  const before = (await inspect(page)).queue
+  await button(result(page), '關掉').click()
+  await expect(result(page)).toHaveCount(0)
+  await rawDraft('save')
+  await page.evaluate(() => window.__pptTest.studentMode.writeRows([]))
+  await expect(body).toContainText('點收到一半')
+  await body.click()
+  await expect(page.locator('.ppt-checkin')).toBeVisible()
+  await expect(button(page.locator('.ppt-checkin-footer'), '遲交')).toHaveAttribute('aria-pressed', 'true')
+  await button(task(page, title), '更多').click()
+  await page.getByRole('menuitem', { name: '捨棄草稿' }).click()
+  await expect(page.locator('.ppt-checkin')).toHaveCount(0)
+  await expect(body).toContainText('已點收')
+  await body.click()
+  await expect(result(page)).toBeVisible()
+  expect((await inspect(page)).queue).toEqual(before)
 })

@@ -581,8 +581,10 @@ test('常駐捲軸保留 17 像素後兩桌面寬仍可放足三、五張卡', a
 for (const width of [1180, 390]) {
   test(`${width} 寬七次點擊完成，常駐列四鍵與草稿選單`, async ({ page, context }) => {
     await prepare(page, { width })
-    const { submissions } = await seed(page)
-    await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), submissions.slice(20).map(row => ({
+    const newTask = '測試作業 乙'
+    const { tasks, submissions } = await seed(page, [{ title: newTask }])
+    const firstSubmissions = submissions.filter(row => row.key.task_id === tasks[0].key.task_id)
+    await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), firstSubmissions.slice(20).map(row => ({
       ...row, rev: row.rev + 1, value: { ...row.value, status: 'on_time' },
     })))
     await context.setOffline(true)
@@ -610,8 +612,8 @@ for (const width of [1180, 390]) {
     await action(page, '完成點收').click()
     await expect(page.locator('.ppt-checkin-result')).toBeVisible()
     expect((await inspect(page)).queue).toHaveLength(20)
-    await open(page)
-    await body(page).locator('..').getByRole('button', { name: '更多' }).click()
+    await open(page, newTask)
+    await body(page, newTask).locator('..').getByRole('button', { name: '更多' }).click()
     const discard = page.getByRole('menuitem', { name: '捨棄草稿' })
     await expect(discard).toBeVisible()
     await discard.click()
@@ -694,12 +696,12 @@ test('送出交易碰到資料變更時自動重讀，提示再按一次完成�
 test('點收卡與結果卡只在同份作業提供下拉，選擇不送出', async ({ page, context }) => {
   await prepare(page)
   const { tasks } = await seed(page, [{ title: '測試作業 乙' }])
-  await context.setOffline(true)
   const [assignment, other] = tasks.map(task => page.locator('.ppt-passport [data-task-id="' + task.key.task_id + '"]'))
   await open(page)
   await card(page, 1).getByRole('button', { name: /護照/ }).click()
   await expect(assignment.getByRole('combobox', { name: '改狀態' })).toBeVisible()
   await expect(other.getByRole('button')).toHaveCount(7)
+  await context.setOffline(true)
   await assignment.getByRole('combobox').selectOption('late')
   expect((await inspect(page)).queue).toEqual([])
   await page.keyboard.press('Escape')

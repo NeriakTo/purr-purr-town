@@ -14,7 +14,9 @@ export default function TaskCard({ card, menuOpen, onOpen, onToggleMenu }) {
           <span className="ppt-today-card__name">{card.title}</span>
           {card.queued && <span className="ppt-today-card__queued" title="待送"><LineIcon name="up" /></span>}
         </span>
-        <span className="ppt-today-card__detail">{card.detail}</span>
+        <span className="ppt-today-card__detail" data-checked-in={card.checkedIn || undefined}>
+          {card.checkedIn && <LineIcon name="ok" />}{card.detail}
+        </span>
       </button>
       <button
         type="button"
