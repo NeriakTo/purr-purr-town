@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import Icon from '../ui/Icon.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import Fold from './Fold.jsx'
@@ -5,7 +6,7 @@ import LineIcon from './LineIcon.jsx'
 import PlazaCounts from './PlazaCounts.jsx'
 import { openAddVillager, openPassport, openToConfirm } from './plaza-entries.js'
 import { PLAZA_ICON } from './plaza-icons.js'
-import { NOT_ASSIGNED, plazaTaskStatus } from './plaza-model.js'
+import { NOT_ASSIGNED, plazaTaskIsQueued, plazaTaskStatus } from './plaza-model.js'
 import { ratePercent } from '../work/completion-rate.js'
 import Squad from './Squad.jsx'
 import { usePlaza } from './use-plaza.js'
@@ -33,12 +34,21 @@ function Unassigned({ cards, onOpenCard, showAdd }) {
   )
 }
 
-export default function Plaza({ round } = {}) {
+export default function Plaza({ round, overview } = {}) {
   const plaza = usePlaza()
-  const date = round?.date?.slice(5).split('-').map(Number).join('/')
+  const task = overview ?? round
+  const date = task?.date?.slice(5).split('-').map(Number).join('/')
+  const root = useRef(null)
+  const mobileFocus = overview?.taskId ?? (round?.registeredSeq ? round.roundId : null)
+  useLayoutEffect(() => {
+    if (mobileFocus && window.matchMedia('(max-width: 610px)').matches) {
+      root.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [mobileFocus])
   function resultCard(card) {
-    const status = plazaTaskStatus(plaza.taskStatuses, round.taskId, card.studentId)
-    return { ...card, taskStatus: status }
+    const status = plazaTaskStatus(plaza.taskStatuses, task.taskId, card.studentId)
+    return { ...card, taskStatus: status,
+      taskQueued: overview && plazaTaskIsQueued(plaza.taskStatuses, task.taskId, card.studentId) }
   }
   function resultSquad(squad) {
     const cards = squad.cards.map(resultCard)
@@ -47,25 +57,31 @@ export default function Plaza({ round } = {}) {
     const ratio = counted ? onTime / counted : 0
     return { ...squad, cards, ratio, percent: ratePercent(ratio), allOnTime: ratio === 1 }
   }
-  const onOpenCard = round ? (card, opener) => openVillagerPassport(card, opener,
-    { taskId: card.taskStatus === NOT_ASSIGNED ? undefined : round.taskId }) : openPassport
+  const onOpenCard = task ? (card, opener) => openVillagerPassport(card, opener,
+    { taskId: card.taskStatus === NOT_ASSIGNED ? undefined : task.taskId }) : openPassport
+  const missing = overview && !overview.hasRows
   return (
-    <div className="ppt-plaza" data-checkin-round={round?.roundId}>
+    <div ref={root} className="ppt-plaza" data-checkin-round={round?.roundId} data-task-overview={overview?.taskId}>
       <div className="ppt-plaza__title">
         <h2 className="ppt-plaza__heading"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
-        {round ? <div className="ppt-plaza__result-task"><strong>{round.title}</strong>
-          {date && <span>{date}｜全班</span>}</div> :
+        {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{task.title}</strong>
+          {date && <span>{overview && '截止 '}{date}｜全班</span>}</div> :
           plaza !== undefined && <PlazaCounts counts={plaza.counts} onOpenToConfirm={openToConfirm} />}
+        {overview && <button type="button" className="ppt-button" onClick={overview.close}>關掉</button>}
       </div>
-      {plaza !== undefined && (
+      {missing && <div className="ppt-plaza__overview-error">
+        <p role="status">離線，讀不到作業狀態。</p>
+        <button type="button" className="ppt-button" onClick={overview.retry}>重試</button>
+      </div>}
+      {!missing && plaza !== undefined && (
         <>
           <div className="ppt-plaza__areas">
-            {plaza.squads.map(squad => <Squad key={squad.code} squad={round ? resultSquad(squad) : squad} onOpenCard={onOpenCard} />)}
-            <Unassigned cards={round ? plaza.unassigned.map(resultCard) : plaza.unassigned}
-              onOpenCard={onOpenCard} showAdd={!round} />
+            {plaza.squads.map(squad => <Squad key={squad.code} squad={task ? resultSquad(squad) : squad} onOpenCard={onOpenCard} />)}
+            <Unassigned cards={task ? plaza.unassigned.map(resultCard) : plaza.unassigned}
+              onOpenCard={onOpenCard} showAdd={!task} />
           </div>
-          <Fold label="在家自學" cards={round ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />
-          <Fold label="轉出與封存" cards={round ? plaza.departed.map(resultCard) : plaza.departed} onOpenCard={onOpenCard} />
+          <Fold label="在家自學" cards={task ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />
+          <Fold label="轉出與封存" cards={task ? plaza.departed.map(resultCard) : plaza.departed} onOpenCard={onOpenCard} />
         </>
       )}
     </div>

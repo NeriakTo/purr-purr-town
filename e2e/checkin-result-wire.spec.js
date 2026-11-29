@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { expectCheckinReturn } from './checkin-fixture.js'
+import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
@@ -56,7 +57,7 @@ function deferred() {
   return { waiting, release }
 }
 
-async function backend(context, mixed, { commitAll = false } = {}) {
+async function backend(context, mixed, { commitAll = false, roundReads = false } = {}) {
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const fixedTime = new Date().toISOString()
   const submitted = []
@@ -112,6 +113,7 @@ async function backend(context, mixed, { commitAll = false } = {}) {
     const body = route.request().postDataJSON()
     const reply = json => route.fulfill({ json })
     if (path.endsWith('/read/checkin-round')) {
+      if (!roundReads) return route.abort()
       reads.push(body)
       if (readOverride) return readOverride(route, body)
       const round = [...rounds.values()].filter(item => item.task_id === body.task_id &&
@@ -464,6 +466,20 @@ const drafts = page => page.evaluate(() => window.__pptTest.checkin.drafts())
 const seedTasks = (page, tasks) => page.evaluate(tasks => window.__pptTest.workPage.seedTodayTasks(tasks), tasks)
 const confirmed = (page, rows) => page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), rows)
 
+function historySize(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('ppt-revamp')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const transaction = db.transaction('checkInHistory')
+      const count = transaction.objectStore('checkInHistory').count()
+      transaction.oncomplete = () => { db.close(); resolve(count.result) }
+      transaction.onabort = () => { db.close(); reject(transaction.error) }
+    }
+  }))
+}
+
 async function openPeer(browser, api, rows) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
   await api.install(context)
@@ -474,8 +490,8 @@ async function openPeer(browser, api, rows) {
 }
 
 for (const partial of [false, true]) {
-  test(`另一台開來源機${partial ? '部分送達' : '同步完成'}的原輪，查看維持草稿與送出數`, async ({ page, context, browser }) => {
-    const api = await backend(context, partial, { commitAll: !partial })
+  test(`另一台開來源機${partial ? '部分送達' : '同步完成'}的原輪，查看維持草稿與送出數`, async ({ page, context, browser }, info) => {
+    const api = await backend(context, partial, { commitAll: !partial, roundReads: true })
     await work(page, true, false, [])
     const { tasks, submissions } = await seedTasks(page, [{ title: '測試作業1' }])
     const taskId = tasks[0].key.task_id
@@ -494,8 +510,13 @@ for (const partial of [false, true]) {
     const peer = await openPeer(browser, api, [...tasks, ...submissions.map(row => ({
       ...row, rev: 9, value: { ...row.value, status: 'on_time' },
     }))])
+    const sent = []
+    peer.page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/api/v2/ops')) sent.push(request.url())
+    })
     try {
       const before = await drafts(peer.page)
+      expect(await historySize(peer.page)).toBe(0)
       await taskBody(peer.page, '測試作業1').click()
       await expect(peer.page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', raw.round_id)
       await expect(footer(peer.page)).toContainText(partial ? '1 筆已成立' : '24 筆已成立')
@@ -508,8 +529,16 @@ for (const partial of [false, true]) {
       await expect(detail(peer.page)).toContainText('學生點收待確認')
       await expect(detail(peer.page).getByText('尚未確認', { exact: true })).toHaveCount(partial ? 22 : 0)
       await expect(button(detail(peer.page), '復原這次點收')).toHaveCount(0)
+      if (partial) {
+        await expect(footer(peer.page)).toContainText('22 筆尚未確認')
+        await capture(peer.page, info, '原輪', async () => {
+          await detail(peer.page).getByText('尚未確認', { exact: true }).first().scrollIntoViewIfNeeded()
+        })
+      }
       expect(await drafts(peer.page)).toEqual(before)
       expect((await inspect(peer.page)).queue).toEqual([])
+      expect(await historySize(peer.page)).toBe(0)
+      expect(sent).toEqual([])
     } finally {
       await peer.context.close()
     }
@@ -521,17 +550,23 @@ for (const [name, status, error] of [
   ['舊版路由', 404, { message: 'Route POST:/api/v2/read/checkin-round not found', error: 'Not Found', statusCode: 404 }],
   ['作業查無', 404, { error: { code: 'NOT_FOUND' } }],
 ]) {
-  test(`${name}退回逐人現況，關掉後回到原作業卡`, async ({ page, context }) => {
-    const api = await backend(context, false)
+  test(`${name}退回逐人現況，關掉後回到原作業卡`, async ({ page, context }, info) => {
+    const api = await backend(context, false, { roundReads: true })
     if (error) api.setReadOverride(route => route.fulfill({ status, json: error }))
     await work(page, true, false, [])
-    await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 21, late: 1, missing: 1, leave: 1, exempt: 1 } }])
+    const { submissions } = await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 25 } }])
+    const statuses = new Map([[5, 'missing'], [8, 'late'], [10, 'missing'], [13, 'leave'], [15, 'exempt']])
+    await confirmed(page, [...statuses].map(([seat, status]) => {
+      const row = submissions.find(row => row.key.student_id === studentIdOf(seat))
+      return { ...row, rev: 2, value: { ...row.value, status } }
+    }))
     const card = taskBody(page, '測試作業1')
     await card.click()
     const plaza = page.locator('.ppt-plaza')
     await expect(plaza).toContainText('現況｜測試作業1')
-    await expect(plaza.locator('[data-result-status="miss"]')).toHaveCount(1)
+    await expect(plaza.locator('[data-result-status="miss"]')).toHaveCount(2)
     await expect(footer(page)).toHaveCount(0)
+    if (!error) await capture(page, info, 'E1', () => alignPlaza(page))
     await button(plaza, '關掉').click()
     await expect(card).toBeFocused()
     expect(api.reads).toHaveLength(1)
@@ -539,3 +574,328 @@ for (const [name, status, error] of [
     expect(api.submitted).toEqual([])
   })
 }
+
+const roundBackend = context => backend(context, false, { roundReads: true })
+const overview = page => page.locator('.ppt-plaza[data-task-overview]')
+const alignPlaza = page => page.locator('.ppt-plaza').evaluate(node => {
+  if (innerWidth < 610) node.scrollIntoView({ block: 'start' })
+  else window.scrollTo(0, 0)
+})
+
+async function capture(page, info, name, prepare) {
+  for (const { width, height } of [viewports[0], viewports[2]]) {
+    await page.setViewportSize({ width, height })
+    await prepare()
+    await page.screenshot({ path: info.outputPath(`${name}-${width}.png`), animations: 'disabled' })
+    if (width !== 1180) continue
+    const measurement = await page.evaluate(() => {
+      function count(root) {
+        if (!root) return 0
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        const range = document.createRange()
+        let total = 0
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          if (!node.parentElement.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) continue
+          for (const match of node.data.matchAll(/\p{Script=Han}/gu)) {
+            range.setStart(node, match.index)
+            range.setEnd(node, match.index + match[0].length)
+            const rect = range.getBoundingClientRect()
+            if (rect.x < 0 || rect.y < 0 || rect.right > innerWidth || rect.bottom > innerHeight || !rect.width) continue
+            const front = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)
+            if (node.parentElement.contains(front)) total++
+          }
+        }
+        return total
+      }
+      return { full: count(document.body), work: count(document.querySelector('.ppt-work-page')),
+        plaza: count(document.querySelector('.ppt-plaza')),
+        detail: count(document.querySelector('.ppt-checkin-result-detail')) }
+    })
+    await writeFile(info.outputPath(`${name}-首屏.json`), JSON.stringify(measurement))
+  }
+  await page.setViewportSize(viewports[0])
+}
+
+test('現況僅標同作業同學生的本機待送投影', async ({ page, context }, info) => {
+  const api = await roundBackend(context)
+  await work(page, true, false, [])
+  const { tasks } = await seedTasks(page, [
+    { title: '測試作業1', counts: { on_time: 25 } }, { title: '測試作業2', counts: { on_time: 25 } },
+  ])
+  await context.setOffline(true)
+  await page.evaluate(async ({ tasks, first, second }) => {
+    await window.__pptTest.workPage.setSubmissionStatus({ taskId: tasks[0].key.task_id, studentId: first, status: 'missing' })
+    await window.__pptTest.workPage.setSubmissionStatus({ taskId: tasks[1].key.task_id, studentId: second, status: 'late' })
+  }, { tasks, first: studentIdOf(1), second: studentIdOf(2) })
+  const before = await inspect(page)
+  await taskBody(page, '測試作業1').click()
+  await expect(overview(page)).toBeVisible()
+  await expect(overview(page).locator('[title="待送"]')).toHaveCount(1)
+  await expect(overview(page).locator(`[data-ppt-student="${studentIdOf(1)}"]`)).toHaveAccessibleName(/缺交，待送/)
+  await expect(overview(page).locator(`[data-ppt-student="${studentIdOf(2)}"]`)).toHaveAccessibleName(/準時，開村民護照/)
+  await capture(page, info, 'E2', () => alignPlaza(page))
+  expect(await drafts(page)).toEqual([])
+  expect((await inspect(page)).queue).toEqual(before.queue)
+  expect(api.submitted).toEqual([])
+})
+
+test('離線缺逐人資料，重試回來後顯示狀態且不開草稿', async ({ page, context }, info) => {
+  const api = await roundBackend(context)
+  await work(page, true, false, [])
+  const { tasks, students } = await seedTasks(page, [{ title: '測試作業1', counts: { none: 25 } }])
+  await context.setOffline(true)
+  await taskBody(page, '測試作業1').click()
+  await expect(overview(page)).toContainText('離線，讀不到作業狀態。')
+  await expect(overview(page).locator('.ppt-plaza-card')).toHaveCount(0)
+  await capture(page, info, 'E4', () => alignPlaza(page))
+  await button(overview(page), '重試').click()
+  await expect(button(overview(page), '重試')).toBeVisible()
+  expect(api.reads).toEqual([])
+  await context.setOffline(false)
+  await button(overview(page), '重試').click()
+  await expect.poll(() => api.reads.length).toBe(1)
+  await confirmed(page, students.map(student => ({
+    entity: 'submission', key: { task_id: tasks[0].key.task_id, student_id: student.key.student_id },
+    rev: 1, value: { assignment_active: true, status: 'late' },
+  })))
+  await expect(overview(page).locator('[data-result-status="late"]')).toHaveCount(25)
+  expect(await drafts(page)).toEqual([])
+  expect(api.submitted).toEqual([])
+})
+
+for (const mode of ['線上', '離線', '示範站']) {
+  test(`${mode}的首次點收可直接標記，無輪次請求`, async ({ page, context }) => {
+    const api = await roundBackend(context)
+    const requested = []
+    page.on('request', request => {
+      if (request.url().endsWith('/read/checkin-round')) requested.push(request.url())
+    })
+    if (mode === '示範站') {
+      await page.goto('./?demo=1')
+      await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+      await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+    } else {
+      await work(page, true, false, [])
+    }
+    await seedTasks(page, [{ title: '測試作業1' }])
+    if (mode === '離線') await context.setOffline(true)
+    await taskBody(page, '測試作業1').click()
+    await expect(page.getByRole('heading', { name: '點收：測試作業1' })).toBeFocused()
+    await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
+    await expect.poll(async () => (await drafts(page))[0]?.marks.length).toBe(1)
+    expect(requested).toEqual([])
+    expect(api.submitted).toEqual([])
+  })
+}
+
+test('示範站全班無人可標時可看逐人現況', async ({ page, context }) => {
+  const api = await roundBackend(context)
+  await page.goto('./?demo=1')
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 25 } }])
+  await taskBody(page, '測試作業1').click()
+  await expect(overview(page).locator('[data-result-status="ok"]')).toHaveCount(25)
+  expect(api.reads).toHaveLength(0)
+  expect(await drafts(page)).toEqual([])
+})
+
+test('路由等到直連逾時退回本機現況，等待只標忙碌', async ({ page, context }) => {
+  const api = await roundBackend(context)
+  const held = deferred()
+  api.setReadOverride(async route => {
+    await held.waiting
+    await route.abort().catch(() => {})
+  })
+  try {
+    await work(page, true, false, [])
+    await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 25 } }])
+    const card = taskBody(page, '測試作業1')
+    await card.click()
+    await expect(card).toHaveAttribute('aria-busy', 'true')
+    await expect(overview(page)).toHaveCount(0)
+    await expect(overview(page).locator('[data-result-status="ok"]')).toHaveCount(25, { timeout: 12000 })
+    await expect(card).not.toHaveAttribute('aria-busy', 'true')
+    expect(api.reads).toHaveLength(1)
+    expect(await drafts(page)).toEqual([])
+  } finally {
+    held.release()
+  }
+})
+
+function addRemoteRound(api, task, registeredSeq, { status = 'missing', deviceHour = 8, withReceipt = true } = {}) {
+  const opId = randomUUID()
+  const time = `${task.value.due_on}T${String(deviceHour).padStart(2, '0')}:00:00.000Z`
+  const round = {
+    v: 1, round_id: opId, task_id: task.key.task_id, title: task.value.title, view_date: task.value.due_on,
+    device_created_at: time, registered_at: time, registered_seq: registeredSeq,
+    created_by: DEMO_SCOPE.accountId, batch_id: null, skipped: [],
+    originals: [{ op_id: opId, student_id: studentIdOf(1), name: '測試01', seat: 1, mark: status,
+      before: 'pending', automatic: false, estimated_deduction: 10 }],
+  }
+  const receipt = { op_id: opId, status: 'committed', code: 'OK', class_seq: registeredSeq, committed_at: time,
+    result: { effects_added: [], effects_reversed: [] } }
+  api.rounds.set(round.round_id, round)
+  if (withReceipt) api.receipts.set(round.round_id, receipt)
+  return { round, receipt }
+}
+
+test('E4 查詢失敗後重試，取回較晚登錄的輪且逐筆固定 ID 補收據', async ({ page, context }) => {
+  const api = await roundBackend(context)
+  await work(page, true, false, [])
+  const { tasks: [task] } = await seedTasks(page, [{ title: '測試作業1', counts: { none: 25 } }])
+  const card = taskBody(page, '測試作業1')
+  api.setReadOverride(route => route.fulfill({ status: 503, json: { error: { code: 'SERVER_BUSY' } } }))
+  await card.click()
+  await expect(button(overview(page), '重試')).toBeVisible()
+  api.setReadOverride(null)
+  const { round: old } = addRemoteRound(api, task, 1, { deviceHour: 9 })
+  const { round: latest, receipt } = addRemoteRound(api, task, 2, { deviceHour: 7, withReceipt: false })
+  await button(overview(page), '重試').click()
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', latest.round_id)
+  await expect(footer(page)).toContainText('1 筆尚未確認')
+  const { round: newest } = addRemoteRound(api, task, 3, { deviceHour: 6 })
+  await button(footer(page), '展開逐筆').click()
+  await expect(detail(page).getByText('尚未確認', { exact: true })).toBeVisible()
+  api.receipts.set(latest.round_id, receipt)
+  await confirmed(page, [task])
+  await expect(detail(page).getByText('已成立', { exact: true })).toBeVisible()
+  expect(api.reads.some(body => body.round_id === latest.round_id)).toBe(true)
+  api.receipts.delete(latest.round_id)
+  await confirmed(page, [task])
+  await expect.poll(() => api.reads.filter(body => body.round_id === latest.round_id).length).toBeGreaterThanOrEqual(2)
+  await expect(detail(page).getByText('已成立', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', latest.round_id)
+  await card.click()
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', newest.round_id)
+  expect(api.reads.some(body => body.round_id === old.round_id)).toBe(false)
+  expect(await drafts(page)).toEqual([])
+  expect(api.submitted).toEqual([])
+})
+
+test('更晚的本機草稿優先，查看入口不查後端也不替換草稿', async ({ page, context }) => {
+  const api = await roundBackend(context)
+  await work(page, true, false, [])
+  const { tasks: [task] } = await seedTasks(page, [{ title: '測試作業1' }])
+  addRemoteRound(api, task, 1)
+  const card = taskBody(page, '測試作業1')
+  await card.click()
+  await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
+  await expect.poll(async () => (await drafts(page))[0]?.marks.length).toBe(1)
+  await button(page, '離開').click()
+  await expect(card).toBeFocused()
+  const before = await drafts(page)
+  await card.click()
+  await expect(page.locator(`[data-checkin-student="${studentIdOf(1)}"]`)).toHaveAttribute('data-marked', 'true')
+  expect(await drafts(page)).toEqual(before)
+  expect(api.reads).toEqual([])
+})
+
+for (const action of ['換作業', '換日', '換班', '離頁', '登出']) {
+  test(`查詢期間${action}會中止舊請求，晚到原輪不得重新打開`, async ({ page, context }) => {
+    const api = await roundBackend(context)
+    await work(page, true, false, [])
+    const { tasks } = await seedTasks(page, [
+      { title: '測試作業1', counts: { on_time: 25 } }, { title: '測試作業2', counts: { on_time: 25 } },
+    ])
+    const { round } = addRemoteRound(api, tasks[0], 1)
+    const held = deferred()
+    api.setReadOverride(async (route, body) => {
+      const first = body.task_id === round.task_id
+      if (first) await held.waiting
+      await route.fulfill({ json: {
+        v: 1, server_time: round.registered_at, class_seq: 1, round: first ? round : null, receipts: [],
+      } }).catch(() => {})
+    })
+    const failed = page.waitForEvent('requestfailed', {
+      predicate: request => request.url().endsWith('/read/checkin-round') && request.postDataJSON().task_id === round.task_id,
+    })
+    try {
+      const first = taskBody(page, '測試作業1')
+      await first.click()
+      await expect(first).toHaveAttribute('aria-busy', 'true')
+      await expect.poll(() => api.reads.length).toBe(1)
+      if (action === '換作業') {
+        await taskBody(page, '測試作業2').click()
+        await expect(overview(page)).toContainText('現況｜測試作業2')
+      } else if (action === '換日') {
+        await button(page, '展開月曆').click()
+        const calendar = page.getByRole('dialog', { name: '月曆' })
+        const day = new Date(Date.parse(round.view_date + 'T12:00:00Z') - 86_400_000).toISOString().slice(0, 10)
+        if (day.slice(0, 7) !== round.view_date.slice(0, 7)) await button(calendar, '上個月').click()
+        await calendar.locator(`[data-date="${day}"]`).click()
+        await expect(first).toHaveCount(0)
+      } else if (action === '換班') {
+        await page.evaluate(() => window.__pptTest.bell.switchClass())
+        await expect(first).toHaveCount(0)
+      } else if (action === '離頁') {
+        await page.evaluate(() => window.__pptTest.shell.navigate('map'))
+        await expect(first).toHaveCount(0)
+      } else {
+        await page.evaluate(() => window.__pptTest.bell.signOut())
+        await expect(first).toHaveCount(0)
+      }
+      const stopped = await failed
+      expect(stopped.failure().errorText).toContain('ERR_ABORTED')
+      held.release()
+      await expect(page.locator('.ppt-plaza[data-checkin-round]')).toHaveCount(0)
+      await expect(footer(page)).toHaveCount(0)
+      expect(api.submitted).toEqual([])
+      if (action === '換作業') expect(await drafts(page)).toEqual([])
+    } finally {
+      held.release()
+    }
+  })
+}
+
+test('來源機先開未確認的本機輪，查明登錄後下次選卡才改開較新輪', async ({ page, context }) => {
+  const api = await backend(context, false, { commitAll: true, roundReads: true })
+  await work(page, true, false, [])
+  const { tasks: [task] } = await seedTasks(page, [{ title: '測試作業1' }])
+  const card = taskBody(page, '測試作業1')
+  await card.click()
+  await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expectCheckinReturn(page, card)
+  await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
+  const [source] = api.rounds.values()
+  api.rounds.delete(source.round_id)
+  const { round: later } = addRemoteRound(api, task, 2, { deviceHour: 7 })
+  await card.click()
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', source.round_id)
+  await expect.poll(() => api.reads.filter(body => body.round_id === source.round_id).length).toBe(1)
+  await expect(button(footer(page), '復原這次點收')).toBeVisible()
+  api.rounds.set(source.round_id, source)
+  const verified = page.waitForResponse(response => response.url().endsWith('/read/checkin-round') &&
+    response.request().postDataJSON().round_id === source.round_id)
+  await card.click()
+  await (await verified).finished()
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', source.round_id)
+  await card.click()
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', later.round_id)
+  await expect(button(footer(page), '復原這次點收')).toHaveCount(0)
+  expect(await drafts(page)).toEqual([])
+  expect(api.envelopes).toHaveLength(1)
+})
+
+test('點收讀取遇工作階段失效，沿登入流程清掉遠端結果', async ({ page, context }) => {
+  const api = await roundBackend(context)
+  await work(page, true, false, [])
+  const { tasks: [task] } = await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 25 } }])
+  addRemoteRound(api, task, 1)
+  const card = taskBody(page, '測試作業1')
+  await card.click()
+  await expect(footer(page)).toBeVisible()
+  const expired = { status: 401, json: { error: { code: 'AUTH_EXPIRED' } } }
+  await context.route(`${origin}/api/v2/auth/session`, route => route.fulfill(expired))
+  api.setReadOverride(route => route.fulfill(expired))
+  await card.click()
+  await expect(footer(page)).toHaveCount(0)
+  await expect(page.locator('.ppt-banners').getByText('重新登入', { exact: true })).toBeVisible()
+  await card.click()
+  await expect(overview(page)).toHaveCount(0)
+  expect(api.reads).toHaveLength(2)
+  expect(await drafts(page)).toEqual([])
+  expect(api.submitted).toEqual([])
+})

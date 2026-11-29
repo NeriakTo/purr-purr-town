@@ -16,6 +16,23 @@ export const SKIP_REASONS = {
   CHANGED_DURING_CHECKIN: '點收時已被別處修改',
 }
 
+export const meaningfulCheckinDraft = draft => Boolean(draft &&
+  (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK))
+
+export function checkinTaskAvailability(rows, taskId) {
+  const submissions = rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
+  const students = rows.filter(row => row.entity === 'student')
+  const active = new Set(students.filter(row => !row.incomplete &&
+    ['enrolled', 'home_study'].includes(row.value.enrollment_status)).map(row => row.key.student_id))
+  return {
+    canMark: submissions.some(row => !row.incomplete && row.value.assignment_active === true &&
+      row.value.status === 'pending' && active.has(row.key.student_id)),
+    hasRows: students.length > 0 && students.every(row => !row.incomplete) &&
+      submissions.some(row => !row.incomplete) &&
+      submissions.every(row => !row.incomplete),
+  }
+}
+
 const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
 const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
 const proposalStatuses = new Set(['on_time', 'late', 'missing'])

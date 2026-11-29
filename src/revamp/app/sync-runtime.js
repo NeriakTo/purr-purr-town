@@ -79,6 +79,37 @@ export function createSyncRuntime({
     if (outcome.kind === 'requires_login') store.notifyDataChanged()
   }
 
+  function getCheckinRoundContext(signal) {
+    const current = assemble()
+    if (!current) return null
+    const { db, transport } = current.requestContext
+    // 查閱隨選卡中止。將中止訊號接到原傳輸的 fetch，包含轉送與讀取回應本文。
+    const stopped = { kind: 'lost', reason: 'invalid_request' }
+    const abortable = createTransport({
+      backendOrigin, gasUrl, clock, relayPassStore: current.relayPassStore,
+      fetch: (url, options) => {
+        signal.throwIfAborted()
+        return fetch(url, { ...options, signal: AbortSignal.any([signal, options.signal]) })
+      },
+    })
+    const reader = trackRelaySession({
+      db, clock, transport: {
+        async send(request) {
+          const result = await abortable.send(request)
+          return signal.aborted ? stopped : result
+        },
+      },
+    })
+    return {
+      send(request) {
+        if (!isToken(request.token) || signal.aborted) return stopped
+        return reader.send(request)
+      },
+      verifyLogin: scope => checkReadSession({ accountId: scope.accountId, status: 'paused',
+        result: { kind: 'login_required' } }, db, transport),
+    }
+  }
+
   function publish() {
     const sender = parts?.sender.getState() ?? null
     if (sender) {
@@ -283,6 +314,7 @@ export function createSyncRuntime({
     getReadState: scope => parts?.read.getState(scope) ?? null,
     getTransport: () => assemble()?.requestContext.transport ?? null,
     getRequestContext: () => assemble()?.requestContext ?? null,
+    getCheckinRoundContext,
     getCancellationContext,
     getAttentionContext,
     operationOptions: Object.freeze({ randomUUID, now: clock.now, isConnectionReady }),

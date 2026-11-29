@@ -2,6 +2,16 @@
  * 值一律經 tokens.css 的變數，不寫色碼、不加顏色變數；版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。
  * 沒有動畫、轉場與滑過放大。 */
 
+.ppt-plaza__overview-error {
+  padding: 0 16px 16px;
+}
+
+.ppt-plaza__title > .ppt-button,
+.ppt-plaza__overview-error .ppt-button {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
 .ppt-plaza {
   display: flex;
   flex-direction: column;
@@ -543,7 +553,7 @@ button.ppt-plaza-tile {
 }
 
 @container ppt-shell (1024px <= width < 1400px) {
-  .ppt-plaza[data-checkin-round] .ppt-plaza-grid {
+  .ppt-plaza:is([data-checkin-round], [data-task-overview]) .ppt-plaza-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -600,6 +610,9 @@ button.ppt-plaza-tile {
 
 .ppt-plaza-card__result-status .ppt-plaza-card__seat { position: static; flex: none; }
 .ppt-plaza-card__result-status svg { width: 14px; height: 14px; flex: none; }
+.ppt-plaza-card__queued-status { white-space: nowrap; }
+.ppt-plaza-card__result-status .ppt-plaza-mark { flex: none; }
+.ppt-plaza-card__result-status .ppt-plaza-mark svg { width: 10px; height: 10px; }
 .ppt-plaza-card--result .ppt-plaza-card__name { max-width: calc(100% - 29px); text-align: start; }
 .ppt-plaza-card__result-avatar {
   position: absolute;

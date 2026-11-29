@@ -30,10 +30,11 @@ export default function VillagerCard({ card, onOpen }) {
     const [label, icon] = STATUSES[card.taskStatus] ?? STATUSES.unavailable
     return <button type="button" className="ppt-plaza-card ppt-plaza-card--result" data-ppt-flag={card.flag}
       data-ppt-student={card.studentId} data-result-status={icon}
-      aria-label={`${card.title}，${label}，開村民護照`} onClick={event => onOpen(card, event.currentTarget)}>
+      aria-label={`${card.title}，${label}${card.taskQueued ? '，待送' : ''}，開村民護照`} onClick={event => onOpen(card, event.currentTarget)}>
       <span className="ppt-plaza-card__result-status">
         {card.seat !== null && <span className="ppt-plaza-card__seat">{String(card.seat).padStart(2, '0')}</span>}
-        <LineIcon name={icon} />{label}
+        <LineIcon name={icon} />{card.taskQueued ? <span className="ppt-plaza-card__queued-status">{label}</span> : label}
+        {card.taskQueued && <span className="ppt-plaza-mark ppt-plaza-mark--pending" title="待送"><LineIcon name="up" /></span>}
       </span>
       <span className="ppt-plaza-card__name">{card.name}</span>
       <span className="ppt-plaza-card__result-avatar"><Avatar value={card.avatar} size={40} /></span>

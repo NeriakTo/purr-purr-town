@@ -4,7 +4,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { showDay, useViewedDay } from '../journal/viewed-day.js'
 import { publishCheckinEvent } from './checkin-events.js'
-import { checkinModel, planCheckin, reconcileDraft, STATUSES } from './checkin-model.js'
+import { checkinModel, checkinTaskAvailability, planCheckin, reconcileDraft, STATUSES } from './checkin-model.js'
 import { discardDraft, discardEmptyDraftWithHistory, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
 
 const READ_ERROR = '這份作業的點收資料暫時讀不到。'
@@ -181,7 +181,7 @@ export function useCheckin() {
     transitioning.current = true
     setBusy(true)
     try {
-      await action()
+      return await action()
     } finally {
       transitioning.current = false
       setBusy(false)
@@ -212,6 +212,19 @@ export function useCheckin() {
     })
   }
 
+  async function leaveForView() {
+    if (transitioning.current) return false
+    const session = current.current
+    if (!session) return true
+    let left = false
+    await run(async () => {
+      if (!await flush(session) || !matches(session)) return
+      close(session, false)
+      left = true
+    })
+    return left
+  }
+
   useEffect(() => {
     const session = current.current
     if (!active || !session || session.date === date || busy) return
@@ -221,7 +234,7 @@ export function useCheckin() {
     })
   })
 
-  async function open(card, opener, reopenResult) {
+  async function open(card, opener, isCurrent = () => true, options) {
     return run(async () => {
       if (!db || !scope) return
       const previous = current.current
@@ -230,15 +243,12 @@ export function useCheckin() {
         return
       }
       if (previous?.scope === scope && !await flush(previous)) return
-      if (reopenResult && await reopenResult()) {
-        if (previous) close(previous, false)
-        return
-      }
-      if (appStore.getState().scope !== scope || appStore.getState().db !== db) return
+      if (!isCurrent() || appStore.getState().scope !== scope || appStore.getState().db !== db) return
       const session = { db, scope, date, taskId: card.taskId, opener, write: Promise.resolve() }
       try {
-        const result = await openDraft(db, scope, card.taskId, date)
-        if (appStore.getState().scope !== scope || appStore.getState().db !== db) return
+        const result = await openDraft(db, scope, card.taskId, date, options)
+        if (!isCurrent() || appStore.getState().scope !== scope || appStore.getState().db !== db) return
+        if (!result) return 'read_result'
         session.draft = result.draft
         session.saved = session.draft
         session.model = result.model
@@ -379,6 +389,7 @@ export function useCheckin() {
   return {
     active, model, draft: visibleDraft, blocked, unavailable, busy,
     readError: Boolean(data?.error), notice, announcements,
-    drafts: data?.snapshot?.drafts, voided, heading, section, open, leave, mark, choose, discard, discardFromMenu, complete,
+    drafts: data?.snapshot?.drafts, voided, heading, section, open, leave, leaveForView, mark, choose, discard, discardFromMenu, complete,
+    taskAvailability: taskId => data?.snapshot && checkinTaskAvailability(data.snapshot.rows, taskId),
   }
 }

@@ -1,8 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react'
 import { describeResultRow } from '../checkin-result/result-model.js'
 import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
-import { DEFAULT_MARK } from '../checkin/checkin-model.js'
-import { useViewedDay } from '../journal/viewed-day.js'
+import { meaningfulCheckinDraft } from '../checkin/checkin-model.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
@@ -20,20 +19,17 @@ import './today.css'
 // 最後是打開時的「更多」選單（不放進捲動區，才不會被裁掉）。
 // 讀到之前只畫標題列與停用的「發布新任務」，不畫任務卡；今天沒有作業時「發布新任務」下面什麼都不放。
 // 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
-export default function TodayTasks({ checkin } = {}) {
+export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const today = useTodayTasks()
-  const { date } = useViewedDay()
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
   const publishRef = useRef(null)
   const formId = useId()
   const loaded = today !== undefined
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
-  const result = checkin?.result
-  const hasResult = Boolean(menuCard && !checkin?.active && result?.resultForTask(menuCard.taskId))
-
   const menuActive = menuCard && checkin?.active?.taskId === menuCard.taskId
   const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
+  const hasResult = Boolean(menuCard && !checkin?.active && !meaningfulCheckinDraft(menuDraft) && canReopen(menuCard))
   const canDiscard = Boolean(menuDraft?.generation && !checkin.busy && !(menuActive && checkin.active.stale))
 
   // 選單那張卡不見了（例如作廢）就把選單關掉。
@@ -58,28 +54,28 @@ export default function TodayTasks({ checkin } = {}) {
   }
 
   function openTask(card, opener) {
-    const reopen = canReopen(card) ? () => result.setHidden(false, { fromCard: true, taskId: card.taskId }) : undefined
-    return openCheckin(card, opener, (card, opener) => checkin?.open(card, opener, reopen))
+    return openCheckin(card, opener, taskCheckin?.open)
   }
 
   function reopenResult(card, opener) {
-    void result.setHidden(false, { taskId: card.taskId })
     opener.focus({ preventScroll: true })
+    void openTask(card, opener)
   }
 
   function canReopen(card) {
-    const snapshot = result?.resultForTask(card.taskId)
+    const snapshot = taskCheckin?.result.resultForTask(card.taskId) ?? taskCheckin?.knownForTask(card.taskId)
     const round = snapshot?.round
-    return round && round.date === date &&
-      checkin.active?.taskId !== card.taskId && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
-      !(round.restored && card.pending > 0 && !round.rows.some(row =>
+    if (checkin?.blocked || checkin?.readError || checkin?.active?.taskId === card.taskId) return false
+    const availability = checkin?.taskAvailability(card.taskId)
+    return round ? !(round.restored && availability?.canMark && !round.rows.some(row =>
         describeResultRow(row, { restored: true, notCreated: snapshot.notCreated }).group === 'pending'))
+      : Boolean(availability?.hasRows && !availability.canMark)
   }
 
   function decorate(card) {
     const active = checkin?.active?.taskId === card.taskId
     const draft = active ? checkin.draft : checkin?.drafts?.get(card.taskId)
-    const meaningful = draft && (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK)
+    const meaningful = meaningfulCheckinDraft(draft)
     if (!active && !meaningful && !canReopen(card)) return card
     const detail = active ? `點收中｜已標 ${draft.marks.size} 人` :
       meaningful ? `點收到一半，已標 ${draft.marks.size} 人` : '已點收'
@@ -125,10 +121,10 @@ export default function TodayTasks({ checkin } = {}) {
           {today.cards.map(card => {
             const Card = checkin?.blocked || checkin?.readError ? CheckinTaskRow : TaskCard
             return <Card key={card.taskId} card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
-              onOpen={openTask} onToggleMenu={toggleMenu} />
+              busy={taskCheckin?.loadingTask === card.taskId} onOpen={openTask} onToggleMenu={toggleMenu} />
           })}
           {checkin?.voided.map(row => {
-            const card = { taskId: row.key.task_id, title: taskName(row.value) }
+            const card = { taskId: row.key.task_id, title: taskName(row.value), voided: true }
             return <li key={card.taskId} className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId}>
               <button type="button" className="ppt-today-btn ppt-today-card__body" onClick={event => openTask(card, event.currentTarget)}>
                 <span className="ppt-today-card__name">{card.title}</span>

@@ -714,19 +714,20 @@ test('只有待送回平常廣場，點作業卡才看到同一輪', async ({ pa
   expect((await inspect(page)).queue).toEqual(before.queue)
 })
 
-test('無人可標也無略過原因時完成等同離開，零送出', async ({ page, context }) => {
+test('無人可標時點卡開現況，零送出且草稿不變', async ({ page, context }) => {
   await prepare(page)
   const { submissions } = await seed(page)
   await context.setOffline(true)
   await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), submissions.map(row =>
     ({ ...row, rev: 2, value: { ...row.value, status: 'on_time' } })))
-  await open(page)
   const drafts = await getDrafts(page)
-  await action(page, '完成點收').click()
+  await body(page).click()
+  await expect(page.locator('.ppt-plaza[data-task-overview]')).toContainText(`現況｜${title}`)
   await expect(page.locator(right)).toHaveCount(0)
   await expect(page.locator('.ppt-plaza')).toBeVisible()
   await expect(page.locator('.ppt-checkin-result')).toHaveCount(0)
   await expect(page.locator('.ppt-plaza[data-checkin-round]')).toHaveCount(0)
+  await btn(page.locator('.ppt-plaza'), '關掉').click()
   await expect(body(page)).toBeFocused()
   expect((await inspect(page)).queue).toEqual([])
   expect(await getHandoffs(page)).toEqual([])
