@@ -539,6 +539,7 @@ for (const partial of [false, true]) {
       await expect(button(detail(peer.page), '復原這次點收')).toHaveCount(0)
       if (partial) {
         await expect(footer(peer.page)).toContainText('22 筆尚未確認')
+        await expect(detail(peer.page).locator('.ppt-checkin-result-detail__context')).not.toContainText('送出')
         await capture(peer.page, info, '原輪', async () => {
           await detail(peer.page).getByText('尚未確認', { exact: true }).first().scrollIntoViewIfNeeded()
         })

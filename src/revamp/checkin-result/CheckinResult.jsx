@@ -202,10 +202,11 @@ function Detail({ identity, cache = emptyCache, remoteOnly }) {
   const model = buildCheckinResult(snapshot.round, { ...snapshot, offline: syncInputs.offline, remote: remoteOnly })
   const { round } = model
   const fallback = () => heading.current
+  const context = model.remote ? `${round.title}，${clockFormat.format(round.createdAt)}・${model.rows.length} 筆`
+    : `${round.title}，${clockFormat.format(round.createdAt)} 送出 ${model.rows.length} 筆`
   return <div className="ppt-checkin-result-detail">
     <p ref={heading} tabIndex={-1} className="ppt-checkin-result-detail__context">
-      {model.restored ? `${round.title}，復原這次點收的逐筆結果`
-        : `${round.title}，${clockFormat.format(round.createdAt)} 送出 ${model.rows.length} 筆`}
+      {model.restored ? `${round.title}，復原這次點收的逐筆結果` : context}
     </p>
     <div className="ppt-checkin-result-detail__summary">
       <ResultSummary model={model} announce />
