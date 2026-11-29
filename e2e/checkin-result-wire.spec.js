@@ -15,7 +15,7 @@ const viewports = [{ width: 1180, height: 820 }, { width: 1440, height: 900 }, {
 test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
 test.skip(!origin, '需要本機受控收據位址')
 
-async function work(page, seed = false, reload = false) {
+async function work(page, seed = false, reload = false, titles = [title]) {
   if (reload) await page.reload()
   else await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.checkin))
@@ -24,10 +24,10 @@ async function work(page, seed = false, reload = false) {
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(page.locator('.ppt-plaza-card').first()).toBeVisible()
   if (seed) {
-    await page.evaluate(async title => {
-      await window.__pptTest.workPage.seedTodayTasks([{ title }])
+    await page.evaluate(async titles => {
+      await window.__pptTest.workPage.seedTodayTasks(titles.map(title => ({ title })))
       await window.__pptTest.board.loadConfirmed({ rows: [], token: 'a'.repeat(64) })
-    }, title)
+    }, titles)
   }
 }
 
@@ -321,4 +321,79 @@ test('復原結案的作業可開始新一輪', async ({ page, context }) => {
   await expect(body).toContainText('待收 25')
   await body.click()
   await expect(page.locator('.ppt-checkin')).toBeVisible()
+})
+
+test('另一份作業完成後才收到原輪收據，從更多開原輪並只復原原輪操作', async ({ page, context }) => {
+  expect(new URL(origin).origin).toBe('http://127.0.0.1:4410')
+  const names = ['測試作業1', '測試作業2']
+  const card = name => page.locator('.ppt-today-card').filter({ hasText: name })
+  const firstArrived = deferred()
+  const releaseFirst = deferred()
+  const undoTargets = []
+  let seq = 1
+  let firstTask
+  const serverTime = new Date().toISOString()
+  await context.route(`${origin}/api/v2/**`, async route => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON()
+    const reply = json => route.fulfill({ json })
+    if (path.endsWith('/read/classes')) return reply({ server_time: serverTime, classes: [] })
+    if (path.endsWith('/read/state') || path.endsWith('/read/changes')) {
+      const stream = { items: [], next: null }
+      return reply({ server_time: serverTime, class_id: body.class_id, class_seq: seq,
+        rows: [], legacy_effects: [], payroll: [], agent_batches: [],
+        ...(path.endsWith('/read/state') ? { transactions: stream, operations: stream }
+          : { full: false, since_seq: body.since_seq, transactions: [], operations: [] }),
+      })
+    }
+    if (!path.endsWith('/ops')) return route.abort()
+    if (body.ops.some(op => op.payload.task_id === firstTask)) {
+      firstArrived.release()
+      await releaseFirst.waiting
+    }
+    const receipts = body.ops.map(op => {
+      const target = op.payload.target_op_id
+      if (target) undoTargets.push(target)
+      return {
+        op_id: op.op_id, status: 'committed', code: 'OK', replayed: false, class_seq: ++seq,
+        committed_at: serverTime, changes: [], warnings: [], result: {
+          noop: true, transactions: [], effects_added: [], effects_reversed: [],
+          ...(target ? { undo: { target_op_id: target } } : {}),
+        },
+      }
+    })
+    return reply({ server_time: serverTime, class_seq: seq, receipts })
+  })
+  await work(page, true, false, names)
+  firstTask = await card(names[0]).getAttribute('data-ppt-task')
+  for (const name of names) {
+    await card(name).locator('.ppt-today-card__body').click()
+    await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+    await expect(footer(page)).toContainText(name)
+    await expect(footer(page)).toContainText('25 筆待送')
+  }
+  const [first, second] = await page.evaluate(() => window.__pptTest.checkin.handoffs())
+  await firstArrived.waiting
+  releaseFirst.release()
+  await expect(footer(page)).toContainText('25 筆已成立')
+  await expect(footer(page)).toContainText(names[1])
+  await button(card(names[0]), '更多').click()
+  await page.getByRole('menuitem', { name: '上次點收結果' }).click()
+  await expect(footer(page)).toHaveCount(1)
+  await expect(footer(page)).toContainText(names[0])
+  await expect(footer(page)).toContainText('25 筆已成立')
+  await button(footer(page), '展開逐筆').click()
+  expect(new Set(await detail(page).locator('tbody tr').evaluateAll(rows =>
+    rows.map(row => row.dataset.checkinResultOp)))).toEqual(new Set(first.operationIds))
+  await page.keyboard.press('Escape')
+  await (await confirmDialog(page)).click()
+  await expect(footer(page)).toContainText('已復原 25')
+  expect(undoTargets).toEqual(first.operationIds)
+  await button(card(names[1]), '更多').click()
+  await page.getByRole('menuitem', { name: '上次點收結果' }).click()
+  await expect(footer(page)).toContainText(names[1])
+  await expect(footer(page)).toContainText('25 筆已成立')
+  await button(footer(page), '展開逐筆').click()
+  expect(new Set(await detail(page).locator('tbody tr').evaluateAll(rows =>
+    rows.map(row => row.dataset.checkinResultOp)))).toEqual(new Set(second.operationIds))
 })
