@@ -1,5 +1,6 @@
 import { createElement } from 'react'
 import ClassroomGadgets from '../gadgets/ClassroomGadgets.jsx'
+import { openWealth } from '../wealth/open-wealth.js'
 import { appStore } from './app-store.js'
 import { closeDialog, openDialog } from './dialog-stack.js'
 import { findFunction, openFunction as openDefaultFunction } from './functions.js'
@@ -10,6 +11,7 @@ function inClass(state, scope) {
 }
 
 export function openFunction(code, options) {
+  if (code === 'wealth') return openWealth(options)
   if (code !== 'tools') return openDefaultFunction(code, options)
   const state = appStore.getState()
   if (!inClass(state, state.scope)) return null
