@@ -14,9 +14,12 @@ const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'RE
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE']
 const columnPrivileges = ['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']
 const tableReaders = ['ppt_web', 'ppt_backup']
+const tableReadExceptions = ['ppt.checkin_rounds']
 const entrypointRoles = {
   'ppt.submit_operation(jsonb, jsonb)': 'ppt_web',
   'ppt.cancel_operation(text, text, jsonb)': 'ppt_web',
+  'ppt.submit_checkin_operation(jsonb, jsonb, jsonb)': 'ppt_web',
+  'ppt.read_checkin_round(text, text, text, jsonb)': 'ppt_web',
   'ppt_agent.agent_submit(text, text, jsonb, text)': 'ppt_agent',
 }
 const invokerFunctionRoles = {
@@ -86,7 +89,8 @@ async function assertTablePrivileges(client) {
   expect(rows.some((row) => row.schema === 'ppt' && row.relkind !== 'S'), 'ppt 的資料表存在').toBe(true)
   for (const row of rows) {
     const expected = row.privilege === 'SELECT' && (
-      (row.relkind !== 'S' && row.schema === 'ppt' && tableReaders.includes(row.role))
+      (row.relkind !== 'S' && row.schema === 'ppt' && tableReaders.includes(row.role)
+        && !tableReadExceptions.includes(row.object))
       || (row.relkind === 'v' && row.schema === 'ppt_agent' && row.role === 'ppt_agent')
     )
     expect(row.allowed, `${row.role} ${row.privilege} ${row.object}`).toBe(expected)
@@ -289,7 +293,7 @@ describeDatabase('資料庫權限清點', () => {
     })
   })
 
-  it('C05 只有三支函式以擁有者身分執行且每支皆固定搜尋順序', async () => {
+  it('C05 只有白名單函式以擁有者身分執行且每支皆固定搜尋順序', async () => {
     await assertFunctionSettings(database().client)
   })
 

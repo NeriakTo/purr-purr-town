@@ -39,6 +39,9 @@ function validateOperations(ops) {
 
 export function validateSubmitEnvelope(body) {
   if (!isObject(body) || body.v !== 1 || !isNonEmptyString(body.class_id)
+    || (Object.hasOwn(body, 'checkin_round') && (
+      !isObject(body.checkin_round) || body.class_id.length > 512 || body.class_id.includes('\u0000')
+    ))
     || (Object.hasOwn(body, 'batch_id') && body.batch_id !== null && !isNonEmptyString(body.batch_id))
     || !Array.isArray(body.ops) || body.ops.length < 1 || body.ops.length > maxOps) {
     throw new RequestError('BAD_ENVELOPE')

@@ -26,6 +26,21 @@
 
 單筆遇到暫時型的 `CLASS_FORBIDDEN`、`SERVER_BUSY`、`INTERNAL_ERROR` 時保留該筆與之前的收據。其餘操作不進寫入程序，依原順序回 `{ "op_id": "…", "status": "retry", "code": "NOT_PROCESSED" }`，缺少編號時用 null。定案拒絕、`INVALID_OP_ID`、`OP_ID_REUSED` 及單筆 `BAD_ENVELOPE` 都會繼續處理下一筆。
 
+### 提交點收輪次
+
+老師可在原提交信封加上選填物件 `checkin_round`。同一信封只送一輪的 `submission.set_status` 原筆。分段或重送時，每段都帶相同的完整快照；原筆順序由快照定義。舊信封省略選填欄位即可。
+
+| 快照欄位 | 版本 1 契約 |
+| --- | --- |
+| `v`、`round_id`、`task_id` | `v` 為 1；`round_id` 是第一筆原操作的小寫 UUID v4；`task_id` 為本班作業編號，最多 512 字元 |
+| `title`、`view_date`、`device_created_at` | 當時的作業顯示標題，1 至 4,096 字元；檢視日為 `YYYY-MM-DD`；裝置時間為 UTC `YYYY-MM-DDTHH:mm:ss.sssZ` |
+| `originals[]` | 依原順序帶 `op_id`、`student_id`、`seat`、`name`、`mark`、`automatic`、`before`、`estimated_deduction`。標記為 `on_time`、`late`、`missing` 或 `leave`。推算準時用 `automatic: true` 對應 `only_if_no_proposal: true`；畫面前值可用 `unavailable` 或繳交狀態；無預估值用 null，其餘用非負安全整數。 |
+| `skipped[]` | 依原順序帶 `student_id`、`seat`、`name`、`reason`。原因碼為 `PROPOSAL_PENDING`、`REVISION_UNVERIFIABLE`、`CHANGED_DURING_CHECKIN`。 |
+
+原筆操作編號及兩份名單上的學生編號各自唯一。學生編號最多 512 字元，姓名最多 500 字元，座號是 32 位元整數或 null。快照最多含 4,096 筆名單，以資料庫的 JSONB 文字編碼計最多 512 KiB。整個 HTTP 本文與 GAS 外層包裝仍各有 512 KiB 上限。
+
+單筆輪的信封批號省略或用 null，多筆輪一律用 `round_id` 當 `batch_id`，各段沿用。每筆送出操作須對上快照的作業、學生、標記與推算旗標。首個成立或定案拒絕的收據和輪次一併提交，取消或暫時錯誤不會登錄新輪。相同快照可續送；同輪快照或批號不一致回單筆 `BAD_ENVELOPE`。
+
 ### 放棄
 
 放棄須有班級存取權，不存在的班與別人的班都回相同的 403。寫入程序與提交共用班級鎖。新編號登記為 `cancelled`，同班且同操作者的既有編號回原收據並設 `replayed: true`。不同班或不同操作者的既有編號回 `OP_ID_REUSED`。缺少 `op_id` 或編號無效（含 UUID v5）回 `INVALID_OP_ID`。鎖內失去班級存取權也回請求層級的 403。
@@ -42,9 +57,10 @@
 | `/api/v2/read/state` | `{ class_id }` | `{ server_time, class_seq, rows, transactions, operations, legacy_effects, payroll, agent_batches }` |
 | `/api/v2/read/state` | `{ class_id, cursor }` | `{ server_time, class_seq, stream, items, next }` |
 | `/api/v2/read/changes` | `{ class_id, since_seq }` | `{ server_time, class_seq, full, rows, transactions, operations, legacy_effects, payroll, agent_batches }` |
+| `/api/v2/read/checkin-round` | `{ class_id, task_id, round_id? }` | `{ v, server_time, class_seq, round, receipts }` |
 | `/api/v2/read/export` | `{ class_id }` | `{ server_time, export_v, exported_at, class_id, class_seq, rows, transactions, effects, rule_versions }` |
 
-四條路徑都需要工作階段，解析本文前先驗權杖並計入帳號限流。班級編號取自本文，信封只檢查格式，忽略未知的鍵。缺班與無存取權皆回相同的 HTTP 403 `CLASS_FORBIDDEN`。每個請求的讀取走同一個 `REPEATABLE READ READ ONLY` 交易，班級序號與資料取自同一個快照。讀取交易的每句查詢預設最多 30,000 毫秒，可用 `config.statementTimeoutMs` 調整。
+讀取路徑都需要工作階段，解析本文前先驗權杖並計入帳號限流。班級編號取自本文，信封只檢查格式，忽略未知的鍵。缺班與無存取權皆回相同的 HTTP 403 `CLASS_FORBIDDEN`。每個請求的讀取走同一個 `REPEATABLE READ READ ONLY` 交易，班級序號與資料取自同一個快照。讀取交易的每句查詢預設最多 30,000 毫秒，可用 `config.statementTimeoutMs` 調整。
 
 `classes` 陣列只列權杖老師擁有的班，包含封存班，依 `class_id` 排序。每筆含 `class_id`、`class_seq`、`rev`、`value`、`last_export_at`。其中 `value` 與 `class` 版本列相同，從未匯出時 `last_export_at` 為 null。
 
@@ -69,6 +85,14 @@
 - `payroll` 每個職務一筆，帶 `job_id`、臺灣日期 `pay_date`、`period`、`first_day`、`needs_legacy_confirmation`。日、週、月與學期職務依期別首日和切換日判定，一次性職務的首日為 null，匯入的一次性職務要確認。增量每次帶完整清單。
 - `agent_batches` 每批帶 `batch_id`、`created_at`、`note`、`op_count`、`seats`、`pending_held`、`held_ops`、`undone`。最近七天以及仍待確認的批次皆列入，按建立時間由新到舊。筆數及座號從這批新成立的操作計算。待確認時 `held_ops` 帶原始暫緩內容，其餘為 null。增量每次帶完整清單。
 
+### 讀取點收輪次
+
+省略 `round_id` 時，依同班同作業的伺服器登錄序號取最近一輪；指定小寫 UUID v4 可回查該輪。合法作業查無輪回 HTTP 200，`round` 為 null，`receipts` 是空陣列。班級或作業編號為 1 至 512 字元；有班權但查無作業回 HTTP 404 `NOT_FOUND`。
+
+`round` 含提交快照及 `created_by`、`batch_id`、`registered_at`、`registered_seq`。第一個可保存的收據定下這次登錄序號，班級同步仍用獨立的 `class_seq`。依原筆順序回傳查得到且符合輪次的正式證據，格式為 `{ op_id, receipt, undo_receipt }`。尚未送達或內容對不上的原筆不會有收據。取消墓碑依班級、操作編號及原操作者比對。`undo_receipt` 僅帶已成立的復原，有原筆收據而未復原時為 null。
+
+輪次讀取回應使用 `Cache-Control: no-store`。連線失敗、`SERVER_BUSY`、`INTERNAL_ERROR`、驗權失敗和格式錯誤各依原通訊契約回傳，只有成功查詢可以回 `round: null`。
+
 ### 匯出
 
 `export_v` 為 1。`rows` 與整班讀取相同，`transactions` 帶全部交易，`effects` 與 `rule_versions` 分別帶本班所有效果及規則版本的資料表欄位。匯出格式不含操作串流。
@@ -81,15 +105,15 @@
 
 | 規格編號 | 錯誤碼 | HTTP 狀態 | 端點與條件 |
 | --- | --- | --- | --- |
-| E-01 | `AUTH_REQUIRED` | 401；GAS 包裝見下 | 除 `auth/login` 外的九個新版端點。缺少有效權杖、工作階段查無或已登出。工作階段查詢的老師查無時也回此碼。GAS 可在轉送前回此碼。 |
-| E-02 | `AUTH_EXPIRED` | 401 | 除 `auth/login` 外的九個新版端點。工作階段仍保留但已到期。 |
-| E-03 | `CLASS_FORBIDDEN` | 403；提交單筆收據 200 | `ops`、`ops/cancel`、`ops/lookup`、`read/state`、`read/changes`、`read/export`。班級不存在或呼叫者無權存取。提交在班級鎖內失去權限時回單筆 `retry`。 |
-| E-04 | `RATE_LIMITED` | 429 | 十個新版端點。已登入端點依帳號限流，登入依桶與程序容量、排隊及等待期限限流。 |
-| E-05 | `SERVER_BUSY` | 503；提交單筆收據 200 | 十個新版端點。連線無法取得、交易工作期間連線中斷、等鎖或語句逾時。登入超過比對租約也回此碼。提交單筆交易遇到時回 `retry`。 |
+| E-01 | `AUTH_REQUIRED` | 401；GAS 包裝見下 | 需工作階段的新版端點。缺少有效權杖、工作階段查無或已登出。工作階段查詢的老師查無時也回此碼。GAS 可在轉送前回此碼。 |
+| E-02 | `AUTH_EXPIRED` | 401 | 需工作階段的新版端點。工作階段仍保留但已到期。 |
+| E-03 | `CLASS_FORBIDDEN` | 403；提交單筆收據 200 | `ops`、`ops/cancel`、`ops/lookup`、`read/state`、`read/changes`、`read/checkin-round`、`read/export`。班級不存在或呼叫者無權存取。提交在班級鎖內失去權限時回單筆 `retry`。 |
+| E-04 | `RATE_LIMITED` | 429 | 已登入端點依帳號限流，登入依桶與程序容量、排隊及等待期限限流。 |
+| E-05 | `SERVER_BUSY` | 503；提交單筆收據 200 | 連線無法取得、交易工作期間連線中斷、等鎖或語句逾時。登入超過比對租約也回此碼。提交單筆交易遇到時回 `retry`。 |
 | E-06 | `UPSTREAM_UNREACHABLE` | GAS 包裝 | GAS 無法連上新版後端或後端逾時。 |
-| E-07 | `INTERNAL_ERROR` | 500；提交單筆收據 200 | 十個新版端點。未預期錯誤或提交交易失敗。提交單筆交易遇到時回 `retry`。 |
+| E-07 | `INTERNAL_ERROR` | 500；提交單筆收據 200 | 未預期錯誤或提交交易失敗。提交單筆交易遇到時回 `retry`。 |
 | E-08 | `NOT_PROCESSED` | 提交單筆收據 200 | `ops`。同一請求前一筆操作得到會中止該批的暫時型結果，本筆未送入寫入程序。 |
-| E-09 | `BAD_ENVELOPE` | 400；提交單筆收據 200；GAS 包裝 | 十個新版端點可在解析或驗證請求本文時回 400。寫入程序可對 `ops` 單筆操作回此碼。GAS 在包裝不合法時也會回。 |
+| E-09 | `BAD_ENVELOPE` | 400；提交單筆收據 200；GAS 包裝 | 新版端點可在解析或驗證請求本文時回 400。寫入程序可對 `ops` 單筆操作回此碼。GAS 在包裝不合法時也會回。 |
 | E-10 | `ROUTE_NOT_ALLOWED` | GAS 包裝 | GAS 轉送路徑不在白名單時回此碼。 |
 | E-11 | `INVALID_OP_ID` | 收據 200 | `ops`、`ops/cancel`。操作編號缺少、格式無效或版本不是第 4 版。 |
 | E-12 | `OP_ID_REUSED` | 收據 200 | `ops`、`ops/cancel`。提交的編號已用於不同內容、操作者或班級，或要放棄的編號已被其他操作者或班級用過。 |
@@ -97,7 +121,8 @@
 | E-14 | `LEGACY_WRITE_CLOSED` | 舊後端，HTTP 410 | `PUT /api/v1/snapshots/:classId`、`DELETE /api/v1/classes/:classId`、`POST /api/v1/classes`。`POST /api/v1/auth/register` 由獨立開關控制。 |
 | E-45 | `RELAY_FORBIDDEN` | GAS 包裝 | GAS 已啟用轉送通行碼，請求缺少或帶錯通行碼。 |
 | E-46 | `LOGIN_FAILED` | 401 | `auth/login`。帳號不存在、密碼錯誤或帳號名稱重複。送出端處置見[規格 01 第五節](../../docs/revamp/operation-contract/01-操作規格-v0.4-總則.md#五錯誤碼表)。 |
-| E-47 | `ORIGIN_FORBIDDEN` | 403 | 十個新版端點。直連帶了站台未允許的 `Origin`。送出端處置見[規格 01 第五節](../../docs/revamp/operation-contract/01-操作規格-v0.4-總則.md#五錯誤碼表)。 |
+| E-47 | `ORIGIN_FORBIDDEN` | 403 | 直連帶了站台未允許的 `Origin`。送出端處置見[規格 01 第五節](../../docs/revamp/operation-contract/01-操作規格-v0.4-總則.md#五錯誤碼表)。 |
+|  | `NOT_FOUND` | 404 | `read/checkin-round`。有班級存取權，該班查無指定作業。 |
 
 「GAS 包裝」指 GAS 自己回錯時，外層 HTTP 為 200，本文 `http_status` 為 0，錯誤碼在 `gas_error`。寫入程序定案的操作層級結果依規格 01 第 5.2 節出現在提交收據。放棄與查詢也能帶回原有的定案收據。背景工作使用內部收據，沒有 HTTP 回應。
 
@@ -121,10 +146,11 @@
 | 刪除 | `ppt_web_state.sessions`、`ppt_web_state.login_queue`、`ppt_web_state.bucket_busy_counts` 的 `DELETE`，供定期清除使用。由 `server/v2/sql/990-web-state-privileges.sql:5` 授予。 |
 | 執行授權查詢 | `ppt.can_access_class(text, jsonb)`，用於班級預先檢查 |
 | 執行寫入入口 | `ppt.submit_operation(jsonb, jsonb)` 與 `ppt.cancel_operation(text, text, jsonb)`，由寫入程序負責修改 `ppt` 資料 |
+| 執行輪次入口 | `ppt.submit_checkin_operation(jsonb, jsonb, jsonb)` 與 `ppt.read_checkin_round(text, text, text, jsonb)`，分別供老師提交與查詢。 |
 
 先安裝 `server/db-v2/`，再以 `ppt_owner` 身分用 `server/v2/install.js` 安裝網站狀態。最後執行的 `server/v2/sql/990-web-state-privileges.sql` 授權網站角色並收回 PUBLIC 權限。小野與備份角色無權存取 `ppt_web_state`。T-605 負責 `ppt` 內的角色授權與寫入入口。
 
-排程與評語都沿用 `ppt.submit_operation`，第 5 版編號由 Node 計算。本包不需要新的函式執行權。
+排程與評語都沿用 `ppt.submit_operation`，第 5 版編號由 Node 計算。
 
 ## 登入
 

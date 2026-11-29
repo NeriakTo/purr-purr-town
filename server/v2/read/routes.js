@@ -2,7 +2,8 @@ import { readClassSnapshot } from '../db.js'
 import { precheckClassAccess } from '../ops/class-access.js'
 import { buildClassesResponse, queryOwnedClasses } from './classes.js'
 import { buildChangesResponse, loadClassChanges } from './changes.js'
-import { readChangesEnvelope, readClassEnvelope, readStateEnvelope } from './envelope.js'
+import { loadCheckinRound } from './checkin-round.js'
+import { readChangesEnvelope, readCheckinRoundEnvelope, readClassEnvelope, readStateEnvelope } from './envelope.js'
 import { buildExportResponse, loadClassExport, recordClassExport } from './export.js'
 import { buildStateResponse, loadClassState } from './state.js'
 
@@ -29,6 +30,19 @@ export function registerReadRoutes(app, { pool, config, clock, hooks, authentica
     const readTime = clock()
     const changes = await loadClassChanges(pool, config, classId, sinceSeq, readTime, hooks)
     return buildChangesResponse(readTime, changes)
+  })
+
+  app.post('/api/v2/read/checkin-round', {
+    ...auth,
+    onSend(_request, reply, payload, done) {
+      reply.header('Cache-Control', 'no-store')
+      done(null, payload)
+    },
+  }, async function readCheckinRound(request) {
+    const envelope = readCheckinRoundEnvelope(request.body)
+    const readTime = clock().toISOString()
+    const round = await loadCheckinRound(pool, config, envelope, request.teacherSession.actor)
+    return { v: 1, server_time: readTime, ...round }
   })
 
   app.post('/api/v2/read/export', auth, async function readExport(request) {

@@ -9,6 +9,7 @@ const RELAY_PATHS = new Set([
   '/api/v2/read/classes',
   '/api/v2/read/state',
   '/api/v2/read/changes',
+  '/api/v2/read/checkin-round',
   '/api/v2/read/export',
 ])
 
