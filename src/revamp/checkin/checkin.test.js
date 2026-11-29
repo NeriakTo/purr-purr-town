@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { HISTORY_STORE, readCheckinHistory, saveCheckinHistory, setCheckinHistoryVisibility } from '../checkin-result/result-storage.js'
+import { HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveCheckinHistory, setCheckinHistoryVisibility } from '../checkin-result/result-storage.js'
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { setupQueue, scope } from '../ops/ledger-test-support.js'
@@ -206,6 +206,20 @@ it('超過三十份依建立時間淘汰，保護當輪與前輪的放棄意圖'
   expect((await readRound(2)).round.roundId).toBe('測試操作5')
   expect(await readRound(3)).toBeNull()
   expect((await readRound(31)).round.roundId).toBe('測試操作36')
+})
+
+it('超限且每輪都有在途放棄時全數保留，收到結案證據才淘汰', async () => {
+  const rounds = Array.from({ length: 31 }, (_, index) => historyRecord(index + 1, index + 1, {
+    rows: [{ opId: `測試操作${index + 1}`, abandonRequested: true }],
+  }))
+  const [first, ...otherRounds] = rounds
+  await rawHistory({ ...first, otherRounds })
+  expect(await setCheckinHistoryVisibility(queue.db, scope, first.roundId, false)).toBe(true)
+  expect(await rawHistory()).toEqual({ ...first, hidden: false, otherRounds })
+  await runStorageTransaction(queue.db, [HISTORY_STORE], 'readwrite', tx =>
+    observeCheckinSettlement(tx, { ...scope, op_id: first.roundId, kind: 'cancelled' }))
+  expect(await readRound(1)).toBeNull()
+  expect((await readRound(31)).round).toEqual(rounds[30])
 })
 
 it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，空送出不建紀錄', async () => {

@@ -7,7 +7,7 @@ import { deleteNeedsAttention, listOperationsInTransaction, runStorageTransactio
   saveNeedsAttention } from '../storage/queue-storage.js'
 import { confirmCheckinResult, queueAutomaticCheckinUndos } from './result-actions.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
-import { HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveCheckinHistory } from './result-storage.js'
+import { getHistory, HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveCheckinHistory } from './result-storage.js'
 
 const queue = setupQueue()
 const taskId = '作業樣本'
@@ -148,7 +148,9 @@ it('另一份作業已完成時，前輪自動復原與回滾只更新自己的�
   const other = await original('1', otherTask)
   await seedTask(otherTask, other)
   const read = task => readCheckinHistory(queue.db, scope, { taskId: task })
-  const untouched = await read(otherTask)
+  const savedOther = () => runStorageTransaction(queue.db, [HISTORY_STORE], 'readonly', async tx =>
+    (await getHistory(tx, scope)).find(round => round.taskId === otherTask))
+  const untouched = await savedOther()
   registerSettlementObserver({ stores: [HISTORY_STORE], async onSettlement(tx, event) {
     await observeCheckinSettlement(tx, event)
     tx.abort()
@@ -161,7 +163,7 @@ it('另一份作業已完成時，前輪自動復原與回滾只更新自己的�
   expect(await queueAutomaticCheckinUndos(queue.db, scope.accountId, runtime)).toBe(true)
   expect(await queue.list()).toMatchObject([{ op_id: next }, { op_id: other }, { type: 'op.undo', payload: { target_op_id: first } }])
   expect((await read(taskId)).round.outstanding).toEqual([])
-  expect(await read(otherTask)).toEqual(untouched)
+  expect(await savedOther()).toEqual(untouched)
 })
 
 it('未建成班只標記放棄，結案後原明細仍在', async () => {
