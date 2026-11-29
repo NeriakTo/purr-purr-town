@@ -62,12 +62,14 @@ async function storeDraft(tx, scope, taskId, draft) {
   return value
 }
 
-export function openDraft(db, scope, taskId, date) {
+export function openDraft(db, scope, taskId, date, { firstOnly = false } = {}) {
   return runStorageTransaction(db, [...STORES, HISTORY_STORE], 'readwrite', async tx => {
     const { rows, state } = await readRows(tx, scope)
     const model = checkinModel(rows, taskId, date)
     const current = await getDraftInTransaction(tx, scope, idOf(taskId))
     if (state.notCreated || model.availability !== 'open') return { draft: current ?? newDraft(model), model }
+    if (firstOnly && !current && (!model.people.some(person => person.status === 'pending') ||
+        (await getHistory(tx, scope)).some(round => round.taskId === taskId))) return null
     const draft = current ? reconcileDraft(current, model) : newDraft(model)
     const saved = draft === current && current.date === date ? current : await storeDraft(tx, scope, taskId, { ...draft, date })
     await setCheckinHistoryVisibilityInTransaction(tx, scope, true)

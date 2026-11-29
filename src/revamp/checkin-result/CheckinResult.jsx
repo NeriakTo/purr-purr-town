@@ -1,15 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { openConnectionDialog } from '../app/connection-dialog.js'
-import { useDialogStack } from '../app/use-app.js'
+import { useAppState, useDialogStack } from '../app/use-app.js'
 import { STATUSES } from '../checkin/checkin-model.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { openToConfirm } from '../plaza/plaza-entries.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
-import { planResultConfirmation } from './result-model.js'
+import { buildCheckinResult, planResultConfirmation } from './result-model.js'
+import { mergeLocalEvidence } from './round-evidence.js'
 import { readCheckinHistory } from './result-storage.js'
 import { useCheckinResult } from './use-checkin-result.js'
 import './checkin-result.css'
@@ -20,12 +21,14 @@ const statusLabel = mark => STATUSES[mark]?.[0] ?? mark
 const points = amount => numberFormat.format(amount)
 const stage = (scope, round) => ({ scope, roundId: round.roundId })
 const sameRound = (result, identity) => result.scope === identity.scope && result.model?.round.roundId === identity.roundId
+const emptyRounds = new Map()
+const emptyCache = { subscribe: () => () => {}, getSnapshot: () => emptyRounds }
 
 function summaryText(model) {
   const { buckets, restored } = model
   const waiting = `待送 ${buckets.pending}、需要處理 ${buckets.attention}`
   return restored ? `已復原 ${buckets.undone}、已放棄沒送出 ${buckets.abandoned}、${waiting}`
-    : `已成立 ${buckets.established}、${waiting}`
+    : `已成立 ${buckets.established}、${waiting}${model.remote && model.unconfirmed ? `、${model.unconfirmed} 筆尚未確認` : ''}`
 }
 
 function ResultSummary({ model, announce = false }) {
@@ -186,17 +189,24 @@ function DetailAction({ row, model, identity, fallback }) {
   return <ResultButton disabled={path === 'restore'} onClick={event => { void activate(event.currentTarget) }}>{action}</ResultButton>
 }
 
-function Detail({ identity }) {
+function Detail({ identity, cache = emptyCache, remoteOnly }) {
   const result = useCheckinResult(undefined, identity.roundId)
+  const { scope, syncInputs } = useAppState()
+  const rounds = useSyncExternalStore(cache.subscribe, cache.getSnapshot, emptyCache.getSnapshot)
   const heading = useRef(null)
-  if (!sameRound(result, identity)) return null
-  const { model } = result
+  if (scope !== identity.scope) return null
+  const remote = rounds.get(identity.roundId)
+  const local = !remoteOnly && sameRound(result, identity) ? result.snapshot : null
+  const snapshot = mergeLocalEvidence(local, remote)
+  if (!snapshot) return null
+  const model = buildCheckinResult(snapshot.round, { ...snapshot, offline: syncInputs.offline, remote: remoteOnly })
   const { round } = model
   const fallback = () => heading.current
+  const context = model.remote ? `${round.title}，${clockFormat.format(round.createdAt)}・${model.rows.length} 筆`
+    : `${round.title}，${clockFormat.format(round.createdAt)} 送出 ${model.rows.length} 筆`
   return <div className="ppt-checkin-result-detail">
     <p ref={heading} tabIndex={-1} className="ppt-checkin-result-detail__context">
-      {model.restored ? `${round.title}，復原這次點收的逐筆結果`
-        : `${round.title}，${clockFormat.format(round.createdAt)} 送出 ${model.rows.length} 筆`}
+      {model.restored ? `${round.title}，復原這次點收的逐筆結果` : context}
     </p>
     <div className="ppt-checkin-result-detail__summary">
       <ResultSummary model={model} announce />
@@ -209,15 +219,17 @@ function Detail({ identity }) {
         <thead><tr><th scope="col">學生</th><th scope="col">記成什麼</th><th scope="col">狀態</th><th scope="col">這一筆的加扣分</th></tr></thead>
         <tbody>{model.rows.map(row => <tr key={row.opId} data-checkin-result-op={row.opId} data-group={row.result.group ?? undefined}>
           <th scope="row">{row.seat != null && <span className="ppt-checkin-result-detail__seat">{row.seat}</span>}{row.name}</th>
-          <td>{statusLabel(row.mark)}</td>
+          <td>{model.remote && STATUSES[row.before] && <>
+            <span className="ppt-checkin-result-detail__mark">{statusLabel(row.before)}</span> →
+          </>}{' '}<span className="ppt-checkin-result-detail__mark">{statusLabel(row.mark)}</span></td>
           <td>
             <strong>{row.result.label}</strong>
             {row.result.note && <p>{row.result.note}</p>}
             {row.result.reason && <p>{row.result.reason}</p>}
             {row.result.state === 'conflict' && row.undo?.blocked?.now && <p>{row.undo.blocked.now}</p>}
-            <DetailAction row={row} model={model} identity={identity} fallback={fallback} />
+            {!model.remote && <DetailAction row={row} model={model} identity={identity} fallback={fallback} />}
           </td>
-          <td><RowPoints row={row} restored={model.restored} /></td>
+          <td><RowPoints row={row} restored={model.restored || row.result.state === 'undone'} /></td>
         </tr>)}
           {round.skipped?.map(({ studentId, seat, name, reason }) => <tr key={studentId}>
             <th scope="row">{seat != null && <span className="ppt-checkin-result-detail__seat">{seat}</span>}{name}</th>
@@ -244,7 +256,8 @@ export default function CheckinResult({ result }) {
   const dialogs = useDialogStack()
   const { model, visible, scope, setHidden } = result
   const open = visible
-  useEffect(() => closeCheckinResultDialogs, [scope])
+  const roundId = open ? model.round.roundId : null
+  useEffect(() => closeCheckinResultDialogs, [scope, roundId])
 
   useLayoutEffect(() => {
     if (!open || !root.current || !footer.current) return undefined
@@ -277,7 +290,7 @@ export default function CheckinResult({ result }) {
   function showDetail(opener) {
     openDialog({
       title: '點收明細', size: 'M', key: 'checkin-result-detail',
-      content: <Detail identity={identity} />, returnFocus: opener,
+      content: <Detail identity={identity} cache={result.cache} remoteOnly={model.remote} />, returnFocus: opener,
     })
   }
 
@@ -292,6 +305,7 @@ export default function CheckinResult({ result }) {
           <div className="ppt-checkin-receipt__counts">
             <span><b>{buckets.established}</b> 筆已成立</span>
             <span><b>{buckets.pending}</b> 筆待送</span>
+            {model.remote && model.unconfirmed > 0 && <span><b>{model.unconfirmed}</b> 筆尚未確認</span>}
           </div>
         </div>}
       <div className="ppt-checkin-result__actions">

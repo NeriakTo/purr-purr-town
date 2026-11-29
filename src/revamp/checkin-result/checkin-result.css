@@ -231,6 +231,7 @@
   font-size: 12px;
 }
 .ppt-checkin-result-detail td .ppt-button { margin-block-start: 4px; }
+.ppt-checkin-result-detail__mark { white-space: nowrap; }
 
 .ppt-dialog--compact:has(.ppt-checkin-result-confirm__cancel) {
   max-width: 430px;

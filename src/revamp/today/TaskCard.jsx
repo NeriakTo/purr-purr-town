@@ -5,11 +5,12 @@ import LineIcon from '../plaza/LineIcon.jsx'
 // 右邊「更多」。作業名只顯示一行，太長用省略號；完整的作業名與第二行在主體的按鈕名稱裡。
 // 有還沒送到的變更時，作業名那一行最右邊有待送標記。
 // card 是 today-model.js 的 buildTodayTasks 算出來的卡；onOpen(card, 主體) 與 onToggleMenu(card, 「更多」) 由使用的畫面決定。
-export default function TaskCard({ card, menuOpen, onOpen, onToggleMenu }) {
+export default function TaskCard({ card, menuOpen, busy, onOpen, onToggleMenu }) {
   const moreId = useId()
   return (
     <li className="ppt-today-card" data-ppt-task={card.taskId}>
-      <button type="button" className="ppt-today-btn ppt-today-card__body" aria-label={card.label} onClick={event => onOpen(card, event.currentTarget)}>
+      <button type="button" className="ppt-today-btn ppt-today-card__body" aria-label={card.label}
+        aria-busy={busy || undefined} onClick={event => onOpen(card, event.currentTarget)}>
         <span className="ppt-today-card__head">
           <span className="ppt-today-card__name">{card.title}</span>
           {card.queued && <span className="ppt-today-card__queued" title="待送"><LineIcon name="up" /></span>}

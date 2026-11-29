@@ -43,15 +43,15 @@ export function useCheckinResult(activeTaskId, roundId) {
     (round.date === date && checkinRoundIsFromDay(round, today)) ||
     (openedOn?.scope === scope && openedOn?.roundId === round.roundId && openedOn.date === date && openedOn.today === today)))
 
-  async function setHidden(next, { fromCard = false, taskId } = {}) {
-    const target = taskId === undefined ? round : resultForTask(taskId)?.round
+  async function setHidden(next, { fromCard = false, taskId, targetRound } = {}) {
+    const target = targetRound ?? (taskId === undefined ? round : resultForTask(taskId)?.round)
     if (!target || appStore.getState().scope !== scope) return false
     if (controlled) {
       controlled.setHidden(next)
       return true
     }
     try {
-      const changed = fromCard ? await reopenCheckinHistoryFromCard(db, scope, target.roundId, target.taskId, date)
+      const changed = fromCard ? await reopenCheckinHistoryFromCard(db, scope, target.roundId, target.taskId)
         : await setCheckinHistoryVisibility(db, scope, target.roundId, next)
       if (appStore.getState().scope !== scope) return false
       if (fromCard && !changed) return false
@@ -69,7 +69,7 @@ export function useCheckinResult(activeTaskId, roundId) {
 
   return {
     model: round ? buildCheckinResult(round, { ...snapshot, offline: syncInputs.offline }) : null,
-    visible, setHidden, scope, resultForTask,
+    visible, setHidden, scope, resultForTask, snapshot,
     async confirm(plan, retryId) {
       if (!round || appStore.getState().scope !== scope) return 'stale'
       if (controlled) return controlled.simulate({ roundId: round.roundId, ...plan })

@@ -13,9 +13,9 @@ function disposition(state, label, group, next = {}) {
   return { state, label, group, ...next }
 }
 
-export function describeResultRow(row, { restored = false, notCreated = false, offline = false } = {}) {
+export function describeResultRow(row, { restored = false, notCreated = false, offline = false, remote = false } = {}) {
   const original = row.original ?? { phase: 'unknown' }
-  const undo = restored && original.phase === 'committed' ? row.undo : null
+  const undo = (restored || remote) && original.phase === 'committed' ? row.undo : null
   if (original.phase === 'rejected') {
     return disposition('rejected',
       original.handled ? '沒有成立，已處理' : restored ? '沒有成立，不用復原' : '需要處理',
@@ -88,8 +88,8 @@ function sumKnown(rows, field) {
 
 const priority = { attention: 0, pending: 1 }
 
-export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true, offline = false } = {}) {
-  const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated, offline }) }))
+export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true, offline = false, remote = false } = {}) {
+  const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated, offline, remote }) }))
   rows.sort((a, b) => (priority[a.result.group] ?? 2) - (priority[b.result.group] ?? 2) ||
     (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.opId.localeCompare(b.opId))
   const buckets = { established: 0, undone: 0, abandoned: 0, pending: 0, attention: 0 }
@@ -100,21 +100,23 @@ export function buildCheckinResult(round, { notCreated = false, restored = round
     const { group, eligible } = row.result
     if (group) buckets[group]++
     if (eligible && (!restored || eligible !== 'uncommitted')) confirmation[eligible]++
-    if (row.mark === 'on_time') onTime++
-    if (row.mark === 'missing') missing++
+    if (!remote || group === 'established') {
+      if (row.mark === 'on_time') onTime++
+      if (row.mark === 'missing') missing++
+    }
   }
-  const unresolved = rows.some(row => row.result.state === 'unknown')
+  const unconfirmed = rows.filter(row => row.result.state === 'unknown').length
   const effects = rows.filter(row => ['established', 'pending', 'undone'].includes(row.result.group))
   const blocked = rows.filter(row => row.result.state === 'conflict')
   const rewards = rows.filter(row => restored ? row.result.state === 'undone'
     : row.result.state === 'committed')
   return {
-    round, restored, rows, onTime, missing, buckets, confirmation,
+    round, restored, remote, rows, onTime, missing, buckets, confirmation, unconfirmed,
     estimated: effects.some(row => row.result.estimated),
-    deduction: unresolved ? null : sumKnown(effects, 'deduction'),
-    reward: unresolved ? null : sumKnown(rewards, 'reward'),
+    deduction: unconfirmed ? null : sumKnown(effects, 'deduction'),
+    reward: unconfirmed ? null : sumKnown(rewards, 'reward'),
     remainingDeduction: sumKnown(blocked, 'remainingDeduction'),
-    canOpenConfirm: !restored || confirmation.restore > 0,
+    canOpenConfirm: !remote && (!restored || confirmation.restore > 0),
   }
 }
 

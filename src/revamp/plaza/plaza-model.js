@@ -56,6 +56,10 @@ const pairKey = (taskId, studentId) => JSON.stringify([taskId, studentId])
 export function plazaTaskStatus({ liveTaskIds, submissions }, taskId, studentId) {
   return liveTaskIds.has(taskId) ? statusOf(submissions.get(pairKey(taskId, studentId))) : NOT_ASSIGNED
 }
+
+export function plazaTaskIsQueued({ queuedSubmissions }, taskId, studentId) {
+  return queuedSubmissions.has(pairKey(taskId, studentId))
+}
 const flagOf = code => (typeof code === 'string' && FLAG_CODE.test(code) ? code.toLowerCase() : 'none')
 const hasGroup = code => typeof code === 'string' && code !== ''
 
@@ -124,7 +128,10 @@ export function buildPlaza({ rows, date, today = date }) {
   const liveTaskIds = new Set(liveTasks.map(row => row.key.task_id))
   const dueTasks = liveTasks.filter(task => task.value.due_on === date)
   const pastTasks = liveTasks.filter(task => task.value.due_on < today)
-  const submissions = new Map(of('submission').map(row => [pairKey(row.key.task_id, row.key.student_id), row.value]))
+  const submissionRows = of('submission')
+  const submissions = new Map(submissionRows.map(row => [pairKey(row.key.task_id, row.key.student_id), row.value]))
+  const queuedSubmissions = new Set(submissionRows.filter(row => row.pendingOperations?.length)
+    .map(row => pairKey(row.key.task_id, row.key.student_id)))
   const balances = new Map(of('account').map(row => [row.key.student_id, row.value.balance]))
   const groups = new Map(of('group').map(row => [row.key.group_key, row.value]))
   const currency = currencyOf(rows)
@@ -200,7 +207,7 @@ export function buildPlaza({ rows, date, today = date }) {
   const outsideSquadCard = student => cardOf(student, 'none')
   return {
     hasTasks,
-    taskStatuses: { liveTaskIds, submissions },
+    taskStatuses: { liveTaskIds, submissions, queuedSubmissions },
     counts,
     squads,
     unassigned: enrolled.filter(student => !hasGroup(student.value.group_key)).map(outsideSquadCard),
