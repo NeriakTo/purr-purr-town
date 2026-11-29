@@ -128,6 +128,7 @@ export function useTaskCheckin(checkin, localResult) {
 
   async function open(card, opener, { viewOnly = false } = {}) {
     if (!db || !scope) return
+    if (viewOnly && (checkin.active?.taskId === card.taskId || checkin.blocked || card.voided)) return
     const request = start(card, mainCard(opener))
     if (checkin.active?.taskId === card.taskId || checkin.blocked || card.voided) {
       return checkin.open(card, opener, request.isCurrent)

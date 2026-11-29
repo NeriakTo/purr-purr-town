@@ -480,10 +480,11 @@ function historySize(page) {
   }))
 }
 
-async function openPeer(browser, api, rows) {
+async function openPeer(browser, api, rows, at) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
   await api.install(context)
   const page = await context.newPage()
+  if (at) await page.clock.setFixedTime(at)
   await work(page, true, false, [])
   await confirmed(page, rows)
   return { context, page }
@@ -492,6 +493,7 @@ async function openPeer(browser, api, rows) {
 for (const partial of [false, true]) {
   test(`另一台開來源機${partial ? '部分送達' : '同步完成'}的原輪，查看維持草稿與送出數`, async ({ page, context, browser }, info) => {
     const api = await backend(context, partial, { commitAll: !partial, roundReads: true })
+    if (!partial) await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
     await work(page, true, false, [])
     const { tasks, submissions } = await seedTasks(page, [{ title: '測試作業1' }])
     const taskId = tasks[0].key.task_id
@@ -509,7 +511,7 @@ for (const partial of [false, true]) {
     // 乙機可能已由班級同步取得後續護照修正。這裡讓可標人數為零，獨立驗證開原輪。
     const peer = await openPeer(browser, api, [...tasks, ...submissions.map(row => ({
       ...row, rev: 9, value: { ...row.value, status: 'on_time' },
-    }))])
+    }))], partial ? undefined : new Date('2026-11-29T04:00:00Z'))
     const sent = []
     peer.page.on('request', request => {
       if (new URL(request.url()).pathname.startsWith('/api/v2/ops')) sent.push(request.url())
@@ -517,6 +519,12 @@ for (const partial of [false, true]) {
     try {
       const before = await drafts(peer.page)
       expect(await historySize(peer.page)).toBe(0)
+      if (!partial) {
+        const calendar = peer.page.locator('.ppt-journal__title button')
+        await calendar.click()
+        await peer.page.locator('[data-date="2026-11-28"]').click()
+        await calendar.click()
+      }
       await taskBody(peer.page, '測試作業1').click()
       await expect(peer.page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', raw.round_id)
       await expect(footer(peer.page)).toContainText(partial ? '1 筆已成立' : '24 筆已成立')
@@ -534,6 +542,14 @@ for (const partial of [false, true]) {
         await capture(peer.page, info, '原輪', async () => {
           await detail(peer.page).getByText('尚未確認', { exact: true }).first().scrollIntoViewIfNeeded()
         })
+      } else {
+        await peer.page.keyboard.press('Escape')
+        await button(footer(peer.page), '關掉').click()
+        const task = peer.page.locator(`[data-ppt-task="${taskId}"]`)
+        await button(task, '更多').click()
+        await peer.page.getByRole('menuitem', { name: '上次點收結果' }).click()
+        await expect(peer.page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', raw.round_id)
+        expect(api.reads.filter(read => read.task_id === taskId && !read.round_id)).toHaveLength(2)
       }
       expect(await drafts(peer.page)).toEqual(before)
       expect((await inspect(peer.page)).queue).toEqual([])

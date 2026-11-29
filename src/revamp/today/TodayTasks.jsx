@@ -59,7 +59,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
 
   function reopenResult(card, opener) {
     opener.focus({ preventScroll: true })
-    void openTask(card, opener)
+    void taskCheckin?.open(card, opener, { viewOnly: true })
   }
 
   function canReopen(card) {
