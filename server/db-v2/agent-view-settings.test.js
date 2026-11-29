@@ -42,6 +42,7 @@ describeDatabase('班級設定的讀取投影', () => {
           ...currency,
           base: { ...currency.base, rate: 1, extra },
           tier1: { ...currency.tier1, extra },
+          tier2: { ...currency.tier2, name: { extra } },
           extra: { name: extra, icon: extra, rate: 1 },
         },
         semesterPeriods: {

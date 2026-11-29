@@ -27,6 +27,9 @@ const markers = {
   productName: '商品記號甲', setting: '設定記號甲', teacherNote: '老師備註記號乙',
   correctionNote: '訂正記號甲請測試01重寫',
 }
+const projectedMarkers = [markers.studentName, markers.className, markers.reason, markers.correctionNote]
+const allMarkers = Object.values(markers)
+const forbiddenMarkers = allMarkers.filter(marker => !projectedMarkers.includes(marker))
 const schoolYear = '115'
 const teacher = { kind: 'teacher', id: markers.teacherId }
 
@@ -140,9 +143,9 @@ async function seedMarkerRecords(web, fixture) {
   }
 }
 
-function expectMarkerFree(value, path) {
+function expectMarkerFree(value, path, candidates = allMarkers) {
   const serialized = typeof value === 'string' ? value : JSON.stringify(value)
-  for (const marker of Object.values(markers)) expect(serialized, path + '｜' + marker).not.toContain(marker)
+  for (const marker of candidates) expect(serialized, path + '｜' + marker).not.toContain(marker)
 }
 
 function approvedCells({ classId, studentId, taskId, correctionId, ruleId, adjustId, appliedId, undoId }) {
@@ -179,9 +182,11 @@ async function scanViewRows(agent, stage, target) {
       approvedColumnsByRow.set(row, Object.keys(fields))
     }
     for (const row of rows) {
+      const path = stage + '｜' + view
+      expectMarkerFree(row, path, forbiddenMarkers)
       const outsideApprovedCells = { ...row }
       for (const column of approvedColumnsByRow.get(row) ?? []) delete outsideApprovedCells[column]
-      expectMarkerFree(outsideApprovedCells, stage + '｜' + view)
+      expectMarkerFree(outsideApprovedCells, path, projectedMarkers)
     }
   }
 }
@@ -216,6 +221,11 @@ async function scanHeldMarkerBatch(agent, web, target) {
   const held = await agentSubmitAs(agent, classId, entries, callId)
   expect(held.receipts).toMatchObject(entries.map(({ op_id }) => ({ op_id, status: 'held', code: 'HELD_FOR_TEACHER' })))
   expectMarkerFree(held, '暫緩收據')
+  const persistedBatch = () => agent.query(
+    'SELECT items FROM ppt_agent.held_batches WHERE class_id = $1 AND batch_id = $2', [classId, callId],
+  )
+  const { rows: heldRows } = await persistedBatch()
+  expect(heldRows).toMatchObject([{ items: entries.map(({ op_id }) => ({ op_id, status: 'held' })) }])
   await scanViewRows(agent, '暫緩期間', target)
   const latest = await assertTeacherCommit(web, setStatus(targets[0], 'on_time'))
   await assertTeacherCommit(web, confirm(classId, entries[0].op_id))
@@ -230,6 +240,11 @@ async function scanHeldMarkerBatch(agent, web, target) {
   ])
   expect(replay.receipts[0].current.actor).toEqual({ kind: 'teacher' })
   expectMarkerFree(replay, '確認後同呼叫重送收據')
+  const { rows: replayRows } = await persistedBatch()
+  expect(replayRows).toMatchObject([{ items: [
+    { op_id: entries[0].op_id, status: 'rejected' },
+    { op_id: entries[1].op_id, status: 'committed' },
+  ] }])
   await scanViewRows(agent, '確認後同呼叫重送', target)
 }
 
