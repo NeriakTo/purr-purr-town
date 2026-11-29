@@ -188,24 +188,27 @@ export function useCheckin() {
     }
   }
 
+  async function leaveSession(session) {
+    try {
+      if (session.saved.generation && !session.stale && matches(session)) {
+        const deleted = await discardEmptyDraftWithHistory(session.db, session.scope, session.taskId, session.saved.generation)
+        if (deleted) setRead(previous => {
+          if (previous?.db !== session.db || previous.scope !== session.scope || !previous.snapshot) return previous
+          const drafts = new Map(previous.snapshot.drafts)
+          drafts.delete(session.taskId)
+          return { ...previous, snapshot: { ...previous.snapshot, drafts } }
+        })
+      }
+      close(session)
+    } catch {
+      setNotice(SAVE_ERROR)
+    }
+  }
+
   function leave() {
     return run(async () => {
       const session = current.current
-      if (!session || !await flush(session)) return
-      try {
-        if (session.saved.generation && !session.stale && matches(session)) {
-          const deleted = await discardEmptyDraftWithHistory(session.db, session.scope, session.taskId, session.saved.generation)
-          if (deleted) setRead(previous => {
-            if (previous?.db !== session.db || previous.scope !== session.scope || !previous.snapshot) return previous
-            const drafts = new Map(previous.snapshot.drafts)
-            drafts.delete(session.taskId)
-            return { ...previous, snapshot: { ...previous.snapshot, drafts } }
-          })
-        }
-        close(session)
-      } catch {
-        setNotice(SAVE_ERROR)
-      }
+      if (session && await flush(session)) await leaveSession(session)
     })
   }
 
@@ -343,7 +346,8 @@ export function useCheckin() {
         if (!matches(session)) return
         if (!plan.items.length) {
           const reasons = [...new Set(plan.skipped.map(person => person.reason))]
-          setNotice(reasons.length ? `這輪沒送出：${reasons.join('、')}。` : '這輪沒有可點收的人。')
+          if (reasons.length) setNotice(`這輪沒送出：${reasons.join('、')}。`)
+          else await leaveSession(session)
           return
         }
         const result = await submitCheckin(session.db, session.scope, fresh, session.saved.generation, plan)
