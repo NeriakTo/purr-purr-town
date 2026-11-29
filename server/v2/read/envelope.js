@@ -23,11 +23,12 @@ export function readStateEnvelope(body) {
 
 export function readCheckinRoundEnvelope(body) {
   const { classId } = readClassEnvelope(body)
-  const { task_id: taskId, round_id: roundId } = body
+  const { task_id: taskId, round_id: roundId, include_undo_eligibility: includeUndoEligibility } = body
   if (classId.length > 512 || classId.includes('\u0000')
     || typeof taskId !== 'string' || taskId.length === 0 || taskId.length > 512 || taskId.includes('\u0000')
-    || (roundId !== undefined && (roundId?.length !== 36 || !isV4ClassId(roundId)))) {
+    || (roundId !== undefined && (roundId?.length !== 36 || !isV4ClassId(roundId)))
+    || (includeUndoEligibility !== undefined && typeof includeUndoEligibility !== 'boolean')) {
     throw new RequestError('BAD_ENVELOPE')
   }
-  return { classId, taskId, roundId: roundId ?? null }
+  return { classId, taskId, roundId: roundId ?? null, includeUndoEligibility }
 }
