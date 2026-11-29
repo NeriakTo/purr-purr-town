@@ -62,9 +62,11 @@ function measureRound(title, students = testStudents, ids = { classId, taskId })
     client_time: createdAt,
     client_seq: index + 1,
   }))
-  const { bodies, blocked } = splitSubmitBatches({ classId, operations, relayPass })
+  const queued = operations.map(operation => ({ ...operation, checkinRound: snapshot }))
+  const { bodies, blocked } = splitSubmitBatches({ classId, operations: queued, relayPass })
   expect(blocked).toBeNull()
-  const envelopes = bodies.map(body => ({ ...JSON.parse(body), checkin_round: snapshot }))
+  const envelopes = bodies.map(JSON.parse)
+  expect(envelopes.map(envelope => envelope.checkin_round)).toEqual([snapshot, snapshot])
   const segments = envelopes.map(envelope => ({
     operations: envelope.ops.length,
     ...measureBody(JSON.stringify(envelope)),
@@ -109,5 +111,28 @@ it('匯入接受的長標題使完整快照即使只搭配一筆原操作也超�
   for (const segment of [...imported.segments, imported.single]) {
     expect(segment.direct).toBeGreaterThan(maxRequestBytes)
     expect(segment.gas).toBeGreaterThan(maxRequestBytes)
+  }
+})
+
+
+it('GAS 空間不足時把五十筆切小，每段都保留完整快照', () => {
+  const originals = testStudents.slice(0, 50)
+  const checkinRound = { round_id: uuid(2, 0), title: '測試' + '\\u0001'.repeat(4094), originals }
+  const operations = originals.map(({ student_id }, index) => ({
+    v: 1, type: 'submission.set_status', op_id: uuid(2, index), batch_id: checkinRound.round_id,
+    client_time: createdAt, client_seq: index + 1, checkinRound,
+    payload: { task_id: taskId, student_id, status: 'on_time', only_if_no_proposal: true }, expect: { rev: 1 },
+  }))
+  const ordinary = splitSubmitBatches({ classId, operations, relayPass })
+  expect(ordinary.bodies).toHaveLength(1)
+  const gas = measureBody(ordinary.bodies[0]).gas
+  const padding = '測試' + 'z'.repeat(maxRequestBytes - gas + 100)
+  const split = splitSubmitBatches({ classId, operations, relayPass: relayPass + padding })
+  expect(split.blocked).toBeNull()
+  expect(split.bodies.map(body => JSON.parse(body).ops.length)).toEqual([49, 1])
+  for (const bodyText of split.bodies) {
+    expect(JSON.parse(bodyText).checkin_round).toEqual(checkinRound)
+    expect(byteLength(encodeRelayRequest({ path: '/api/v2/ops', token: '0'.repeat(64),
+      relayPass: relayPass + padding, bodyText }))).toBeLessThanOrEqual(maxRequestBytes)
   }
 })

@@ -3,7 +3,7 @@ import { HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveChecki
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { setupQueue, scope } from '../ops/ledger-test-support.js'
-import { CLASS_DATA_STORES, requestResult, runStorageTransaction, serializeEntityKey, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
+import { CLASS_DATA_STORES, removeOperationInTransaction, requestResult, runStorageTransaction, serializeEntityKey, saveClassState, saveDeviceSetting, saveLocalLogin } from '../storage/queue-storage.js'
 import { checkinModel, planCheckin, reconcileDraft } from './checkin-model.js'
 import { discardDraft, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
 
@@ -414,4 +414,99 @@ it('本機索引版次與投影不同時略過該生，其他同學照常送出'
   expect(round.skipped).toEqual([
     expect.objectContaining({ studentId: studentId(2), reason: '無法核對繳交狀態版次' }),
   ])
+})
+
+
+it('同一筆交易留下原輪、清掉草稿，原筆一律保存相同的完整上傳快照', async () => {
+  await seed(3)
+  await queue.seed(confirmation(3))
+  const { model, draft } = await fresh()
+  const edited = await update(draft, { marks: new Map([[studentId(1), 'missing']]) })
+  const result = await submit(model, edited)
+  const operations = await queue.list()
+  const [first, second] = result.handoff.operationIds
+  const snapshot = {
+    v: 1, round_id: first, task_id: taskId, title: taskId, view_date: date,
+    device_created_at: '1970-01-01T00:00:00.000Z',
+    originals: [
+      { op_id: first, student_id: studentId(1), seat: 1, name: studentId(1),
+        mark: 'missing', automatic: false, before: 'pending', estimated_deduction: null },
+      { op_id: second, student_id: studentId(2), seat: 2, name: studentId(2),
+        mark: 'on_time', automatic: true, before: 'pending', estimated_deduction: 0 },
+    ],
+    skipped: [{ student_id: studentId(3), seat: 3, name: studentId(3), reason: 'PROPOSAL_PENDING' }],
+  }
+  expect((await drafts()).size).toBe(0)
+  expect((await rawHistory()).checkinRound).toEqual(snapshot)
+  expect(operations.map(operation => operation.checkinRound)).toEqual([snapshot, snapshot])
+  expect(JSON.parse(splitSubmitBatches({ classId: scope.classId, operations }).bodies[0]).checkin_round).toEqual(snapshot)
+})
+
+it('快照依 Unicode 字元截斷，切點遇到代理對會保留完整字元，本機繼續顯示原文', async () => {
+  await seed(2)
+  const titlePrefix = '測'.repeat(4095) + '🐾'
+  const namePrefix = '測'.repeat(499) + '🐾'
+  const longTitle = titlePrefix + '後'
+  const longName = namePrefix + '後'
+  await queue.seed({ ...task, rev: 2, value: { ...task.value, title: longTitle } },
+    { ...student(1), rev: 2, value: { ...student(1).value, name: longName } })
+  const { model, draft } = await fresh()
+  expect((await submit(model, draft)).kind).toBe('created')
+  const round = await rawHistory()
+  expect(round.title).toBe(longTitle)
+  expect(round.rows[0].name).toBe(longName)
+  expect(round.checkinRound.title).toBe(titlePrefix)
+  expect(round.checkinRound.originals[0].name).toBe(namePrefix)
+})
+
+it.each([
+  ['座號超限', { seat_number: 2147483648 }],
+  ['空字元', { name: '測試\u0000' }],
+  ['單獨代理碼元', { name: '測試\ud800' }],
+])('%s 讓整輪在建立時決定不帶快照，原筆與原輪照存', async (_reason, invalid) => {
+  await seed(2)
+  const person = student(2)
+  await queue.seed({ ...person, rev: 2, value: { ...person.value, ...invalid } })
+  const { model, draft } = await fresh()
+  expect((await submit(model, draft)).kind).toBe('created')
+  const operations = await queue.list()
+  expect((await drafts()).size).toBe(0)
+  expect((await rawHistory()).checkinRound).toBeNull()
+  expect(operations.map(operation => operation.checkinRound)).toEqual([null, null])
+  const { bodies } = splitSubmitBatches({ classId: scope.classId, operations, relayPass: '測試新通行碼' })
+  expect(JSON.parse(bodies[0])).not.toHaveProperty('checkin_round')
+})
+
+it('首筆取消及本機原輪淘汰後，尚未送的原筆仍保留原快照', async () => {
+  await seed(2)
+  const { model, draft } = await fresh()
+  expect((await submit(model, draft)).kind).toBe('created')
+  const { checkinRound, roundId } = await rawHistory()
+  expect(checkinRound).toMatchObject({ round_id: roundId })
+  await runStorageTransaction(queue.db, ['localLogin', 'queuedOps', 'queuedTargets', HISTORY_STORE], 'readwrite', async tx => {
+    await removeOperationInTransaction(tx, scope, roundId)
+    await observeCheckinSettlement(tx, { ...scope, op_id: roundId, kind: 'cancelled' })
+  })
+  for (let index = 1; index <= 30; index++) await saveRound(index, index, true)
+  expect(await readCheckinHistory(queue.db, scope, { taskId })).toBeNull()
+  const operations = await queue.list()
+  expect(operations).toHaveLength(1)
+  const [body] = splitSubmitBatches({ classId: scope.classId, operations }).bodies.map(JSON.parse)
+  expect(body.checkin_round).toEqual(checkinRound)
+  expect(body.ops.map(op => op.op_id)).toEqual([checkinRound.originals[1].op_id])
+})
+
+
+it.each([[false, 500_000], [true, 510_000]])('單筆 GAS 預檢在保留餘裕後判定退路 %s', async (omitted, passLength) => {
+  await seed(1)
+  await saveDeviceSetting(queue.db, 'relay_pass', 'a'.repeat(passLength))
+  const { model, draft } = await fresh()
+  expect((await submit(model, draft)).kind).toBe('created')
+  const operations = await queue.list()
+  const { checkinRound } = await rawHistory()
+  expect(checkinRound).toEqual(omitted ? null : expect.objectContaining({ round_id: operations[0].op_id }))
+  expect(operations[0].checkinRound).toEqual(checkinRound)
+  const { bodies, blocked } = splitSubmitBatches({ classId: scope.classId, operations, relayPass: '測試新通行碼' })
+  expect(blocked).toBeNull()
+  expect(JSON.parse(bodies[0]).checkin_round).toEqual(omitted ? undefined : checkinRound)
 })
