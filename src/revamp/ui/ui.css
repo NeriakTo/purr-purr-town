@@ -52,8 +52,7 @@
   font-weight: 700;
 }
 
-.ppt-button:where([aria-selected="true"], [aria-pressed="true"]:not(.ppt-button--status), label:has(input:checked)),
-.ppt-button--selected {
+.ppt-button:where([aria-selected="true"], [aria-pressed="true"]:not(.ppt-button--status), label:has(input:checked)) {
   --button-face: var(--ppt-ocean-tint);
   --button-edge: var(--ppt-button-focus);
   --button-base: var(--ppt-button-selected-base);
@@ -78,7 +77,7 @@
 
 .ppt-button--status[data-ppt-status="pending"] { border-style: dashed; }
 
-.ppt-button--status[aria-pressed="true"] {
+.ppt-button--status:where([aria-pressed="true"]) {
   --button-floor: inset 0 0 0 2px currentColor, 0 var(--button-travel) 0 var(--button-base);
 }
 

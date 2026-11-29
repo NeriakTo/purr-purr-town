@@ -82,13 +82,13 @@
   content: "";
   width: 28px;
   height: 16px;
-  border: 1px solid var(--ppt-ocean-press);
+  border: 1px solid currentColor;
   border-radius: 16px;
-  background: radial-gradient(circle at 8px 50%, var(--ppt-ocean-press) 4px, transparent 5px), var(--ppt-card);
+  background: radial-gradient(circle at 8px 50%, currentColor 4px, transparent 5px), var(--ppt-card);
 }
 
 .ppt-checkin-area__toggle[aria-checked="true"]::after {
-  background: radial-gradient(circle at 20px 50%, var(--ppt-ok-fg) 4px, transparent 5px), var(--ppt-ok-bg);
+  background: radial-gradient(circle at 20px 50%, currentColor 4px, transparent 5px), var(--ppt-ok-bg);
 }
 
 .ppt-checkin-grid {
