@@ -134,7 +134,7 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
     },
   })
   if (result.kind !== 'created') return result
-  // 完成前查一次其他分頁可能已寫入的拒絕。之後抵達的收據由鈴鐺提示。
+  // 完成前查一次其他分頁可能已寫入的拒絕。之後抵達的收據走既有同步提示。
   // 即使此次查詢失敗，點收操作與輪次也已成功寫入。
   await revealCheckinHistoryWithAttention(db, scope, result.operations[0].op_id).catch(() => {})
   return {
