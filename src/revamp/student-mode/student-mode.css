@@ -94,10 +94,6 @@
   overflow-wrap: anywhere;
 }
 
-.ppt-student-mode__choice:has(input:checked) {
-  --button-floor: inset 0 0 0 2px var(--ppt-button-focus), 0 var(--button-travel) 0 var(--button-base);
-}
-
 .ppt-student-mode__choice input {
   position: absolute;
   /* 絕對定位以標籤內框為準，讓原生單選覆蓋兩側各 1 px 的邊框。 */
@@ -221,6 +217,10 @@
 .ppt-student-mode__intents {
   display: grid;
   grid-template-columns: repeat(4, minmax(44px, 1fr));
+}
+
+.ppt-student-mode__intents .ppt-student-mode__choice:has(input:checked):not(:active) {
+  --button-floor: inset 0 0 0 2px var(--ppt-button-focus), 0 var(--button-travel) 0 var(--button-base);
 }
 
 .ppt-student-mode__intents .ppt-student-mode__choice > span {
