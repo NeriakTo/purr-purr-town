@@ -60,6 +60,7 @@ async function backend(context, mixed) {
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const fixedTime = new Date().toISOString()
   const submitted = []
+  const envelopes = []
   const cancelled = []
   const receipts = new Map()
   const retryHeld = deferred()
@@ -123,6 +124,7 @@ async function backend(context, mixed) {
       return reply({ server_time: fixedTime, receipt: receipts.get(id) ?? receipt(id, 'cancelled', 'OP_CANCELLED') })
     }
     if (!path.endsWith('/ops')) return route.abort()
+    envelopes.push(body)
     submitted.push(...body.ops)
     if (body.ops[0].type === 'submission.set_status') {
       if (!originals) {
@@ -166,7 +168,7 @@ async function backend(context, mixed) {
     }
     return reply({ server_time: fixedTime, receipts: results, class_seq: seq })
   })
-  return { submitted, cancelled, receipts, retryHeld, undoHeld, stream, transactions,
+  return { submitted, envelopes, cancelled, receipts, retryHeld, undoHeld, stream, transactions,
     get retryArrived() { return retryArrived } }
 }
 
@@ -405,4 +407,26 @@ test('另一份作業完成後才收到原輪收據，從更多開原輪並只�
   await expect(detail(page).locator('tbody tr')).toHaveCount(25)
   expect(new Set(await detail(page).locator('tbody tr').evaluateAll(rows =>
     rows.map(row => row.dataset.checkinResultOp)))).toEqual(new Set(second.operationIds))
+})
+
+
+test('點收畫面送出的原筆名單、順序和快照一致', async ({ page, context }) => {
+  const api = await backend(context, false)
+  try {
+    await work(page, true)
+    const handoff = await finish(page)
+    await expect.poll(() => api.envelopes.length).toBeGreaterThan(0)
+    const [body] = api.envelopes
+    expect(body.ops.map(op => op.op_id)).toEqual(handoff.operationIds)
+    expect(body.ops.map(op => op.payload.student_id)).toEqual(handoff.studentIds)
+    expect(body.checkin_round).toMatchObject({
+      v: 1, round_id: handoff.operationIds[0], task_id: handoff.taskId, title, skipped: [],
+      originals: body.ops.map(({ op_id, payload }) => ({
+        op_id, student_id: payload.student_id, mark: payload.status, automatic: payload.only_if_no_proposal ?? false,
+        before: 'pending', name: expect.any(String), seat: expect.any(Number),
+      })),
+    })
+  } finally {
+    api.retryHeld.release()
+  }
 })

@@ -10,6 +10,12 @@ export const STATUSES = {
   makeup: ['補交', 're'], unavailable: ['沒有這份作業', 'na'],
 }
 
+export const SKIP_REASONS = {
+  PROPOSAL_PENDING: '學生點收待確認',
+  REVISION_UNVERIFIABLE: '無法核對繳交狀態版次',
+  CHANGED_DURING_CHECKIN: '點收時已被別處修改',
+}
+
 const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
 const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
 const proposalStatuses = new Set(['on_time', 'late', 'missing'])
@@ -133,19 +139,19 @@ export function planCheckin(model, draft, localVersions) {
     if (!included && !mark) continue
     if (draft.changes.has(studentId) || draft.versions.get(studentId)?.version !== person.version) {
       if (draft.changes.has(studentId) || status === 'pending' || mark) {
-        skipped.push({ studentId, name, seat, reason: '點收時已被別處修改' })
+        skipped.push({ studentId, name, seat, reason: SKIP_REASONS.CHANGED_DURING_CHECKIN })
       }
       continue
     }
     if (status !== 'pending') continue
     if (proposal && !mark) {
       proposals++
-      skipped.push({ studentId, name, seat, reason: '學生點收待確認' })
+      skipped.push({ studentId, name, seat, reason: SKIP_REASONS.PROPOSAL_PENDING })
       continue
     }
     if ((!expect.after_op && (!Number.isSafeInteger(expect.rev) || expect.rev <= 0)) ||
         (localVersions && JSON.stringify(localVersions.get(studentId)) !== JSON.stringify(expect))) {
-      skipped.push({ studentId, name, seat, reason: '無法核對繳交狀態版次' })
+      skipped.push({ studentId, name, seat, reason: SKIP_REASONS.REVISION_UNVERIFIABLE })
       continue
     }
 
@@ -167,7 +173,7 @@ export function planCheckin(model, draft, localVersions) {
     })
   }
   for (const [studentId, { before, after }] of draft.changes) {
-    if (!after && before) skipped.push({ studentId, name: before.name, reason: '點收時已被別處修改' })
+    if (!after && before) skipped.push({ studentId, name: before.name, reason: SKIP_REASONS.CHANGED_DURING_CHECKIN })
   }
   return { items, skipped, automatic, proposals, retained, marked, estimatedDeduction }
 }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import {
   createOperations, deleteLocalLogin, getClassStateInTransaction, listNeedsAttentionInTransaction, listOperations,
-  openQueueDatabase, removeOperation, runStorageTransaction, saveClassStateInTransaction, saveLocalLogin, updateOperation,
+  openQueueDatabase, removeOperation, requestResult, runStorageTransaction, saveClassStateInTransaction, saveLocalLogin, updateOperation,
 } from '../storage/queue-storage.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { createMemoryRelayPassStore } from '../net/transport.js'
@@ -711,4 +711,45 @@ it('缺少收據套用介面時不啟動，也不請求送出權', async () => {
   expect(() => f.sender.start()).toThrow('送出迴圈需要收據套用介面')
   expect(f.sender.getState()).toMatchObject({ hasLock: false, status: 'stopped' })
   expect(requestLock).not.toHaveBeenCalled()
+})
+
+
+it('離線回應遺失後重連及逐筆重試帶原快照，下一份既有操作照舊送', async () => {
+  const items = await add(51)
+  const [legacy] = await add()
+  const checkinRound = { v: 1, round_id: items[0].op_id, originals: items.map(({ op_id }) => ({ op_id })) }
+  await runStorageTransaction(db, 'queuedOps', 'readwrite', async tx => {
+    for (const op of items) {
+      await requestResult(tx.objectStore('queuedOps').put({ ...op, type: 'submission.set_status', checkinRound }))
+    }
+  })
+  const f = setup()
+  f.sender.start()
+  const first = await f.call(0)
+  expect(first.ids).toHaveLength(50)
+  expect(JSON.parse(first.bodyText).checkin_round).toEqual(checkinRound)
+  first.response.resolve(lost)
+  await advance(300_000)
+  const repeated = await f.call(1)
+  expect(repeated.bodyText).toBe(first.bodyText)
+  repeated.response.resolve(request('BAD_ENVELOPE'))
+  const single = await f.call(2)
+  expect(single.ids).toEqual([items[0].op_id])
+  expect(JSON.parse(single.bodyText).checkin_round).toEqual(checkinRound)
+  single.response.resolve(submit(saved(single.ids[0])))
+  for (let index = 1; index < 50; index++) {
+    const call = await f.call(index + 2)
+    expect(call.ids).toEqual([items[index].op_id])
+    expect(JSON.parse(call.bodyText).checkin_round).toEqual(checkinRound)
+    call.response.resolve(submit(saved(call.ids[0])))
+  }
+  const tail = await f.call(52)
+  expect(tail.ids).toEqual([items[50].op_id])
+  expect(JSON.parse(tail.bodyText).checkin_round).toEqual(checkinRound)
+  tail.response.resolve(submit(saved(tail.ids[0])))
+  const legacyRequest = await f.call(53)
+  expect(legacyRequest.ids).toEqual([legacy.op_id])
+  expect(JSON.parse(legacyRequest.bodyText)).not.toHaveProperty('checkin_round')
+  legacyRequest.response.resolve(submit(saved(legacy.op_id)))
+  await until(async () => (await operations()).length === 0)
 })

@@ -531,3 +531,32 @@ it.each([
   }])
   expect((await attention())[0].operation).toEqual(original)
 })
+
+
+it('後端拒收快照時保留操作和快照於需要處理，沒有嘗試拔掉快照再送', async () => {
+  const payload = { task_id: '測試作業1', student_id: '測試01', status: 'on_time' }
+  const [operation] = await createOperations(peer, scope, [{ type: 'submission.set_status', payload, expect: { rev: 1 } }])
+  const { op_id } = operation
+  const checkinRound = {
+    v: 1, round_id: op_id, task_id: payload.task_id, title: '測試作業1', view_date: '2026-11-22',
+    device_created_at: operation.client_time,
+    originals: [{ op_id, student_id: payload.student_id, seat: 1, name: '測試01',
+      mark: 'on_time', automatic: false, before: 'pending', estimated_deduction: 0 }],
+    skipped: [],
+  }
+  await runStorageTransaction(peer, 'queuedOps', 'readwrite', tx =>
+    requestResult(tx.objectStore('queuedOps').put({ ...operation, checkinRound })))
+  const f = start()
+  const submit = await f.call(0)
+  expect(submit).toMatchObject({ path: submitPath, body: { checkin_round: checkinRound } })
+  submit.response.resolve(submitResult(temporary(op_id, 'BAD_ENVELOPE')))
+  const cancel = await f.call(1)
+  expect(cancel).toMatchObject({ path: cancelPath, body: { op_id } })
+  cancel.response.resolve(cancelResult(op_id))
+  await settled()
+  expect(await queued()).toEqual([])
+  expect(await attention()).toMatchObject([{
+    op_id, reason: 'BAD_ENVELOPE', programmerError: true, operation: { ...operation, status: 'cancelling', checkinRound },
+  }])
+  expect(f.calls.map(({ path }) => path)).toEqual([submitPath, cancelPath])
+})

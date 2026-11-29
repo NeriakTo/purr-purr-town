@@ -254,6 +254,13 @@ export function createOperationsInTransaction(tx, scope, inputs, {
   })
 }
 
+export async function attachCheckinRoundInTransaction(tx, operations, checkinRound) {
+  const store = tx.objectStore(QUEUE_STORE)
+  for (const operation of operations) {
+    await requestResult(store.put({ ...operation, checkinRound }))
+  }
+}
+
 export function createOperations(db, scope, inputs, options) {
   return runStorageTransaction(db, CREATE_STORES, 'readwrite', tx =>
     createOperationsInTransaction(tx, scope, inputs, options),
