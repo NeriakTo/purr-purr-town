@@ -497,7 +497,7 @@ it('首筆取消及本機原輪淘汰後，尚未送的原筆仍保留原快照'
 })
 
 
-it.each([[false, 500_000], [true, 510_000]])('單筆 GAS 預檢在保留餘裕後判定退路 %s', async (omitted, passLength) => {
+it.each([[false, 450_000], [true, 470_000]])('單筆 GAS 預檢在保留餘裕後判定退路 %s', async (omitted, passLength) => {
   await seed(1)
   await saveDeviceSetting(queue.db, 'relay_pass', 'a'.repeat(passLength))
   const { model, draft } = await fresh()

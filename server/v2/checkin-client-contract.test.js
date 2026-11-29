@@ -125,4 +125,16 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('來源機輪次提交及讀
     await submit(fixture, sample.bodies[0])
     expect(await read(fixture, sample)).toMatchObject({ round: null, receipts: [] })
   })
+
+  test('GAS 預算放不下大輪次，分段原筆繼續成立並維持查無輪次', async () => {
+    const fixture = website()
+    const sample = await prepareRound(fixture, { count: 130, title, name, skip: true })
+    expect(sample.queue.map(operation => operation.checkinRound)).toEqual(Array(129).fill(null))
+    expect(sample.bodies.map(body => JSON.parse(body).ops.length)).toEqual([50, 50, 29])
+    for (const body of sample.bodies) {
+      expect(JSON.parse(body)).not.toHaveProperty('checkin_round')
+      await submit(fixture, body)
+    }
+    expect(await read(fixture, sample)).toMatchObject({ round: null, receipts: [], class_seq: 129 })
+  }, 15000)
 })
