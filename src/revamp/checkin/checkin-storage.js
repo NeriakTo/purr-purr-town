@@ -1,5 +1,5 @@
 import {
-  HISTORY_STORE, getHistory, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
+  HISTORY_STORE, getHistory, revealCheckinHistoryWithAttention, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
 } from '../checkin-result/result-storage.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
@@ -130,10 +130,13 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
       }
       await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
       await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction: current.latePenalty?.amount },
-        operations, plan.skipped)
+        operations, { skipped: plan.skipped, hidden: !plan.skipped.length })
     },
   })
   if (result.kind !== 'created') return result
+  // 完成前查一次其他分頁可能已寫入的拒絕。之後抵達的收據由鈴鐺提示。
+  // 即使此次查詢失敗，點收操作與輪次也已成功寫入。
+  await revealCheckinHistoryWithAttention(db, scope, result.operations[0].op_id).catch(() => {})
   return {
     kind: 'created',
     handoff: {

@@ -51,7 +51,7 @@ function estimateDeduction(model, mark, before) {
   return 0
 }
 
-export async function saveCheckinHistory(tx, scope, model, operations, skipped) {
+export async function saveCheckinHistory(tx, scope, model, operations, { skipped, hidden = false } = {}) {
   const people = new Map(model.people.map(person => [person.id, person]))
   const rows = operations.map(operation => {
     const { student_id: studentId, status: mark, only_if_no_proposal: automatic = false } = operation.payload
@@ -69,7 +69,7 @@ export async function saveCheckinHistory(tx, scope, model, operations, skipped) 
     ...(previous?.rows ?? []).filter(awaitingAutomaticUndo).map(row => ({ ...row, taskId: previous.taskId }))]
   const next = {
     ...scope, roundId: first.op_id, batchId: first.batch_id, createdAt: first.createdAt,
-    date: model.date, taskId: model.taskId, title: model.title, rows, hidden: false, restored: false,
+    date: model.date, taskId: model.taskId, title: model.title, rows, hidden, restored: false,
     outstanding,
     ...(skipped?.length ? { skipped } : {}),
   }
@@ -109,6 +109,18 @@ export async function setCheckinHistoryVisibilityInTransaction(tx, scope, hidden
 export function setCheckinHistoryVisibility(db, scope, roundId, hidden) {
   return runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readwrite', tx =>
     setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId))
+}
+
+export function revealCheckinHistoryWithAttention(db, scope, roundId) {
+  return runStorageTransaction(db, ['localLogin', HISTORY_STORE, 'needsAttention'], 'readwrite', async tx => {
+    const [round] = await getHistory(tx, scope)
+    if (round?.roundId !== roundId || !round.hidden) return
+    const attention = await listNeedsAttentionInTransaction(tx, scope)
+    const operationIds = new Set(round.rows.map(row => row.opId))
+    if (attention.some(record => operationIds.has(record.op_id))) {
+      await setCheckinHistoryVisibilityInTransaction(tx, scope, false, roundId)
+    }
+  })
 }
 
 export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId, date, today) {
