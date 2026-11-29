@@ -213,7 +213,10 @@ export function useCheckin() {
         return
       }
       if (previous?.scope === scope && !await flush(previous)) return
-      if (!previous && reopenResult && await reopenResult()) return
+      if (reopenResult && await reopenResult()) {
+        if (previous) close(previous, false)
+        return
+      }
       if (appStore.getState().scope !== scope || appStore.getState().db !== db) return
       const session = { db, scope, date, taskId: card.taskId, opener, write: Promise.resolve() }
       try {

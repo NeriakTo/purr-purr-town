@@ -70,7 +70,7 @@ export default function TodayTasks({ checkin } = {}) {
 
   function canReopen(card) {
     return round?.taskId === card.taskId && round.date === date && checkinRoundIsFromDay(round, deviceDay) &&
-      !checkin.active && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
+      checkin.active?.taskId !== card.taskId && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
       !(result.model.restored && result.model.buckets.pending === 0 && card.pending > 0)
   }
 
