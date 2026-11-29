@@ -18,7 +18,7 @@ function CheckinCard({ person, mark, changed, disabled, onMark }) {
   return (
     <div className="ppt-checkin-card" data-checkin-student={person.id} data-status={mark ?? person.status}
       data-marked={Boolean(mark)} data-locked={disabled} data-proposal={Boolean(proposal)} data-changed={Boolean(changed)}>
-      <button type="button" className="ppt-checkin-card__mark" aria-label={label} aria-pressed={Boolean(mark)}
+      <button type="button" className="ppt-button ppt-button--status ppt-checkin-card__mark" aria-label={label} aria-pressed={Boolean(mark)}
         aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onMark(person) }}>
         <span className="ppt-checkin-card__row">
           {person.seat != null && <span className="ppt-checkin-card__seat">{person.seat}</span>}
@@ -29,7 +29,7 @@ function CheckinCard({ person, mark, changed, disabled, onMark }) {
         {person.queued && <span className="ppt-checkin-card__queued"><LineIcon name="up" />待送</span>}
         <span className="ppt-checkin-card__name" title={person.name}>{person.name}</span>
       </button>
-      <button type="button" className="ppt-checkin-card__passport" aria-label={`${person.title}，護照`}
+      <button type="button" className="ppt-button ppt-checkin-card__passport" aria-label={`${person.title}，護照`}
         onClick={event => openVillagerPassport({ studentId: person.id, title: person.title }, event.currentTarget)}>
         <Avatar value={person.avatar} size={40} />護照
       </button>
@@ -53,7 +53,7 @@ function CheckinArea({ name, code, squad, people, draft, retained, disabled, tog
         </div>}
         {retained > 0 && <span className="ppt-checkin-area__retained">已標記 {retained} 人仍會送出</span>}
         <button type="button" role="switch" aria-checked={included} aria-label={`${name}，納入`}
-          disabled={disabled} className="ppt-checkin-area__toggle" onClick={() => toggle(code)}>納入</button>
+          disabled={disabled} className="ppt-button ppt-checkin-area__toggle" onClick={() => toggle(code)}>納入</button>
       </div>
       <div className="ppt-checkin-grid">
         {people.map(person => {
@@ -137,10 +137,10 @@ function Footer({ controller, plan, disabled, expanded, setExpanded, footer, hid
       {voided ? <>
         <p>這份作業已作廢，草稿只能捨棄</p>
         <p>草稿裡標了 {draft.marks.size} 人，捨棄後不會送出任何東西</p>
-        <button type="button" className="ppt-checkin-primary" disabled={discardDisabled} onClick={controller.discard}>捨棄草稿</button>
+        <button type="button" className="ppt-button ppt-button--caution" disabled={discardDisabled} onClick={controller.discard}>捨棄草稿</button>
       </> : <>
         <div className="ppt-checkin-footer__summary">
-          <button type="button" className="ppt-checkin-summary" aria-expanded={expanded} aria-controls={detailId}
+          <button type="button" className="ppt-button ppt-checkin-summary" aria-expanded={expanded} aria-controls={detailId}
             onClick={() => setExpanded(value => !value)}>
             <Summary plan={plan} model={model} /><LineIcon name="chevD" />
           </button>
@@ -154,20 +154,20 @@ function Footer({ controller, plan, disabled, expanded, setExpanded, footer, hid
             <p>共送出 {plan.items.length} 人</p>
             <Details model={model} plan={plan} />
           </div>
-          <button type="button" className="ppt-checkin-button" disabled={busy} onClick={() => {
+          <button type="button" className="ppt-button ppt-checkin-button" disabled={busy} onClick={() => {
             controller.cancelReview()
             controller.heading.current?.focus()
           }}>返回點收</button>
         </> : <div className="ppt-checkin-choice" role="group" aria-labelledby={choiceName}>
           <span id={choiceName}>點一下記成</span>
-          {choices.map(choice => <button key={choice} type="button" className="ppt-checkin-button"
+          {choices.map(choice => <button key={choice} type="button" className="ppt-button ppt-button--status ppt-checkin-button" data-ppt-status={choice}
             disabled={disabled} aria-pressed={draft.choice === choice} onClick={() => controller.choose(choice)}>
             {STATUSES[choice][0]}
           </button>)}
         </div>}
         {canDiscard && (draft.marks.size > 0 || draft.excludedGroups.size > 0 || draft.changes.size > 0) &&
-          <button type="button" className="ppt-checkin-button ppt-checkin-discard" disabled={discardDisabled} onClick={controller.discard}>捨棄草稿</button>}
-        <button type="button" className="ppt-checkin-primary" disabled={disabled || plan.items.length === 0}
+          <button type="button" className="ppt-button ppt-button--caution ppt-checkin-button ppt-checkin-discard" disabled={discardDisabled} onClick={controller.discard}>捨棄草稿</button>}
+        <button type="button" className="ppt-button ppt-button--primary ppt-checkin-primary" disabled={disabled || plan.items.length === 0}
           onClick={() => { setExpanded(false); controller.complete(review) }}>{review ? '確定送出' : '完成點收'}</button>
       </>}
     </div>
@@ -208,7 +208,7 @@ export default function CheckinPlaza({ controller }) {
           <p>{model.availability === 'voided' ? '已作廢｜草稿只能捨棄' :
             `截止 ${month}/${day}｜範圍：${scope.length ? '全班（' + scope.join('、') + '不納入）' : '全班'}`}</p></div>
         </div>
-        <button type="button" className="ppt-checkin-button" disabled={busy} onClick={controller.leave}>離開</button>
+        <button type="button" className="ppt-button ppt-checkin-button" disabled={busy} onClick={controller.leave}>離開</button>
       </header>
       {model.availability === 'open' && groups.map(code =>
         <CheckinArea key={code ?? ''} code={code} name={areaName(model, code)} squad={model.groups.get(code)} people={areas.get(code)} draft={draft}

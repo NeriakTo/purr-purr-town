@@ -29,30 +29,10 @@
 }
 
 .ppt-journal__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
   padding: 0 10px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-btn);
-  color: var(--ppt-btn2-fg);
-  font: inherit;
   font-size: 14px;
   line-height: 1.2;
   white-space: nowrap;
-  cursor: pointer;
-}
-
-.ppt-journal__button:hover {
-  background-color: var(--ppt-ocean-tint);
-}
-
-.ppt-journal__button:focus-visible {
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn);
 }
 
 .ppt-journal__toggle {
@@ -61,8 +41,9 @@
 }
 
 .ppt-journal__toggle[aria-expanded="true"] {
-  border: 2px solid var(--ppt-ocean);
-  background: var(--ppt-ocean-tint);
+  --button-edge: var(--ppt-button-focus);
+  --button-face: var(--ppt-ocean-tint);
+  border-width: 2px;
 }
 
 .ppt-journal__toggle[aria-expanded="true"] svg {
@@ -146,45 +127,39 @@
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  background-color: transparent;
-  background-clip: padding-box;
-  color: var(--ppt-text);
-  font: inherit;
   font-size: 13px;
-  cursor: pointer;
+  --button-edge: var(--ppt-button-flat-edge);
 }
 
 .ppt-journal__grid button[data-weekend] {
-  background-color: var(--ppt-wood-pale);
+  --button-face: var(--ppt-wood-pale);
 }
 
 .ppt-journal__grid button[data-adjacent] {
-  color: var(--ppt-text-2);
+  --button-ink: var(--ppt-text-2);
 }
 
 .ppt-journal__grid button[data-weekend][data-adjacent] {
-  color: var(--ppt-text-2-wood);
+  --button-ink: var(--ppt-text-2-wood);
 }
 
 .ppt-journal__grid button[aria-pressed="true"]:not([data-today]) {
-  background-color: var(--ppt-card);
-  box-shadow: inset 0 0 0 2px var(--ppt-ocean-press);
-  color: var(--ppt-ocean-press);
+  --button-face: var(--ppt-card);
+  --button-edge: var(--ppt-button-flat-edge);
+  --button-ink: var(--ppt-button-focus);
+  --button-floor: inset 0 0 0 2px var(--ppt-button-focus);
   font-weight: 700;
 }
 
 .ppt-journal__grid button[data-today] {
-  background-color: var(--ppt-ocean);
-  color: var(--ppt-on-ocean);
+  /* 月曆列距只有 1 px，把實底畫在下一列上方。 */
+  z-index: 1;
+  --button-face: var(--ppt-ocean-tint);
+  --button-edge: var(--ppt-button-focus);
+  --button-ink: var(--ppt-button-focus);
   font-weight: 700;
 }
 
-.ppt-journal__grid button:hover:not([data-today]) {
-  background-color: var(--ppt-ocean-tint);
-}
-
-.ppt-journal__grid button[aria-pressed="true"]:not([data-today]):focus-visible {
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 0 0 0 2px var(--ppt-ocean-press);
+.ppt-journal__grid button:focus-visible {
+  z-index: 2;
 }

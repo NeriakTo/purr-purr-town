@@ -90,7 +90,7 @@ function GadgetPanels({ registerDismiss }) {
         <div className="ppt-gadgets__tabs" role="tablist">
           {TABS.map(([key, label]) => (
             <div
-              key={key} ref={key === 'clock' ? clockTab : drawTab} role="tab"
+              key={key} ref={key === 'clock' ? clockTab : drawTab} role="tab" className="ppt-button"
               id={`${id}-${key}-tab`} aria-controls={`${id}-${key}`} aria-selected={tab === key}
               tabIndex={tab === key ? 0 : -1} onClick={() => selectTab(key)}
               onKeyDown={event => {
@@ -119,7 +119,7 @@ function GadgetPanels({ registerDismiss }) {
           <div className="ppt-gadgets__alert" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-time-up`}>
             <AlarmClock size={48} aria-hidden="true" />
             <strong id={`${id}-time-up`} aria-hidden="true">時間到！</strong>
-            <button ref={confirm} type="button" className="ppt-button ppt-gadgets__primary" onClick={dismiss}>好的</button>
+            <button ref={confirm} type="button" className="ppt-button ppt-button--primary" onClick={dismiss}>好的</button>
           </div>
         </div>
       )}

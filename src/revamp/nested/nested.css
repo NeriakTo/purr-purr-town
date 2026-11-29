@@ -1,4 +1,4 @@
-/* 巢狀確認小框的底部按鈕列與主要按鈕。小框本身（寬、內距、標題、捲動）在 ui/ui.css 的 .ppt-dialog--compact。
+/* 巢狀確認小框的底部按鈕列。小框本身（寬、內距、標題、捲動）在 ui/ui.css 的 .ppt-dialog--compact。
  * 色值只用 tokens.css 的變數；不另做遮罩、疊層或動畫。 */
 
 /* 底部按鈕列：靠右、鈕距 8、上距 14；放不下時換行，不撐出水平捲動。 */
@@ -8,18 +8,4 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
-}
-
-/* 主要按鈕：海洋藍底與框、白字、粗體，滑過換深海藍。只在沒停用時套，停用時照 .ppt-button 停用的樣子。
- * 選擇器比 .ppt-button:hover 多一層，不靠樣式檔載入的先後。 */
-.ppt-button.ppt-nested-button--primary:not(:disabled) {
-  border-color: var(--ppt-ocean);
-  background: var(--ppt-ocean);
-  color: var(--ppt-on-ocean);
-  font-weight: 700;
-}
-
-.ppt-button.ppt-nested-button--primary:not(:disabled):hover {
-  border-color: var(--ppt-ocean-press);
-  background: var(--ppt-ocean-press);
 }

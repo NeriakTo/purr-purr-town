@@ -143,7 +143,7 @@ for (const [width, cardHeight, lines] of [[1180, 72, 2], [1163, 72, 2], [1440, 5
       'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)',
       'padding-top': '6px', 'padding-left': '6px', 'margin-top': '8px', 'column-gap': '6px',
     }, '卡片')
-    const button = { 'border-top-color': 'var(--ppt-btn-line)', 'border-top-width': '1px', 'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'var(--ppt-v4-sh-btn)', 'background-color': 'var(--ppt-card)' }
+    const button = { 'border-top-color': 'var(--ppt-button-edge)', 'border-top-width': '1px', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-base)', 'background-color': 'var(--ppt-card)' }
     await expectStyle(page, `${CARD} .ppt-today-card__body`, { ...button, 'padding-top': '4px', 'padding-left': '8px', 'row-gap': '2px', 'line-height': '16.8px' }, '主體')
     await expectStyle(page, `${CARD} .ppt-today-card__more`, { ...button, 'padding-left': '8px', 'padding-right': '8px' }, '更多')
     await expectStyle(page, `${CARD} .ppt-today-card__name`, { 'font-size': '14px', 'font-weight': '700', color: 'var(--ppt-text)' }, '作業名')
@@ -199,8 +199,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await expectStyle(page, '.ppt-today__title', { 'min-height': '44px', 'justify-content': 'space-between', 'column-gap': '8px' }, '標題列')
     await expectStyle(page, '.ppt-today__heading', { 'font-size': '20px', 'font-weight': '700', color: 'var(--ppt-text)', 'column-gap': '6px' }, '今日任務')
     await expectStyle(page, '.ppt-today__projection', {
-      'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-width': '1px',
-      'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'var(--ppt-v4-sh-btn)',
+      'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-button-edge)', 'border-top-width': '1px',
+      'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-base)',
     }, '投影模式鈕')
     await projection.hover()
     await expectStyle(page, '.ppt-today__projection', { 'background-color': 'var(--ppt-ocean-tint)' }, '滑過的投影模式鈕')

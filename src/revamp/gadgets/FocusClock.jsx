@@ -38,7 +38,7 @@ export default function FocusClock({ clock }) {
         <button type="button" className="ppt-button" onClick={() => clock.setTime(customSeconds(minutes, seconds))}>設定</button>
       </div>
       <div className="ppt-gadgets__actions">
-        <button type="button" className="ppt-button ppt-gadgets__primary" onClick={clock.toggle}>{running ? '暫停' : '開始'}</button>
+        <button type="button" className="ppt-button ppt-button--primary" onClick={clock.toggle}>{running ? '暫停' : '開始'}</button>
         <button type="button" className="ppt-button" onClick={clock.reset}>重設</button>
       </div>
     </div>

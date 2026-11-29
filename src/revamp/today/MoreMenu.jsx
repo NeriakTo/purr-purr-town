@@ -70,7 +70,7 @@ export default function MoreMenu({ card, opener, onClose }) {
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className="ppt-today-menu__item"
+          className={`ppt-button ppt-button--flat ppt-today-menu__item${item.key === 'void' ? ' ppt-button--caution' : ''}`}
           onClick={() => {
             onClose()
             item.open(card, opener)

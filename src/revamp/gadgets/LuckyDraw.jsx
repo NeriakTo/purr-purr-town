@@ -115,7 +115,7 @@ export default function LuckyDraw({ students, announce, focusTab }) {
         </div>
       </div>
       <div className="ppt-gadgets__actions">
-        <button type="button" className="ppt-button ppt-gadgets__primary" onClick={start} disabled={!canDraw}>
+        <button type="button" className="ppt-button ppt-button--primary" onClick={start} disabled={!canDraw}>
           {round ? '抽籤中...' : '開始抽籤'}
         </button>
       </div>

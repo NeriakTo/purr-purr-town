@@ -34,28 +34,9 @@
 }
 
 .ppt-board-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  min-width: 44px;
-  min-height: 44px;
   padding: 0 8px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-btn);
-  font: inherit;
   font-size: 13px;
-  color: var(--ppt-text);
-  cursor: pointer;
-}
-
-.ppt-board-btn:disabled {
-  border-style: dashed;
-  background: var(--ppt-v4-tint);
-  box-shadow: none;
-  cursor: default;
 }
 
 .ppt-board__gear {

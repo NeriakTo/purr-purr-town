@@ -15,7 +15,7 @@ function TaskRows({ tasks, history, disabled, onStatus }) {
       </div>
       <div className="ppt-passport-actions">
         {(history ? HISTORY : STATES).map(status => (
-          <button type="button" className="ppt-button" aria-pressed={status === task.status} key={status}
+          <button type="button" className="ppt-button ppt-button--status" data-ppt-status={status} aria-pressed={status === task.status} key={status}
             disabled={disabled || task.incomplete || (task.restricted && status !== 'makeup')}
             onClick={() => onStatus(task.id, status)}>{STATUS[status]}</button>
         ))}

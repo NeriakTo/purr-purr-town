@@ -102,8 +102,8 @@ for (const width of [1180, 1440, 390]) {
     await expect(publish).toHaveText('發布新任務')
     expect(await publish.locator('.ppt-line-icon').evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 16, height: 16 })
     await expectStyle(page, PUBLISH, {
-      'margin-top': '8px', 'min-height': '44px', 'font-weight': '700', 'font-size': '14px', color: 'var(--ppt-ocean)', 'border-top-color': 'var(--ppt-ocean)',
-      'border-top-width': '1px', 'background-color': 'var(--ppt-card)', 'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': '0 2px 0 var(--ppt-ocean)',
+      'margin-top': '8px', 'min-height': '44px', 'font-weight': '700', 'font-size': '14px', color: 'var(--ppt-on-ocean)', 'border-top-color': 'var(--ppt-button-primary-edge)',
+      'border-top-width': '1px', 'background-color': 'var(--ppt-ocean)', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-primary-edge)',
     }, '發布新任務')
     await expect(publish).toHaveAttribute('aria-expanded', 'false')
 
@@ -175,10 +175,10 @@ for (const width of [1180, 1440, 390]) {
     expect(submitBox.right).toBeCloseTo(formInner.right, 1)
     for (const rect of [cancelBox, submitBox]) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(44)
     await expectStyle(page, `${FORM} .ppt-today-btn--primary`, {
-      'border-top-style': 'dashed', 'border-top-color': 'var(--ppt-dis-line)', 'background-color': 'var(--ppt-dis-bg)', color: 'var(--ppt-dis-fg)', 'font-weight': '700',
+      'border-top-style': 'dashed', 'border-top-color': 'var(--ppt-button-disabled-edge)', 'background-color': 'var(--ppt-button-disabled-face)', color: 'var(--ppt-button-disabled-ink)', 'font-weight': '700',
     }, '停用的發布')
     await expectStyle(page, `${FORM} .ppt-today-btn:not(.ppt-today-btn--primary)`, {
-      'border-top-color': 'var(--ppt-btn-line)', 'background-color': 'var(--ppt-card)', color: 'var(--ppt-btn2-fg)', 'box-shadow': 'var(--ppt-v4-sh-btn)',
+      'border-top-color': 'var(--ppt-button-edge)', 'background-color': 'var(--ppt-card)', color: 'var(--ppt-button-ink)', 'box-shadow': '0 4px 0 var(--ppt-button-base)',
     }, '取消')
     await submit.click({ force: true })
     await page.keyboard.press('Enter')

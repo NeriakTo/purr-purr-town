@@ -33,7 +33,7 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
   return (
     <div className="ppt-board-editor__row" data-board-row={note.id} data-dirty={Boolean(draft)}>
       <div className="ppt-board-editor__color">
-        <button className="ppt-board-btn" data-board-color={current.color} type="button"
+        <button className="ppt-button ppt-board-btn" data-board-color={current.color} type="button"
           aria-expanded={expanded} aria-controls={expanded ? palette : undefined} disabled={pending || !canEdit}
           onClick={() => setExpanded(open => !open)}>顏色</button>
       </div>
@@ -47,14 +47,14 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
         {draft && <p className="ppt-board-editor__status" role="status">還沒儲存</p>}
       </div>
       <div className="ppt-board-editor__buttons">
-        <button className="ppt-board-btn ppt-board-btn--primary" type="button" disabled={!draft || !draft.text.trim() || pending || !canEdit}
+        <button className="ppt-button ppt-board-btn ppt-button--primary" type="button" disabled={!draft || !draft.text.trim() || pending || !canEdit}
           onClick={() => actions.save(note.id, draft)}>儲存</button>
-        <button className="ppt-board-btn" type="button" disabled={pending || !canEdit} onClick={() => actions.remove(note.id, note.rev)}>移除</button>
+        <button className="ppt-button ppt-button--caution ppt-board-btn" type="button" disabled={pending || !canEdit} onClick={() => actions.remove(note.id, note.rev)}>移除</button>
       </div>
       {expanded && (
         <div id={palette} className="ppt-board-editor__palette" role="group" aria-label="顏色">
           {colors.map((name, color) => (
-            <button key={name} type="button" className="ppt-board-btn" data-board-color={color}
+            <button key={name} type="button" className="ppt-button ppt-board-btn" data-board-color={color}
               aria-pressed={color === current.color} disabled={pending || !canEdit} onClick={() => choose(color)}>{name}</button>
           ))}
         </div>
@@ -102,7 +102,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
         !dismissed.includes(entry.opId ? entry.opId + entry.kind : entry)).map(entry => (
         <div key={entry.id} className="ppt-board-editor__removal">
           <span role="status">{entry.kind === 'removing' ? `移除待送：${entry.text}` : '已移除'}</span>
-          <button className="ppt-board-btn" type="button"
+          <button className="ppt-button ppt-board-btn" type="button"
             onClick={() => setDismissed(current => [...current, entry.opId ? entry.opId + entry.kind : entry])}>關掉</button>
         </div>
       ))}
@@ -111,7 +111,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
         <div>
           <textarea id={newId} rows={1} maxLength={500} placeholder="輸入公告內容..." value={newText}
             onChange={event => setNewText(event.target.value)} />
-          <button className="ppt-board-btn ppt-board-btn--primary" type="submit" disabled={!newText.trim()}>新增</button>
+          <button className="ppt-button ppt-board-btn ppt-button--primary" type="submit" disabled={!newText.trim()}>新增</button>
         </div>
         {activity.some(entry => entry.kind === 'addRejected') && <p role="alert">公告沒有存</p>}
       </form>
@@ -151,7 +151,7 @@ export function BoardDiscard({ count, returnToEditor, discard }) {
       <div>關掉的話，這 {count} 則改的字不會留</div>
       <NestedActions>
         <NestedButton primary onClick={returnToEditor}>返回編輯</NestedButton>
-        <NestedButton onClick={discard}>捨棄並關閉</NestedButton>
+        <NestedButton className="ppt-button--danger" onClick={discard}>捨棄並關閉</NestedButton>
       </NestedActions>
     </>
   )
