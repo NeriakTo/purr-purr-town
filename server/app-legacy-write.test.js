@@ -173,7 +173,8 @@ async function makeApp(options) {
   return app
 }
 
-function injectWrite(app, { sql: _sql, ...request }, headers) {
+function injectWrite(app, write, headers) {
+  const { sql: _sql, ...request } = write
   return app.inject({ ...request, headers })
 }
 
