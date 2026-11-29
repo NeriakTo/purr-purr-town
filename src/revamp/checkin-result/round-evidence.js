@@ -9,6 +9,7 @@ export function selectCheckinRound(...reads) {
 // 已讀到的正式收據可補新讀取暫缺的證據。取消、拒絕及成立在後端都有固定收據。
 export function mergeRemoteEvidence(known, incoming) {
   if (!known) return incoming
+  if (known.classSeq > incoming.classSeq) return known
   const previous = new Map(known.round.rows.map(row => [row.opId, row]))
   return { ...incoming, round: { ...incoming.round, rows: incoming.round.rows.map(row => {
     const prior = previous.get(row.opId)

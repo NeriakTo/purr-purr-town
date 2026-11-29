@@ -12,7 +12,7 @@ const noControl = { subscribe: () => () => {}, getSnapshot: () => null }
 const control = typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__ ? testResultSource : noControl
 startCheckinSettlementTracking(appStore, getSyncRuntime)
 
-export function useCheckinResult(activeTaskId, roundId) {
+export function useCheckinResult(activeTaskId, roundId, enabled = true) {
   const { db, scope, dataVersion, syncInputs } = useAppState()
   const { date, today } = useViewedDay()
   const [read, setRead] = useState(null)
@@ -20,7 +20,7 @@ export function useCheckinResult(activeTaskId, roundId) {
   const fixture = useSyncExternalStore(control.subscribe, control.getSnapshot, noControl.getSnapshot)
 
   useEffect(() => {
-    if (!db || !scope) return undefined
+    if (!enabled || !db || !scope) return undefined
     let live = true
     const load = roundId
       ? readCheckinHistory(db, scope, { roundId }).then(result => result ? [result] : [])
@@ -30,7 +30,7 @@ export function useCheckinResult(activeTaskId, roundId) {
       () => { if (live) setRead({ db, scope, activeTaskId, roundId, results: [] }) },
     )
     return () => { live = false }
-  }, [db, scope, dataVersion, activeTaskId, roundId])
+  }, [db, scope, dataVersion, activeTaskId, roundId, enabled])
 
   const controlled = fixture && fixture.scope === scope ? fixture : null
   const saved = read?.scope === scope && read?.db === db &&

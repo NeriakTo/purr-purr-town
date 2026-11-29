@@ -57,7 +57,7 @@
 | `/api/v2/read/state` | `{ class_id }` | `{ server_time, class_seq, rows, transactions, operations, legacy_effects, payroll, agent_batches }` |
 | `/api/v2/read/state` | `{ class_id, cursor }` | `{ server_time, class_seq, stream, items, next }` |
 | `/api/v2/read/changes` | `{ class_id, since_seq }` | `{ server_time, class_seq, full, rows, transactions, operations, legacy_effects, payroll, agent_batches }` |
-| `/api/v2/read/checkin-round` | `{ class_id, task_id, round_id? }` | `{ v, server_time, class_seq, round, receipts }` |
+| `/api/v2/read/checkin-round` | `{ class_id, task_id, round_id?, include_undo_eligibility? }` | `{ v, server_time, class_seq, round, receipts, undo_eligibility? }` |
 | `/api/v2/read/export` | `{ class_id }` | `{ server_time, export_v, exported_at, class_id, class_seq, rows, transactions, effects, rule_versions }` |
 
 讀取路徑都需要工作階段，解析本文前先驗權杖並計入帳號限流。班級編號取自本文，信封只檢查格式，忽略未知的鍵。缺班與無存取權皆回相同的 HTTP 403 `CLASS_FORBIDDEN`。每個請求的讀取走同一個 `REPEATABLE READ READ ONLY` 交易，班級序號與資料取自同一個快照。讀取交易的每句查詢預設最多 30,000 毫秒，可用 `config.statementTimeoutMs` 調整。
@@ -92,6 +92,8 @@
 `round` 含提交快照及 `created_by`、`batch_id`、`registered_at`、`registered_seq`。第一個可保存的收據定下這次登錄序號，班級同步仍用獨立的 `class_seq`。依原筆順序回傳查得到且符合輪次的正式證據，格式為 `{ op_id, receipt, undo_receipt }`。尚未送達或內容對不上的原筆不會有收據。取消墓碑依班級、操作編號及原操作者比對。`undo_receipt` 僅帶已成立的復原，有原筆收據而未復原時為 null。
 
 輪次讀取回應使用 `Cache-Control: no-store`。連線失敗、`SERVER_BUSY`、`INTERNAL_ERROR`、驗權失敗和格式錯誤各依原通訊契約回傳，只有成功查詢可以回 `round: null`。
+
+`include_undo_eligibility: true` 且查到輪次時，`undo_eligibility` 依原筆順序列出 `{ op_id, code }`。只有 `OK` 可送出復原。缺乏相符操作收據回 `NOT_FOUND`，未成立或沒有繳交變更回 `NOT_UNDOABLE`，其餘沿用 `op.undo` 的拒絕碼。資格與正式收據來自同一個讀取快照。送出 `op.undo` 時仍在班級鎖內重驗。既有資料庫先套用 `server/db-v2/sql/996-checkin-undo-eligibility.sql`，再更新 API。
 
 ### 匯出
 

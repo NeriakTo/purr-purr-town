@@ -287,3 +287,31 @@ export function readCheckinResults(db, scope) {
       : readRound(tx, scope, round, context)))
   })
 }
+
+export function readRemoteCheckinResult(db, scope, snapshot) {
+  return runStorageTransaction(db, RESULT_STORES, 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    if (login?.accountId !== scope.accountId) return null
+    const { queue, notCreated, byOperation, attention } = await readResultContext(tx, scope, login)
+    const { round } = snapshot
+    const isUndo = operation => operation?.type === 'op.undo'
+    const pending = new Map(queue.filter(isUndo).map(op => [op.payload.target_op_id, byOperation.get(op.op_id)]))
+    const rejected = new Map([...attention.values()].filter(record => isUndo(record.operation))
+      .sort((a, b) => a.operation.client_seq - b.operation.client_seq)
+      .map(record => [record.operation.payload.target_op_id, record]))
+    const rows = await Promise.all(round.rows.map(row => {
+      if (row.original?.phase !== 'committed' || row.undo?.phase === 'committed') return row
+      const local = pending.get(row.opId)
+      if (local) return { ...row, undo: {
+        opId: local.operation.op_id, phase: queuePhase(local.operation, local.index, queue, login),
+        estimatedDeduction: row.original.deduction,
+      } }
+      const record = rejected.get(row.opId)
+      if (!record) return row
+      const settled = applyResultSettlement({ ...row, undo: { opId: record.op_id } }, round.taskId,
+        { ...record, kind: 'rejected' })
+      return describeUndoEvidence(tx, scope, round, settled, queue, notCreated)
+    }))
+    return { ...snapshot, round: { ...round, rows }, notCreated }
+  })
+}

@@ -49,6 +49,26 @@ function validCommittedReceipt(receipt) {
     (receipt.warnings == null || (Array.isArray(receipt.warnings) && receipt.warnings.every(object)))
 }
 
+function readEligibility(items, originals, receipts, taskId) {
+  if (items === undefined) return new Map()
+  if (!Array.isArray(items) || items.length !== originals.length) return null
+  const codes = new Map(items.map(item => [item?.op_id, item?.code]))
+  for (const original of originals) {
+    const code = codes.get(original.op_id)
+    if (typeof code !== 'string' || !/^[A-Z][A-Z_]*$/.test(code)) return null
+    if (code !== 'OK') continue
+    const evidence = receipts.get(original.op_id)
+    const receipt = evidence?.receipt
+    if (receipt?.status !== 'committed' || receipt.result.noop !== false || evidence.undo_receipt ||
+        !Array.isArray(receipt.changes) || !receipt.changes.every(change =>
+          object(change) && text(change.entity) && object(change.key) &&
+          isSequence(change.rev) && isSequence(change.prev_rev)) ||
+        !receipt.changes.some(change => change.entity === 'submission' && change.key.task_id === taskId &&
+          change.key.student_id === original.student_id && change.rev !== change.prev_rev)) return null
+  }
+  return codes
+}
+
 export function decodeCheckinRound(response, selection) {
   if (response?.kind === 'gas_error' && response.code === 'ROUTE_NOT_ALLOWED') return { kind: 'route_unavailable' }
   if (response?.kind === 'lost') {
@@ -81,16 +101,20 @@ export function decodeCheckinRound(response, selection) {
   if (origIds.size !== round.originals.length || !body.receipts.every(item => validEvidence(item, origIds))) return invalidResponse()
   const receipts = new Map(body.receipts.map(item => [item.op_id, item]))
   if (receipts.size !== body.receipts.length) return invalidResponse()
+  const eligibility = readEligibility(body.undo_eligibility, round.originals, receipts, round.task_id)
+  if (!eligibility) return invalidResponse()
   const person = row => ({ studentId: row.student_id, name: row.name, seat: row.seat })
   return {
     kind: 'round',
     snapshot: {
+      classSeq: body.class_seq,
       round: {
         roundId: round.round_id, taskId: round.task_id, title: round.title, date: round.view_date,
         createdAt: Date.parse(round.device_created_at), registeredSeq: round.registered_seq,
         rows: round.originals.map(original => {
           const row = { ...person(original), opId: original.op_id, mark: original.mark, before: original.before,
-            automatic: original.automatic, estimatedDeduction: original.estimated_deduction }
+            automatic: original.automatic, estimatedDeduction: original.estimated_deduction,
+            undoCode: eligibility.get(original.op_id) }
           const evidence = receipts.get(row.opId)
           if (!evidence) return row
           const { receipt, undo_receipt: undo } = evidence
@@ -104,10 +128,11 @@ export function decodeCheckinRound(response, selection) {
 }
 
 export async function fetchCheckinRound(transport, selection, { token, signal } = {}) {
-  const { classId, taskId, roundId } = selection
+  const { classId, taskId, roundId, includeUndoEligibility } = selection
   if (signal?.aborted) return { kind: 'stopped' }
   if (!transport) return { kind: 'route_unavailable' }
-  const bodyText = JSON.stringify({ class_id: classId, task_id: taskId, ...(roundId ? { round_id: roundId } : {}) })
+  const bodyText = JSON.stringify({ class_id: classId, task_id: taskId, ...(roundId ? { round_id: roundId } : {}),
+    ...(includeUndoEligibility && { include_undo_eligibility: true }) })
   try {
     const response = await transport.send({ path, token, bodyText })
     return signal?.aborted ? { kind: 'stopped' } : decodeCheckinRound(response, selection)

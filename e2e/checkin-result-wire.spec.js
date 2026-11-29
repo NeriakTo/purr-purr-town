@@ -57,7 +57,9 @@ function deferred() {
   return { waiting, release }
 }
 
-async function backend(context, mixed, { commitAll = false, roundReads = false } = {}) {
+async function backend(context, mixed, {
+  commitAll = false, roundReads = false, roundUndo = false, commitOnRetry = true,
+} = {}) {
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const fixedTime = new Date().toISOString()
   const submitted = []
@@ -68,9 +70,12 @@ async function backend(context, mixed, { commitAll = false, roundReads = false }
   const undoHeld = deferred()
   const rows = new Map()
   const rounds = new Map()
+  const undos = new Map()
+  const ineligible = new Map()
   const reads = []
   let registered = 0
   let readOverride
+  let beforeUndo
   const stream = []
   const transactions = []
   let seq = 1
@@ -120,7 +125,11 @@ async function backend(context, mixed, { commitAll = false, roundReads = false }
         (!body.round_id || body.round_id === item.round_id)).sort((a, b) => b.registered_seq - a.registered_seq)[0] ?? null
       return reply({ v: 1, server_time: fixedTime, class_seq: seq, round,
         receipts: (round?.originals ?? []).filter(row => receipts.has(row.op_id))
-          .map(({ op_id }) => ({ op_id, receipt: receipts.get(op_id), undo_receipt: null })) })
+          .map(({ op_id }) => ({ op_id, receipt: receipts.get(op_id), undo_receipt: undos.get(op_id) ?? null })),
+        ...(roundUndo && round && { undo_eligibility: round.originals.map(({ op_id }) => ({ op_id,
+          code: undos.has(op_id) ? 'ALREADY_UNDONE' : ineligible.get(op_id) ??
+            ({ committed: 'OK' })[receipts.get(op_id)?.status] ?? 'NOT_FOUND',
+        })) }) })
     }
     if (path.endsWith('/read/classes')) return reply({ server_time: fixedTime, classes: [] })
     if (path.endsWith('/read/state') || path.endsWith('/read/changes')) {
@@ -170,13 +179,32 @@ async function backend(context, mixed, { commitAll = false, roundReads = false }
         }
       }
       retryArrived = true
-      if (mixed && !receipts.has(body.ops[0].op_id)) commitOriginal(body.ops[0], [])
+      if (mixed && commitOnRetry && !receipts.has(body.ops[0].op_id)) commitOriginal(body.ops[0], [])
       await retryHeld.waiting
       return route.abort()
     }
+    if (beforeUndo) await beforeUndo(peer, body)
     const results = body.ops.map(op => {
       const target = op.payload.target_op_id
       if (receipts.has(op.op_id)) return { ...receipts.get(op.op_id), replayed: true }
+      if (roundUndo) {
+        if (undos.has(target)) return receipt(op.op_id, 'rejected', 'ALREADY_UNDONE')
+        const failure = ineligible.get(target)
+        if (failure) return receipt(op.op_id, 'rejected', failure, {
+          current: { reason: 'basis_changed', rev: 10, value: { status: 'makeup' } },
+        })
+        const original = receipts.get(target)
+        if (!original) return receipt(op.op_id, 'rejected', 'NOT_FOUND')
+        const saved = receipt(op.op_id, 'committed', 'OK', { result: { ...defaultResult,
+          undo: { target_op_id: target }, effects_reversed: original.result.effects_added.map(effect => ({
+            ...effect, effective_amount: effect.amount,
+          })),
+        } })
+        undos.set(target, saved)
+        stream.push({ op_id: op.op_id, class_seq: seq, type: op.type, payload: op.payload, actor_kind: 'teacher',
+          committed_at: fixedTime, client_time: op.client_time })
+        return saved
+      }
       if (target === originals[0].op_id) {
         const key = JSON.stringify([originals[0].payload.task_id, originals[0].payload.student_id])
         const previous = rows.get(key)
@@ -198,7 +226,9 @@ async function backend(context, mixed, { commitAll = false, roundReads = false }
   })
   await install(context)
   return { submitted, envelopes, cancelled, receipts, retryHeld, undoHeld, stream, transactions, rounds, reads, install,
+    undos, ineligible,
     setReadOverride: override => { readOverride = override },
+    setBeforeUndo: hook => { beforeUndo = hook },
     get retryArrived() { return retryArrived } }
 }
 
@@ -492,7 +522,7 @@ async function openPeer(browser, api, rows, at) {
 
 for (const partial of [false, true]) {
   test(`另一台開來源機${partial ? '部分送達' : '同步完成'}的原輪，查看維持草稿與送出數`, async ({ page, context, browser }, info) => {
-    const api = await backend(context, partial, { commitAll: !partial, roundReads: true })
+    const api = await backend(context, partial, { commitAll: !partial, roundReads: true, roundUndo: true })
     if (!partial) await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
     await work(page, true, false, [])
     const { tasks, submissions } = await seedTasks(page, [{ title: '測試作業1' }])
@@ -507,6 +537,7 @@ for (const partial of [false, true]) {
     await expect.poll(() => api.rounds.size).toBe(1)
     if (!partial) await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
     const raw = [...api.rounds.values()][0]
+    if (partial) api.ineligible.set(raw.round_id, 'UNDO_CONFLICT')
     expect(raw.skipped).toHaveLength(1)
     // 乙機可能已由班級同步取得後續護照修正。這裡讓可標人數為零，獨立驗證開原輪。
     const peer = await openPeer(browser, api, [...tasks, ...submissions.map(row => ({
@@ -529,14 +560,14 @@ for (const partial of [false, true]) {
       await expect(peer.page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', raw.round_id)
       await expect(footer(peer.page)).toContainText(partial ? '1 筆已成立' : '24 筆已成立')
       await expect(footer(peer.page)).toContainText('0 筆待送')
-      await expect(button(footer(peer.page), '復原這次點收')).toHaveCount(0)
+      await expect(button(footer(peer.page), '復原這次點收')).toHaveCount(partial ? 0 : 1)
       await footer(peer.page).getByRole('button', { name: '展開逐筆', exact: false }).click()
       const first = detail(peer.page).locator(`[data-checkin-result-op="${raw.round_id}"]`)
       await expect(first).toContainText('待收')
       await expect(first).toContainText('−20')
       await expect(detail(peer.page)).toContainText('學生點收待確認')
       await expect(detail(peer.page).getByText('尚未確認', { exact: true })).toHaveCount(partial ? 22 : 0)
-      await expect(button(detail(peer.page), '復原這次點收')).toHaveCount(0)
+      await expect(button(detail(peer.page), '復原這次點收')).toHaveCount(partial ? 0 : 1)
       if (partial) {
         await expect(footer(peer.page)).toContainText('22 筆尚未確認')
         await expect(detail(peer.page).locator('.ppt-checkin-result-detail__context')).not.toContainText('送出')
@@ -944,4 +975,168 @@ test('點收讀取遇工作階段失效，沿登入流程清掉遠端結果', as
   expect(api.reads).toHaveLength(2)
   expect(await drafts(page)).toEqual([])
   expect(api.submitted).toEqual([])
+})
+
+async function openPartialUndo(peer, originPage, api, browser) {
+  await work(originPage, true, false, [])
+  const { tasks, submissions } = await seedTasks(originPage, [{ title: '測試作業1' }])
+  await taskBody(originPage, '測試作業1').click()
+  await originPage.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
+  await button(originPage.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expect.poll(() => api.rounds.size).toBe(1)
+  const [round] = api.rounds.values()
+  const opened = await openPeer(browser, api, [...tasks, ...submissions.map(row => ({
+    ...row, rev: 9, value: { ...row.value, status: 'on_time' },
+  }))])
+  Object.assign(peer, opened)
+  await taskBody(peer.page, '測試作業1').click()
+  await expect(peer.page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', round.round_id)
+  expect(await historySize(peer.page)).toBe(0)
+  return round
+}
+
+test('乙機只復原有資格的已成立原筆，回應遺失後重載看見實額', async ({ page, context, browser }, info) => {
+  const api = await backend(context, true, { roundReads: true, roundUndo: true, commitOnRetry: false })
+  const peer = {}
+  const shot = name => peer.page.screenshot({ path: info.outputPath(name + '-1180.png'), animations: 'disabled' })
+  try {
+    const round = await openPartialUndo(peer, page, api, browser)
+    await expect(footer(peer.page)).toContainText('尚未確認')
+    await expect(button(footer(peer.page), '復原這次點收')).toBeVisible()
+    await shot('原輪結果')
+    const confirm = await confirmDialog(peer.page)
+    await expect(button(compact(peer.page), '取消')).toBeFocused()
+    await expect(compact(peer.page)).toContainText('已成立的 1 筆各送一筆復原。')
+    await expect(compact(peer.page)).not.toContainText('筆放棄')
+    expect(api.reads.some(body => body.round_id === round.round_id && body.task_id === round.task_id)).toBe(true)
+    await shot('復原確認')
+    await confirm.click()
+    await expect.poll(() => api.undos.size).toBe(1)
+    await expect(footer(peer.page)).toContainText('已復原 1')
+    await expect(footer(peer.page)).toContainText('扣分退回 20')
+    await shot('部分復原結果')
+    await work(peer.page, false, true)
+    await taskBody(peer.page, '測試作業1').click()
+    await expect(footer(peer.page)).toContainText('已復原 1')
+    await expect.poll(async () => (await inspect(peer.page)).queue).toEqual([])
+    await expect(button(footer(peer.page), '復原這次點收')).toHaveCount(0)
+    await shot('沒有可復原原筆')
+    expect(new Set(api.submitted.filter(op => op.type === 'op.undo').map(op => op.op_id)).size).toBe(1)
+    expect([...api.undos.keys()]).toEqual([round.round_id])
+    expect(api.cancelled).toEqual([])
+    expect(await historySize(peer.page)).toBe(0)
+  } finally {
+    api.retryHeld.release()
+    await peer.context?.close()
+  }
+})
+
+for (const interruption of ['關窗', '換班', '登出', '甲機先復原']) {
+  test(`乙機確認前${interruption}，固定原輪的預檢不得寫入`, async ({ page, context, browser }) => {
+    const api = await backend(context, true, { roundReads: true, roundUndo: true })
+    const peer = {}
+    const held = deferred()
+    try {
+      const round = await openPartialUndo(peer, page, api, browser)
+      const original = api.receipts.get(round.round_id)
+      api.setReadOverride(async (route, body) => {
+        if (body.round_id) await held.waiting
+        const undo = api.undos.get(round.round_id)
+        await route.fulfill({ json: {
+          v: 1, server_time: round.registered_at, class_seq: undo ? 3 : 2, round,
+          receipts: [{ op_id: round.round_id, receipt: original, undo_receipt: undo ?? null }],
+          undo_eligibility: round.originals.map(({ op_id }) => ({ op_id,
+            code: op_id !== round.round_id ? 'NOT_FOUND' : undo ? 'ALREADY_UNDONE' : 'OK',
+          })),
+        } }).catch(() => {})
+      })
+      const request = peer.page.waitForRequest(req => req.url().endsWith('/read/checkin-round') &&
+        req.postDataJSON().round_id === round.round_id)
+      await button(footer(peer.page), '復原這次點收').click()
+      await request
+      if (interruption === '關窗') await peer.page.keyboard.press('Escape')
+      if (interruption === '換班') await peer.page.evaluate(() => window.__pptTest.bell.switchClass())
+      if (interruption === '登出') await peer.page.evaluate(() => window.__pptTest.bell.signOut())
+      if (interruption === '甲機先復原') {
+        api.undos.set(round.round_id, { ...original, op_id: randomUUID(), class_seq: 3,
+          result: { effects_added: [], effects_reversed: [], undo: { target_op_id: round.round_id } } })
+      }
+      held.release()
+      await expect(compact(peer.page)).toHaveCount(0)
+      if (interruption === '甲機先復原') await expect(footer(peer.page)).toContainText('已復原 1')
+      expect(api.submitted.filter(op => op.type === 'op.undo')).toEqual([])
+    } finally {
+      held.release()
+      api.retryHeld.release()
+      await peer.context?.close()
+    }
+  })
+}
+
+test('甲機在放棄原筆時與乙機競送，原筆只退一次且自動復原由甲機送出', async ({ page, context, browser }) => {
+  const api = await backend(context, true, { roundReads: true, roundUndo: true })
+  const peer = {}
+  const held = deferred()
+  const arrived = deferred()
+  try {
+    const round = await openPartialUndo(peer, page, api, browser)
+    await expect.poll(() => api.retryArrived).toBe(true)
+    const [first, , late] = round.originals
+    await taskBody(page, '測試作業1').click()
+    const sourceConfirm = await confirmDialog(page)
+    await expect(compact(page)).toContainText('還沒送出的 23 筆放棄。')
+    const peerConfirm = await confirmDialog(peer.page)
+    api.setBeforeUndo(async device => {
+      if (device === peer.context) {
+        arrived.release()
+        await held.waiting
+      }
+    })
+    await peerConfirm.click()
+    await arrived.waiting
+    await sourceConfirm.click()
+    api.retryHeld.release()
+    await expect.poll(() => api.undos.has(first.op_id) && api.undos.has(late.op_id)).toBe(true)
+    held.release()
+    await expect(footer(peer.page)).toContainText('已復原')
+    await expect.poll(async () => (await inspect(peer.page)).queue).toEqual([])
+    const competing = api.submitted.filter(op => op.type === 'op.undo' && op.payload.target_op_id === first.op_id)
+    const codes = [...new Set(competing.map(op => api.receipts.get(op.op_id)?.code))].sort()
+    expect(codes).toEqual(['ALREADY_UNDONE', 'OK'])
+    expect(api.cancelled).not.toContain(first.op_id)
+    expect(api.cancelled).toContain(late.op_id)
+    expect(await historySize(peer.page)).toBe(0)
+  } finally {
+    held.release()
+    api.retryHeld.release()
+    await peer.context?.close()
+  }
+})
+
+test('乙機部分復原遇到繳交衝突，逐筆明細沿用原輪受阻細節', async ({ page, context, browser }) => {
+  const api = await backend(context, false, { commitAll: true, roundReads: true, roundUndo: true })
+  const peer = {}
+  try {
+    const round = await openPartialUndo(peer, page, api, browser)
+    const [first, conflict, ...others] = round.originals
+    for (const row of others) api.ineligible.set(row.op_id, 'NOT_UNDOABLE')
+    const confirm = await confirmDialog(peer.page)
+    await expect(compact(peer.page)).toContainText('已成立的 2 筆各送一筆復原。')
+    api.ineligible.set(conflict.op_id, 'UNDO_CONFLICT')
+    await confirm.click()
+    await expect(footer(peer.page)).toContainText('已復原 1')
+    await button(footer(peer.page), '展開逐筆，1 筆需要處理').click()
+    const rejected = detail(peer.page).locator(`[data-checkin-result-op="${conflict.op_id}"]`)
+    await button(rejected, '怎麼處理').click()
+    await expect(compact(peer.page, '這一筆撤不了').locator('dd').first()).toHaveText('補交')
+    await work(peer.page, false, true)
+    await taskBody(peer.page, '測試作業1').click()
+    await button(footer(peer.page), '展開逐筆，1 筆需要處理').click()
+    await expect(button(rejected, '怎麼處理')).toBeVisible()
+    expect([...api.undos.keys()]).toEqual([first.op_id])
+    expect(api.cancelled).toEqual([])
+    expect(await historySize(peer.page)).toBe(0)
+  } finally {
+    await peer.context?.close()
+  }
 })

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
+import { connectAsRole } from '../db-v2/test-support/roles.js'
 import { addEventRule, addSubmission, addTask, setStatus } from '../db-v2/test-support/submissions.js'
 import { envelope, sendOps, useOpsFixtures } from './test-support/ops.js'
+import { createTestClass } from './test-support/fixtures.js'
 import { sendRead } from './test-support/read.js'
 
 const requestFor = fixture => async ({ path, bodyText }) => {
@@ -62,5 +64,101 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('跨機點收讀取契約', 
     const taskId = kind === 'empty' ? await addTask(f.client, classId) : randomUUID()
     const { fetchCheckinRound } = await import('../../src/revamp/read/checkin-round.js')
     expect(await fetchCheckinRound({ send: requestFor(f) }, { classId, taskId })).toMatchObject({ kind })
+  })
+})
+
+describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', () => {
+  const fixtureForTest = useOpsFixtures()
+  async function setup() {
+    const source = fixtureForTest()
+    const f = { ...source, app: source.makeApp({ pool: source.database.createWebsitePool() }) }
+    const { client, teacher } = f
+    const { classId, studentIds } = await createTestClass(client, { owner: teacher, students: ['enrolled', 'enrolled'] })
+    const taskId = await addTask(client, classId)
+    await addEventRule(client, classId)
+    const ops = []
+    for (const studentId of studentIds) {
+      await addSubmission(client, { classId, taskId, studentId })
+      ops.push(setStatus({ classId, taskId, studentId }, 'missing'))
+    }
+    const roundId = ops[0].op_id
+    const snapshot = { v: 1, round_id: roundId, task_id: taskId, view_date: '2026-11-22',
+      title: '測試作業1', device_created_at: '2026-11-22T08:00:00.000Z', skipped: [],
+      originals: ops.map((op, index) => ({ op_id: op.op_id, student_id: op.payload.student_id,
+        name: '測試0' + (index + 1), seat: index + 1, mark: 'missing', before: 'pending',
+        automatic: false, estimated_deduction: 999 })),
+    }
+    async function send(items, options) {
+      const response = await sendOps(f, envelope(classId, items, options))
+      expect(response.statusCode).toBe(200)
+      return response.json().receipts
+    }
+    const batch = { checkin_round: snapshot, batch_id: roundId }
+    const undo = op => ({ class_id: classId, type: 'op.undo', op_id: randomUUID(),
+      payload: { target_op_id: op.op_id } })
+    const selection = { class_id: classId, task_id: taskId, round_id: roundId, include_undo_eligibility: true }
+    const read = options => sendRead(f, 'checkin-round', selection, options)
+    return { f, classId, taskId, ops, send, batch, undo, read, roundId }
+  }
+
+  test('正式回應直通前端，未到達的原筆不可復原，兩台競送只退一次', async () => {
+    const { f, classId, taskId, ops: [first, unseen], send, batch, undo, read, roundId } = await setup()
+    expect((await send([first], batch))[0].status).toBe('committed')
+    const response = await read()
+    expect(response.json().undo_eligibility).toEqual([
+      { op_id: first.op_id, code: 'OK' },
+      { op_id: unseen.op_id, code: 'NOT_FOUND' },
+    ])
+    const { decodeCheckinRound } = await import('../../src/revamp/read/checkin-round.js')
+    const { buildCheckinResult, planResultConfirmation } = await import('../../src/revamp/checkin-result/result-model.js')
+    const build = ({ body, statusCode }) => {
+      const { snapshot } = decodeCheckinRound({ kind: 'http', status: statusCode, bodyText: body }, { classId, taskId, roundId })
+      return buildCheckinResult(snapshot.round, { remote: true })
+    }
+    const model = build(response)
+    expect(model.canOpenConfirm).toBe(true)
+    expect(planResultConfirmation(model)).toEqual({ restore: [first.op_id], abandon: [], uncommitted: [] })
+    const forged = response.json()
+    forged.undo_eligibility[1].code = 'OK'
+    expect(decodeCheckinRound({ kind: 'http', status: 200, bodyText: JSON.stringify(forged) },
+      { classId, taskId, roundId })).toMatchObject({ kind: 'invalid_response' })
+    const outcomes = (await Promise.all([send([undo(first)]), send([undo(first)])])).flat()
+    expect(outcomes.map(item => item.code).sort()).toEqual(['ALREADY_UNDONE', 'OK'])
+    expect(outcomes.find(item => item.code === 'OK').result.effects_reversed)
+      .toEqual([expect.objectContaining({ effective_amount: -5 })])
+    const after = await read()
+    expect(after.json().undo_eligibility[0]).toEqual({ op_id: first.op_id, code: 'ALREADY_UNDONE' })
+    expect(build(after)).toMatchObject({ canOpenConfirm: false, buckets: { undone: 1 } })
+    const unauthenticated = await read({ token: null })
+    expect(unauthenticated.statusCode).toBe(401)
+    expect(unauthenticated.json()).not.toHaveProperty('undo_eligibility')
+    const agent = await connectAsRole(f.database, 'ppt_agent')
+    await expect(agent.query('SELECT ppt.read_checkin_round($1,$2,$3,$4)', [classId, taskId, roundId, f.teacher]))
+      .rejects.toMatchObject({ code: '42501' })
+  })
+
+  test.each([
+    ['護照後改', 'UNDO_CONFLICT'],
+    ['學生轉出', 'ENTITY_INACTIVE'],
+    ['作業作廢', 'ENTITY_INACTIVE'],
+  ])('%s 的預檢與送出重驗結果一致', async (change, code) => {
+    const { f, classId, taskId, ops, send, batch, undo, read } = await setup()
+    expect((await send(ops, batch)).map(item => item.status)).toEqual(ops.map(() => 'committed'))
+    const [first, second] = ops
+    const studentId = first.payload.student_id
+    if (change === '護照後改') {
+      expect((await send([setStatus({ classId, taskId, studentId }, 'leave', { rev: 2 })]))[0].status).toBe('committed')
+    } else if (change === '學生轉出') {
+      await f.client.query("UPDATE ppt.students SET enrollment_status = 'transferred' WHERE class_id = $1 AND student_id = $2",
+        [classId, studentId])
+    } else {
+      await f.client.query('UPDATE ppt.tasks SET voided = true WHERE class_id = $1 AND task_id = $2', [classId, taskId])
+    }
+    const secondCode = change === '作業作廢' ? code : 'OK'
+    expect((await read()).json().undo_eligibility).toEqual([
+      { op_id: first.op_id, code }, { op_id: second.op_id, code: secondCode },
+    ])
+    const results = await Promise.all([first, second].map(op => send([undo(op)])))
+    expect(results.flat().map(item => item.code)).toEqual([code, secondCode])
   })
 })

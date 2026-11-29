@@ -22,7 +22,7 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
       original.handled ? null : 'attention', {
         reason: original.reason,
         path: original.handled ? null : row.automatic && original.proposalConflict ? 'confirmation' : 'connection',
-        eligible: 'uncommitted',
+        eligible: remote ? null : 'uncommitted',
       })
   }
   if (original.phase === 'cancelled') {
@@ -49,7 +49,7 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
   if (undo?.phase === 'conflict' || undo?.phase === 'inactive') {
     return disposition(undo.phase, undo.phase === 'conflict' ? '撤不了' : '要先恢復', 'attention', {
       reason: undo.reason,
-      path: undo.retryable && !notCreated ? 'retry' : undo.phase === 'inactive' ? 'restore' :
+      path: undo.retryable && !notCreated && (!remote || row.undoCode === 'OK') ? 'retry' : undo.phase === 'inactive' ? 'restore' :
         undo.blocked ? 'blocked' : undo.code ? 'connection' : 'blocked',
       remainingDeduction: Object.hasOwn(undo, 'remainingDeduction') ? undo.remainingDeduction : original.deduction,
     })
@@ -66,14 +66,16 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
     if (restored && row.abandonRequested && !undo) {
       return disposition('auto-needed', '這一筆其實已經送到並成立', 'pending')
     }
-    return disposition('committed', '已成立', restored ? null : 'established', {
-      eligible: notCreated || row.undo?.phase === 'committed' || row.undo?.phase === 'already-undone' ? null : 'restore',
-      deduction: restored ? undefined : original.deduction, reward: restored ? undefined : original.reward,
+    return disposition('committed', '已成立', restored && !remote ? null : 'established', {
+      eligible: notCreated || (remote && row.undoCode !== 'OK') ||
+        row.undo?.phase === 'committed' || row.undo?.phase === 'already-undone' ? null : 'restore',
+      deduction: restored && !remote ? undefined : original.deduction,
+      reward: restored && !remote ? undefined : original.reward,
     })
   }
   if (Object.hasOwn(pending, original.phase)) {
     return disposition('pending', '待送', 'pending', {
-      reason: pending[original.phase], eligible: original.canAbandon === false ? null : 'abandon',
+      reason: pending[original.phase], eligible: remote || original.canAbandon === false ? null : 'abandon',
       path: ['login', 'paused'].includes(original.phase) ? 'connection' : null,
       deduction: restored ? undefined : row.estimatedDeduction, estimated: true,
     })
@@ -89,6 +91,7 @@ function sumKnown(rows, field) {
 const priority = { attention: 0, pending: 1 }
 
 export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true, offline = false, remote = false } = {}) {
+  restored ||= remote && round.rows.some(row => row.undo)
   const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated, offline, remote }) }))
   rows.sort((a, b) => (priority[a.result.group] ?? 2) - (priority[b.result.group] ?? 2) ||
     (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.opId.localeCompare(b.opId))
@@ -106,17 +109,18 @@ export function buildCheckinResult(round, { notCreated = false, restored = round
     }
   }
   const unconfirmed = rows.filter(row => row.result.state === 'unknown').length
-  const effects = rows.filter(row => ['established', 'pending', 'undone'].includes(row.result.group))
+  const effects = rows.filter(row => remote && restored ? row.result.state === 'undone'
+    : ['established', 'pending', 'undone'].includes(row.result.group))
   const blocked = rows.filter(row => row.result.state === 'conflict')
   const rewards = rows.filter(row => restored ? row.result.state === 'undone'
     : row.result.state === 'committed')
   return {
     round, restored, remote, rows, onTime, missing, buckets, confirmation, unconfirmed,
     estimated: effects.some(row => row.result.estimated),
-    deduction: unconfirmed ? null : sumKnown(effects, 'deduction'),
-    reward: unconfirmed ? null : sumKnown(rewards, 'reward'),
+    deduction: unconfirmed && !(remote && restored) ? null : sumKnown(effects, 'deduction'),
+    reward: unconfirmed && !(remote && restored) ? null : sumKnown(rewards, 'reward'),
     remainingDeduction: sumKnown(blocked, 'remainingDeduction'),
-    canOpenConfirm: !remote && (!restored || confirmation.restore > 0),
+    canOpenConfirm: remote ? confirmation.restore > 0 : (!restored || confirmation.restore > 0),
   }
 }
 
