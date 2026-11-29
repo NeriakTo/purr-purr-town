@@ -1,6 +1,8 @@
 import { useCallback, useId, useRef, useState } from 'react'
+import { checkinRoundIsFromDay } from '../checkin-result/result-storage.js'
 import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
 import { DEFAULT_MARK } from '../checkin/checkin-model.js'
+import { useViewedDay } from '../journal/viewed-day.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
@@ -20,6 +22,7 @@ import './today.css'
 // 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
 export default function TodayTasks({ checkin } = {}) {
   const today = useTodayTasks()
+  const { date, today: deviceDay } = useViewedDay()
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
   const publishRef = useRef(null)
@@ -27,7 +30,8 @@ export default function TodayTasks({ checkin } = {}) {
   const loaded = today !== undefined
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
   const result = checkin?.result
-  const hasResult = Boolean(menuCard && !checkin?.active && menuCard.taskId === result?.model?.round.taskId)
+  const round = result?.model?.round
+  const hasResult = Boolean(menuCard && !checkin?.active && menuCard.taskId === round?.taskId)
 
   const menuActive = menuCard && checkin?.active?.taskId === menuCard.taskId
   const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
@@ -55,7 +59,8 @@ export default function TodayTasks({ checkin } = {}) {
   }
 
   function openTask(card, opener) {
-    return openCheckin(card, opener, checkin?.open)
+    const reopen = canReopen(card) ? () => result.setHidden(false, { fromCard: true }) : undefined
+    return openCheckin(card, opener, (card, opener) => checkin?.open(card, opener, reopen))
   }
 
   function reopenResult(card, opener) {
@@ -63,13 +68,20 @@ export default function TodayTasks({ checkin } = {}) {
     opener.focus({ preventScroll: true })
   }
 
+  function canReopen(card) {
+    return round?.taskId === card.taskId && round.date === date && checkinRoundIsFromDay(round, deviceDay) &&
+      checkin.active?.taskId !== card.taskId && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
+      !(result.model.restored && result.model.buckets.pending === 0 && card.pending > 0)
+  }
+
   function decorate(card) {
     const active = checkin?.active?.taskId === card.taskId
     const draft = active ? checkin.draft : checkin?.drafts?.get(card.taskId)
     const meaningful = draft && (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK)
-    if (!active && !meaningful) return card
-    const detail = active ? `點收中｜已標 ${draft.marks.size} 人` : `點收到一半，已標 ${draft.marks.size} 人`
-    return { ...card, detail, label: `${card.title}，${detail}${card.queued ? '，待送' : ''}` }
+    if (!active && !meaningful && !canReopen(card)) return card
+    const detail = active ? `點收中｜已標 ${draft.marks.size} 人` :
+      meaningful ? `點收到一半，已標 ${draft.marks.size} 人` : '已點收'
+    return { ...card, detail, checkedIn: detail === '已點收', label: `${card.title}，${detail}${card.queued ? '，待送' : ''}` }
   }
 
   return (

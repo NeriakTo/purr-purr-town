@@ -1,10 +1,11 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { button, compact, DEMO_ROWS, DEMO_SCOPE, EFFECTS, enter, FIRST, itemButton, NOW, openCard,
-  passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, tab } from './passport-fixture.js'
+  passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, studentIdOf, submission, tab, taskRow } from './passport-fixture.js'
 import { join } from 'node:path'
 
 const screenshots = process.env.PPT_PASSPORT_SCREENSHOTS
+const checkinScreenshots = process.env.PPT_CHECKIN_FLOW_SCREENSHOTS
 const origin = process.env.PPT_BACKEND_ORIGIN
 const classRow = DEMO_ROWS[0]
 const token = 'a'.repeat(64)
@@ -22,13 +23,13 @@ async function shot(page, name) {
   await page.screenshot({ path: join(screenshots, page.viewportSize().width + '-' + name + '.png'), animations: 'disabled' })
 }
 
-async function contract(context) {
+async function contract(context, { seed = [], ledger = [], settleSubmission, retrySubmission } = {}) {
   let classSeq = 1
   const rows = new Map()
   const receipts = new Map()
   const changes = []
   const operations = [...STREAM]
-  const transactions = []
+  const transactions = [...ledger]
   const submitted = []
   const cancelled = []
   let hold
@@ -42,7 +43,7 @@ async function contract(context) {
   let readCount = 0
   const rowId = ({ entity, key }) => JSON.stringify([entity, key])
   const put = row => rows.set(rowId(row), row)
-  ;[...DEMO_ROWS, ...SAMPLE].forEach(put)
+  ;[...DEMO_ROWS, ...SAMPLE, ...seed].forEach(put)
   const assignment = op => {
     const { payload, type } = op
     if (type === 'inventory.use') return { entity: 'inventory_item', key: { item_id: payload.item_id }, value: { status: 'used' } }
@@ -56,6 +57,9 @@ async function contract(context) {
   })
   function apply(op) {
     if (receipts.has(op.op_id)) return { ...receipts.get(op.op_id), replayed: true }
+    if (op.type === 'submission.set_status' && retrySubmission?.(op)) {
+      return { op_id: op.op_id, status: 'retry', code: 'SERVER_BUSY' }
+    }
     if (reject?.(op)) {
       const item = rows.get(rowId(assignment(op)))
       const code = op.type === 'inventory.use' ? 'ITEM_ALREADY_USED' : 'STALE_STATE'
@@ -73,6 +77,11 @@ async function contract(context) {
       transactions.push({ transaction_id, student_id: FIRST, kind: 'item_use', op_id: op.op_id, amount: 0,
         class_seq: classSeq, occurred_at: NOW, effective_at: NOW })
       result = { ...result, transactions: [transaction_id] }
+    }
+    if (op.type === 'submission.set_status' && settleSubmission) {
+      const { entries, ...effects } = settleSubmission(op)
+      transactions.push(...entries.map(entry => ({ ...entry, class_seq: classSeq, op_id: op.op_id })))
+      result = { ...result, ...effects, transactions: entries.map(entry => entry.transaction_id) }
     }
     const receipt = {
       op_id: op.op_id, status: 'committed', code: 'OK', replayed: false, warnings: [], committed_at: NOW,
@@ -326,4 +335,160 @@ test('編輯逐筆成立及拒絕，重讀他台改名保留草稿', async ({ pa
   await expect(passport(page).getByRole('radio', { name: '在家自學' })).toBeChecked()
   await expect(name).toHaveValue('測試新名')
   expect(backend.submitted).toHaveLength(2)
+})
+
+for (const scenario of ['實退', '原扣已退', '零分', '拒絕']) {
+  test('護照更正收據顯示' + scenario + '，排除獎勵及其他扣分', async ({ page, context }) => {
+    const base = { student_id: FIRST, occurred_at: NOW, effective_at: NOW, earned_delta: 0 }
+    const original = { ...base, transaction_id: 'original-missing', class_seq: 1, op_id: 'original-submit',
+      kind: 'rule_auto', amount: -30, reason: '測試缺交扣分' }
+    const correction = { ...base, transaction_id: 'corrected-missing', root_transaction_id: original.transaction_id,
+      class_seq: 1, op_id: 'correct-original', kind: 'correction', amount: 10, reason: '測試扣分更正' }
+    const refund = { ...base, transaction_id: 'refund-missing', root_transaction_id: original.transaction_id,
+      kind: 'reversal', amount: 20 }
+    const ledger = [original, correction]
+    if (scenario === '原扣已退') ledger.push({ ...refund, class_seq: 1, op_id: 'manual-refund' })
+    const missing = { ...submission('math', 'missing'), rev: 2 }
+    const backend = await contract(context, {
+      seed: [missing], ledger,
+      settleSubmission: () => ({
+        entries: scenario === '實退' ? [refund] : [],
+        effects_reversed: [
+          { event: 'daily_quest.complete', effective_amount: 5 },
+          { event: 'submission.late', subject_kind: 'task', subject_key: 'history', effective_amount: -9 },
+          ...(scenario === '實退' ? [{ event: 'submission.missing', subject_kind: 'task', subject_key: 'math',
+            root_transaction_id: original.transaction_id, rule_rev: 1, effective_amount: -20 }] : []),
+          ...(scenario === '零分' ? [{ event: 'submission.missing', subject_kind: 'task', subject_key: 'math',
+            root_transaction_id: original.transaction_id, rule_rev: 1, effective_amount: 0 }] : []),
+        ],
+        effects_added: [{ event: 'submission.late', subject_kind: 'task', subject_key: 'math', amount: -5 }],
+      }),
+    })
+    await enter(page, { token, rows: [...SAMPLE, missing] })
+    await page.evaluate(items => window.__pptTest.studentMode.writeStream('transactions', items), ledger)
+    await page.locator('[data-ppt-task="math"] .ppt-today-card__body').click()
+    await page.locator('[data-checkin-student="' + FIRST + '"]').getByRole('button', { name: /護照/ }).click()
+    const task = taskRow(page, 'math')
+    await expect(task.getByRole('combobox', { name: '改狀態' })).toHaveValue('missing')
+    const save = button(task, '儲存狀態')
+    await expect(save).toBeDisabled()
+    await task.getByRole('combobox').selectOption('on_time')
+    expect(backend.submitted).toEqual([])
+    if (scenario === '拒絕') backend.reject(op => op.type === 'submission.set_status')
+    backend.hold()
+    await save.click()
+    await expect.poll(() => backend.submitted.length).toBe(1)
+    expect(backend.submitted[0]).toMatchObject({
+      type: 'submission.set_status', payload: { student_id: FIRST, task_id: 'math', status: 'on_time' },
+    })
+    await expect(task).toContainText('待送')
+    await expect(task).not.toContainText('存摺沖回')
+    backend.release()
+    if (scenario === '拒絕') {
+      await expect(task.getByRole('status')).toContainText('資料已更新')
+    } else if (scenario !== '實退') {
+      await expect(task.getByRole('status')).toContainText('已存好')
+    }
+    if (scenario === '實退') {
+      await expect(task.getByText('存摺沖回原扣的 20 分。', { exact: true })).toBeVisible()
+      await tab(page, '存摺與操作').click()
+      const transaction = passport(page).getByRole('rowgroup').filter({ has: page.locator('[data-transaction-id="original-missing"]') })
+      await expect(transaction).toContainText('已退回')
+      await expect(transaction).toContainText('+20')
+    } else {
+      await expect(task).not.toContainText('存摺沖回')
+    }
+  })
+}
+
+test('全班點收成立十七筆與待送三筆，護照改回後原逐筆紀錄保留', async ({ page, context }) => {
+  const studentIds = Array.from({ length: 20 }, (_, index) => studentIdOf(index + 1))
+  const missingStudent = studentIdOf(5)
+  const waiting = new Set([studentIdOf(18), studentIdOf(19), studentIdOf(20)])
+  const roster = studentIds.map((_, index) => student(index + 1, {
+    group_key: 'ABCD'[Math.floor(index / 5)],
+  }))
+  for (let seat = 21; seat <= 25; seat++) roster.push(student(seat, { enrollment_status: 'transferred' }))
+  const workRows = [...roster, ...studentIds.map(id => ({ ...submission('math', 'pending', id), rev: 2 }))]
+  const receiptEntry = { student_id: missingStudent, occurred_at: NOW, effective_at: NOW, earned_delta: 0 }
+  const root = 'checkin-missing-root'
+  const effect = { event: 'submission.missing', subject_kind: 'task', subject_key: 'math', root_transaction_id: root }
+  const backend = await contract(context, {
+    seed: workRows,
+    retrySubmission: op => waiting.has(op.payload.student_id),
+    settleSubmission(op) {
+      if (op.payload.student_id !== missingStudent) return { entries: [] }
+      if (op.payload.status === 'missing') return {
+        entries: [{ ...receiptEntry, transaction_id: root, kind: 'rule_auto', amount: -20, reason: '缺交扣分' }],
+        effects_added: [{ ...effect, amount: -20 }],
+      }
+      return {
+        entries: [{ ...receiptEntry, transaction_id: 'checkin-missing-refund', kind: 'reversal', amount: 20, root_transaction_id: root }],
+        effects_reversed: [{ ...effect, rule_rev: 1, effective_amount: -20 }],
+      }
+    },
+  })
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await enter(page, { token, rows: [...SAMPLE, ...workRows] })
+  const body = page.locator('[data-ppt-task="math"] .ppt-today-card__body')
+  await body.click()
+  const footer = page.locator('.ppt-checkin-footer')
+  const mark = seat => page.locator('[data-checkin-student="' + studentIdOf(seat) + '"] .ppt-checkin-card__mark').click()
+  await mark(5)
+  await button(footer, '遲交').click()
+  await mark(8)
+  await button(footer, '請假').click()
+  await mark(13)
+  await button(footer, '完成點收').click()
+  const result = page.getByRole('region', { name: '點收結果', exact: true })
+  await expect(result).toContainText('17 筆已成立')
+  await expect(result).toContainText('3 筆待送')
+  await expect(result).not.toContainText('準時 17 人')
+  await capture('點收結果列', '.ppt-work-col--plaza')
+  await button(result, '展開逐筆').click()
+  const detail = page.getByRole('dialog', { name: '點收明細' })
+  await expect(detail).toContainText('準時 17 人')
+  await expect(detail.getByRole('row').filter({ hasText: '測試05' })).toContainText('缺交')
+  await page.keyboard.press('Escape')
+
+  await button(result, '關掉').click()
+  await expect(result).toHaveCount(0)
+  await expect(body).toContainText('已點收')
+  await capture('關掉結果', '.ppt-work-col--today')
+  const before = backend.submitted.map(op => op.op_id)
+  await body.click()
+  await expect(button(result, '復原這次點收')).toBeVisible()
+  expect(backend.submitted.map(op => op.op_id)).toEqual(before)
+
+  const card = page.locator('[data-ppt-student="' + missingStudent + '"]')
+  await card.click()
+  const assignment = taskRow(page, 'math')
+  const select = assignment.getByRole('combobox', { name: '改狀態' })
+  await expect(select).toHaveValue('missing')
+  await capture('護照改點收')
+  waiting.clear()
+  await page.clock.setFixedTime(new Date(Date.parse(NOW) + 30_000))
+  await expect(result).toContainText('20 筆已成立', { timeout: 15_000 })
+  await select.selectOption('on_time')
+  await button(assignment, '儲存狀態').click()
+  await expect(assignment.getByText('存摺沖回原扣的 20 分。')).toBeVisible()
+  await capture('存摺沖回')
+  await tab(page, '存摺與操作').click()
+  const transaction = passport(page).getByRole('rowgroup').filter({ has: page.locator('[data-transaction-id="' + root + '"]') })
+  await expect(transaction).toContainText('+20')
+  await page.keyboard.press('Escape')
+  await expect(card).toContainText('準時')
+  await button(result, '展開逐筆').click()
+  await expect(detail.getByRole('row').filter({ hasText: '測試05' })).toContainText('缺交')
+
+  async function capture(label, scrollSelector) {
+    if (!checkinScreenshots) return
+    for (const [width, height] of [[1180, 820], [390, 844]]) {
+      await page.setViewportSize({ width, height })
+      if (width === 390 && scrollSelector) await page.locator(scrollSelector).evaluate(node => node.scrollIntoView())
+      if (width === 1180 && scrollSelector) await page.evaluate(() => scrollTo(0, 0))
+      await page.screenshot({ path: join(checkinScreenshots, label + '-' + width + '.png'), animations: 'disabled' })
+    }
+    await page.setViewportSize({ width: 1180, height: 820 })
+  }
 })

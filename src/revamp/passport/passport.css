@@ -222,3 +222,65 @@
   .ppt-passport-fields:not(.ppt-passport-rule) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .ppt-passport-fields:not(.ppt-passport-rule) label:last-child { grid-column: 1 / -1; }
 }
+
+.ppt-dialog--l:has(.ppt-passport[data-checkin-task]) {
+  max-width: 830px;
+  height: auto;
+  max-height: calc(100dvh - 32px);
+}
+
+.ppt-passport[data-checkin-task] .ppt-passport-columns {
+  grid-template-columns: minmax(0, 198px) minmax(0, 1fr);
+  gap: 18px;
+  max-height: calc(100dvh - 145px);
+}
+
+.ppt-passport-checkin {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding: 14px 16px;
+  margin-block: 12px;
+  border-color: var(--ppt-box-line);
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-passport-checkin h4 { color: var(--ppt-button-focus); font-size: 16px; }
+.ppt-passport-checkin label { font-size: 13px; font-weight: 700; }
+.ppt-passport-checkin select {
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--ppt-button-edge);
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+}
+.ppt-passport-checkin select:disabled { background: var(--ppt-dis-bg); color: var(--ppt-dis-fg); }
+.ppt-passport-checkin__status,
+.ppt-passport-checkin__refund {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--ppt-r-1);
+  padding: 2px 5px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ppt-passport-checkin__status[data-status="ok"],
+.ppt-passport-checkin__refund { background: var(--ppt-ok-bg); color: var(--ppt-ok-fg); }
+.ppt-passport-checkin__status[data-status="miss"] { background: var(--ppt-miss-bg); color: var(--ppt-miss-fg); }
+.ppt-passport-checkin__status[data-status="late"] { background: var(--ppt-late-bg); color: var(--ppt-late-fg); }
+.ppt-passport-checkin__status[data-status="leave"] { background: var(--ppt-leave-bg); color: var(--ppt-leave-fg); }
+.ppt-passport-checkin__feedback { width: 100%; font-size: 13px; }
+.ppt-passport-checkin__feedback:empty { margin-top: -7px; }
+.ppt-passport-checkin__refund { width: 100%; padding: 6px 8px; }
+
+@container ppt-passport (max-width: 690px) {
+  .ppt-passport[data-checkin-task] .ppt-passport-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}

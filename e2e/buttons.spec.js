@@ -134,7 +134,7 @@ for (const width of [1180, 390]) {
       }), title)
       const result = page.locator('.ppt-checkin-result')
       const undo = button(result, '復原這次點收')
-      await verify(button(result, '展開逐筆'), '一般', info)
+      await verify(result.getByRole('button', { name: /^展開逐筆/ }), '一般', info)
       await verify(undo, '慎用入口', info)
       await snapshot(page, '點收結果')
       await undo.click()

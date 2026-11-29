@@ -29,21 +29,52 @@
   overflow-wrap: anywhere;
 }
 
-.ppt-checkin-result__summary strong {
-  margin-inline-end: 8px;
+.ppt-checkin-receipt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 7px;
   color: var(--ppt-button-focus);
 }
 
-.ppt-checkin-result__summary strong::before {
-  content: "";
-  display: inline-block;
-  width: 11px;
-  height: 7px;
-  margin: 0 7px 2px 1px;
-  border: solid currentColor;
-  border-width: 0 0 2px 2px;
-  transform: rotate(-45deg);
+.ppt-checkin-receipt__context {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
 }
+
+.ppt-checkin-receipt__context p { margin: 0; min-width: 0; }
+.ppt-checkin-receipt__context strong { display: block; font-size: 19px; line-height: 1.25; }
+.ppt-checkin-receipt__context p span {
+  display: block;
+  color: var(--ppt-text);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ppt-checkin-receipt__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 8px;
+  background: var(--ppt-ocean-press);
+  color: var(--ppt-on-ocean);
+}
+.ppt-checkin-receipt__icon svg { width: 24px; height: 24px; }
+.ppt-checkin-receipt__counts {
+  display: flex;
+  flex: none;
+  gap: 2px 8px;
+  font-size: 13px;
+  text-align: end;
+  white-space: nowrap;
+}
+.ppt-checkin-receipt__counts b { font-size: 17px; font-variant-numeric: tabular-nums; }
 
 .ppt-checkin-result__effects {
   display: flex;
@@ -62,6 +93,19 @@
   margin-inline-start: auto;
 }
 
+.ppt-checkin-result__actions > .ppt-button { display: grid; align-content: center; }
+.ppt-checkin-result__action-label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+.ppt-checkin-result__attention {
+  color: var(--ppt-button-caution-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .ppt-checkin-result .ppt-button,
 .ppt-checkin-result-detail .ppt-button {
   padding-inline: 8px;
@@ -71,6 +115,7 @@
 
 @container ppt-shell (min-width: 1024px) {
   .ppt-checkin-result {
+    min-height: 116px;
     padding-inline: 10px;
   }
 }
@@ -80,6 +125,8 @@
     min-height: calc(116px + env(safe-area-inset-bottom, 0px));
     row-gap: 1px;
   }
+
+  .ppt-checkin-receipt__counts { display: grid; align-content: center; gap: 2px; }
 
   .ppt-checkin-result-space[data-dialog-open="true"] .ppt-checkin-result {
     visibility: hidden;

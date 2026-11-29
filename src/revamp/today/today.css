@@ -176,6 +176,16 @@
   line-height: 1.2;
 }
 
+.ppt-today-card__detail[data-checked-in] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ppt-ok-fg);
+  font-weight: 650;
+}
+
+.ppt-today-card__detail[data-checked-in] svg { width: 14px; height: 14px; }
+
 /* 待送標記：16×16 方角，白底、主文字色的框與箭頭（同村民卡的待送標記） */
 .ppt-today-card__queued {
   display: flex;

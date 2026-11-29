@@ -2,10 +2,11 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
+import { useViewedDay } from '../journal/viewed-day.js'
 import { testResultSource } from '../testing/hooks/checkin-result.js'
 import { buildCheckinResult } from './result-model.js'
 import { confirmCheckinResult, startCheckinSettlementTracking } from './result-actions.js'
-import { readCheckinHistory, setCheckinHistoryVisibility } from './result-storage.js'
+import { checkinRoundIsFromDay, readCheckinHistory, reopenCheckinHistoryFromCard, setCheckinHistoryVisibility } from './result-storage.js'
 
 const noControl = { subscribe: () => () => {}, getSnapshot: () => null }
 const control = typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__ ? testResultSource : noControl
@@ -13,8 +14,10 @@ startCheckinSettlementTracking(appStore, getSyncRuntime)
 
 export function useCheckinResult(activeTaskId) {
   const { db, scope, dataVersion, syncInputs } = useAppState()
+  const { date, today } = useViewedDay()
   const [read, setRead] = useState(null)
   const [visibility, setVisibility] = useState(null)
+  const [openedOn, setOpenedOn] = useState(null)
   const fixture = useSyncExternalStore(control.subscribe, control.getSnapshot, noControl.getSnapshot)
 
   useEffect(() => {
@@ -32,29 +35,33 @@ export function useCheckinResult(activeTaskId) {
   const snapshot = controlled ?? saved
   const round = snapshot?.round
   const hidden = visibility && visibility.source === round && visibility.scope === scope ? visibility.hidden : round?.hidden
+  const visible = Boolean(round && !hidden && (!round.date ||
+    (round.date === date && checkinRoundIsFromDay(round, today)) ||
+    (openedOn?.scope === scope && openedOn?.roundId === round.roundId && openedOn.date === date && openedOn.today === today)))
 
-  async function setHidden(next) {
+  async function setHidden(next, { fromCard = false } = {}) {
     if (!round || appStore.getState().scope !== scope) return false
     if (controlled) {
       controlled.setHidden(next)
       return true
     }
-    const previous = { source: round, scope, hidden: next }
-    setVisibility(previous)
     try {
-      const changed = await setCheckinHistoryVisibility(db, scope, round.roundId, next)
+      const changed = fromCard ? await reopenCheckinHistoryFromCard(db, scope, round.roundId, round.taskId, date, today)
+        : await setCheckinHistoryVisibility(db, scope, round.roundId, next)
       if (appStore.getState().scope !== scope) return false
+      if (fromCard && !changed) return false
+      setVisibility({ source: round, scope, hidden: next })
+      setOpenedOn(next ? null : { scope, roundId: round.roundId, date, today })
       appStore.notifyDataChanged()
       return changed || round.hidden === next
     } catch {
-      setVisibility(current => current === previous ? null : current)
       return false
     }
   }
 
   return {
     model: round ? buildCheckinResult(round, { ...snapshot, offline: syncInputs.offline }) : null,
-    hidden, setHidden, scope,
+    visible, setHidden, scope,
     async confirm(plan, retryId) {
       if (!round || appStore.getState().scope !== scope) return 'stale'
       if (controlled) return controlled.simulate({ roundId: round.roundId, ...plan })

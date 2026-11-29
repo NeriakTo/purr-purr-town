@@ -5,7 +5,7 @@ import Plaza from '../../plaza/Plaza.jsx'
 // 第三欄的掛載點：村民廣場（標題列、小隊與村民卡、待分配、在家自學與轉出）。內容都在 src/revamp/plaza/。
 export default function PlazaSlot({ checkin, result }) {
   return checkin.active ? <CheckinPlaza key={checkin.active.taskId} controller={checkin} /> : <>
-    <Plaza />
+    <Plaza round={result.visible ? result.model.round : undefined} />
     <CheckinResult result={result} />
   </>
 }

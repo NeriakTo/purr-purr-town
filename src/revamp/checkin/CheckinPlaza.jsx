@@ -9,7 +9,7 @@ import SquadFlag from '../plaza/SquadFlag.jsx'
 import { MARKS, planCheckin, STATUSES } from './checkin-model.js'
 import './checkin.css'
 
-function CheckinCard({ person, mark, changed, disabled, onMark }) {
+function CheckinCard({ person, taskId, mark, changed, disabled, onMark }) {
   const [text, icon] = STATUSES[mark ?? person.status]
   const proposal = person.status === 'pending' ? person.proposal : null
   const status = proposal && !mark ? `學生記${STATUSES[proposal][0]}` : text
@@ -31,7 +31,7 @@ function CheckinCard({ person, mark, changed, disabled, onMark }) {
         <span className="ppt-checkin-card__name" title={person.name}>{person.name}</span>
       </button>
       <button type="button" className="ppt-button ppt-checkin-card__passport" aria-label={`${person.title}，護照`}
-        onClick={event => openVillagerPassport({ studentId: person.id, title: person.title }, event.currentTarget)}>
+        onClick={event => openVillagerPassport({ studentId: person.id, title: person.title }, event.currentTarget, { taskId })}>
         <Avatar value={person.avatar} size={40} />護照
       </button>
     </div>
@@ -40,7 +40,7 @@ function CheckinCard({ person, mark, changed, disabled, onMark }) {
 
 const areaName = (model, id) => id === null ? '待分配' : model.groups.get(id)?.name || `${id} 小隊`
 
-function CheckinArea({ name, code, squad, people, draft, disabled, onMark }) {
+function CheckinArea({ name, code, squad, people, taskId, draft, disabled, onMark }) {
   const heading = useId()
   const included = !draft.excludedGroups.has(code)
   return (
@@ -56,7 +56,7 @@ function CheckinArea({ name, code, squad, people, draft, disabled, onMark }) {
       <div className="ppt-checkin-grid">
         {people.map(person => {
           const mark = draft.marks.get(person.id)
-          return <CheckinCard key={person.id} person={person} mark={mark} changed={draft.changes.has(person.id)}
+          return <CheckinCard key={person.id} person={person} taskId={taskId} mark={mark} changed={draft.changes.has(person.id)}
             disabled={disabled || person.status !== 'pending' ||
               (!mark && (!included || draft.changes.has(person.id) || (draft.choice === 'on_time' && person.proposal !== 'on_time')))}
             onMark={onMark} />
@@ -167,7 +167,7 @@ export default function CheckinPlaza({ controller }) {
         onClick={() => controller.choose('on_time')}>準時</button>}
       {model.availability === 'open' && groups.map(code =>
         <CheckinArea key={code ?? ''} code={code} name={areaName(model, code)} squad={model.groups.get(code)} people={areas.get(code)} draft={draft}
-          disabled={disabled} onMark={controller.mark} />)}
+          taskId={active.taskId} disabled={disabled} onMark={controller.mark} />)}
       <div className="ppt-checkin-live" role="status" aria-live="polite" aria-atomic="false" aria-relevant="additions">
         {announcements.map(({ id, text }) => <span key={id}>{text}</span>)}
       </div>

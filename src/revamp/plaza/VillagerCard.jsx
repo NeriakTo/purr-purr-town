@@ -1,4 +1,5 @@
 import Avatar from '../avatar/Avatar.jsx'
+import { STATUSES } from '../checkin/checkin-model.js'
 import Icon from '../ui/Icon.jsx'
 import LineIcon from './LineIcon.jsx'
 import { HOME_STUDY_ICON } from './plaza-icons.js'
@@ -25,6 +26,19 @@ function Progress({ progress }) {
 
 export default function VillagerCard({ card, onOpen }) {
   const marks = MARKS.filter(mark => card.markers[mark.key])
+  if (card.taskStatus) {
+    const [label, icon] = STATUSES[card.taskStatus] ?? STATUSES.unavailable
+    return <button type="button" className="ppt-plaza-card ppt-plaza-card--result" data-ppt-flag={card.flag}
+      data-ppt-student={card.studentId} data-result-status={icon}
+      aria-label={`${card.title}，${label}，開村民護照`} onClick={event => onOpen(card, event.currentTarget)}>
+      <span className="ppt-plaza-card__result-status">
+        {card.seat !== null && <span className="ppt-plaza-card__seat">{String(card.seat).padStart(2, '0')}</span>}
+        <LineIcon name={icon} />{label}
+      </span>
+      <span className="ppt-plaza-card__name">{card.name}</span>
+      <span className="ppt-plaza-card__result-avatar"><Avatar value={card.avatar} size={40} /></span>
+    </button>
+  }
   return (
     <button
       type="button"
