@@ -244,3 +244,59 @@ it('沒有合格的人、切班切日或未建成，無法造成一筆寫入，�
   expect(await queue.list()).toEqual([])
   expect((await drafts()).size).toBe(0)
 })
+
+it('二十人三種例外，預估二十五分而缺規則時不猜測', async () => {
+  await seed(20)
+  const input = { task_id: taskId, student_id: studentId(5) }
+  await queue.create('submission.set_status', { ...input, status: 'late' })
+  await queue.create('submission.set_status', { ...input, status: 'pending' })
+  const pendingId = (await queue.list()).at(-1).op_id
+  const { draft } = await fresh()
+  const edited = await update(draft, { marks: new Map([[studentId(5), 'missing'], [studentId(8), 'late'], [studentId(13), 'leave']]) })
+  expect(planCheckin(await modelNow(), edited).estimatedDeduction).toBeNull()
+  for (const [event, amount] of [['submission.missing', -20], ['submission.late', -5]]) {
+    await queue.seed({ entity: 'rule', key: { rule_id: event }, rev: 1, value: { kind: 'event', event, amount, disabled: false } })
+  }
+  const model = await modelNow()
+  const plan = planCheckin(model, edited)
+  expect(plan.estimatedDeduction).toBe(25)
+  expect(plan.automatic).toBe(17)
+  expect(plan.items[4].expect).toEqual({ after_op: pendingId })
+  expect(plan.items[7].expect).toEqual({ rev: 1 })
+  expect(plan.items.map(item => item.input.status)).toEqual(Array.from({ length: 20 }, (_, index) =>
+    ({ 4: 'missing', 7: 'late', 12: 'leave' })[index] ?? 'on_time'))
+  expect(await submit(model, edited, plan)).toMatchObject({ kind: 'created' })
+  const batch = (await queue.list()).slice(-20)
+  const requests = splitSubmitBatches({ classId: scope.classId, operations: batch }).bodies.map(JSON.parse)
+  expect(requests.flatMap(body => body.ops).map(op => op.payload.only_if_no_proposal)).toEqual(
+    plan.items.map(item => item.input.status === 'on_time' ? true : undefined))
+})
+
+it('只送可安全點收的人，別處改過和待確認的人留在本輪歷程', async () => {
+  await seed(3)
+  await queue.seed(confirmation(3))
+  const { draft } = await fresh()
+  await queue.seed(submission(2, 'late', true, 2))
+  const model = await modelNow()
+  const edited = await update(draft, reconcileDraft(draft, model))
+  const result = await submit(model, edited)
+  expect(result.handoff.studentIds).toEqual([studentId(1)])
+  const { round } = await readCheckinHistory(queue.db, scope)
+  expect(round.skipped).toEqual([
+    expect.objectContaining({ studentId: studentId(2), reason: '點收時已被別處修改' }),
+    expect.objectContaining({ studentId: studentId(3), reason: '學生點收待確認' }),
+  ])
+})
+
+it('全數不可送時保留草稿與略過原因，零操作', async () => {
+  await seed(1)
+  await queue.seed(confirmation(1))
+  const { model, draft } = await fresh()
+  expect(planCheckin(model, draft).skipped).toEqual([
+    expect.objectContaining({ studentId: studentId(1), reason: '學生點收待確認' }),
+  ])
+  expect(await submit(model, draft)).toEqual({ kind: 'empty' })
+  expect(await queue.list()).toEqual([])
+  expect((await drafts()).get(taskId)).toEqual(draft)
+  expect((await readCheckinHistory(queue.db, scope)).round).toBeFalsy()
+})

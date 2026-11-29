@@ -566,3 +566,64 @@ test('常駐捲軸保留 17 像素後兩桌面寬仍可放足四、五張卡', a
     })).toEqual([17, expected, 0])
   }
 })
+
+for (const width of [1180, 390]) {
+  test(`${width} 寬七次點擊完成，常駐列四鍵與草稿選單`, async ({ page, context }) => {
+    await prepare(page, { width })
+    const { submissions } = await seed(page)
+    await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), submissions.slice(20).map(row => ({
+      ...row, rev: row.rev + 1, value: { ...row.value, status: 'on_time' },
+    })))
+    await context.setOffline(true)
+    await open(page)
+    await mark(page, 5).click()
+    await action(page, '遲交').click()
+    await mark(page, 8).click()
+    await action(page, '請假').click()
+    await mark(page, 13).click()
+    await expect(page.locator(bar)).toContainText('已標 3 人')
+    await expect(page.locator(bar)).toContainText('其餘 17 人會記準時')
+    await expect(page.locator(bar).getByRole('button')).toHaveText(['缺交', '遲交', '請假', '完成點收'])
+    await expect(page.locator(right).getByRole('switch')).toHaveCount(0)
+    const geometry = await page.locator(bar).evaluate(element => ({
+      minimum: Math.min(...[...element.querySelectorAll('button')].map(button => {
+        const { width, height } = button.getBoundingClientRect()
+        return Math.min(width, height)
+      })),
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }))
+    expect(geometry.minimum).toBeGreaterThanOrEqual(44)
+    expect(geometry.overflow).toBe(0)
+    await action(page, '完成點收').click()
+    await expect(page.locator('.ppt-checkin-result')).toBeVisible()
+    expect((await inspect(page)).queue).toHaveLength(20)
+    await open(page)
+    await body(page).locator('..').getByRole('button', { name: '更多' }).click()
+    const discard = page.getByRole('menuitem', { name: '捨棄草稿' })
+    await expect(discard).toBeVisible()
+    await discard.click()
+    await expect(page.locator(right)).toHaveCount(0)
+    expect(await getDrafts(page)).toEqual([])
+  })
+}
+
+test('有待確認和別處已改時一次完成，明細留下沒送出的原因', async ({ page, context }) => {
+  await prepare(page)
+  const { tasks, submissions } = await seed(page)
+  await context.setOffline(true)
+  await page.evaluate(taskId => window.__pptTest.plaza.addConfirmation({ seat: 2, taskId, proposedStatus: 'late' }), tasks[0].key.task_id)
+  await open(page)
+  await page.evaluate(row => window.__pptTest.studentMode.writeRows([row]), {
+    ...submissions[2], rev: 2, value: { status: 'late', assignment_active: true },
+  })
+  await expect(mark(page, 3)).toContainText('剛被改過')
+  await action(page, '完成點收').click()
+  const result = page.locator('.ppt-checkin-result')
+  await expect(result).toBeVisible()
+  expect((await inspect(page)).queue).toHaveLength(23)
+  await result.getByRole('button', { name: '展開逐筆' }).click()
+  const details = page.getByRole('dialog', { name: '點收明細' })
+  await expect(details.getByRole('row').filter({ hasText: '測試02' })).toContainText('沒送出')
+  await expect(details.getByRole('row').filter({ hasText: '測試02' })).toContainText('學生點收待確認')
+  await expect(details.getByRole('row').filter({ hasText: '測試03' })).toContainText('點收時已被別處修改')
+})
