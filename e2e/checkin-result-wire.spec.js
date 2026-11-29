@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
@@ -32,9 +33,12 @@ async function work(page, seed = false, reload = false, titles = [title]) {
 }
 
 async function finish(page) {
-  await page.locator('.ppt-today-card__body').filter({ hasText: title }).click()
+  const body = page.locator('.ppt-today-card__body').filter({ hasText: title })
+  await body.click()
   await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expectCheckinReturn(page, body)
+  await body.click()
   await expect(footer(page)).toBeVisible()
   return (await page.evaluate(() => window.__pptTest.checkin.handoffs()))[0]
 }
@@ -367,8 +371,11 @@ test('另一份作業完成後才收到原輪收據，從更多開原輪並只�
   await work(page, true, false, names)
   firstTask = await card(names[0]).getAttribute('data-ppt-task')
   for (const name of names) {
-    await card(name).locator('.ppt-today-card__body').click()
+    const body = card(name).locator('.ppt-today-card__body')
+    await body.click()
     await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+    await expectCheckinReturn(page, body)
+    await body.click()
     await expect(footer(page)).toContainText(name)
     await expect(footer(page)).toContainText('25 筆待送')
   }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import { DEMO_REVIEW_SCOPE, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 const review = './?demo=1&scenario=review'
@@ -122,6 +123,7 @@ test('點收完成走真佇列，保留待送且沒有網路寫入或正式收�
   await first(page).locator('.ppt-checkin-card__mark').click()
   await page.locator('.ppt-checkin-footer').getByRole('button', { name: '完成點收' }).click()
   await expect(page.locator('.ppt-checkin')).toHaveCount(0)
+  await expectCheckinReturn(page, task(page))
   await expect(page.locator('[data-sync-kind]')).toContainText('待送 20')
   const local = await inspect(page)
   expect(local.queue).toHaveLength(20)

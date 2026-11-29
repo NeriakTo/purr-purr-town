@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import process from 'node:process'
 import { writeFile } from 'node:fs/promises'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
@@ -507,6 +508,8 @@ test('受控送出器逐人收據：準時旗標遇晚到提議進需要處理�
   const operations = []
   const receipts = []
   const rows = []
+  let releaseReceipts
+  const holdReceipts = new Promise(resolve => { releaseReceipts = resolve })
   const serverTime = new Date().toISOString()
   let sequence = 1
   await context.route(`${origin}/api/v2/**`, async route => {
@@ -540,6 +543,7 @@ test('受控送出器逐人收據：準時旗標遇晚到提議進需要處理�
       return { ...base, status: 'committed', code: 'OK', class_seq: ++sequence, committed_at: serverTime, changes: [change] }
     })
     receipts.push(...batch)
+    await holdReceipts
     return respond({ server_time: serverTime, class_seq: sequence, receipts: batch })
   })
   await prepare(page)
@@ -549,11 +553,21 @@ test('受控送出器逐人收據：準時旗標遇晚到提議進需要處理�
   await mark(page, 1).click()
   expect(operations).toEqual([])
   await action(page, '完成點收').click()
+  try {
+    await expectCheckinReturn(page, body(page))
+  } finally {
+    releaseReceipts()
+  }
   await expect.poll(() => operations.length).toBe(25)
   await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
   const state = await inspect(page)
   const rejected = receipts.find(receipt => receipt.code === 'STALE_STATE')
   expect(state.attention.map(record => [record.operation.op_id, record.code])).toEqual([[rejected.op_id, 'STALE_STATE']])
+  await expectCheckinReturn(page, body(page))
+  await page.locator('.ppt-bell__trigger').click()
+  const attention = page.locator('[data-ppt-bell-kind="attention"]')
+  await expect(attention).toContainText('有 1 則沒有送成，要你決定')
+  await expect(attention.getByRole('button', { name: '去處理' })).toBeEnabled()
   expect((await getHandoffs(page))[0].operationIds).toEqual(operations.map(op => op.op_id))
   expect(operations.find(op => op.op_id === rejected.op_id).payload.only_if_no_proposal).toBe(true)
   expect(state.rows.filter(row => row.entity === 'submission' && row.value.status === 'on_time')).toHaveLength(23)
@@ -610,6 +624,8 @@ for (const width of [1180, 390]) {
     expect(geometry.rows).toBe(1)
     expect(geometry.overflow).toBe(0)
     await action(page, '完成點收').click()
+    await expectCheckinReturn(page, body(page))
+    await body(page).click()
     await expect(page.locator('.ppt-checkin-result')).toBeVisible()
     expect((await inspect(page)).queue).toHaveLength(20)
     await open(page, newTask)
@@ -663,6 +679,59 @@ test('所有待收都待確認時提示原因，保留原稿且零操作', async
   await expect(page.locator('.ppt-checkin-result')).toHaveCount(0)
 })
 
+test('只有別處已改一人時仍主動打開原輪結果與略過原因', async ({ page, context }) => {
+  await prepare(page)
+  const { submissions } = await seed(page)
+  await context.setOffline(true)
+  await open(page)
+  await page.evaluate(row => window.__pptTest.studentMode.writeRows([row]), {
+    ...submissions[0], rev: 2, value: { status: 'late', assignment_active: true },
+  })
+  await expect(mark(page, 1)).toContainText('剛被改過')
+  await action(page, '完成點收').click()
+  const result = page.locator('.ppt-checkin-result')
+  await expect(result).toBeVisible()
+  await expect(page.locator('.ppt-plaza[data-checkin-round]')).toBeVisible()
+  await result.getByRole('button', { name: '展開逐筆' }).click()
+  const row = page.getByRole('dialog', { name: '點收明細' }).getByRole('row').filter({ hasText: '測試01' })
+  await expect(row).toContainText('點收時已被別處修改')
+  expect((await inspect(page)).queue).toHaveLength(24)
+})
+
+test('只有待送回平常廣場，點作業卡才看到同一輪', async ({ page, context }) => {
+  await prepare(page)
+  await seed(page)
+  await context.setOffline(true)
+  await open(page)
+  await action(page, '完成點收').click()
+  await expectCheckinReturn(page, body(page))
+  const before = await inspect(page)
+  expect(before.queue).toHaveLength(25)
+  expect(before.attention).toEqual([])
+  await body(page).click()
+  await expect(page.locator('.ppt-checkin-result')).toContainText('25 筆待送')
+  expect((await inspect(page)).queue).toEqual(before.queue)
+})
+
+test('無人可標也無略過原因時完成等同離開，零送出', async ({ page, context }) => {
+  await prepare(page)
+  const { submissions } = await seed(page)
+  await context.setOffline(true)
+  await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), submissions.map(row =>
+    ({ ...row, rev: 2, value: { ...row.value, status: 'on_time' } })))
+  await open(page)
+  const drafts = await getDrafts(page)
+  await action(page, '完成點收').click()
+  await expect(page.locator(right)).toHaveCount(0)
+  await expect(page.locator('.ppt-plaza')).toBeVisible()
+  await expect(page.locator('.ppt-checkin-result')).toHaveCount(0)
+  await expect(page.locator('.ppt-plaza[data-checkin-round]')).toHaveCount(0)
+  await expect(body(page)).toBeFocused()
+  expect((await inspect(page)).queue).toEqual([])
+  expect(await getHandoffs(page)).toEqual([])
+  expect(await getDrafts(page)).toEqual(drafts)
+})
+
 test('送出交易碰到資料變更時自動重讀，提示再按一次完成點收', async ({ page, context }) => {
   await prepare(page)
   const { submissions } = await seed(page)
@@ -689,6 +758,8 @@ test('送出交易碰到資料變更時自動重讀，提示再按一次完成�
   await expect(page.locator(bar).getByRole('status')).toContainText('點收資料剛更新，請再按一次完成點收。')
   expect((await inspect(page)).queue).toEqual([])
   await action(page, '完成點收').click()
+  await expectCheckinReturn(page, body(page))
+  await body(page).click()
   await expect(page.locator('.ppt-checkin-result')).toBeVisible()
   expect((await inspect(page)).queue).toHaveLength(25)
 })
@@ -709,6 +780,8 @@ test('點收卡與結果卡只在同份作業提供下拉，選擇不送出', as
   await mark(page, 1).click()
   await action(page, '完成點收').click()
   const result = page.locator('.ppt-checkin-result')
+  await expectCheckinReturn(page, body(page))
+  await body(page).click()
   await expect(result).toBeVisible()
   const resultCard = page.locator('.ppt-plaza-card').filter({ hasText: '測試01' })
   await expect(resultCard).toContainText('缺交')

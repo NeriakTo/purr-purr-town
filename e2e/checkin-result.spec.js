@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -43,9 +44,12 @@ async function show(page, taskId, patch = {}) {
 }
 
 async function finishNormally(page) {
-  await task(page, title).locator('.ppt-today-card__body').click()
+  const body = task(page, title).locator('.ppt-today-card__body')
+  await body.click()
   await expect(page.getByRole('heading', { name: `點收：${title}` })).toBeFocused()
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expectCheckinReturn(page, body)
+  await body.click()
   await expect(result(page)).toBeVisible()
 }
 
@@ -451,6 +455,8 @@ test('關掉後作業卡重開同一輪，重載、換日、換班與切任務�
   expect(await drafts()).toEqual(otherDrafts)
   await other.click()
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expectCheckinReturn(page, other)
+  await other.click()
   await expect(result(page)).toContainText(otherTitle)
   await close()
   const beforeReopen = await inspect(page)
@@ -480,7 +486,7 @@ test('關掉後作業卡重開同一輪，重載、換日、換班與切任務�
   await calendar.click()
   await page.locator('[data-date="2026-11-28"]').click()
   await calendar.click()
-  await expect(other).not.toContainText('已點收')
+  await expect(other.locator('[data-checked-in="true"]')).toHaveText('已點收')
   await expect(result(page)).toHaveCount(0)
   await button(task(page, otherTitle), '更多').click()
   await last(page).click()
@@ -499,14 +505,8 @@ test('結果列用成立與待送計數，拒絕由逐筆入口提示', async ({
   await expect(button(detail(page), '去待確認')).toBeVisible()
 })
 
-test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ page, context }) => {
-  const [taskId] = await openWork(page)
-  await context.setOffline(true)
-  const body = task(page, title).locator('.ppt-today-card__body')
-  await body.click()
-  await expect(page.locator('.ppt-checkin')).toBeVisible()
-  await button(page.locator('.ppt-checkin-head'), '離開').click()
-  const rawDraft = state => page.evaluate(async ({ taskId, scope, state }) => {
+function rawDraft(page, taskId, state, choice) {
+  return page.evaluate(async ({ taskId, scope, state, choice }) => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('ppt-revamp')
       open.onsuccess = () => resolve(open.result)
@@ -523,7 +523,8 @@ test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ pa
           else {
             const next = window.newerCheckinDraft
             next.draft.generation = crypto.randomUUID()
-            next.draft.choice = 'late'
+            if (choice) next.draft.choice = choice
+            else next.draft.versions.clear()
             store.put(next)
           }
         }
@@ -533,13 +534,22 @@ test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ pa
     } finally {
       db.close()
     }
-  }, { scope: DEMO_SCOPE, taskId, state })
-  await rawDraft('read')
+  }, { scope: DEMO_SCOPE, taskId, state, choice })
+}
+
+test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ page, context }) => {
+  const [taskId] = await openWork(page)
+  await context.setOffline(true)
+  const body = task(page, title).locator('.ppt-today-card__body')
+  await body.click()
+  await expect(page.locator('.ppt-checkin')).toBeVisible()
+  await button(page.locator('.ppt-checkin-head'), '離開').click()
+  await rawDraft(page, taskId, 'read')
   await finishNormally(page)
   const before = (await inspect(page)).queue
   await button(result(page), '關掉').click()
   await expect(result(page)).toHaveCount(0)
-  await rawDraft('save')
+  await rawDraft(page, taskId, 'save', 'late')
   await page.evaluate(() => window.__pptTest.studentMode.writeRows([]))
   await expect(body).toContainText('點收到一半')
   await body.click()
@@ -554,33 +564,74 @@ test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ pa
   expect((await inspect(page)).queue).toEqual(before)
 })
 
-test('隔天開啟已點收作業後直接離開，空草稿不會擋住原輪', async ({ page, context }) => {
-  await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
-  await openWork(page, dimensions[0], ['測試作業1', '測試作業2'])
+for (const exit of ['離開', '完成點收']) {
+  test(`隔天在空草稿按「${exit}」回廣場，空草稿不會擋住原輪`, async ({ page, context }) => {
+    await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
+    const [taskId] = await openWork(page, dimensions[0], ['測試作業1', '測試作業2'])
+    const name = '測試作業1'
+    const body = task(page, name).locator('.ppt-today-card__body')
+    await context.setOffline(true)
+    await body.click()
+    await expect(page.getByRole('heading', { name: `點收：${name}` })).toBeFocused()
+    await rawDraft(page, taskId, 'read')
+    await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+    await expectCheckinReturn(page, body)
+    await body.click()
+    await expect(result(page)).toContainText(name)
+    await button(result(page), '關掉').click()
+    await page.clock.setFixedTime(new Date('2026-11-29T04:00:00Z'))
+    await rawDraft(page, taskId, 'save')
+    await page.evaluate(() => window.__pptTest.studentMode.writeRows([]))
+    const calendar = page.locator('.ppt-journal__title button')
+    await calendar.click()
+    await page.locator('[data-date="2026-11-28"]').click()
+    await calendar.click()
+    await body.click()
+    await expect(page.locator('.ppt-checkin')).toBeVisible()
+    const before = (await inspect(page)).queue
+    const handoffs = await page.evaluate(() => window.__pptTest.checkin.handoffs())
+    await button(page.locator(exit === '離開' ? '.ppt-checkin-head' : '.ppt-checkin-footer'), exit).click()
+    await expect(page.locator('.ppt-checkin')).toHaveCount(0)
+    await expect(page.locator('.ppt-plaza')).toBeVisible()
+    await expect(result(page)).toHaveCount(0)
+    expect(await page.evaluate(() => window.__pptTest.checkin.drafts())).toEqual([])
+    expect((await inspect(page)).queue).toEqual(before)
+    expect(await page.evaluate(() => window.__pptTest.checkin.handoffs())).toEqual(handoffs)
+    await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
+    await context.setOffline(false)
+    await page.reload()
+    await page.waitForFunction(() => Boolean(window.__pptTest?.studentMode))
+    await page.evaluate(scope => window.__pptTest.studentMode.selectClass(scope), DEMO_SCOPE)
+    await returnToWork(page)
+    await expect(body).toContainText('已點收')
+    await body.click()
+    await expect(result(page)).toContainText(name)
+  })
+}
+
+test('隔天從日誌選回檢視日，主卡直接重開原輪且不寫草稿或操作', async ({ page, context }) => {
   const name = '測試作業1'
-  const body = task(page, name).locator('.ppt-today-card__body')
+  await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
+  await openWork(page, dimensions[0], [name, '測試作業2'])
   await context.setOffline(true)
+  const body = task(page, name).locator('.ppt-today-card__body')
   await body.click()
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
-  await expect(result(page)).toContainText(name)
-  await button(result(page), '關掉').click()
+  const readHandoffs = () => page.evaluate(() => window.__pptTest.checkin.handoffs())
+  await expect.poll(readHandoffs).toHaveLength(1)
+  const handoffs = await readHandoffs()
+  const before = (await inspect(page)).queue
   await page.clock.setFixedTime(new Date('2026-11-29T04:00:00Z'))
   const calendar = page.locator('.ppt-journal__title button')
   await calendar.click()
   await page.locator('[data-date="2026-11-28"]').click()
   await calendar.click()
-  await body.click()
-  await expect(page.locator('.ppt-checkin')).toBeVisible()
-  await button(page.locator('.ppt-checkin-head'), '離開').click()
-  await expect(page.locator('.ppt-checkin')).toHaveCount(0)
-  expect(await page.evaluate(() => window.__pptTest.checkin.drafts())).toEqual([])
-  await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
-  await context.setOffline(false)
-  await page.reload()
-  await page.waitForFunction(() => Boolean(window.__pptTest?.studentMode))
-  await page.evaluate(scope => window.__pptTest.studentMode.selectClass(scope), DEMO_SCOPE)
-  await returnToWork(page)
-  await expect(body).toContainText('已點收')
+  await expect(body.locator('[data-checked-in="true"]')).toHaveText('已點收')
   await body.click()
   await expect(result(page)).toContainText(name)
+  await expect(page.locator('.ppt-plaza')).toHaveAttribute('data-checkin-round', handoffs[0].operationIds[0])
+  await expect(page.locator('.ppt-checkin')).toHaveCount(0)
+  expect(await page.evaluate(() => window.__pptTest.checkin.drafts())).toEqual([])
+  expect(await readHandoffs()).toEqual(handoffs)
+  expect((await inspect(page)).queue).toEqual(before)
 })
