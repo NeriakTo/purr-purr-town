@@ -114,7 +114,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
                 return (
                   <li key={item.key.item_id} data-item-id={item.key.item_id} tabIndex={-1}>
                     {item.value.product_name}{date && <small>{date} 使用</small>}
-                    {target && <button type="button" className="ppt-button" disabled={locked || passbook.writing || pending}
+                    {target && <button type="button" className="ppt-button ppt-button--caution" disabled={locked || passbook.writing || pending}
                       onClick={() => onRestore(item)}>復原使用</button>}
                   </li>
                 )

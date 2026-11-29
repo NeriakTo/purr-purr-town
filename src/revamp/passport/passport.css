@@ -125,10 +125,7 @@
 }
 
 .ppt-passport-tabs [aria-selected="true"],
-.ppt-passport-enrollment label:has(input:checked):not(:has(input:disabled)) {
-  color: var(--ppt-ocean-press);
-  background: var(--ppt-ocean-tint);
-  border-color: var(--ppt-ocean-press);
+.ppt-passport-enrollment label:has(input:checked) {
   font-weight: 700;
 }
 
@@ -149,6 +146,15 @@
 .ppt-passport-rule {
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
   margin-top: 8px;
+}
+
+.ppt-passport-enrollment input {
+  accent-color: var(--ppt-ocean);
+}
+
+.ppt-passport-enrollment input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .ppt-passport-edit fieldset {
@@ -178,8 +184,7 @@
   font: inherit;
 }
 
-.ppt-passport-edit :is(input:not([type="radio"]), select):disabled,
-.ppt-passport-edit label.ppt-button:has(input:disabled) {
+.ppt-passport-edit :is(input:not([type="radio"]), select):disabled {
   color: var(--ppt-dis-fg);
   background: var(--ppt-dis-bg);
   border-color: var(--ppt-dis-line);

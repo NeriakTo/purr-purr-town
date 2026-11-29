@@ -1,58 +1,10 @@
-/* 今日任務（工作畫面第二欄）：標題列、發布新任務與表單、任務卡、「更多」選單。
- * 值一律經 tokens.css 的變數，不寫色碼、不加顏色變數；版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。
- * 字級照設計稿：沒寫明的都是 14（設計稿的按鈕與輸入框沿用 14 的內文）。沒有動畫、轉場與滑過放大。
- * 全站焦點框會換掉整個陰影，所以有硬底陰影的鈕拿到焦點時，把焦點內圈接在最前面、硬底陰影照留。 */
-
-/* ---------- 一般按鈕：白底、次要按鈕框、硬底陰影；滑過淺海色 ---------- */
+/* 今日任務：共用按鈕外觀在 ui.css，這裡保留各個入口的版面。 */
 .ppt-today-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   gap: 4px;
-  min-width: 44px;
-  min-height: 44px;
   margin: 0;
   padding: 0 10px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-btn);
-  color: var(--ppt-btn2-fg);
-  font: inherit;
   font-size: 14px;
   line-height: 1.2;
-  cursor: pointer;
-}
-
-.ppt-today-btn:hover {
-  background: var(--ppt-ocean-tint);
-}
-
-.ppt-today-btn:focus-visible {
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn);
-}
-
-/* 主要按鈕（表單的「發布」）：海洋藍底白字，滑過深一階 */
-.ppt-today-btn--primary {
-  border-color: var(--ppt-ocean);
-  background: var(--ppt-ocean);
-  color: var(--ppt-on-ocean);
-  font-weight: 700;
-}
-
-.ppt-today-btn--primary:hover {
-  border-color: var(--ppt-ocean-press);
-  background: var(--ppt-ocean-press);
-}
-
-/* 停用：虛線框、灰底灰字，滑過不變 */
-.ppt-today-btn:disabled,
-.ppt-today-btn:disabled:hover {
-  border-style: dashed;
-  border-color: var(--ppt-dis-line);
-  background: var(--ppt-dis-bg);
-  color: var(--ppt-dis-fg);
-  cursor: not-allowed;
 }
 
 /* ---------- 標題列：左邊立體小圖加「今日任務」，右邊投影模式鈕 ---------- */
@@ -84,46 +36,14 @@
   padding: 0;
 }
 
-/* ---------- 發布新任務：整欄寬，海洋藍字與框，硬底陰影也是海洋藍；字前面是 16×16 加號 ---------- */
 .ppt-today__publish {
   display: flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
   gap: 4px;
   width: 100%;
-  min-height: 44px;
   margin: 8px 0 0;
-  padding: 0 10px;
-  border: 1px solid var(--ppt-ocean);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: 0 2px 0 var(--ppt-ocean);
-  color: var(--ppt-ocean);
-  font: inherit;
   font-size: 14px;
-  font-weight: 700;
   line-height: 1.2;
-  cursor: pointer;
-}
-
-.ppt-today__publish:hover {
-  background: var(--ppt-ocean-tint);
-}
-
-.ppt-today__publish:focus-visible {
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), 0 2px 0 var(--ppt-ocean);
-}
-
-/* 讀到資料之前停用 */
-.ppt-today__publish:disabled,
-.ppt-today__publish:disabled:hover {
-  border-style: dashed;
-  border-color: var(--ppt-dis-line);
-  background: var(--ppt-dis-bg);
-  box-shadow: var(--ppt-v4-sh-btn);
-  color: var(--ppt-dis-fg);
-  cursor: not-allowed;
 }
 
 .ppt-today__publish > .ppt-line-icon {
@@ -297,23 +217,16 @@
 }
 
 .ppt-today-menu__item {
-  display: flex;
-  align-items: center;
   justify-content: flex-start;
   width: 100%;
-  min-height: 44px;
   margin: 0;
   padding: 0 10px;
   border: 0;
   border-top: 1px solid var(--ppt-v4-divider);
   border-radius: 0;
-  background: transparent;
-  color: var(--ppt-btn2-fg);
-  font: inherit;
   font-size: 14px;
   line-height: 1.2;
   text-align: left;
-  cursor: pointer;
 }
 
 .ppt-today-menu__item:first-child {
@@ -323,8 +236,4 @@
 
 .ppt-today-menu__item:last-child {
   border-radius: 0 0 calc(var(--ppt-r-2) - 1px) calc(var(--ppt-r-2) - 1px);
-}
-
-.ppt-today-menu__item:hover {
-  background: var(--ppt-ocean-tint);
 }

@@ -38,13 +38,13 @@ export default function DutyCard({ board, actions, payButton, onPay }) {
       <div className="ppt-board__duty">
         <div className="ppt-board__duty-head"><strong>值日生設定</strong></div>
         <div className="ppt-board__choices">
-          <button className="ppt-board-btn" type="button" disabled={!actions?.createJob} onClick={actions?.createJob}>一鍵建立</button>
-          <button className="ppt-board-btn" type="button" disabled={!actions?.selectJob} aria-expanded={selecting}
+          <button className="ppt-button ppt-board-btn" type="button" disabled={!actions?.createJob} onClick={actions?.createJob}>一鍵建立</button>
+          <button className="ppt-button ppt-board-btn" type="button" disabled={!actions?.selectJob} aria-expanded={selecting}
             onClick={() => setSelecting(open => !open)}>從現有選擇</button>
         </div>
         {selecting && (jobs.length ? (
           <div className="ppt-board__jobs">
-            {jobs.map(job => <button className="ppt-board-btn" key={job.id} type="button" onClick={() => actions.selectJob(job.id)}>{job.title}</button>)}
+            {jobs.map(job => <button className="ppt-button ppt-board-btn" key={job.id} type="button" onClick={() => actions.selectJob(job.id)}>{job.title}</button>)}
           </div>
         ) : <p>尚無職務，請先到設定中新增</p>)}
       </div>
@@ -56,9 +56,9 @@ export default function DutyCard({ board, actions, payButton, onPay }) {
       <div className="ppt-board__duty-head">
         <strong>今日值日生</strong>
         {showInput ? (
-          <button className="ppt-board-btn" type="submit" title="確定值日生" disabled={!actions || pendingPay || pendingRoster}>確定</button>
+          <button className="ppt-button ppt-button--primary ppt-board-btn" type="submit" title="確定值日生" disabled={!actions || pendingPay || pendingRoster}>確定</button>
         ) : (
-          <button className="ppt-board-btn" type="button" ref={payButton}
+          <button className="ppt-button ppt-button--primary ppt-board-btn" type="button" ref={payButton}
             title={payment.kind === 'paid' ? '已發放' : pendingPay ? '待送' : '發放值日薪資'}
             aria-label={payment.kind === 'paid' ? '已發放' : undefined}
             disabled={!actions || pendingRoster || payment.kind !== 'unpaid'} onClick={onPay ?? actions?.pay}>
@@ -95,7 +95,7 @@ export default function DutyCard({ board, actions, payButton, onPay }) {
           {showRange && <p id={rangeId}>座號範圍 {Math.min(...seats)}~{Math.max(...seats)}，空格或逗號分隔</p>}
         </>
       ) : (
-        <button className="ppt-board-btn ppt-board__reset" type="button" disabled={!actions || pendingPay || pendingRoster}
+        <button className="ppt-button ppt-button--caution ppt-board-btn ppt-board__reset" type="button" disabled={!actions || pendingPay || pendingRoster}
           onClick={() => setDraft(members.map(member => member.seat).join(' '))}>重新設定</button>
       )}
     </form>

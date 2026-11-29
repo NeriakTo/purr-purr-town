@@ -74,9 +74,6 @@
 }
 
 .ppt-passbook-period button[aria-pressed="true"] {
-  background: var(--ppt-ocean-tint);
-  border-color: var(--ppt-ocean-press);
-  color: var(--ppt-ocean-press);
   font-weight: 700;
 }
 

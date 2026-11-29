@@ -131,9 +131,9 @@ function TransactionActions({ group, disabled, onCorrect, onTask, onBackpack, su
       <div className="ppt-passport-actions">
         {group.correct && <button type="button" className="ppt-button" disabled={blocked}
           onClick={event => onCorrect(group, event.currentTarget)}>更正</button>}
-        {group.reverse && <button type="button" className="ppt-button" disabled={blocked}
+        {group.reverse && <button type="button" className="ppt-button ppt-button--caution" disabled={blocked}
           onClick={() => submit({ type: 'tx.reverse', rootId, expect: effectiveAmount, label: '退回這筆' })}>退回這筆</button>}
-        {group.returnTarget && <button type="button" className="ppt-button" disabled={blocked}
+        {group.returnTarget && <button type="button" className="ppt-button ppt-button--caution" disabled={blocked}
           onClick={() => submit({ type: 'op.undo', rootId, target: group.returnTarget, label: '退貨' })}>退貨</button>}
         {group.taskId && <button type="button" className="ppt-button" onClick={() => onTask(group.taskId)}>去改繳交狀態</button>}
         {group.used && <button type="button" className="ppt-button" onClick={() => onBackpack(item.key.item_id)}>去背包</button>}
