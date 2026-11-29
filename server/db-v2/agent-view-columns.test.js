@@ -3,21 +3,22 @@ import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 
 const viewColumns = {
   classes: {
-    class_id: 'text', status: 'text', class_seq: 'int8', last_committed_at: 'timestamptz',
+    class_id: 'text', status: 'text', class_seq: 'int8', last_committed_at: 'timestamptz', name: 'text', school_year: 'text',
   },
   students: {
-    class_id: 'text', student_id: 'text', seat_number: 'int4', group_key: 'text', enrollment_status: 'text',
+    class_id: 'text', student_id: 'text', seat_number: 'int4', group_key: 'text', enrollment_status: 'text', name: 'text',
   },
   groups: {
     class_id: 'text', group_key: 'text', name: 'text', leader_student_id: 'text',
   },
+  class_settings: { class_id: 'text', key: 'text', value: 'jsonb' },
   accounts: {
     class_id: 'text', student_id: 'text', balance: 'numeric', total_earned: 'numeric',
   },
   transactions: {
     class_id: 'text', transaction_id: 'text', student_id: 'text', kind: 'text', amount: 'numeric',
     earned_delta: 'numeric', occurred_at: 'timestamptz', effective_at: 'timestamptz', semester: 'text',
-    rule_id: 'text', rule_rev: 'int4', rule_name: 'text', root_transaction_id: 'text', op_id: 'text',
+    rule_id: 'text', rule_rev: 'int4', rule_name: 'text', root_transaction_id: 'text', op_id: 'text', reason: 'text',
   },
   rules: {
     class_id: 'text', rule_id: 'text', kind: 'text', event: 'text', disabled: 'bool', rev: 'int4',
@@ -68,6 +69,10 @@ const viewColumns = {
 async function readViewColumns(client) {
   const { rows } = await client.query(`
     SELECT c.relname AS view, pg_get_userbyid(c.relowner) AS owner,
+           has_table_privilege('ppt_agent', c.oid, 'SELECT') AS agent_read,
+           has_table_privilege('ppt_web', c.oid, 'SELECT') AS web_read,
+           has_table_privilege('ppt_backup', c.oid, 'SELECT') AS backup_read,
+           has_table_privilege('public', c.oid, 'SELECT') AS public_read,
            c.reloptions, a.attname AS column, t.typname AS type,
            t.typtype AS type_kind, tn.nspname AS type_schema
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -83,14 +88,17 @@ async function readViewColumns(client) {
 describeDatabase('小野檢視表的欄位契約', () => {
   const database = useTestDatabase()
 
-  it('欄名、順序與型別逐欄符合契約，擁有者正確且未開 security_invoker', async () => {
+  it('欄名、順序與型別逐欄符合契約，擁有者、屏障與讀取授權符合契約', async () => {
     const actual = await readViewColumns(database().client)
     expect([...new Set(actual.map(row => row.view))].sort()).toEqual(Object.keys(viewColumns).sort())
     for (const [view, columns] of Object.entries(viewColumns)) {
       const rows = actual.filter(row => row.view === view)
       expect(rows.map(row => [row.column, row.type]), view).toEqual(Object.entries(columns))
       for (const row of rows) {
-        expect(row.owner, view).toBe('ppt_owner')
+        expect(row, view).toMatchObject({
+          owner: 'ppt_owner', agent_read: true, web_read: false, backup_read: false, public_read: false,
+        })
+        expect(row.reloptions ?? [], view).toContain('security_barrier=true')
         expect(row.reloptions ?? [], view).not.toContainEqual(expect.stringMatching(/^security_invoker=/))
         expect(row.type_kind, view).toBe('b')
         expect(row.type_schema, view).toBe('pg_catalog')

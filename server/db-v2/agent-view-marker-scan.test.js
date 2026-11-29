@@ -21,22 +21,25 @@ import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 import { undo } from './test-support/undo.js'
 
 const markers = {
-  studentName: '姓名記號甲', comment: '評語記號甲', motto: '箴言記號甲', observation: '觀察記號甲',
+  studentName: '測試01', comment: '評語記號甲', motto: '箴言記號甲', observation: '觀察記號甲',
   announcement: '公告記號甲', seating: '座位表記號甲', reason: '交易理由記號甲',
   teacherName: '導師姓名記號乙', className: '班名記號甲', teacherId: '老師編號記號甲',
-  productName: '商品記號甲', setting: '設定記號甲', teacherNote: '姓名記號甲訂正',
+  productName: '商品記號甲', setting: '設定記號甲', teacherNote: '老師備註記號乙',
+  correctionNote: '訂正記號甲請測試01重寫',
 }
+const schoolYear = '115'
 const teacher = { kind: 'teacher', id: markers.teacherId }
 
 // Explicit per-view entries keep new text columns subject to review even when their names recur.
 const identifiersAndEnums = {
-  classes: { ids: ['class_id'], enums: ['status'] },
-  students: { ids: ['class_id', 'student_id'], enums: ['enrollment_status'] },
+  classes: { ids: ['class_id'], enums: ['status', 'school_year'], source: ['name'] },
+  students: { ids: ['class_id', 'student_id'], enums: ['enrollment_status'], source: ['name'] },
+  class_settings: { ids: ['class_id'], enums: ['key'], source: ['value'] },
   groups: { ids: ['class_id', 'leader_student_id'] },
   accounts: { ids: ['class_id', 'student_id'] },
   transactions: {
     ids: ['class_id', 'transaction_id', 'student_id', 'rule_id', 'root_transaction_id', 'op_id'],
-    enums: ['kind', 'semester'],
+    enums: ['kind', 'semester'], source: ['reason'],
   },
   rules: { ids: ['class_id', 'rule_id'], enums: ['kind', 'event'] },
   rule_versions: { ids: ['class_id', 'rule_id'] },
@@ -77,10 +80,10 @@ const identifiersAndEnums = {
 }
 
 function registeredTextColumns() {
-  return Object.entries(identifiersAndEnums).flatMap(([view, { ids = [], enums = [], own = {} }]) =>
+  return Object.entries(identifiersAndEnums).flatMap(([view, { ids = [], enums = [], source = [], own = {} }]) =>
     [
       // IDs are structured references. Enums include the validated academic term format.
-      ...ids, ...enums, ...Object.keys(own), ...Object.keys(maskedColumns[view] ?? {}),
+      ...ids, ...enums, ...source, ...Object.keys(own), ...Object.keys(maskedColumns[view] ?? {}),
     ].map(column => view + '.' + column),
   ).sort()
 }
@@ -112,10 +115,13 @@ async function seedMarkerRecords(web, fixture) {
   const rule = saveRule(classId, { name: markers.studentName + '加分' })
   const task = createTask(classId, { title: markers.studentName + '作業' })
   const target = { ...fixture, taskId: task.payload.task_id }
-  const correction = requireRound(target, { note: markers.teacherNote })
+  const correction = requireRound(target, { note: markers.correctionNote })
   const job = saveJob(classId)
   const operations = [
-    updateClassInfo(classId, { ...classInfo, name: markers.className, teacher_name: markers.teacherName }),
+    updateClassInfo(classId, {
+      ...classInfo, name: markers.className, teacher_name: markers.teacherName,
+      school_year: schoolYear, alias: markers.teacherNote,
+    }),
     saveComment(target, { observation: markers.observation, comment: markers.comment, motto: markers.motto }),
     saveAnnouncement(classId, { text: markers.announcement }),
     saveSeating(classId, { custom_objects: [{ id: markers.seating }] }),
@@ -129,7 +135,9 @@ async function seedMarkerRecords(web, fixture) {
     setDuty(classId, '2026-11-22', [fixture.studentId]),
   ]
   for (const operation of operations) await assertTeacherCommit(web, operation)
-  return { ...target, ruleId: rule.payload.rule_id, correctionId: correction.payload.correction_id }
+  return {
+    ...target, ruleId: rule.payload.rule_id, correctionId: correction.payload.correction_id, adjustId: adjust.op_id,
+  }
 }
 
 function expectMarkerFree(value, path) {
@@ -137,11 +145,44 @@ function expectMarkerFree(value, path) {
   for (const marker of Object.values(markers)) expect(serialized, path + '｜' + marker).not.toContain(marker)
 }
 
-async function scanViewRows(agent, stage) {
+function approvedCells({ classId, studentId, taskId, correctionId, ruleId, adjustId, appliedId, undoId }) {
+  const ruleName = markers.studentName + '加分'
+  return {
+    classes: [[{ class_id: classId }, { name: markers.className, school_year: schoolYear }]],
+    students: [[{ class_id: classId, student_id: studentId }, { name: markers.studentName }]],
+    rules: [[{ class_id: classId, rule_id: ruleId }, { name: ruleName }]],
+    rule_versions: [[{ class_id: classId, rule_id: ruleId, rev: 1 }, { name: ruleName }]],
+    tasks: [[{ class_id: classId, task_id: taskId }, { title: markers.studentName + '作業' }]],
+    corrections: [[{ class_id: classId, correction_id: correctionId }, { note: markers.correctionNote }]],
+    transactions: [
+      [{ class_id: classId, student_id: studentId, op_id: adjustId }, { reason: markers.reason }],
+      ...(appliedId ? [
+        [{ class_id: classId, student_id: studentId, op_id: appliedId }, { rule_name: ruleName, reason: ruleName }],
+        [{ class_id: classId, student_id: studentId, op_id: undoId, kind: 'reversal' }, { reason: '沖回' + ruleName }],
+      ] : []),
+    ],
+  }
+}
+
+async function scanViewRows(agent, stage, target) {
+  const approved = approvedCells(target)
   for (const view of await listAgentViews(agent)) {
-    const { rows } = await agent.query('SELECT row_to_json(v)::text AS body FROM ' + quoteViewName(view) + ' v')
-    if (stage !== '小野操作前') expect(rows.length, stage + '｜' + view).toBeGreaterThan(0)
-    for (const { body } of rows) expectMarkerFree(body, stage + '｜' + view)
+    const { rows } = await agent.query('SELECT * FROM ' + quoteViewName(view))
+    if (stage !== '操作前') expect(rows.length, stage + '｜' + view).toBeGreaterThan(0)
+    const approvedColumnsByRow = new Map()
+    for (const [identity, fields] of approved[view] ?? []) {
+      const matching = rows.filter(row => Object.entries(identity).every(([key, value]) => row[key] === value))
+      const path = stage + '｜' + view + '｜' + JSON.stringify(identity)
+      expect(matching, path).toHaveLength(1)
+      const [row] = matching
+      expect(row, path).toMatchObject(fields)
+      approvedColumnsByRow.set(row, Object.keys(fields))
+    }
+    for (const row of rows) {
+      const outsideApprovedCells = { ...row }
+      for (const column of approvedColumnsByRow.get(row) ?? []) delete outsideApprovedCells[column]
+      expectMarkerFree(outsideApprovedCells, stage + '｜' + view)
+    }
   }
 }
 
@@ -162,7 +203,9 @@ async function exerciseMarkerOperations(agent, target) {
   await commitAgentMarkerOperation(agent, changeRound({ classId, correctionId }, 'mark_returned', { rev: 1 }))
   const applied = agentApplyRule(target, ruleId)
   await commitAgentMarkerOperation(agent, applied)
-  await commitAgentMarkerOperation(agent, undo(classId, applied.op_id))
+  const reversal = undo(classId, applied.op_id)
+  await commitAgentMarkerOperation(agent, reversal)
+  return { ...target, appliedId: applied.op_id, undoId: reversal.op_id }
 }
 
 async function scanHeldMarkerBatch(agent, web, target) {
@@ -173,7 +216,7 @@ async function scanHeldMarkerBatch(agent, web, target) {
   const held = await agentSubmitAs(agent, classId, entries, callId)
   expect(held.receipts).toMatchObject(entries.map(({ op_id }) => ({ op_id, status: 'held', code: 'HELD_FOR_TEACHER' })))
   expectMarkerFree(held, '暫緩收據')
-  await scanViewRows(agent, '暫緩期間')
+  await scanViewRows(agent, '暫緩期間', target)
   const latest = await assertTeacherCommit(web, setStatus(targets[0], 'on_time'))
   await assertTeacherCommit(web, confirm(classId, entries[0].op_id))
   const replay = await agentSubmitAs(agent, classId, entries, callId)
@@ -187,23 +230,23 @@ async function scanHeldMarkerBatch(agent, web, target) {
   ])
   expect(replay.receipts[0].current.actor).toEqual({ kind: 'teacher' })
   expectMarkerFree(replay, '確認後同呼叫重送收據')
-  await scanViewRows(agent, '確認後同呼叫重送')
+  await scanViewRows(agent, '確認後同呼叫重送', target)
 }
 
 describeDatabase('小野檢視表的記號掃描與文字欄位登記', () => {
   const database = useTestDatabase()
 
-  it('X15 與 X24 五種操作與暫緩確認重送前後，所有檢視表和收據都找不到記號', async () => {
+  it('X15 與 X24 五種操作與暫緩確認重送前後，指定資料列保留原文，其餘欄位與收據找不到記號', async () => {
     const { client } = database()
     const fixture = await addClass(client, { owner: teacher, students: Array(4).fill('enrolled') })
-    await setViewStudentNames(client, fixture, [markers.studentName, '陳大文', '歐陽小華', '司馬大中'])
+    await setViewStudentNames(client, fixture, [markers.studentName, '測試02', '測試03', '測試04'])
     await authorizeAgent(client, fixture.classId)
     await withViewRole(database(), 'ppt_web', async (web) => {
       const target = await seedMarkerRecords(web, fixture)
       await withViewRole(database(), 'ppt_agent', async (agent) => {
-        await scanViewRows(agent, '小野操作前')
-        await exerciseMarkerOperations(agent, target)
-        await scanHeldMarkerBatch(agent, web, target)
+        await scanViewRows(agent, '操作前', target)
+        const exercised = await exerciseMarkerOperations(agent, target)
+        await scanHeldMarkerBatch(agent, web, exercised)
       })
     })
   })
