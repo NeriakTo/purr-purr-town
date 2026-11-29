@@ -19,7 +19,8 @@ test('GAS 允許老師使用點收輪次讀取路由，保留上游狀態與內�
   const bodyText = '{"class_id":"測試班級1","task_id":"測試作業1"}'
   const result = context.doPost({ postData: { contents: JSON.stringify({ v: 1, path, token, body_text: bodyText }) } })
   expect(JSON.parse(result)).toEqual({ v: 1, via: 'gas', http_status: 200, body_text: '{"round":null}' })
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(backend + path, expect.objectContaining({
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch).toHaveBeenCalledWith(backend + path, expect.objectContaining({
     method: 'post', payload: bodyText, headers: { Authorization: 'Bearer ' + token, 'x-ppt-relay-key': '測試轉送' },
   }))
 })
