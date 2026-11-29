@@ -1,8 +1,9 @@
 import {
-  getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
+  attachCheckinRoundInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
   requestResult, runStorageTransaction, serializeEntityKey, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 import { STATUSES } from '../checkin/checkin-model.js'
+import { makeCheckinSnapshot } from '../checkin/checkin-snapshot.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
 import { describeTransaction, pendingTransactionChanges } from '../ops/ledger-state.js'
 import { taskName } from '../today/today-model.js'
@@ -51,7 +52,7 @@ function estimateDeduction(model, mark, before) {
   return 0
 }
 
-export async function saveCheckinHistory(tx, scope, model, operations, { skipped, hidden = false } = {}) {
+export async function saveCheckinHistory(tx, scope, model, operations, { skipped, hidden = false, withSnapshot = false } = {}) {
   const people = new Map(model.people.map(person => [person.id, person]))
   const rows = operations.map(operation => {
     const { student_id: studentId, status: mark, only_if_no_proposal: automatic = false } = operation.payload
@@ -72,6 +73,12 @@ export async function saveCheckinHistory(tx, scope, model, operations, { skipped
     date: model.date, taskId: model.taskId, title: model.title, rows, hidden, restored: false,
     outstanding,
     ...(skipped?.length ? { skipped } : {}),
+  }
+  if (withSnapshot) {
+    const relayPass = await getDeviceSettingInTransaction(tx, 'relay_pass')
+    // null 表示這一輪在建立時已決定沿用原信封。舊資料沒有此欄位。
+    next.checkinRound = makeCheckinSnapshot(next, operations, relayPass)
+    await attachCheckinRoundInTransaction(tx, operations, next.checkinRound)
   }
   const previousRounds = history.filter(round => round.taskId !== model.taskId)
   const retainedRoundIds = new Set([next.roundId, ...previousRounds.filter(round => !round.hidden).map(round => round.roundId)])

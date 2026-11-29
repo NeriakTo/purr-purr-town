@@ -114,7 +114,7 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
   const { taskId, date } = model
   const result = await createOperationBatch(db, scope, expected.items, {
     ...(runtime?.operationOptions ?? options),
-    extraStores: [DRAFT_STORE, HISTORY_STORE],
+    extraStores: [DRAFT_STORE, HISTORY_STORE, 'deviceSettings'],
     async afterCreateInTransaction(tx, batchScope, operations) {
       const draft = await checkGeneration(tx, batchScope, taskId, generation)
       // 核對送出前已存在的投影，排除這個交易剛建的操作。
@@ -130,7 +130,7 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
       }
       await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
       await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction: current.latePenalty?.amount },
-        operations, { skipped: plan.skipped, hidden: !plan.skipped.length })
+        operations, { skipped: plan.skipped, hidden: !plan.skipped.length, withSnapshot: true })
     },
   })
   if (result.kind !== 'created') return result
