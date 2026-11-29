@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { button, compact, DEMO_ROWS, DEMO_SCOPE, EFFECTS, enter, FIRST, itemButton, NOW, openCard,
-  passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, tab } from './passport-fixture.js'
+  passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, submission, tab, taskRow } from './passport-fixture.js'
 import { join } from 'node:path'
 
 const screenshots = process.env.PPT_PASSPORT_SCREENSHOTS
@@ -22,13 +22,13 @@ async function shot(page, name) {
   await page.screenshot({ path: join(screenshots, page.viewportSize().width + '-' + name + '.png'), animations: 'disabled' })
 }
 
-async function contract(context) {
+async function contract(context, { seed = [], ledger = [], settleSubmission } = {}) {
   let classSeq = 1
   const rows = new Map()
   const receipts = new Map()
   const changes = []
   const operations = [...STREAM]
-  const transactions = []
+  const transactions = [...ledger]
   const submitted = []
   const cancelled = []
   let hold
@@ -42,7 +42,7 @@ async function contract(context) {
   let readCount = 0
   const rowId = ({ entity, key }) => JSON.stringify([entity, key])
   const put = row => rows.set(rowId(row), row)
-  ;[...DEMO_ROWS, ...SAMPLE].forEach(put)
+  ;[...DEMO_ROWS, ...SAMPLE, ...seed].forEach(put)
   const assignment = op => {
     const { payload, type } = op
     if (type === 'inventory.use') return { entity: 'inventory_item', key: { item_id: payload.item_id }, value: { status: 'used' } }
@@ -73,6 +73,11 @@ async function contract(context) {
       transactions.push({ transaction_id, student_id: FIRST, kind: 'item_use', op_id: op.op_id, amount: 0,
         class_seq: classSeq, occurred_at: NOW, effective_at: NOW })
       result = { ...result, transactions: [transaction_id] }
+    }
+    if (op.type === 'submission.set_status' && settleSubmission) {
+      const { entries, ...effects } = settleSubmission(op)
+      transactions.push(...entries.map(entry => ({ ...entry, class_seq: classSeq, op_id: op.op_id })))
+      result = { ...result, ...effects, transactions: entries.map(entry => entry.transaction_id) }
     }
     const receipt = {
       op_id: op.op_id, status: 'committed', code: 'OK', replayed: false, warnings: [], committed_at: NOW,
@@ -327,3 +332,64 @@ test('編輯逐筆成立及拒絕，重讀他台改名保留草稿', async ({ pa
   await expect(name).toHaveValue('測試新名')
   expect(backend.submitted).toHaveLength(2)
 })
+
+for (const scenario of ['實退', '原扣已退', '拒絕']) {
+  test('護照更正收據顯示' + scenario + '，排除獎勵及其他扣分', async ({ page, context }) => {
+    const base = { student_id: FIRST, occurred_at: NOW, effective_at: NOW, earned_delta: 0 }
+    const original = { ...base, transaction_id: 'original-missing', class_seq: 1, op_id: 'original-submit',
+      kind: 'rule_auto', amount: -30, reason: '測試缺交扣分' }
+    const correction = { ...base, transaction_id: 'corrected-missing', root_transaction_id: original.transaction_id,
+      class_seq: 1, op_id: 'correct-original', kind: 'correction', amount: 10, reason: '測試扣分更正' }
+    const refund = { ...base, transaction_id: 'refund-missing', root_transaction_id: original.transaction_id,
+      kind: 'reversal', amount: 20 }
+    const ledger = [original, correction]
+    if (scenario === '原扣已退') ledger.push({ ...refund, class_seq: 1, op_id: 'manual-refund' })
+    const missing = submission('math', 'missing')
+    const backend = await contract(context, {
+      seed: [missing], ledger,
+      settleSubmission: () => ({
+        entries: scenario === '實退' ? [refund] : [],
+        effects_reversed: [
+          { event: 'daily_quest.complete', effective_amount: 5 },
+          { event: 'submission.late', subject_kind: 'task', subject_key: 'history', effective_amount: -9 },
+          ...(scenario === '實退' ? [{ event: 'submission.missing', subject_kind: 'task', subject_key: 'math',
+            root_transaction_id: original.transaction_id, rule_rev: 1, effective_amount: -20 }] : []),
+        ],
+        effects_added: [{ event: 'submission.late', subject_kind: 'task', subject_key: 'math', amount: -5 }],
+      }),
+    })
+    await enter(page, { token, rows: [...SAMPLE, missing] })
+    await page.locator('[data-ppt-task="math"] .ppt-today-card__body').click()
+    await page.locator('[data-checkin-student="' + FIRST + '"]').getByRole('button', { name: /護照/ }).click()
+    const task = taskRow(page, 'math')
+    await expect(task.getByRole('combobox', { name: '改狀態' })).toHaveValue('missing')
+    const save = button(task, '儲存狀態')
+    await expect(save).toBeDisabled()
+    await task.getByRole('combobox').selectOption('on_time')
+    expect(backend.submitted).toEqual([])
+    if (scenario === '拒絕') backend.reject(op => op.type === 'submission.set_status')
+    backend.hold()
+    await save.click()
+    await expect.poll(() => backend.submitted.length).toBe(1)
+    expect(backend.submitted[0]).toMatchObject({
+      type: 'submission.set_status', payload: { student_id: FIRST, task_id: 'math', status: 'on_time' },
+    })
+    await expect(task).toContainText('待送')
+    await expect(task).not.toContainText('存摺沖回')
+    backend.release()
+    if (scenario === '拒絕') {
+      await expect(task.getByRole('status')).toContainText('資料已更新')
+    } else {
+      await expect(task.getByRole('status')).toContainText('已存好')
+    }
+    if (scenario === '實退') {
+      await expect(task.getByText('存摺沖回原扣的 20 分。', { exact: true })).toBeVisible()
+      await tab(page, '存摺與操作').click()
+      const transaction = passport(page).locator('[data-transaction-id="original-missing"]')
+      await expect(transaction).toContainText('已退回')
+      await expect(transaction).toContainText('+20')
+    } else {
+      await expect(task).not.toContainText('存摺沖回')
+    }
+  })
+}

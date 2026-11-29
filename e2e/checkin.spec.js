@@ -660,3 +660,72 @@ test('所有待收都待確認時提示原因，保留原稿且零操作', async
   expect(await getDrafts(page)).toEqual(drafts)
   await expect(page.locator('.ppt-checkin-result')).toHaveCount(0)
 })
+
+test('送出交易碰到資料變更時自動重讀，提示再按一次完成點收', async ({ page, context }) => {
+  await prepare(page)
+  const { submissions } = await seed(page)
+  await context.setOffline(true)
+  await open(page)
+  await page.evaluate(({ task_id, student_id }) => {
+    const getAll = IDBObjectStore.prototype.getAll
+    IDBObjectStore.prototype.getAll = function (...args) {
+      const request = getAll.apply(this, args)
+      if (this.name !== 'confirmedRows' || this.transaction.mode !== 'readwrite' ||
+          !this.transaction.objectStoreNames.contains('checkInHistory')) return request
+      IDBObjectStore.prototype.getAll = getAll
+      request.addEventListener('success', () => {
+        const rows = request.result
+        const row = rows.find(row => row.entity === 'submission' && row.key.task_id === task_id && row.key.student_id === student_id)
+        row.rev++
+        row.value.status = 'late'
+        Object.defineProperty(request, 'result', { value: rows })
+      }, { once: true })
+      return request
+    }
+  }, submissions[0].key)
+  await action(page, '完成點收').click()
+  await expect(page.locator(bar).getByRole('status')).toContainText('點收資料剛更新，請再按一次完成點收。')
+  expect((await inspect(page)).queue).toEqual([])
+  await action(page, '完成點收').click()
+  await expect(page.locator('.ppt-checkin-result')).toBeVisible()
+  expect((await inspect(page)).queue).toHaveLength(25)
+})
+
+test('點收卡與結果卡只在同份作業提供下拉，選擇不送出', async ({ page, context }) => {
+  await prepare(page)
+  const { tasks } = await seed(page, [{ title: '測試作業 乙' }])
+  await context.setOffline(true)
+  const [assignment, other] = tasks.map(task => page.locator('.ppt-passport [data-task-id="' + task.key.task_id + '"]'))
+  await open(page)
+  await card(page, 1).getByRole('button', { name: /護照/ }).click()
+  await expect(assignment.getByRole('combobox', { name: '改狀態' })).toBeVisible()
+  await expect(other.getByRole('button')).toHaveCount(7)
+  await assignment.getByRole('combobox').selectOption('late')
+  expect((await inspect(page)).queue).toEqual([])
+  await page.keyboard.press('Escape')
+  expect((await inspect(page)).queue).toEqual([])
+  await mark(page, 1).click()
+  await action(page, '完成點收').click()
+  const result = page.locator('.ppt-checkin-result')
+  await expect(result).toBeVisible()
+  const resultCard = page.locator('.ppt-plaza-card').filter({ hasText: '測試01' })
+  await expect(resultCard).toContainText('缺交')
+  await resultCard.click()
+  const select = assignment.getByRole('combobox', { name: '改狀態' })
+  await expect(select).toHaveValue('missing')
+  const save = assignment.getByRole('button', { name: '儲存狀態' })
+  await expect(save).toBeDisabled()
+  const before = (await inspect(page)).queue
+  await select.selectOption('on_time')
+  expect((await inspect(page)).queue).toEqual(before)
+  await save.click()
+  await expect(assignment).toContainText('待送')
+  expect((await inspect(page)).queue.slice(before.length)).toMatchObject([{
+    type: 'submission.set_status', payload: { student_id: studentIdOf(1), task_id: tasks[0].key.task_id, status: 'on_time' },
+  }])
+  await page.keyboard.press('Escape')
+  await result.getByRole('button', { name: '關掉' }).click()
+  await resultCard.click()
+  await expect(assignment.getByRole('combobox')).toHaveCount(0)
+  await expect(assignment.getByRole('button')).toHaveCount(7)
+})
