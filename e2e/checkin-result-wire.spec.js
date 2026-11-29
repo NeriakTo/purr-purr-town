@@ -57,7 +57,9 @@ function deferred() {
   return { waiting, release }
 }
 
-async function backend(context, mixed, { commitAll = false, roundReads = false, roundUndo = false } = {}) {
+async function backend(context, mixed, {
+  commitAll = false, roundReads = false, roundUndo = false, commitOnRetry = true,
+} = {}) {
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const fixedTime = new Date().toISOString()
   const submitted = []
@@ -177,7 +179,7 @@ async function backend(context, mixed, { commitAll = false, roundReads = false, 
         }
       }
       retryArrived = true
-      if (mixed && !receipts.has(body.ops[0].op_id)) commitOriginal(body.ops[0], [])
+      if (mixed && commitOnRetry && !receipts.has(body.ops[0].op_id)) commitOriginal(body.ops[0], [])
       await retryHeld.waiting
       return route.abort()
     }
@@ -994,7 +996,7 @@ async function openPartialUndo(peer, originPage, api, browser) {
 }
 
 test('乙機只復原有資格的已成立原筆，回應遺失後重載看見實額', async ({ page, context, browser }, info) => {
-  const api = await backend(context, true, { roundReads: true, roundUndo: true })
+  const api = await backend(context, true, { roundReads: true, roundUndo: true, commitOnRetry: false })
   const peer = {}
   const shot = name => peer.page.screenshot({ path: info.outputPath(name + '-1180.png'), animations: 'disabled' })
   try {
@@ -1016,8 +1018,8 @@ test('乙機只復原有資格的已成立原筆，回應遺失後重載看見�
     await work(peer.page, false, true)
     await taskBody(peer.page, '測試作業1').click()
     await expect(footer(peer.page)).toContainText('已復原 1')
-    await expect(button(footer(peer.page), '復原這次點收')).toHaveCount(0)
     await expect.poll(async () => (await inspect(peer.page)).queue).toEqual([])
+    await expect(button(footer(peer.page), '復原這次點收')).toHaveCount(0)
     await shot('沒有可復原原筆')
     expect(new Set(api.submitted.filter(op => op.type === 'op.undo').map(op => op.op_id)).size).toBe(1)
     expect([...api.undos.keys()]).toEqual([round.round_id])
