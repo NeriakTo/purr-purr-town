@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import { button, compact, DEMO_ROWS, DEMO_SCOPE, EFFECTS, enter, FIRST, itemButton, NOW, openCard,
   passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, studentIdOf, submission, tab, taskRow } from './passport-fixture.js'
 import { join } from 'node:path'
@@ -441,6 +442,8 @@ test('全班點收成立十七筆與待送三筆，護照改回後原逐筆紀�
   await mark(13)
   await button(footer, '完成點收').click()
   const result = page.getByRole('region', { name: '點收結果', exact: true })
+  await expectCheckinReturn(page, body)
+  await body.click()
   await expect(result).toContainText('17 筆已成立')
   await expect(result).toContainText('3 筆待送')
   await expect(result).not.toContainText('準時 17 人')

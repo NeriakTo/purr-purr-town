@@ -58,6 +58,27 @@ async function confirmation() {
 }
 const confirm = (selection) => confirmCheckinResult(queue.db, scope, selection, runtime)
 
+it('完成時只展開當輪已列入需要處理的筆，其他輪的拒絕與當輪待送維持收起', async () => {
+  const { revealCheckinHistoryWithAttention, setCheckinHistoryVisibility } = await import('./result-storage.js')
+  const earlier = await original('1', '測試作業1')
+  await seedTask('測試作業1', earlier)
+  await settle(earlier, 'rejected', { code: 'STALE_STATE' })
+  const first = await original('1')
+  const second = await original('2')
+  await seed(first, second)
+  await setCheckinHistoryVisibility(queue.db, scope, first, true)
+  const read = () => readCheckinHistory(queue.db, scope, { roundId: first })
+  await revealCheckinHistoryWithAttention(queue.db, scope, earlier)
+  await revealCheckinHistoryWithAttention(queue.db, scope, first)
+  expect((await read()).round.hidden).toBe(true)
+  expect((await readCheckinHistory(queue.db, scope, { roundId: earlier })).round.hidden).toBe(true)
+  await settle(first, 'rejected', { code: 'STALE_STATE' })
+  await revealCheckinHistoryWithAttention(queue.db, scope, first)
+  const statement = await read()
+  expect(statement.round.hidden).toBe(false)
+  expect(buildCheckinResult(statement.round, statement).buckets).toMatchObject({ attention: 1, pending: 1 })
+})
+
 it('本輪寫入失敗，混合復原的新增及放棄全部回滾，原筆仍可重試', async () => {
   const first = await original('1')
   const second = await original('2')

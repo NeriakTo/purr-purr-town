@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
@@ -120,6 +121,7 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
   await page.getByRole('button', { name: '完成點收', exact: true }).click()
   await expect(page.locator('.ppt-checkin')).toHaveCount(0)
+  await expectCheckinReturn(page, task(page, '測試習作'))
   const { queue } = await inspect(page)
   expect(queue).toHaveLength(24)
   for (const checkin of queue.slice(1)) {

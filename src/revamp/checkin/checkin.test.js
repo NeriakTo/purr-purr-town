@@ -122,13 +122,14 @@ it('點收與本輪紀錄同時成立，黏性顯示及下一輪覆寫依班級�
   const { round } = await readCheckinHistory(queue.db, scope)
   expect(outcome.kind).toBe('created')
   expect(round).toMatchObject({
-    ...scope, taskId, date, batchId: outcome.handoff.batchId, title: taskId, hidden: false,
+    ...scope, taskId, date, batchId: outcome.handoff.batchId, title: taskId, hidden: true,
     rows: [
       { opId: outcome.handoff.operationIds[0], studentId: studentId(1), mark: 'missing', seat: 1, estimatedDeduction: null },
       { opId: outcome.handoff.operationIds[1], studentId: studentId(2), mark: 'on_time', seat: 2, automatic: true },
     ],
   })
   expect((await drafts()).size).toBe(0)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, false)).toBe(true)
   expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, true)).toBe(true)
   expect((await readCheckinHistory(queue.db, scope)).round.hidden).toBe(true)
   expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, false)).toBe(true)
@@ -140,12 +141,13 @@ it('點收與本輪紀錄同時成立，黏性顯示及下一輪覆寫依班級�
   const second = await submit(next.model, next.draft)
   const last = (await readCheckinHistory(queue.db, scope)).round
   expect(last).toMatchObject({
-    roundId: second.handoff.operationIds[0], batchId: null, hidden: false,
+    roundId: second.handoff.operationIds[0], batchId: null, hidden: true,
     rows: [{ studentId: studentId(3) }],
   })
   expect(last.rows).toHaveLength(1)
   expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, true)).toBe(false)
   expect(await readCheckinHistory(queue.db, { ...scope, classId: '別班' })).toBeNull()
+  expect(await setCheckinHistoryVisibility(queue.db, scope, last.roundId, false)).toBe(true)
   await saveLocalLogin(queue.db, { accountId: '其他測試帳號' })
   expect(await readCheckinHistory(queue.db, scope)).toBeNull()
   await expect(setCheckinHistoryVisibility(queue.db, scope, last.roundId, true))
@@ -161,11 +163,11 @@ const rawHistory = value => runStorageTransaction(queue.db, [HISTORY_STORE], val
   const store = tx.objectStore(HISTORY_STORE)
   return requestResult(value ? store.put(value) : store.get([scope.accountId, scope.classId]))
 })
-const saveRound = (index, createdAt = index) => runStorageTransaction(queue.db, [HISTORY_STORE], 'readwrite', tx =>
+const saveRound = (index, createdAt = index, hidden = false) => runStorageTransaction(queue.db, [HISTORY_STORE], 'readwrite', tx =>
   saveCheckinHistory(tx, scope, {
     taskId: historyTask(index), title: historyTask(index), date,
     people: [{ id: '測試01', name: '測試01', seat: 1, status: 'pending' }],
-  }, [{ op_id: `測試操作${createdAt}`, createdAt, payload: { student_id: '測試01', status: 'missing' } }]))
+  }, [{ op_id: `測試操作${createdAt}`, createdAt, payload: { student_id: '測試01', status: 'missing' } }], { hidden }))
 const readRound = index => readCheckinHistory(queue.db, scope, { taskId: historyTask(index) })
 
 it('讀舊單輪不寫入，首次寫入轉成兩輪並存並保留舊明細', async () => {
@@ -218,8 +220,30 @@ it('超限且每輪都有在途放棄時全數保留，收到結案證據才淘�
   expect(await rawHistory()).toEqual({ ...first, hidden: false, otherRounds })
   await runStorageTransaction(queue.db, [HISTORY_STORE], 'readwrite', tx =>
     observeCheckinSettlement(tx, { ...scope, op_id: first.roundId, kind: 'cancelled' }))
+  expect((await readRound(1)).round.hidden).toBe(false)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, first.roundId, true)).toBe(true)
   expect(await readRound(1)).toBeNull()
   expect((await readRound(31)).round).toEqual(rounds[30])
+})
+
+it('前 30 輪的放棄意圖都在途時，第 31 輪與前 30 輪一併保留', async () => {
+  const [first, ...otherRounds] = Array.from({ length: 30 }, (_, index) => historyRecord(index + 1, index + 1, {
+    rows: [{ opId: `測試操作${index + 1}`, abandonRequested: true }],
+  }))
+  await rawHistory({ ...first, otherRounds })
+  await saveRound(31, 31, true)
+  expect((await readRound(31)).round).toMatchObject({ roundId: '測試操作31', hidden: true })
+  expect((await rawHistory()).otherRounds).toEqual([first, ...otherRounds])
+})
+
+it('寫入新輪時，原本展開的最舊輪會收起並保留', async () => {
+  const first = historyRecord(1, 1, { hidden: false })
+  const otherRounds = Array.from({ length: 29 }, (_, index) => historyRecord(index + 2))
+  await rawHistory({ ...first, otherRounds })
+  await saveRound(31, 31, true)
+  expect((await readRound(1))?.round).toEqual({ ...first, hidden: true })
+  expect(await readRound(2)).toBeNull()
+  expect((await readRound(31))?.round.roundId).toBe('測試操作31')
 })
 
 it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，空送出不建紀錄', async () => {
