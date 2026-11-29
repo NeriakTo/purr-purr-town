@@ -111,12 +111,19 @@ test('窄版放大等效重排、前後循環、焦點框與三個分頁', async
   await page.keyboard.press('Tab')
   await expect(close).toBeFocused()
   await tab(page, '任務').focus()
-  const ring = await tab(page, '任務').evaluate(element => {
+  const { ring, focusColor } = await tab(page, '任務').evaluate(element => {
+    const probe = document.createElement('span')
+    probe.hidden = true
+    probe.style.color = 'var(--ppt-button-focus)'
+    element.parentElement.append(probe)
     const style = getComputedStyle(element)
-    return { width: style.outlineWidth, color: style.outlineColor }
+    const ring = { width: style.outlineWidth, color: style.outlineColor }
+    const focusColor = getComputedStyle(probe).color
+    probe.remove()
+    return { ring, focusColor }
   })
   expect(ring.width).toBe('2px')
-  expect(ring.color).toBe('rgb(23, 86, 125)')
+  expect(ring.color).toBe(focusColor)
   await page.keyboard.press('ArrowRight')
   await expect(tab(page, '存摺與操作')).toBeFocused()
   await expect(tab(page, '存摺與操作')).toHaveAttribute('aria-selected', 'true')

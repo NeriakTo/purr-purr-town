@@ -123,9 +123,10 @@ for (const [width, expected] of [[1180, 384], [390, 358]]) {
 test('「測試確定」停用時按了沒反應、外觀是 .ppt-button 停用的樣子；啟用時是主要按鈕（海洋藍底與框、白字、粗體），滑過換深藍', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   const vars = await resolveVars(page, [
-    ['background-color', 'var(--ppt-ocean)'], ['background-color', 'var(--ppt-ocean-press)'], ['color', 'var(--ppt-on-ocean)'],
+    ['background-color', 'var(--ppt-ocean)'], ['background-color', 'var(--ppt-button-primary-hover)'], ['color', 'var(--ppt-on-ocean)'],
+    ['border-top-color', 'var(--ppt-button-primary-edge)'],
     ['background-color', 'var(--ppt-button-disabled-face)'], ['border-top-color', 'var(--ppt-button-disabled-edge)'], ['color', 'var(--ppt-button-disabled-ink)'],
-    ['background-color', 'var(--ppt-card)'], ['border-top-color', 'var(--ppt-btn-line)'], ['color', 'var(--ppt-btn2-fg)'],
+    ['background-color', 'var(--ppt-card)'], ['border-top-color', 'var(--ppt-button-edge)'], ['color', 'var(--ppt-button-ink)'],
   ])
   const disabledLook = {
     background: vars['background-color|var(--ppt-button-disabled-face)'], border: vars['border-top-color|var(--ppt-button-disabled-edge)'],
@@ -150,8 +151,8 @@ test('「測試確定」停用時按了沒反應、外觀是 .ppt-button 停用�
   await page.mouse.move(0, 0)
   await settle(page)
   expect(await buttonLook(compact.getByRole('button', { name: '測試取消' }))).toEqual({
-    background: vars['background-color|var(--ppt-card)'], border: vars['border-top-color|var(--ppt-btn-line)'],
-    borderStyle: 'solid', color: vars['color|var(--ppt-btn2-fg)'], weight: '400',
+    background: vars['background-color|var(--ppt-card)'], border: vars['border-top-color|var(--ppt-button-edge)'],
+    borderStyle: 'solid', color: vars['color|var(--ppt-button-ink)'], weight: '400',
   })
   await page.keyboard.press('Escape')
   await expect(compact).toHaveCount(0)
@@ -160,13 +161,13 @@ test('「測試確定」停用時按了沒反應、外觀是 .ppt-button 停用�
   const enabled = compact.getByRole('button', { name: '測試確定' })
   await expect(enabled).toBeEnabled()
   expect(await buttonLook(enabled)).toEqual({
-    background: vars['background-color|var(--ppt-ocean)'], border: vars['background-color|var(--ppt-ocean)'],
+    background: vars['background-color|var(--ppt-ocean)'], border: vars['border-top-color|var(--ppt-button-primary-edge)'],
     borderStyle: 'solid', color: vars['color|var(--ppt-on-ocean)'], weight: '700',
   })
   await enabled.hover()
   await settle(page)
   expect(await buttonLook(enabled)).toMatchObject({
-    background: vars['background-color|var(--ppt-ocean-press)'], border: vars['background-color|var(--ppt-ocean-press)'],
+    background: vars['background-color|var(--ppt-button-primary-hover)'], border: vars['border-top-color|var(--ppt-button-primary-edge)'],
     color: vars['color|var(--ppt-on-ocean)'], weight: '700',
   })
   await enabled.click()

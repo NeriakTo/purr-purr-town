@@ -280,25 +280,19 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
   await openWorkPage(page)
   await seedThree(page)
   const want = await resolveVars(page, [
-    ['outline-color', 'var(--ppt-focus-outer)'], ['outline-width', 'var(--ppt-focus-width)'],
-    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn)'],
-    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), 0 2px 0 var(--ppt-ocean)'],
+    ['outline-color', 'var(--ppt-button-focus)'],
+    ['box-shadow', '0 4px 0 var(--ppt-button-base)'],
+    ['box-shadow', '0 4px 0 var(--ppt-button-primary-edge)'],
     ['box-shadow', 'inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)'],
   ])
-  const ring = { outlineColor: want['outline-color|var(--ppt-focus-outer)'], outlineStyle: 'solid', outlineWidth: want['outline-width|var(--ppt-focus-width)'], visible: true }
-  const buttonRing = { ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn)'] }
+  const ring = { outlineColor: want['outline-color|var(--ppt-button-focus)'], outlineStyle: 'solid', outlineWidth: '2px', visible: true }
+  const buttonRing = { ...ring, shadow: want['box-shadow|0 4px 0 var(--ppt-button-base)'] }
   const strip = want['box-shadow|inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)']
 
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await tabTo(page, '.ppt-today__projection')
   const order = [await page.evaluate(() => document.activeElement.className)]
-  const projection = await resolveVars(page, [
-    ['outline-color', 'var(--ppt-button-focus)'], ['box-shadow', '0 4px 0 var(--ppt-button-base)'],
-  ])
-  expect(await focusStyle(page.locator('.ppt-today__projection'))).toEqual({
-    ...ring, outlineColor: projection['outline-color|var(--ppt-button-focus)'], outlineWidth: '2px',
-    shadow: projection['box-shadow|0 4px 0 var(--ppt-button-base)'],
-  })
+  expect(await focusStyle(page.locator('.ppt-today__projection'))).toEqual(buttonRing)
   for (let step = 0; step < 7; step++) {
     await page.keyboard.press('Tab')
     order.push(await page.evaluate(() => document.activeElement.className))
@@ -319,7 +313,7 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
 
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await tabTo(page, '.ppt-today__publish')
-  expect(await focusStyle(page.locator('.ppt-today__publish'))).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), 0 2px 0 var(--ppt-ocean)'] })
+  expect(await focusStyle(page.locator('.ppt-today__publish'))).toEqual({ ...ring, shadow: want['box-shadow|0 4px 0 var(--ppt-button-primary-edge)'] })
   await page.keyboard.press('Enter')
   await tabTo(page, '.ppt-today-form .ppt-today-btn:not(.ppt-today-btn--primary)')
   expect(await focusStyle(page.locator('.ppt-today-form .ppt-today-btn').first()), '取消').toEqual(buttonRing)
