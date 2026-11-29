@@ -13,17 +13,34 @@ export const RESULT_STORES = [
   'localLogin', HISTORY_STORE, 'queuedOps', 'classState', 'needsAttention', 'confirmedRows', 'readOperations', 'readTransactions',
 ]
 const keyOf = ({ accountId, classId }) => [accountId, classId]
+const HISTORY_LIMIT = 30
 
 export function checkinRoundIsFromDay(round, day) {
   return Number.isFinite(round?.createdAt) && machineDate(formatDeviceDate(new Date(round.createdAt))) === day
 }
 
-export function getHistory(tx, scope) {
-  return requestResult(tx.objectStore(HISTORY_STORE).get(keyOf(scope)))
+export function historyRounds(record) {
+  if (!record) return []
+  // 舊紀錄的班級鍵與最近寫入的一輪保留原欄位，其餘作業放在同一筆。
+  const { otherRounds = [], ...latest } = record
+  return [latest, ...otherRounds]
 }
 
-export function putHistory(tx, round) {
-  return requestResult(tx.objectStore(HISTORY_STORE).put(round))
+export async function getHistory(tx, scope) {
+  return historyRounds(await requestResult(tx.objectStore(HISTORY_STORE).get(keyOf(scope))))
+}
+
+export function putHistory(tx, rounds) {
+  const excess = rounds.length - HISTORY_LIMIT
+  if (excess > 0) {
+    const expired = new Set(rounds.slice().reverse()
+      .filter(round => !round.outstanding?.length && !round.rows.some(awaitingAutomaticUndo))
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .slice(0, excess))
+    rounds = rounds.filter(round => !expired.has(round))
+  }
+  const [latest, ...otherRounds] = rounds
+  return requestResult(tx.objectStore(HISTORY_STORE).put({ ...latest, otherRounds }))
 }
 
 function estimateDeduction(model, mark, before) {
@@ -33,7 +50,7 @@ function estimateDeduction(model, mark, before) {
   return 0
 }
 
-export async function saveCheckinHistory(tx, scope, model, operations) {
+export async function saveCheckinHistory(tx, scope, model, operations, skipped) {
   const people = new Map(model.people.map(person => [person.id, person]))
   const rows = operations.map(operation => {
     const { student_id: studentId, status: mark, only_if_no_proposal: automatic = false } = operation.payload
@@ -44,15 +61,19 @@ export async function saveCheckinHistory(tx, scope, model, operations) {
     }
   })
   const first = operations[0]
-  const previous = await getHistory(tx, scope)
+  const history = await getHistory(tx, scope)
+  const previous = history.find(round => round.taskId === model.taskId)
   // 開下一輪時，已交給送出器的放棄意圖仍要等原筆結案。
   const outstanding = [...(previous?.outstanding ?? []),
     ...(previous?.rows ?? []).filter(awaitingAutomaticUndo).map(row => ({ ...row, taskId: previous.taskId }))]
-  return putHistory(tx, {
+  const next = {
     ...scope, roundId: first.op_id, batchId: first.batch_id, createdAt: first.createdAt,
     date: model.date, taskId: model.taskId, title: model.title, rows, hidden: false, restored: false,
     outstanding,
-  })
+    ...(skipped?.length ? { skipped } : {}),
+  }
+  return putHistory(tx, [next, ...history.filter(round => round.taskId !== model.taskId)
+    .map(round => round.hidden ? round : { ...round, hidden: true })])
 }
 
 export function awaitingAutomaticUndo(row) {
@@ -62,22 +83,25 @@ export function awaitingAutomaticUndo(row) {
 }
 
 export async function observeCheckinSettlement(tx, event) {
-  const round = await getHistory(tx, event)
-  if (!round) return
+  const history = await getHistory(tx, event)
   const targetId = event.kind === 'committed' ? event.receipt?.result?.undo?.target_op_id : null
   const matches = row => row.opId === event.op_id || row.undo?.opId === event.op_id ||
     (row.original?.phase === 'committed' && row.opId === targetId)
-  if (!round.rows.some(matches) && !round.outstanding?.some(matches)) return
+  const round = history.find(round => round.rows.some(matches) || round.outstanding?.some(matches))
+  if (!round) return
   const rows = round.rows.map(row => matches(row) ? applyResultSettlement(row, round.taskId, event) : row)
   const outstanding = (round.outstanding ?? []).map(row =>
     matches(row) ? applyResultSettlement(row, row.taskId, event) : row).filter(awaitingAutomaticUndo)
-  await putHistory(tx, { ...round, rows, outstanding })
+  await putHistory(tx, history.map(item => item === round ? { ...round, rows, outstanding } : item))
 }
 
 export async function setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId) {
-  const round = await getHistory(tx, scope)
-  if (!round || round.hidden === hidden || (roundId && round.roundId !== roundId)) return false
-  await writeClassDataInTransaction(tx, scope, () => requestResult(tx.objectStore(HISTORY_STORE).put({ ...round, hidden })))
+  const history = await getHistory(tx, scope)
+  const round = history.find(item => roundId ? item.roundId === roundId : !item.hidden)
+  if (!round || round.hidden === hidden) return false
+  const next = history.map(item => item === round ? { ...item, hidden }
+    : !hidden && !item.hidden ? { ...item, hidden: true } : item)
+  await writeClassDataInTransaction(tx, scope, () => putHistory(tx, next))
   return true
 }
 
@@ -88,8 +112,9 @@ export function setCheckinHistoryVisibility(db, scope, roundId, hidden) {
 
 export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId, date, today) {
   return runStorageTransaction(db, ['localLogin', HISTORY_STORE, 'checkInDrafts'], 'readwrite', async tx => {
-    const round = await getHistory(tx, scope)
-    if (round?.roundId !== roundId || round.taskId !== taskId || round.date !== date || !checkinRoundIsFromDay(round, today)) return false
+    const history = await getHistory(tx, scope)
+    const round = history.find(item => item.taskId === taskId)
+    if (round?.roundId !== roundId || round.date !== date || !checkinRoundIsFromDay(round, today)) return false
     const draft = await getDraftInTransaction(tx, scope, JSON.stringify(['teacher-checkin', taskId]))
     if (draft?.generation) return false
     if (round.hidden) await setCheckinHistoryVisibilityInTransaction(tx, scope, false, roundId)
@@ -177,16 +202,16 @@ async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
     blocked: { card, now, who, hiddenPaths: ['change-status'], studentName, seat, title, refundTransactionId } } }
 }
 
-export async function readCheckinHistoryInTransaction(tx, scope) {
-  const login = await getLocalLoginInTransaction(tx)
-  if (login?.accountId !== scope.accountId) return null
-  const round = await getHistory(tx, scope)
-  if (!round) return null
+async function readResultContext(tx, scope, login) {
   const [queue, classState, records] = await Promise.all([
     listOperationsInTransaction(tx, scope), getClassStateInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
   ])
   const byOperation = new Map(queue.map((operation, index) => [operation.op_id, { operation, index }]))
   const attention = new Map(records.map(record => [record.op_id, record]))
+  return { queue, notCreated: classState.notCreated, byOperation, attention, login }
+}
+
+async function readRound(tx, scope, round, { queue, notCreated, byOperation, attention, login }) {
   const rows = await Promise.all(round.rows.map(async saved => {
     const originalPending = byOperation.get(saved.opId)
     const undoPending = byOperation.get(saved.undo?.opId)
@@ -212,11 +237,31 @@ export async function readCheckinHistoryInTransaction(tx, scope) {
         undoPending.operation.payload.target_op_id === row.opId) {
       row = { ...row, undo: { ...row.undo, phase: queuePhase(undoPending.operation, undoPending.index, queue, login) } }
     }
-    return describeUndoEvidence(tx, scope, round, row, queue, classState.notCreated)
+    return describeUndoEvidence(tx, scope, round, row, queue, notCreated)
   }))
-  return { round: { ...round, rows }, notCreated: classState.notCreated }
+  return { round: { ...round, rows }, notCreated }
 }
 
-export function readCheckinHistory(db, scope) {
-  return runStorageTransaction(db, RESULT_STORES, 'readonly', tx => readCheckinHistoryInTransaction(tx, scope))
+export async function readCheckinHistoryInTransaction(tx, scope, { taskId, roundId } = {}) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (login?.accountId !== scope.accountId) return null
+  const history = await getHistory(tx, scope)
+  const round = history.find(item => (!taskId || taskId === item.taskId) && (!roundId || roundId === item.roundId))
+  return round ? readRound(tx, scope, round, await readResultContext(tx, scope, login)) : null
+}
+
+export function readCheckinHistory(db, scope, selection) {
+  return runStorageTransaction(db, RESULT_STORES, 'readonly', tx => readCheckinHistoryInTransaction(tx, scope, selection))
+}
+
+export function readCheckinResults(db, scope) {
+  return runStorageTransaction(db, RESULT_STORES, 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    if (login?.accountId !== scope.accountId) return []
+    const history = await getHistory(tx, scope)
+    if (!history.length) return []
+    const context = await readResultContext(tx, scope, login)
+    return Promise.all(history.map(round => round.hidden && !round.restored ? { round, notCreated: context.notCreated }
+      : readRound(tx, scope, round, context)))
+  })
 }

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { readCheckinHistory, setCheckinHistoryVisibility } from '../checkin-result/result-storage.js'
+import { HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveCheckinHistory, setCheckinHistoryVisibility } from '../checkin-result/result-storage.js'
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { setupQueue, scope } from '../ops/ledger-test-support.js'
@@ -150,6 +150,76 @@ it('點收與本輪紀錄同時成立，黏性顯示及下一輪覆寫依班級�
   expect(await readCheckinHistory(queue.db, scope)).toBeNull()
   await expect(setCheckinHistoryVisibility(queue.db, scope, last.roundId, true))
     .rejects.toMatchObject({ code: 'ACCOUNT_MISMATCH' })
+})
+
+const historyTask = index => `測試作業${index}`
+const historyRecord = (index, createdAt = index, extra = {}) => ({
+  ...scope, roundId: `測試操作${index}`, taskId: historyTask(index), createdAt, date, hidden: true,
+  title: historyTask(index), rows: [], ...extra,
+})
+const rawHistory = value => runStorageTransaction(queue.db, [HISTORY_STORE], value ? 'readwrite' : 'readonly', tx => {
+  const store = tx.objectStore(HISTORY_STORE)
+  return requestResult(value ? store.put(value) : store.get([scope.accountId, scope.classId]))
+})
+const saveRound = (index, createdAt = index) => runStorageTransaction(queue.db, [HISTORY_STORE], 'readwrite', tx =>
+  saveCheckinHistory(tx, scope, {
+    taskId: historyTask(index), title: historyTask(index), date,
+    people: [{ id: '測試01', name: '測試01', seat: 1, status: 'pending' }],
+  }, [{ op_id: `測試操作${createdAt}`, createdAt, payload: { student_id: '測試01', status: 'missing' } }]))
+const readRound = index => readCheckinHistory(queue.db, scope, { taskId: historyTask(index) })
+
+it('讀舊單輪不寫入，首次寫入轉成兩輪並存並保留舊明細', async () => {
+  const previous = historyRecord(1, 1, { rows: [{ opId: '測試操作1', name: '測試01', mark: 'missing' }] })
+  await rawHistory(previous)
+  expect((await readRound(1)).round).toEqual(previous)
+  expect(await rawHistory()).toEqual(previous)
+  await saveRound(2)
+  expect((await readRound(1)).round).toEqual(previous)
+  expect((await readRound(2)).round.roundId).toBe('測試操作2')
+  expect(await rawHistory()).not.toEqual(previous)
+})
+
+it('收起與覆寫只變更指定作業，舊輪代號不能收起新輪', async () => {
+  await saveRound(1)
+  await saveRound(2)
+  const one = (await readRound(1)).round
+  const two = (await readRound(2)).round
+  expect(await setCheckinHistoryVisibility(queue.db, scope, one.roundId, false)).toBe(true)
+  expect((await readRound(2)).round.hidden).toBe(true)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, one.roundId, true)).toBe(true)
+  expect((await readRound(1)).round.hidden).toBe(true)
+  expect((await readRound(2)).round.rows).toEqual(two.rows)
+  await saveRound(1, 3)
+  expect((await readRound(1)).round.roundId).toBe('測試操作3')
+  expect((await readRound(2)).round.rows).toEqual(two.rows)
+  expect(await setCheckinHistoryVisibility(queue.db, scope, one.roundId, true)).toBe(false)
+})
+
+it('超過三十份依建立時間淘汰，保護當輪與前輪的放棄意圖', async () => {
+  await rawHistory(historyRecord(1, 1, { rows: [{ opId: '測試操作1', abandonRequested: true }] }))
+  await saveRound(1, 3)
+  // 先存較晚建立的輪，確認淘汰依時間而非寫入順序。
+  await saveRound(2, 5)
+  await saveRound(3, 4)
+  for (let index = 4; index <= 31; index++) await saveRound(index, index + 5)
+  expect((await readRound(1)).round.outstanding).toMatchObject([{ opId: '測試操作1' }])
+  expect((await readRound(2)).round.roundId).toBe('測試操作5')
+  expect(await readRound(3)).toBeNull()
+  expect((await readRound(31)).round.roundId).toBe('測試操作36')
+})
+
+it('超限且每輪都有在途放棄時全數保留，收到結案證據才淘汰', async () => {
+  const rounds = Array.from({ length: 31 }, (_, index) => historyRecord(index + 1, index + 1, {
+    rows: [{ opId: `測試操作${index + 1}`, abandonRequested: true }],
+  }))
+  const [first, ...otherRounds] = rounds
+  await rawHistory({ ...first, otherRounds })
+  expect(await setCheckinHistoryVisibility(queue.db, scope, first.roundId, false)).toBe(true)
+  expect(await rawHistory()).toEqual({ ...first, hidden: false, otherRounds })
+  await runStorageTransaction(queue.db, [HISTORY_STORE], 'readwrite', tx =>
+    observeCheckinSettlement(tx, { ...scope, op_id: first.roundId, kind: 'cancelled' }))
+  expect(await readRound(1)).toBeNull()
+  expect((await readRound(31)).round).toEqual(rounds[30])
 })
 
 it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，空送出不建紀錄', async () => {

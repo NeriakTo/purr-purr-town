@@ -5,7 +5,7 @@ import { useAppState } from '../app/use-app.js'
 import { showDay, useViewedDay } from '../journal/viewed-day.js'
 import { publishCheckinEvent } from './checkin-events.js'
 import { checkinModel, planCheckin, reconcileDraft, STATUSES } from './checkin-model.js'
-import { discardDraft, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
+import { discardDraft, discardEmptyDraftWithHistory, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
 
 const READ_ERROR = '這份作業的點收資料暫時讀不到。'
 const SAVE_ERROR = '草稿未能儲存在這台裝置。'
@@ -191,7 +191,21 @@ export function useCheckin() {
   function leave() {
     return run(async () => {
       const session = current.current
-      if (session && await flush(session)) close(session)
+      if (!session || !await flush(session)) return
+      try {
+        if (session.saved.generation && !session.stale && matches(session)) {
+          const deleted = await discardEmptyDraftWithHistory(session.db, session.scope, session.taskId, session.saved.generation)
+          if (deleted) setRead(previous => {
+            if (previous?.db !== session.db || previous.scope !== session.scope || !previous.snapshot) return previous
+            const drafts = new Map(previous.snapshot.drafts)
+            drafts.delete(session.taskId)
+            return { ...previous, snapshot: { ...previous.snapshot, drafts } }
+          })
+        }
+        close(session)
+      } catch {
+        setNotice(SAVE_ERROR)
+      }
     })
   }
 

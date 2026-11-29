@@ -20,7 +20,7 @@ const expand = page => result(page).getByRole('button', { name: /^展開逐筆/ 
 const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
 const last = page => page.getByRole('menuitem', { name: '上次點收結果', exact: true })
 
-async function openWork(page, size = dimensions[0]) {
+async function openWork(page, size = dimensions[0], titles = [title, otherTitle]) {
   await page.setViewportSize({ width: size[0], height: size[1] })
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.checkinResult))
@@ -29,7 +29,7 @@ async function openWork(page, size = dimensions[0]) {
   return page.evaluate(async titles => {
     const { tasks } = await window.__pptTest.workPage.seedTodayTasks(titles.map(title => ({ title })))
     return tasks.map(row => row.key.task_id)
-  }, [title, otherTitle])
+  }, titles)
 }
 
 async function returnToWork(page) {
@@ -453,9 +453,22 @@ test('關掉後作業卡重開同一輪，重載、換日、換班與切任務�
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
   await expect(result(page)).toContainText(otherTitle)
   await close()
+  const beforeReopen = await inspect(page)
+  const savedDrafts = await drafts()
+  await expect(body.locator('[data-checked-in="true"]')).toHaveText('已點收')
   await body.click()
-  await expect(page.locator('.ppt-checkin')).toBeVisible()
-  await button(page.locator('.ppt-checkin-head'), '離開').click()
+  await expect(result(page)).toContainText(title)
+  await openDetails(page)
+  await expect(detail(page)).toContainText(title)
+  expect(new Set(await detail(page).locator('tbody tr').evaluateAll(rows =>
+    rows.map(row => row.dataset.checkinResultOp)))).toEqual(new Set(initial.map(op => op.op_id)))
+  await page.keyboard.press('Escape')
+  expect(await drafts()).toEqual(savedDrafts)
+  expect((await inspect(page)).queue).toEqual(beforeReopen.queue)
+  await other.click()
+  await expect(result(page)).toHaveCount(1)
+  await expect(result(page)).toContainText(otherTitle)
+  await close()
   const beforeMidnight = (await inspect(page)).queue.map(op => op.op_id)
   await context.setOffline(false)
   await page.clock.setFixedTime(new Date('2026-11-29T04:00:00Z'))
@@ -539,4 +552,35 @@ test('較新草稿優先，捨棄後作業卡回到同一輪結果', async ({ pa
   await body.click()
   await expect(result(page)).toBeVisible()
   expect((await inspect(page)).queue).toEqual(before)
+})
+
+test('隔天開啟已點收作業後直接離開，空草稿不會擋住原輪', async ({ page, context }) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
+  await openWork(page, dimensions[0], ['測試作業1', '測試作業2'])
+  const name = '測試作業1'
+  const body = task(page, name).locator('.ppt-today-card__body')
+  await context.setOffline(true)
+  await body.click()
+  await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expect(result(page)).toContainText(name)
+  await button(result(page), '關掉').click()
+  await page.clock.setFixedTime(new Date('2026-11-29T04:00:00Z'))
+  const calendar = page.locator('.ppt-journal__title button')
+  await calendar.click()
+  await page.locator('[data-date="2026-11-28"]').click()
+  await calendar.click()
+  await body.click()
+  await expect(page.locator('.ppt-checkin')).toBeVisible()
+  await button(page.locator('.ppt-checkin-head'), '離開').click()
+  await expect(page.locator('.ppt-checkin')).toHaveCount(0)
+  expect(await page.evaluate(() => window.__pptTest.checkin.drafts())).toEqual([])
+  await page.clock.setFixedTime(new Date('2026-11-28T04:00:00Z'))
+  await context.setOffline(false)
+  await page.reload()
+  await page.waitForFunction(() => Boolean(window.__pptTest?.studentMode))
+  await page.evaluate(scope => window.__pptTest.studentMode.selectClass(scope), DEMO_SCOPE)
+  await returnToWork(page)
+  await expect(body).toContainText('已點收')
+  await body.click()
+  await expect(result(page)).toContainText(name)
 })

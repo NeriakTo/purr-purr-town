@@ -1,5 +1,5 @@
 import {
-  HISTORY_STORE, getHistory, putHistory, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
+  HISTORY_STORE, getHistory, saveCheckinHistory, setCheckinHistoryVisibilityInTransaction,
 } from '../checkin-result/result-storage.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
@@ -9,7 +9,7 @@ import {
   deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
   listOperationsInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError,
 } from '../storage/queue-storage.js'
-import { checkinModel, newDraft, planCheckin, reconcileDraft } from './checkin-model.js'
+import { checkinModel, DEFAULT_MARK, newDraft, planCheckin, reconcileDraft } from './checkin-model.js'
 
 const DRAFT_STORE = 'checkInDrafts'
 const READ_STORES = ['confirmedRows', 'queuedOps', 'classState', 'localLogin']
@@ -97,6 +97,18 @@ export function discardDraft(db, scope, taskId, generation) {
   })
 }
 
+export function discardEmptyDraftWithHistory(db, scope, taskId, generation) {
+  return runStorageTransaction(db, ['localLogin', DRAFT_STORE, HISTORY_STORE], 'readwrite', async tx => {
+    const draft = await getDraftInTransaction(tx, scope, idOf(taskId))
+    if (!draft || draft.generation !== generation || draft.marks.size || draft.excludedGroups.size ||
+        draft.changes.size || draft.choice !== DEFAULT_MARK) return false
+    const history = await getHistory(tx, scope)
+    if (!history.some(round => round.taskId === taskId)) return false
+    await deleteDraftInTransaction(tx, scope, idOf(taskId))
+    return true
+  })
+}
+
 export async function submitCheckin(db, scope, model, generation, expected, runtime = getSyncRuntime()) {
   if (!expected.items.length) return { kind: 'empty' }
   const { taskId, date } = model
@@ -117,11 +129,8 @@ export async function submitCheckin(db, scope, model, generation, expected, runt
         throw new StorageError('CHECKIN_DATA_CHANGED', '點收資料已更新')
       }
       await deleteDraftInTransaction(tx, batchScope, idOf(taskId))
-      await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction: current.latePenalty?.amount }, operations)
-      if (plan.skipped.length) {
-        const round = await getHistory(tx, batchScope)
-        await putHistory(tx, { ...round, skipped: plan.skipped })
-      }
+      await saveCheckinHistory(tx, batchScope, { ...current, estimatedLateDeduction: current.latePenalty?.amount },
+        operations, plan.skipped)
     },
   })
   if (result.kind !== 'created') return result

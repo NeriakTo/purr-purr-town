@@ -1,4 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react'
+import { describeResultRow } from '../checkin-result/result-model.js'
 import { checkinRoundIsFromDay } from '../checkin-result/result-storage.js'
 import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
 import { DEFAULT_MARK } from '../checkin/checkin-model.js'
@@ -30,8 +31,7 @@ export default function TodayTasks({ checkin } = {}) {
   const loaded = today !== undefined
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
   const result = checkin?.result
-  const round = result?.model?.round
-  const hasResult = Boolean(menuCard && !checkin?.active && menuCard.taskId === round?.taskId)
+  const hasResult = Boolean(menuCard && !checkin?.active && result?.resultForTask(menuCard.taskId))
 
   const menuActive = menuCard && checkin?.active?.taskId === menuCard.taskId
   const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
@@ -59,19 +59,22 @@ export default function TodayTasks({ checkin } = {}) {
   }
 
   function openTask(card, opener) {
-    const reopen = canReopen(card) ? () => result.setHidden(false, { fromCard: true }) : undefined
+    const reopen = canReopen(card) ? () => result.setHidden(false, { fromCard: true, taskId: card.taskId }) : undefined
     return openCheckin(card, opener, (card, opener) => checkin?.open(card, opener, reopen))
   }
 
   function reopenResult(card, opener) {
-    if (card.taskId === result?.model?.round.taskId) void result.setHidden(false)
+    void result.setHidden(false, { taskId: card.taskId })
     opener.focus({ preventScroll: true })
   }
 
   function canReopen(card) {
-    return round?.taskId === card.taskId && round.date === date && checkinRoundIsFromDay(round, deviceDay) &&
+    const snapshot = result?.resultForTask(card.taskId)
+    const round = snapshot?.round
+    return round && round.date === date && checkinRoundIsFromDay(round, deviceDay) &&
       checkin.active?.taskId !== card.taskId && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
-      !(result.model.restored && result.model.buckets.pending === 0 && card.pending > 0)
+      !(round.restored && card.pending > 0 && !round.rows.some(row =>
+        describeResultRow(row, { restored: true, notCreated: snapshot.notCreated }).group === 'pending'))
   }
 
   function decorate(card) {

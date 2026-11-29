@@ -85,7 +85,7 @@ function openConfirm(identity, opener, { retryId, fallback, failed = false } = {
 }
 
 function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
-  const result = useCheckinResult()
+  const result = useCheckinResult(undefined, identity.roundId)
   const busy = useRef(false)
   const [saving, setSaving] = useState(false)
   const ready = sameRound(result, identity)
@@ -142,7 +142,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure }) {
 async function readBlocked(identity, row) {
   if (!row.undo.receipt) return row.undo.blocked
   const { db } = appStore.getState()
-  const snapshot = await readCheckinHistory(db, identity.scope).catch(() => null)
+  const snapshot = await readCheckinHistory(db, identity.scope, { roundId: identity.roundId }).catch(() => null)
   if (snapshot?.round.roundId !== identity.roundId) return null
   const current = snapshot.round.rows.find(item => item.opId === row.opId)
   return current?.undo?.opId === row.undo.opId ? current.undo.blocked : null
@@ -187,7 +187,7 @@ function DetailAction({ row, model, identity, fallback }) {
 }
 
 function Detail({ identity }) {
-  const result = useCheckinResult()
+  const result = useCheckinResult(undefined, identity.roundId)
   const heading = useRef(null)
   if (!sameRound(result, identity)) return null
   const { model } = result
