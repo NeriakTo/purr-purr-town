@@ -246,3 +246,47 @@ it('未註冊觀察者時，結案交易不會開啟本輪紀錄', async () => {
     applyReceipt.mockRestore()
   }
 })
+
+it('遠端復原只寫待送，不建立本機原輪，拒絕按目標回到同輪', async () => {
+  const { confirmRemoteCheckinResult } = await import('./result-actions.js')
+  const { readRemoteCheckinResult } = await import('./result-storage.js')
+  const roundId = '測試原筆1'
+  const row = { opId: roundId, studentId: '1', mark: 'missing', undoCode: 'OK',
+    original: { phase: 'committed', deduction: 20, receipt: { status: 'committed', changes: [
+      { entity: 'submission', key: { task_id: taskId, student_id: '1' }, prev_rev: 1, rev: 2 },
+    ] } } }
+  const snapshot = { round: { roundId, taskId, rows: [row] } }
+  const plan = planResultConfirmation(buildCheckinResult(snapshot.round, { remote: true }))
+  const source = { db: queue.db, token: undefined, getSnapshot: () => snapshot }
+  const selection = { roundId, taskId, plan, isCurrent: () => true }
+  expect(await confirmRemoteCheckinResult(scope, source, selection, runtime)).toBe('updated')
+  const [undo] = await queue.list()
+  expect(undo).toMatchObject({ type: 'op.undo', payload: { target_op_id: roundId } })
+  expect(await readCheckinHistory(queue.db, scope)).toBeNull()
+  expect((await readRemoteCheckinResult(queue.db, scope, snapshot)).round.rows[0].undo)
+    .toMatchObject({ phase: 'queued', opId: undo.op_id })
+  await settle(undo.op_id, 'rejected', { code: 'UNDO_CONFLICT',
+    current: { reason: 'basis_changed', value: { status: 'makeup' } } })
+  expect((await readRemoteCheckinResult(queue.db, scope, snapshot)).round.rows[0].undo)
+    .toMatchObject({ phase: 'conflict', opId: undo.op_id, blocked: { now: '補交' } })
+  expect(await readCheckinHistory(queue.db, scope)).toBeNull()
+})
+
+it('遠端確認交易發現同一繳交列已有待送時整批回滾', async () => {
+  const { confirmRemoteCheckinResult } = await import('./result-actions.js')
+  const roundId = '測試原筆1'
+  const rows = ['1', '2'].map((id, index) => ({
+    opId: '測試原筆' + (index + 1), studentId: id, mark: 'missing', undoCode: 'OK',
+    original: { phase: 'committed', receipt: { status: 'committed', changes: [
+      { entity: 'submission', key: { task_id: taskId, student_id: id }, prev_rev: 1, rev: 2 },
+    ] } },
+  }))
+  const snapshot = { round: { roundId, taskId, rows } }
+  const plan = planResultConfirmation(buildCheckinResult(snapshot.round, { remote: true }))
+  const source = { db: queue.db, token: undefined, getSnapshot: () => snapshot }
+  const existing = await original('2')
+  expect(await confirmRemoteCheckinResult(scope, source, { roundId, taskId, plan, isCurrent: () => true }, runtime))
+    .toBe('stale')
+  expect((await queue.list()).map(op => op.op_id)).toEqual([existing])
+  expect(runtime.wake).not.toHaveBeenCalled()
+})

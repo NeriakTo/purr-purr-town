@@ -118,6 +118,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', 
     const model = build(response)
     expect(model.canOpenConfirm).toBe(true)
     expect(planResultConfirmation(model)).toEqual({ restore: [first.op_id], abandon: [], uncommitted: [] })
+    const forged = response.json()
+    forged.undo_eligibility[1].code = 'OK'
+    expect(decodeCheckinRound({ kind: 'http', status: 200, bodyText: JSON.stringify(forged) },
+      { classId, taskId, roundId })).toMatchObject({ kind: 'invalid_response' })
     const outcomes = (await Promise.all([send([undo(first)]), send([undo(first)])])).flat()
     expect(outcomes.map(item => item.code).sort()).toEqual(['ALREADY_UNDONE', 'OK'])
     expect(outcomes.find(item => item.code === 'OK').result.effects_reversed)

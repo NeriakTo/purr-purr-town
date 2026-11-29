@@ -39,7 +39,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('點收復原資格增量 SQ
       const op = setStatus(assignment, 'missing')
       const actor = teacher
       const snapshot = { v: 1, round_id: op.op_id, task_id: taskId, title: '測試作業1',
-        view_date: '2026-11-22', device_created_at: '2026-11-22T08:00:00Z', skipped: [],
+        view_date: '2026-11-22', device_created_at: '2026-11-22T08:00:00.000Z', skipped: [],
         originals: [{ op_id: op.op_id, student_id: studentId, name: '測試01', seat: 1,
           mark: 'missing', before: 'pending', automatic: false, estimated_deduction: null }],
       }
