@@ -236,6 +236,16 @@ it('前 30 輪的放棄意圖都在途時，第 31 輪與前 30 輪一併保留'
   expect((await rawHistory()).otherRounds).toEqual([first, ...otherRounds])
 })
 
+it('寫入新輪時，原本展開的最舊輪會收起並保留', async () => {
+  const first = historyRecord(1, 1, { hidden: false })
+  const otherRounds = Array.from({ length: 29 }, (_, index) => historyRecord(index + 2))
+  await rawHistory({ ...first, otherRounds })
+  await saveRound(31, 31, true)
+  expect((await readRound(1))?.round).toEqual({ ...first, hidden: true })
+  expect(await readRound(2)).toBeNull()
+  expect((await readRound(31))?.round.roundId).toBe('測試操作31')
+})
+
 it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，空送出不建紀錄', async () => {
   await seed(1)
   const first = await fresh()
