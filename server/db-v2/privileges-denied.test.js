@@ -237,12 +237,17 @@ describeDatabase('資料庫角色越權驗收', () => {
     ])
   })
 
-  test('X28 備份能讀取每張 ppt 表，包含姓名與評語', async () => {
+  test('X28 備份能讀取既有 ppt 表，包含姓名與評語，點收輪次限專用入口', async () => {
     const { client } = db()
     const { classId } = await seedPrivateData(client)
     const tables = await pptTables(client)
     const backup = await connectAsRole(db(), 'ppt_backup')
+    const teacherOnlyTables = ['ppt.checkin_rounds']
     for (const table of tables) {
+      if (teacherOnlyTables.includes(table)) {
+        await expect(backup.query('SELECT * FROM ' + table + ' LIMIT 1'), table).rejects.toMatchObject({ code: '42501' })
+        continue
+      }
       await expect(backup.query('SELECT * FROM ' + table + ' LIMIT 1'), table).resolves.toBeDefined()
     }
     const students = await backup.query('SELECT name FROM ppt.students WHERE class_id = $1', [classId])

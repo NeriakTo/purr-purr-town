@@ -33,7 +33,7 @@ export async function openAdminConnection(url = process.env.PPT_TEST_DATABASE_UR
   }
 }
 
-export async function openTestDatabase(url = process.env.PPT_TEST_DATABASE_URL) {
+export async function openTestDatabase(url = process.env.PPT_TEST_DATABASE_URL, installSchema = install) {
   const name = 'ppt_t604_' + randomUUID().replaceAll('-', '')
   if (!url) throw new Error('未設定 PPT_TEST_DATABASE_URL')
   const databaseUrl = new URL(url)
@@ -74,7 +74,7 @@ export async function openTestDatabase(url = process.env.PPT_TEST_DATABASE_URL) 
     const client = await connect()
     await client.query('SET ROLE ppt_owner')
     try {
-      await install(client)
+      await installSchema(client)
     } finally {
       await client.query('RESET ROLE')
     }
