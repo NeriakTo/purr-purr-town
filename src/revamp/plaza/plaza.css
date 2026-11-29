@@ -542,6 +542,12 @@ button.ppt-plaza-tile {
   gap: 10px;
 }
 
+@container ppt-shell (1024px <= width < 1400px) {
+  .ppt-plaza[data-checkin-round] .ppt-plaza-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .ppt-plaza__result-task {
   display: grid;
   min-width: 0;

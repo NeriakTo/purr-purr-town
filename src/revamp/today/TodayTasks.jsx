@@ -1,8 +1,8 @@
 import { useCallback, useId, useRef, useState } from 'react'
+import { checkinRoundIsFromDay } from '../checkin-result/result-storage.js'
 import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
 import { DEFAULT_MARK } from '../checkin/checkin-model.js'
 import { useViewedDay } from '../journal/viewed-day.js'
-import { formatDeviceDate, machineDate } from '../map/today.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
@@ -69,10 +69,9 @@ export default function TodayTasks({ checkin } = {}) {
   }
 
   function canReopen(card) {
-    return round?.taskId === card.taskId && round.date === date &&
-      machineDate(formatDeviceDate(new Date(round.createdAt))) === deviceDay &&
+    return round?.taskId === card.taskId && round.date === date && checkinRoundIsFromDay(round, deviceDay) &&
       !checkin.active && !checkin.drafts?.has(card.taskId) && !checkin.blocked && !checkin.readError &&
-      !(result.model.restored && card.pending > 0)
+      !(result.model.restored && result.model.buckets.pending === 0 && card.pending > 0)
   }
 
   function decorate(card) {

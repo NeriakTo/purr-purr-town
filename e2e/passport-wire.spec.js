@@ -337,7 +337,7 @@ test('編輯逐筆成立及拒絕，重讀他台改名保留草稿', async ({ pa
   expect(backend.submitted).toHaveLength(2)
 })
 
-for (const scenario of ['實退', '原扣已退', '拒絕']) {
+for (const scenario of ['實退', '原扣已退', '零分', '拒絕']) {
   test('護照更正收據顯示' + scenario + '，排除獎勵及其他扣分', async ({ page, context }) => {
     const base = { student_id: FIRST, occurred_at: NOW, effective_at: NOW, earned_delta: 0 }
     const original = { ...base, transaction_id: 'original-missing', class_seq: 1, op_id: 'original-submit',
@@ -358,11 +358,14 @@ for (const scenario of ['實退', '原扣已退', '拒絕']) {
           { event: 'submission.late', subject_kind: 'task', subject_key: 'history', effective_amount: -9 },
           ...(scenario === '實退' ? [{ event: 'submission.missing', subject_kind: 'task', subject_key: 'math',
             root_transaction_id: original.transaction_id, rule_rev: 1, effective_amount: -20 }] : []),
+          ...(scenario === '零分' ? [{ event: 'submission.missing', subject_kind: 'task', subject_key: 'math',
+            root_transaction_id: original.transaction_id, rule_rev: 1, effective_amount: 0 }] : []),
         ],
         effects_added: [{ event: 'submission.late', subject_kind: 'task', subject_key: 'math', amount: -5 }],
       }),
     })
     await enter(page, { token, rows: [...SAMPLE, missing] })
+    await page.evaluate(items => window.__pptTest.studentMode.writeStream('transactions', items), ledger)
     await page.locator('[data-ppt-task="math"] .ppt-today-card__body').click()
     await page.locator('[data-checkin-student="' + FIRST + '"]').getByRole('button', { name: /護照/ }).click()
     const task = taskRow(page, 'math')
@@ -383,13 +386,13 @@ for (const scenario of ['實退', '原扣已退', '拒絕']) {
     backend.release()
     if (scenario === '拒絕') {
       await expect(task.getByRole('status')).toContainText('資料已更新')
-    } else if (scenario === '原扣已退') {
+    } else if (scenario !== '實退') {
       await expect(task.getByRole('status')).toContainText('已存好')
     }
     if (scenario === '實退') {
       await expect(task.getByText('存摺沖回原扣的 20 分。', { exact: true })).toBeVisible()
       await tab(page, '存摺與操作').click()
-      const transaction = passport(page).locator('[data-transaction-id="original-missing"]')
+      const transaction = passport(page).getByRole('rowgroup').filter({ has: page.locator('[data-transaction-id="original-missing"]') })
       await expect(transaction).toContainText('已退回')
       await expect(transaction).toContainText('+20')
     } else {
@@ -463,12 +466,15 @@ test('全班點收成立十七筆與待送三筆，護照改回後原逐筆紀�
   const select = assignment.getByRole('combobox', { name: '改狀態' })
   await expect(select).toHaveValue('missing')
   await capture('護照改點收')
+  waiting.clear()
+  await page.clock.setFixedTime(new Date(Date.parse(NOW) + 30_000))
+  await expect(result).toContainText('20 筆已成立', { timeout: 15_000 })
   await select.selectOption('on_time')
   await button(assignment, '儲存狀態').click()
   await expect(assignment.getByText('存摺沖回原扣的 20 分。')).toBeVisible()
   await capture('存摺沖回')
   await tab(page, '存摺與操作').click()
-  const transaction = passport(page).locator('[data-transaction-id="' + root + '"]')
+  const transaction = passport(page).getByRole('rowgroup').filter({ has: page.locator('[data-transaction-id="' + root + '"]') })
   await expect(transaction).toContainText('+20')
   await page.keyboard.press('Escape')
   await expect(card).toContainText('準時')

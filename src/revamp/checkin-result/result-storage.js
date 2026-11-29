@@ -3,6 +3,7 @@ import {
   requestResult, runStorageTransaction, serializeEntityKey, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 import { STATUSES } from '../checkin/checkin-model.js'
+import { formatDeviceDate, machineDate } from '../map/today.js'
 import { describeTransaction, pendingTransactionChanges } from '../ops/ledger-state.js'
 import { taskName } from '../today/today-model.js'
 import { applyResultSettlement } from './result-evidence.js'
@@ -12,6 +13,10 @@ export const RESULT_STORES = [
   'localLogin', HISTORY_STORE, 'queuedOps', 'classState', 'needsAttention', 'confirmedRows', 'readOperations', 'readTransactions',
 ]
 const keyOf = ({ accountId, classId }) => [accountId, classId]
+
+export function checkinRoundIsFromDay(round, day) {
+  return Number.isFinite(round?.createdAt) && machineDate(formatDeviceDate(new Date(round.createdAt))) === day
+}
 
 export function getHistory(tx, scope) {
   return requestResult(tx.objectStore(HISTORY_STORE).get(keyOf(scope)))
@@ -81,10 +86,10 @@ export function setCheckinHistoryVisibility(db, scope, roundId, hidden) {
     setCheckinHistoryVisibilityInTransaction(tx, scope, hidden, roundId))
 }
 
-export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId) {
+export function reopenCheckinHistoryFromCard(db, scope, roundId, taskId, date, today) {
   return runStorageTransaction(db, ['localLogin', HISTORY_STORE, 'checkInDrafts'], 'readwrite', async tx => {
     const round = await getHistory(tx, scope)
-    if (round?.roundId !== roundId || round.taskId !== taskId) return false
+    if (round?.roundId !== roundId || round.taskId !== taskId || round.date !== date || !checkinRoundIsFromDay(round, today)) return false
     const draft = await getDraftInTransaction(tx, scope, JSON.stringify(['teacher-checkin', taskId]))
     if (draft?.generation) return false
     if (round.hidden) await setCheckinHistoryVisibilityInTransaction(tx, scope, false, roundId)

@@ -722,7 +722,7 @@ test('點收卡與結果卡只在同份作業提供下拉，選擇不送出', as
   expect((await inspect(page)).queue).toEqual(before)
   await save.click()
   await expect(assignment).toContainText('待送')
-  expect((await inspect(page)).queue.slice(before.length)).toMatchObject([{
+  await expect.poll(async () => (await inspect(page)).queue.filter(op => !before.some(previous => previous.op_id === op.op_id))).toMatchObject([{
     type: 'submission.set_status', payload: { student_id: studentIdOf(1), task_id: tasks[0].key.task_id, status: 'on_time' },
   }])
   await page.keyboard.press('Escape')

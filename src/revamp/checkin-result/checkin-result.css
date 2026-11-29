@@ -115,6 +115,7 @@
 
 @container ppt-shell (min-width: 1024px) {
   .ppt-checkin-result {
+    min-height: 116px;
     padding-inline: 10px;
   }
 }
