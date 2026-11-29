@@ -545,6 +545,10 @@ for (const partial of [false, true]) {
         })
       } else {
         await peer.page.keyboard.press('Escape')
+        const student = peer.page.locator(`.ppt-plaza [data-ppt-student="${studentIdOf(1)}"]`)
+        await student.click()
+        await expect(peer.page.locator('.ppt-passport')).toHaveAttribute('data-checkin-task', taskId)
+        await peer.page.keyboard.press('Escape')
         await button(footer(peer.page), '關掉').click()
         const task = peer.page.locator(`[data-ppt-task="${taskId}"]`)
         await button(task, '更多').click()
@@ -571,7 +575,7 @@ for (const [name, status, error] of [
     const api = await backend(context, false, { roundReads: true })
     if (error) api.setReadOverride(route => route.fulfill({ status, json: error }))
     await work(page, true, false, [])
-    const { submissions } = await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 25 } }])
+    const { tasks: [task], submissions } = await seedTasks(page, [{ title: '測試作業1', counts: { on_time: 25 } }])
     const statuses = new Map([[5, 'missing'], [8, 'late'], [10, 'missing'], [13, 'leave'], [15, 'exempt']])
     await confirmed(page, [...statuses].map(([seat, status]) => {
       const row = submissions.find(row => row.key.student_id === studentIdOf(seat))
@@ -583,7 +587,12 @@ for (const [name, status, error] of [
     await expect(plaza).toContainText('現況｜測試作業1')
     await expect(plaza.locator('[data-result-status="miss"]')).toHaveCount(2)
     await expect(footer(page)).toHaveCount(0)
-    if (!error) await capture(page, info, 'E1', () => alignPlaza(page))
+    if (!error) {
+      await capture(page, info, 'E1', () => alignPlaza(page))
+      await plaza.locator(`[data-ppt-student="${studentIdOf(5)}"]`).click()
+      await expect(page.locator('.ppt-passport')).toHaveAttribute('data-checkin-task', task.key.task_id)
+      await page.keyboard.press('Escape')
+    }
     await button(plaza, '關掉').click()
     await expect(card).toBeFocused()
     expect(api.reads).toHaveLength(1)
@@ -682,7 +691,7 @@ test('離線缺逐人資料，重試回來後顯示狀態且不開草稿', async
 })
 
 for (const mode of ['線上', '離線', '示範站']) {
-  test(`${mode}的首次點收可直接標記，無輪次請求`, async ({ page, context }) => {
+  test(`${mode}的首次點收可直接標記，無輪次請求`, async ({ page, context, browser }) => {
     const api = await roundBackend(context)
     const requested = []
     page.on('request', request => {
@@ -695,14 +704,34 @@ for (const mode of ['線上', '離線', '示範站']) {
     } else {
       await work(page, true, false, [])
     }
-    await seedTasks(page, [{ title: '測試作業1' }])
-    if (mode === '離線') await context.setOffline(true)
+    const { tasks, submissions } = await seedTasks(page, [{ title: '測試作業1' }])
+    if (mode === '離線') {
+      // 生效中的受控路由可接到離線 Chrome 的呼叫，所以另外隔離甲機的操作入口。
+      await context.route(`${origin}/api/v2/ops`, route => route.abort('internetdisconnected'))
+      await context.setOffline(true)
+    }
     await taskBody(page, '測試作業1').click()
     await expect(page.getByRole('heading', { name: '點收：測試作業1' })).toBeFocused()
     await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
     await expect.poll(async () => (await drafts(page))[0]?.marks.length).toBe(1)
     expect(requested).toEqual([])
     expect(api.submitted).toEqual([])
+    if (mode === '離線') {
+      await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+      await expectCheckinReturn(page, taskBody(page, '測試作業1'))
+      await expect.poll(async () => (await inspect(page)).queue.length).toBe(25)
+      expect(api.rounds.size).toBe(0)
+      const peer = await openPeer(browser, api, [...tasks, ...submissions])
+      try {
+        expect(await historySize(peer.page)).toBe(0)
+        await taskBody(peer.page, '測試作業1').click()
+        await expect(peer.page.getByRole('heading', { name: '點收：測試作業1' })).toBeFocused()
+        expect(api.reads).toEqual([])
+        expect(api.submitted).toEqual([])
+      } finally {
+        await peer.context.close()
+      }
+    }
   })
 }
 
