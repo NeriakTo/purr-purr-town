@@ -147,6 +147,7 @@ it('點收與本輪紀錄同時成立，黏性顯示及下一輪覆寫依班級�
   expect(last.rows).toHaveLength(1)
   expect(await setCheckinHistoryVisibility(queue.db, scope, round.roundId, true)).toBe(false)
   expect(await readCheckinHistory(queue.db, { ...scope, classId: '別班' })).toBeNull()
+  expect(await setCheckinHistoryVisibility(queue.db, scope, last.roundId, false)).toBe(true)
   await saveLocalLogin(queue.db, { accountId: '其他測試帳號' })
   expect(await readCheckinHistory(queue.db, scope)).toBeNull()
   await expect(setCheckinHistoryVisibility(queue.db, scope, last.roundId, true))
