@@ -15,6 +15,7 @@ import { changedEditFields, EDIT_LABELS, editFields, editPlan, LOCKED, monthDay,
 import { taskUndoConflicts } from './passport-undo.js'
 import { passbookConflicts, passbookConflictPaths } from './passbook-conflicts.js'
 import { passbookModel, undoUseTarget } from './passbook-model.js'
+import { checkinRefundAmount, checkinSaveReason } from './checkin-correction.js'
 import { usePassbook } from './use-passbook.js'
 import './passport.css'
 import './passbook.css'
@@ -31,7 +32,7 @@ const ERRORS = {
   save_failed: '變更未能儲存在這台裝置。',
 }
 
-export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId }) {
+export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId, taskId }) {
   const { date, today } = useViewedDay()
   const offline = usePassportOffline()
   const data = usePassportData(db, scope, studentId)
@@ -49,7 +50,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const tabId = useId()
   const tabs = useRef({})
   const taskPanel = useRef(null)
-  const model = useMemo(() => data && passportModel(data, studentId, date, today), [data, studentId, date, today])
+  const model = useMemo(() => data && passportModel(data, studentId, date, today, taskId), [data, studentId, date, today, taskId])
   const book = useMemo(() => model && passbookModel(data, studentId, model), [data, studentId, model])
   const passbook = usePassbook({ db, scope, studentId, date, today, model, data, book, events })
   const latest = useRef(null)
@@ -111,7 +112,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     select(next, event.currentTarget, true)
   }
 
-  async function save(plan, { single, labels } = {}) {
+  async function save(plan, { single, labels, checkin = false } = {}) {
     if (!db || !scope || locked || writing.current) return
     writing.current = true
     setBusy(true)
@@ -119,7 +120,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     const result = await writePassport({ db, scope, studentId, plan, single })
     if (result.kind === 'created') {
       setSaved(result.operations.map(operation => ({
-        operation, label: labels?.get(operation.payload.task_id) ?? EDIT_LABELS[operation.type],
+        operation, checkin, label: labels?.get(operation.payload.task_id) ?? EDIT_LABELS[operation.type],
       })))
     } else if (result.kind !== 'ready' && result.kind !== 'busy') {
       setFailure(result.kind)
@@ -170,6 +171,17 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     })
   }
 
+  async function correctCheckin(base, status) {
+    setSavedEdit(null)
+    const result = await save(snapshot => {
+      const task = passportModel(snapshot, studentId, date, today, taskId)?.checkinTask
+      if (!task || task.version !== base.version || task.status !== base.status ||
+          task.restricted !== base.restricted) return { kind: 'changed' }
+      return submissionPlan(studentId, [task], [taskId], status)
+    }, { checkin: true })
+    return result?.kind
+  }
+
   function onUse(item, opener, fallback) {
     const gate = { blocked: false }
     const restoreBackpack = () => requestAnimationFrame(() => {
@@ -197,7 +209,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       const row = [...(taskPanel.current?.querySelectorAll('[data-task-id]') ?? [])]
         .find(element => element.dataset.taskId === taskId)
       const status = preferCurrent && row?.querySelector('button[aria-pressed="true"]:not(:disabled)')
-      const destination = status || row?.querySelector('button:not(:disabled)')
+    const destination = status || row?.querySelector('select:not(:disabled), button:not(:disabled)')
       if (destination) destination.focus()
       else if (row) { row.tabIndex = -1; row.focus() }
     })
@@ -285,14 +297,22 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     })
   }
 
-  const results = saved.map(({ operation, label }) => {
+  const results = saved.map(({ operation, label, checkin }) => {
     const id = operation.op_id
     const attention = data?.attention.find(row => row.op_id === id)
     const event = events[id]?.outcome
     const confirmed = event === 'committed' || data?.operations.some(row => row.op_id === id)
     const rejected = attention || ['rejected', 'programmer_error', 'cancelled'].includes(event)
-    return { id, label, operation, outcome: confirmed ? '已存好' : rejected ? '沒存成' : '待送', code: attention?.code }
+    return { id, label, operation, checkin, outcome: confirmed ? '已存好' : rejected ? '沒存成' : '待送', code: attention?.code }
   })
+  const ordinaryResults = results.filter(row => !row.checkin)
+  const checkinResult = results.find(row => row.checkin)
+  const refund = checkinResult?.outcome === '已存好' ? checkinRefundAmount(checkinResult.operation, events[checkinResult.id], book) : 0
+  const checkinFeedback = checkinResult && {
+    outcome: checkinResult.outcome,
+    reason: checkinResult.outcome === '沒存成' ? checkinSaveReason(checkinResult.code, events[checkinResult.id]?.outcome) : null,
+    refund,
+  }
 
   const rejectedEdit = savedEdit && results.filter(row => row.outcome === '沒存成')
   const latestEdit = model && editFields(model.student)
@@ -321,7 +341,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   }, [rereadKey, scope])
 
   return (
-    <div className="ppt-passport">
+    <div className="ppt-passport" data-checkin-task={model?.checkinTask?.id}>
       <p className="ppt-passport-subtitle">村民護照</p>
       {model ? (
         <div className="ppt-passport-columns">
@@ -341,9 +361,9 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
             </div>
             {locked && <p className="ppt-passport-notice" role="status">{LOCKED}</p>}
             {failure && !(locked && failure === 'not_created') && <p role="alert">{ERRORS[failure] ?? ERRORS.save_failed}</p>}
-            {results.length > 0 && (
+            {ordinaryResults.length > 0 && (
               <ul className="ppt-passport-results" aria-live="polite">
-                {results.map(({ id, label, outcome, code }) => (
+                {ordinaryResults.map(({ id, label, outcome, code }) => (
                   <li key={id}>{label} · {outcome}{code === 'STALE_STATE' && '，資料已更新'}</li>
                 ))}
               </ul>
@@ -370,7 +390,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                 ))}
                 <PassportTasks model={model} date={date} today={today}
                   supplement={import.meta.env.MODE === 'test' ? supplement : undefined}
-                  disabled={locked || busy} onStatus={(id, status) => mark([id], status)} onBatch={onBatch} />
+                  disabled={locked || busy} onStatus={(id, status) => mark([id], status)} onBatch={onBatch}
+                  onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback} />
                 </>
               ) : tab === 'passbook' ? (
                 <PassportPassbook book={book} control={passbook} locked={locked} destination={destination}

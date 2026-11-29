@@ -1,10 +1,11 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { button, compact, DEMO_ROWS, DEMO_SCOPE, EFFECTS, enter, FIRST, itemButton, NOW, openCard,
-  passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, submission, tab, taskRow } from './passport-fixture.js'
+  passport, queue, revealBackpack, SAMPLE, SIZE, STREAM, student, studentIdOf, submission, tab, taskRow } from './passport-fixture.js'
 import { join } from 'node:path'
 
 const screenshots = process.env.PPT_PASSPORT_SCREENSHOTS
+const checkinScreenshots = process.env.PPT_CHECKIN_FLOW_SCREENSHOTS
 const origin = process.env.PPT_BACKEND_ORIGIN
 const classRow = DEMO_ROWS[0]
 const token = 'a'.repeat(64)
@@ -22,7 +23,7 @@ async function shot(page, name) {
   await page.screenshot({ path: join(screenshots, page.viewportSize().width + '-' + name + '.png'), animations: 'disabled' })
 }
 
-async function contract(context, { seed = [], ledger = [], settleSubmission } = {}) {
+async function contract(context, { seed = [], ledger = [], settleSubmission, retrySubmission } = {}) {
   let classSeq = 1
   const rows = new Map()
   const receipts = new Map()
@@ -56,6 +57,9 @@ async function contract(context, { seed = [], ledger = [], settleSubmission } = 
   })
   function apply(op) {
     if (receipts.has(op.op_id)) return { ...receipts.get(op.op_id), replayed: true }
+    if (op.type === 'submission.set_status' && retrySubmission?.(op)) {
+      return { op_id: op.op_id, status: 'retry', code: 'SERVER_BUSY' }
+    }
     if (reject?.(op)) {
       const item = rows.get(rowId(assignment(op)))
       const code = op.type === 'inventory.use' ? 'ITEM_ALREADY_USED' : 'STALE_STATE'
@@ -344,7 +348,7 @@ for (const scenario of ['實退', '原扣已退', '拒絕']) {
       kind: 'reversal', amount: 20 }
     const ledger = [original, correction]
     if (scenario === '原扣已退') ledger.push({ ...refund, class_seq: 1, op_id: 'manual-refund' })
-    const missing = submission('math', 'missing')
+    const missing = { ...submission('math', 'missing'), rev: 2 }
     const backend = await contract(context, {
       seed: [missing], ledger,
       settleSubmission: () => ({
@@ -379,7 +383,7 @@ for (const scenario of ['實退', '原扣已退', '拒絕']) {
     backend.release()
     if (scenario === '拒絕') {
       await expect(task.getByRole('status')).toContainText('資料已更新')
-    } else {
+    } else if (scenario === '原扣已退') {
       await expect(task.getByRole('status')).toContainText('已存好')
     }
     if (scenario === '實退') {
@@ -393,3 +397,92 @@ for (const scenario of ['實退', '原扣已退', '拒絕']) {
     }
   })
 }
+
+test('全班點收成立十七筆與待送三筆，護照改回後原逐筆紀錄保留', async ({ page, context }) => {
+  const studentIds = Array.from({ length: 20 }, (_, index) => studentIdOf(index + 1))
+  const missingStudent = studentIdOf(5)
+  const waiting = new Set([studentIdOf(18), studentIdOf(19), studentIdOf(20)])
+  const roster = studentIds.map((_, index) => student(index + 1, {
+    group_key: 'ABCD'[Math.floor(index / 5)],
+  }))
+  for (let seat = 21; seat <= 25; seat++) roster.push(student(seat, { enrollment_status: 'transferred' }))
+  const workRows = [...roster, ...studentIds.map(id => ({ ...submission('math', 'pending', id), rev: 2 }))]
+  const receiptEntry = { student_id: missingStudent, occurred_at: NOW, effective_at: NOW, earned_delta: 0 }
+  const root = 'checkin-missing-root'
+  const effect = { event: 'submission.missing', subject_kind: 'task', subject_key: 'math', root_transaction_id: root }
+  const backend = await contract(context, {
+    seed: workRows,
+    retrySubmission: op => waiting.has(op.payload.student_id),
+    settleSubmission(op) {
+      if (op.payload.student_id !== missingStudent) return { entries: [] }
+      if (op.payload.status === 'missing') return {
+        entries: [{ ...receiptEntry, transaction_id: root, kind: 'rule_auto', amount: -20, reason: '缺交扣分' }],
+        effects_added: [{ ...effect, amount: -20 }],
+      }
+      return {
+        entries: [{ ...receiptEntry, transaction_id: 'checkin-missing-refund', kind: 'reversal', amount: 20, root_transaction_id: root }],
+        effects_reversed: [{ ...effect, rule_rev: 1, effective_amount: -20 }],
+      }
+    },
+  })
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await enter(page, { token, rows: [...SAMPLE, ...workRows] })
+  const body = page.locator('[data-ppt-task="math"] .ppt-today-card__body')
+  await body.click()
+  const footer = page.locator('.ppt-checkin-footer')
+  const mark = seat => page.locator('[data-checkin-student="' + studentIdOf(seat) + '"] .ppt-checkin-card__mark').click()
+  await mark(5)
+  await button(footer, '遲交').click()
+  await mark(8)
+  await button(footer, '請假').click()
+  await mark(13)
+  await button(footer, '完成點收').click()
+  const result = page.getByRole('region', { name: '點收結果', exact: true })
+  await expect(result).toContainText('17 筆已成立')
+  await expect(result).toContainText('3 筆待送')
+  await expect(result).not.toContainText('準時 17 人')
+  await capture('點收結果列', '.ppt-work-col--plaza')
+  await button(result, '展開逐筆').click()
+  const detail = page.getByRole('dialog', { name: '點收明細' })
+  await expect(detail).toContainText('準時 17 人')
+  await expect(detail.getByRole('row').filter({ hasText: '測試05' })).toContainText('缺交')
+  await page.keyboard.press('Escape')
+
+  await button(result, '關掉').click()
+  await expect(result).toHaveCount(0)
+  await expect(body).toContainText('已點收')
+  await capture('關掉結果', '.ppt-work-col--today')
+  const before = backend.submitted.map(op => op.op_id)
+  await body.click()
+  await expect(button(result, '復原這次點收')).toBeVisible()
+  expect(backend.submitted.map(op => op.op_id)).toEqual(before)
+
+  const card = page.locator('[data-ppt-student="' + missingStudent + '"]')
+  await card.click()
+  const assignment = taskRow(page, 'math')
+  const select = assignment.getByRole('combobox', { name: '改狀態' })
+  await expect(select).toHaveValue('missing')
+  await capture('護照改點收')
+  await select.selectOption('on_time')
+  await button(assignment, '儲存狀態').click()
+  await expect(assignment.getByText('存摺沖回原扣的 20 分。')).toBeVisible()
+  await capture('存摺沖回')
+  await tab(page, '存摺與操作').click()
+  const transaction = passport(page).locator('[data-transaction-id="' + root + '"]')
+  await expect(transaction).toContainText('+20')
+  await page.keyboard.press('Escape')
+  await expect(card).toContainText('準時')
+  await button(result, '展開逐筆').click()
+  await expect(detail.getByRole('row').filter({ hasText: '測試05' })).toContainText('缺交')
+
+  async function capture(label, scrollSelector) {
+    if (!checkinScreenshots) return
+    for (const [width, height] of [[1180, 820], [390, 844]]) {
+      await page.setViewportSize({ width, height })
+      if (width === 390 && scrollSelector) await page.locator(scrollSelector).evaluate(node => node.scrollIntoView())
+      if (width === 1180 && scrollSelector) await page.evaluate(() => scrollTo(0, 0))
+      await page.screenshot({ path: join(checkinScreenshots, label + '-' + width + '.png'), animations: 'disabled' })
+    }
+    await page.setViewportSize({ width: 1180, height: 820 })
+  }
+})

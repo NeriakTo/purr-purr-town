@@ -20,7 +20,7 @@ export function monthDay(date) {
   return date ? date.slice(5, 10).split('-').map(Number).join('/') : ''
 }
 
-export function passportModel({ rows, confirmed, effects, transactions = [], operations = [] }, studentId, date, today) {
+export function passportModel({ rows, confirmed, effects, transactions = [], operations = [] }, studentId, date, today, taskId) {
   const of = entity => rows.filter(row => row.entity === entity && row.value)
   const students = of('student').filter(row => !row.incomplete)
   const student = students.find(row => row.key.student_id === studentId)
@@ -40,6 +40,11 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
         pending: Boolean(submission?.pendingOperations.length), incomplete: submission?.incomplete === true,
       }
     })
+  const checkinTask = tasks.find(task => task.id === taskId && task.status !== NOT_ASSIGNED)
+  if (checkinTask) {
+    const submission = submissions.get(taskId)
+    checkinTask.version = JSON.stringify([submission?.rev, submission?.pendingOperations?.at(-1)?.op_id])
+  }
   const current = tasks.filter(task => task.date === date && task.status !== NOT_ASSIGNED)
   const history = tasks.filter(task => task.date < today && task.date !== date &&
     task.status !== NOT_ASSIGNED && !DONE.has(task.status)).sort((a, b) => b.date.localeCompare(a.date))
@@ -65,7 +70,7 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
     return { ...row, usedAt: tx?.effective_at ?? tx?.occurred_at ?? (!row.last_op_id || row.last_op_id === op?.op_id ? op?.committed_at : undefined) }
   })
   return {
-    student: student.value, students, group, jobs, current, history, used,
+    student: student.value, students, group, jobs, current, history, used, checkinTask,
     held: items.filter(row => row.value.status === 'held'),
     balance: confirmed.find(row => row.entity === 'account' && row.key.student_id === studentId && !row.incomplete)?.value?.balance,
     currency: currencyOf(rows),
