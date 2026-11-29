@@ -8,7 +8,7 @@ import { backToToday, showDay, useViewedDay } from './viewed-day.js'
 import './journal.css'
 
 function BackButton({ onClick }) {
-  return <button type="button" className="ppt-journal__button" title="回到今天" onClick={onClick}>回到今天</button>
+  return <button type="button" className="ppt-button ppt-journal__button" title="回到今天" onClick={onClick}>回到今天</button>
 }
 
 export default function Journal() {
@@ -57,7 +57,7 @@ export default function Journal() {
         <button
           type="button"
           ref={toggleRef}
-          className="ppt-journal__button ppt-journal__toggle"
+          className="ppt-button ppt-journal__button ppt-journal__toggle"
           aria-label={toggleLabel}
           title={toggleLabel}
           aria-expanded={open}
@@ -74,11 +74,11 @@ export default function Journal() {
       {open && (
         <div ref={calendarRef} id={calendarId} className="ppt-journal__calendar" role="dialog" aria-label="月曆">
           <div className="ppt-journal__month">
-            <button type="button" className="ppt-journal__button" aria-label="上個月" title="上個月" onClick={() => setBrowsedMonth(shiftMonth(month, -1))}>
+            <button type="button" className="ppt-button ppt-journal__button" aria-label="上個月" title="上個月" onClick={() => setBrowsedMonth(shiftMonth(month, -1))}>
               <LineIcon name="chevL" />
             </button>
             <span>{`${year} 年 ${monthNumber} 月`}</span>
-            <button type="button" className="ppt-journal__button" aria-label="下個月" title="下個月" onClick={() => setBrowsedMonth(shiftMonth(month, 1))}>
+            <button type="button" className="ppt-button ppt-journal__button" aria-label="下個月" title="下個月" onClick={() => setBrowsedMonth(shiftMonth(month, 1))}>
               <LineIcon name="chevR" />
             </button>
             {!isToday && <BackButton onClick={() => returnToToday(true)} />}
@@ -89,6 +89,7 @@ export default function Journal() {
               <button
                 key={day.date}
                 type="button"
+                className={day.today ? 'ppt-button' : 'ppt-button ppt-button--flat'}
                 aria-label={day.label}
                 aria-pressed={day.selected}
                 title={day.label}

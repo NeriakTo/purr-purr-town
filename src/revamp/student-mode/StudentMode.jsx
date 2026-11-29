@@ -13,7 +13,7 @@ function Choices({ label, items, value, onChange, className = '' }) {
     <div className={`ppt-student-mode__choices ${className}`} role="radiogroup" aria-labelledby={label ? id : undefined}>
       {label && <span id={id}>{label}</span>}
       {items.map(([key, text]) => (
-        <label key={JSON.stringify(key)} className="ppt-student-mode__choice">
+        <label key={JSON.stringify(key)} className="ppt-button ppt-student-mode__choice">
           <input type="radio" name={id} checked={key === value} onChange={() => onChange(key)} />
           <span>{text}</span>
         </label>
@@ -34,7 +34,7 @@ function TopBar({ name, date, send, onExit }) {
       {send && (
         <span className="ppt-student-mode__send"><LineIcon name={send.icon} />{send.text}</span>
       )}
-      <button className="ppt-student-mode__exit" type="button" onClick={event => onExit(event.currentTarget)}>退出</button>
+      <button className="ppt-button ppt-student-mode__exit" type="button" onClick={event => onExit(event.currentTarget)}>退出</button>
     </header>
   )
 }
@@ -42,7 +42,7 @@ function TopBar({ name, date, send, onExit }) {
 function MemberCard({ member, status, onActivate }) {
   return (
     <button
-      type="button" className="ppt-student-mode__card" data-card-state={status.kind} data-seat={member.seat}
+      type="button" className="ppt-button ppt-student-mode__card" data-card-state={status.kind} data-seat={member.seat}
       aria-disabled={status.disabled || undefined}
       tabIndex={status.disabled ? -1 : undefined}
       onClick={() => { if (!status.disabled) onActivate(member) }}

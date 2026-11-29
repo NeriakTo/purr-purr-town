@@ -34,7 +34,7 @@ export default function EntryToggle() {
 
   return (
     <div className="ppt-map-sheet ppt-map-entry">
-      <label className="ppt-map-entry__label">
+      <label className="ppt-button ppt-map-entry__label">
         <input type="checkbox" checked={checked} disabled={!db || !accountId} onChange={handleChange} />
         下次直接進工作畫面
       </label>

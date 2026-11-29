@@ -63,32 +63,10 @@
   flex-shrink: 0;
 }
 
-.ppt-student-mode__exit,
-.ppt-student-mode__choice > span {
-  display: grid;
-  place-items: center;
-  min-inline-size: 44px;
-  min-block-size: 44px;
-  padding: 4px 14px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-btn);
-  color: var(--ppt-text);
-  font: 700 15px/1.35 var(--ppt-font);
-  text-align: center;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
 .ppt-student-mode__exit {
   margin-inline-start: auto;
-  box-shadow: var(--ppt-v4-raised-shadow);
-}
-
-.ppt-student-mode__exit:focus-visible {
-  outline-color: var(--ppt-focus-band-outer);
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-band-inner);
+  font-weight: 700;
+  --button-focus: var(--ppt-focus-band-outer);
 }
 
 .ppt-student-mode__body {
@@ -110,6 +88,10 @@
 .ppt-student-mode__choice {
   position: relative;
   max-inline-size: 100%;
+  padding-block: 4px;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .ppt-student-mode__choice input {
@@ -120,18 +102,6 @@
   block-size: 100%;
   opacity: 0;
   cursor: pointer;
-}
-
-.ppt-student-mode__choice input:checked + span {
-  border-color: var(--ppt-ocean-press);
-  background: var(--ppt-ocean-press);
-  color: var(--ppt-on-ocean);
-}
-
-.ppt-student-mode__choice input:focus-visible + span {
-  outline: var(--ppt-focus-width) solid var(--ppt-focus-outer);
-  outline-offset: var(--ppt-focus-offset);
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner);
 }
 
 .ppt-student-mode__empty {
@@ -185,22 +155,15 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  justify-content: flex-start;
   gap: 4px;
   min-block-size: 112px;
   min-inline-size: 0;
   padding: 7px;
-  border: 1px dashed var(--ppt-pend-line);
-  border-radius: var(--ppt-v4-r-card);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-card);
-  color: var(--ppt-text);
   font: 15px/1.35 var(--ppt-font);
   text-align: start;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
-
-.ppt-student-mode__card[aria-disabled="true"] { cursor: default; }
 
 .ppt-student-mode__identity {
   display: flex;
@@ -215,27 +178,15 @@
 
 .ppt-student-mode__status { font-size: 13px; font-weight: 700; }
 
-.ppt-student-mode__card[data-card-state="queued"] {
-  border: 2px dashed var(--ppt-ocean);
-  background: var(--ppt-ocean-tint);
+.ppt-student-mode__card[data-card-state="queued"] .ppt-student-mode__status {
+  color: var(--ppt-ocean-press);
 }
 
-.ppt-student-mode__card[data-card-state="sent"] {
-  border: 2px solid var(--ppt-prop-fg);
-  background: var(--ppt-prop-bg);
+.ppt-student-mode__card[data-card-state="sent"] .ppt-student-mode__status {
+  color: var(--ppt-prop-fg);
 }
 
-.ppt-student-mode__card[data-card-state="fixed"],
-.ppt-student-mode__card[data-card-state="unassigned"] {
-  border: 1px solid var(--ppt-dis-line);
-  background: var(--ppt-dis-bg);
-  color: var(--ppt-dis-fg);
-}
-
-.ppt-student-mode__card[data-card-state="recorded"],
-.ppt-student-mode__card[data-card-state="rejected"] {
-  border: 3px double var(--ppt-miss-fg);
-  background: var(--ppt-warn-tint);
+.ppt-student-mode__card:is([data-card-state="recorded"], [data-card-state="rejected"]) .ppt-student-mode__status {
   color: var(--ppt-miss-fg);
 }
 

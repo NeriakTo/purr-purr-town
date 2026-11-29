@@ -32,27 +32,8 @@
 }
 
 .ppt-gadgets__tabs [role="tab"] {
-  display: grid;
-  place-items: center;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: var(--ppt-r-2) var(--ppt-r-2) 0 0;
-  border-bottom: 3px solid transparent;
-  color: var(--ppt-ocean-press);
+  font-size: 14px;
   font-weight: 700;
-  cursor: pointer;
-}
-
-.ppt-gadgets__tabs [role="tab"]:hover,
-.ppt-gadgets__tabs [aria-selected="true"] {
-  background: var(--ppt-v4-tint);
-}
-
-.ppt-gadgets__tabs [aria-selected="true"] {
-  border-color: var(--ppt-v4-line);
-  border-bottom-color: var(--ppt-ocean-press);
 }
 
 .ppt-gadgets__scroll {
@@ -179,17 +160,6 @@
   min-width: 96px;
   min-height: 52px;
   font-size: 18px;
-}
-
-.ppt-gadgets__primary:not(:disabled) {
-  border-color: var(--ppt-v4-press);
-  background: var(--ppt-ocean);
-  color: var(--ppt-on-ocean);
-  box-shadow: var(--ppt-v4-sh-btn);
-}
-
-.ppt-gadgets__primary:not(:disabled):hover {
-  background: var(--ppt-v4-press);
 }
 
 .ppt-gadgets__reel {
