@@ -124,12 +124,12 @@ test('「測試確定」停用時按了沒反應、外觀是 .ppt-button 停用�
   const pageErrors = await openWorkPage(page)
   const vars = await resolveVars(page, [
     ['background-color', 'var(--ppt-ocean)'], ['background-color', 'var(--ppt-ocean-press)'], ['color', 'var(--ppt-on-ocean)'],
-    ['background-color', 'var(--ppt-dis-bg)'], ['border-top-color', 'var(--ppt-dis-line)'], ['color', 'var(--ppt-dis-fg)'],
+    ['background-color', 'var(--ppt-button-disabled-face)'], ['border-top-color', 'var(--ppt-button-disabled-edge)'], ['color', 'var(--ppt-button-disabled-ink)'],
     ['background-color', 'var(--ppt-card)'], ['border-top-color', 'var(--ppt-btn-line)'], ['color', 'var(--ppt-btn2-fg)'],
   ])
   const disabledLook = {
-    background: vars['background-color|var(--ppt-dis-bg)'], border: vars['border-top-color|var(--ppt-dis-line)'],
-    borderStyle: 'dashed', color: vars['color|var(--ppt-dis-fg)'], weight: '400',
+    background: vars['background-color|var(--ppt-button-disabled-face)'], border: vars['border-top-color|var(--ppt-button-disabled-edge)'],
+    borderStyle: 'dashed', color: vars['color|var(--ppt-button-disabled-ink)'], weight: '400',
   }
 
   let compact = await openSample(page, { primaryDisabled: true })

@@ -105,7 +105,7 @@ test('鍵盤與焦點（1180）：開啟時焦點在小框本身；Tab 依序走
   const pageErrors = await openWorkPage(page)
   const ring = await page.evaluate(() => {
     const probe = document.createElement('div')
-    probe.style.cssText = 'outline-style: solid; outline-width: var(--ppt-focus-width); outline-color: var(--ppt-focus-outer)'
+    probe.style.cssText = 'outline-style: solid; outline-width: 2px; outline-color: var(--ppt-button-focus)'
     document.body.append(probe)
     const style = getComputedStyle(probe)
     const value = `solid ${style.outlineWidth} ${style.outlineColor}`

@@ -292,7 +292,13 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await tabTo(page, '.ppt-today__projection')
   const order = [await page.evaluate(() => document.activeElement.className)]
-  expect(await focusStyle(page.locator('.ppt-today__projection'))).toEqual(buttonRing)
+  const projection = await resolveVars(page, [
+    ['outline-color', 'var(--ppt-button-focus)'], ['box-shadow', '0 4px 0 var(--ppt-button-base)'],
+  ])
+  expect(await focusStyle(page.locator('.ppt-today__projection'))).toEqual({
+    ...ring, outlineColor: projection['outline-color|var(--ppt-button-focus)'], outlineWidth: '2px',
+    shadow: projection['box-shadow|0 4px 0 var(--ppt-button-base)'],
+  })
   for (let step = 0; step < 7; step++) {
     await page.keyboard.press('Tab')
     order.push(await page.evaluate(() => document.activeElement.className))

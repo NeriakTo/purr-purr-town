@@ -102,8 +102,8 @@ for (const width of [1180, 1440, 390]) {
     await expect(publish).toHaveText('發布新任務')
     expect(await publish.locator('.ppt-line-icon').evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 16, height: 16 })
     await expectStyle(page, PUBLISH, {
-      'margin-top': '8px', 'min-height': '44px', 'font-weight': '700', 'font-size': '14px', color: 'var(--ppt-ocean)', 'border-top-color': 'var(--ppt-ocean)',
-      'border-top-width': '1px', 'background-color': 'var(--ppt-card)', 'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': '0 2px 0 var(--ppt-ocean)',
+      'margin-top': '8px', 'min-height': '44px', 'font-weight': '700', 'font-size': '14px', color: 'var(--ppt-on-ocean)', 'border-top-color': 'var(--ppt-button-primary-edge)',
+      'border-top-width': '1px', 'background-color': 'var(--ppt-ocean)', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-primary-edge)',
     }, '發布新任務')
     await expect(publish).toHaveAttribute('aria-expanded', 'false')
 

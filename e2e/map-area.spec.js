@@ -362,7 +362,24 @@ test('焦點：頂列以下的元件照舊用全站的焦點框', async ({ page 
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
     await expect(element).toBeFocused()
-    const ring = await element.evaluate(node => ({ color: getComputedStyle(node).outlineColor, style: getComputedStyle(node).outlineStyle }))
-    expect(ring, selector).toEqual({ color: outer, style: 'solid' })
+    const isEntry = selector === '.ppt-map-entry input'
+    const ring = await element.evaluate((node, isEntry) => {
+      const target = isEntry ? node.closest('label') : node
+      const style = getComputedStyle(target)
+      if (!isEntry) return { color: style.outlineColor, style: style.outlineStyle }
+      const probe = document.createElement('div')
+      probe.hidden = true
+      probe.style.outlineColor = 'var(--ppt-button-focus)'
+      target.append(probe)
+      const expectedColor = getComputedStyle(probe).outlineColor
+      probe.remove()
+      return { color: style.outlineColor, style: style.outlineStyle, width: style.outlineWidth, offset: style.outlineOffset, expectedColor }
+    }, isEntry)
+    if (isEntry) {
+      const { expectedColor, ...appearance } = ring
+      expect(appearance, selector).toEqual({ color: expectedColor, style: 'solid', width: '2px', offset: '3px' })
+    } else {
+      expect(ring, selector).toEqual({ color: outer, style: 'solid' })
+    }
   }
 })

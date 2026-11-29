@@ -115,7 +115,7 @@ test('窄版放大等效重排、前後循環、焦點框與三個分頁', async
     const style = getComputedStyle(element)
     return { width: style.outlineWidth, color: style.outlineColor }
   })
-  expect(ring.width).toBe('3px')
+  expect(ring.width).toBe('2px')
   expect(ring.color).toBe('rgb(23, 86, 125)')
   await page.keyboard.press('ArrowRight')
   await expect(tab(page, '存摺與操作')).toBeFocused()
