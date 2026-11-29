@@ -32,7 +32,6 @@ export function useCheckin() {
   const [notice, setNotice] = useState('')
   const [announcements, setAnnouncements] = useState([])
   const [busy, setBusy] = useState(false)
-  const [review, setReview] = useState(null)
   const current = useRef(null)
   const announced = useRef(new Set())
   const transitioning = useRef(false)
@@ -64,7 +63,6 @@ export function useCheckin() {
     if (session && (session.db !== db || session.scope !== scope)) {
       current.current = null
       setEntry(null)
-      setReview(null)
       setNotice('')
       setAnnouncements([])
     }
@@ -152,7 +150,6 @@ export function useCheckin() {
     if (!active || !model || !session?.saved.generation || blocked || busy || session.stale ||
         session.scope !== scope || session.date !== date) return
     if (reconcile(session, model)) {
-      setReview(null)
       save(session)
     }
   })
@@ -162,7 +159,6 @@ export function useCheckin() {
     if (current.current !== session) return
     current.current = null
     setEntry(null)
-    setReview(null)
     setNotice('')
     setAnnouncements([])
     refresh(value => value + 1)
@@ -229,7 +225,6 @@ export function useCheckin() {
         current.current = session
         setNotice('')
         setAnnouncements([])
-        setReview(null)
         for (const [id, change] of session.draft.changes) {
           const name = change.after?.name ?? change.before?.name
           emit(session, 'changed', { id, name }, change.before, change.after, changeText(name, change),
@@ -249,7 +244,6 @@ export function useCheckin() {
         model.availability !== 'open' || !session.saved.generation || !matches(session)) return
     reconcile(session, model)
     session.draft = transform(session.draft, session)
-    setReview(null)
     setNotice('')
     save(session)
   }
@@ -258,7 +252,7 @@ export function useCheckin() {
     edit((draft, session) => {
       const marks = new Map(draft.marks)
       if (marks.delete(person.id)) return { ...draft, marks }
-      if (person.status !== 'pending' || draft.excludedGroups.has(person.groupId) ||
+      if (person.status !== 'pending' || draft.changes.has(person.id) || draft.excludedGroups.has(person.groupId) ||
           (draft.choice === 'on_time' && person.proposal !== 'on_time')) return draft
       marks.set(person.id, draft.choice)
       if (person.proposal) {
@@ -266,14 +260,6 @@ export function useCheckin() {
           { status: draft.choice, proposal: null }, `${person.name} 原本有學生的提議，已由你取代`, person.version)
       }
       return { ...draft, marks }
-    })
-  }
-
-  function toggle(group) {
-    edit(draft => {
-      const excludedGroups = new Set(draft.excludedGroups)
-      if (!excludedGroups.delete(group)) excludedGroups.add(group)
-      return { ...draft, excludedGroups }
     })
   }
 
@@ -295,17 +281,32 @@ export function useCheckin() {
     })
   }
 
-  function complete(confirming) {
+  function discardFromMenu(card, opener) {
+    opener.focus({ preventScroll: true })
+    const session = current.current
+    if (session?.taskId === card.taskId && matches(session)) return discard()
+    const draft = data?.snapshot?.drafts.get(card.taskId)
+    if (!db || !scope || !draft?.generation) return
+    return run(async () => {
+      try {
+        await discardDraft(db, scope, card.taskId, draft.generation)
+        refresh(value => value + 1)
+      } catch (error) {
+        setNotice(error.code === 'CHECKIN_DRAFT_CHANGED' ? DRAFT_CHANGED : SAVE_ERROR)
+      }
+    })
+  }
+
+  function complete() {
     return run(async () => {
       const session = current.current
       if (!session || !matches(session) || !await flush(session) || session.stale) return
       try {
-        const snapshot = await readCheckin(session.db, session.scope)
+        const snapshot = await readCheckin(session.db, session.scope, session)
         if (!matches(session)) return
-        const fresh = checkinModel(snapshot.rows, session.taskId, session.date)
+        const { model: fresh, localVersions } = snapshot
         setRead({ db: session.db, scope: session.scope, snapshot })
         if (snapshot.state.notCreated || fresh.availability !== 'open') {
-          setReview(null)
           return
         }
         if (snapshot.drafts.get(session.taskId)?.generation !== session.saved.generation) {
@@ -319,14 +320,13 @@ export function useCheckin() {
           await session.write
           if (session.failure) return
         }
-        const plan = planCheckin(fresh, session.draft)
-        const foundChanges = session.needsReview || fresh.version !== model.version ||
-          [...session.draft.changes.keys()].some(id => !session.draft.marks.has(id))
-        if (foundChanges && (!confirming || review !== fresh.version)) {
-          setReview(fresh.version)
+        const plan = planCheckin(fresh, session.draft, localVersions)
+        if (!matches(session)) return
+        if (!plan.items.length) {
+          const reasons = [...new Set(plan.skipped.map(person => person.reason))]
+          setNotice(reasons.length ? `這輪沒送出：${reasons.join('、')}。` : '這輪沒有可點收的人。')
           return
         }
-        if (!plan.items.length || !matches(session)) return
         const result = await submitCheckin(session.db, session.scope, fresh, session.saved.generation, plan)
         if (result.kind === 'created') {
           close(session)
@@ -334,10 +334,8 @@ export function useCheckin() {
           getSyncRuntime()?.wake()
           publishCheckinEvent({ kind: 'completed', ...result.handoff })
         } else if (result.code === 'CHECKIN_DATA_CHANGED') {
-          session.needsReview = true
           refresh(value => value + 1)
-          setReview(null)
-          setNotice('點收資料已更新，請核對。')
+          setNotice('點收資料已更新，請重新讀取後再送出。')
         } else if (result.code === 'CHECKIN_DRAFT_CHANGED') {
           session.stale = new Error(DRAFT_CHANGED)
           setNotice(DRAFT_CHANGED)
@@ -357,8 +355,7 @@ export function useCheckin() {
     row.value.voided === true && row.value.due_on === date && data.snapshot.drafts.has(row.key.task_id)) ?? []
   return {
     active, model, draft: visibleDraft, blocked, unavailable, busy,
-    readError: Boolean(data?.error), notice, announcements, review: review === model?.version,
-    drafts: data?.snapshot?.drafts, voided, heading, section, open, leave, mark, choose, toggle, discard, complete,
-    cancelReview: () => setReview(null),
+    readError: Boolean(data?.error), notice, announcements,
+    drafts: data?.snapshot?.drafts, voided, heading, section, open, leave, mark, choose, discard, discardFromMenu, complete,
   }
 }

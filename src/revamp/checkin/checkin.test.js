@@ -3,7 +3,7 @@ import { readCheckinHistory, setCheckinHistoryVisibility } from '../checkin-resu
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { setupQueue, scope } from '../ops/ledger-test-support.js'
-import { CLASS_DATA_STORES, runStorageTransaction, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
+import { CLASS_DATA_STORES, requestResult, runStorageTransaction, serializeEntityKey, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
 import { checkinModel, planCheckin, reconcileDraft } from './checkin-model.js'
 import { discardDraft, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
 
@@ -298,5 +298,26 @@ it('全數不可送時保留草稿與略過原因，零操作', async () => {
   expect(await submit(model, draft)).toEqual({ kind: 'empty' })
   expect(await queue.list()).toEqual([])
   expect((await drafts()).get(taskId)).toEqual(draft)
-  expect((await readCheckinHistory(queue.db, scope)).round).toBeFalsy()
+  expect(await readCheckinHistory(queue.db, scope)).toBeNull()
+})
+
+it('本機索引版次與投影不同時略過該生，其他同學照常送出', async () => {
+  await seed(2)
+  const { draft } = await fresh()
+  const key = submission(2).key
+  await runStorageTransaction(queue.db, ['queuedTargets'], 'readwrite', tx =>
+    requestResult(tx.objectStore('queuedTargets').put({
+      ...scope, entity: 'submission', entityKey: serializeEntityKey(key),
+      client_seq: 1, op_id: queue.options.randomUUID(),
+    })))
+  const { model, localVersions } = await readCheckin(queue.db, scope, { taskId, date })
+  const plan = planCheckin(model, draft, localVersions)
+  expect(await submit(model, draft, plan)).toMatchObject({
+    kind: 'created', handoff: { studentIds: [studentId(1)] },
+  })
+  expect((await queue.list()).map(operation => operation.expect)).toEqual([{ rev: 1 }])
+  const { round } = await readCheckinHistory(queue.db, scope)
+  expect(round.skipped).toEqual([
+    expect.objectContaining({ studentId: studentId(2), reason: '無法核對繳交狀態版次' }),
+  ])
 })

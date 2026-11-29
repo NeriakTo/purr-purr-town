@@ -27,6 +27,17 @@ function proposalOf(projected, confirmed) {
   }
 }
 
+function penaltyFor(rows, event) {
+  const rules = rows.filter(row => row.entity === 'rule' && !row.incomplete &&
+    row.value.kind === 'event' && row.value.event === event && row.value.disabled === false)
+  const rule = rules.length === 1 ? rules[0] : null
+  const amount = rule?.value.amount
+  return Number.isSafeInteger(rule?.rev) && rule.rev > 0 && Number.isSafeInteger(amount) &&
+    (amount < 0 || (event === 'submission.late' && amount === 0))
+    ? { amount: Math.abs(amount), version: [rule.key.rule_id, rule.rev] }
+    : null
+}
+
 export function checkinModel(rows, taskId, date) {
   const task = rows.find(row => row.entity === 'task' && row.key.task_id === taskId && !row.incomplete)
   const availability = !task || task.value.due_on !== date ? 'unavailable' : task.value.voided ? 'voided' : 'open'
@@ -63,17 +74,13 @@ export function checkinModel(rows, taskId, date) {
     }
   }).sort((a, b) => (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.id.localeCompare(b.id))
 
-  const rules = rows.filter(row => row.entity === 'rule' && !row.incomplete &&
-    row.value.kind === 'event' && row.value.event === 'submission.missing' && row.value.disabled === false)
-  const rule = rules.length === 1 ? rules[0] : null
-  const penalty = Number.isSafeInteger(rule?.rev) && rule.rev > 0 && Number.isSafeInteger(rule.value.amount) && rule.value.amount < 0
-    ? { amount: -rule.value.amount, version: [rule.key.rule_id, rule.rev] }
-    : null
+  const penalty = penaltyFor(rows, 'submission.missing')
+  const latePenalty = penaltyFor(rows, 'submission.late')
 
   const groups = new Map(buildPlaza({ rows: rows.filter(row => !row.incomplete), date }).squads.map(squad => [squad.code, squad]))
   return {
-    availability, taskId, date, title: taskName(task?.value), people, groups, penalty,
-    version: JSON.stringify([availability, revision(task), penalty, people.map(person => [person.id, person.version])]),
+    availability, taskId, date, title: taskName(task?.value), people, groups, penalty, latePenalty,
+    version: JSON.stringify([availability, revision(task), penalty, latePenalty, people.map(person => [person.id, person.version])]),
   }
 }
 
@@ -110,36 +117,57 @@ export function reconcileDraft(draft, model) {
   return { ...draft, versions, marks, changes }
 }
 
-export function planCheckin(model, draft) {
+export function planCheckin(model, draft, localVersions) {
   const items = []
+  const skipped = []
   const retained = new Map()
   const marked = new Map()
   let automatic = 0
   let proposals = 0
-  if (model.availability !== 'open') return { items, automatic, proposals, retained, marked }
+  let estimatedDeduction = 0
+  if (model.availability !== 'open') return { items, skipped, automatic, proposals, retained, marked, estimatedDeduction }
   for (const person of model.people) {
-    const mark = draft.marks.get(person.id)
+    const { id: studentId, name, seat, status, proposal, expect } = person
+    const mark = draft.marks.get(studentId)
     const included = !draft.excludedGroups.has(person.groupId)
-    if (person.status !== 'pending') continue
+    if (!included && !mark) continue
+    if (draft.changes.has(studentId) || draft.versions.get(studentId)?.version !== person.version) {
+      if (draft.changes.has(studentId) || status === 'pending' || mark) {
+        skipped.push({ studentId, name, seat, reason: '點收時已被別處修改' })
+      }
+      continue
+    }
+    if (status !== 'pending') continue
+    if (proposal && !mark) {
+      proposals++
+      skipped.push({ studentId, name, seat, reason: '學生點收待確認' })
+      continue
+    }
+    if ((!expect.after_op && (!Number.isSafeInteger(expect.rev) || expect.rev <= 0)) ||
+        (localVersions && JSON.stringify(localVersions.get(studentId)) !== JSON.stringify(expect))) {
+      skipped.push({ studentId, name, seat, reason: '無法核對繳交狀態版次' })
+      continue
+    }
+
     if (mark) {
       marked.set(mark, (marked.get(mark) ?? 0) + 1)
       if (!included) retained.set(person.groupId, (retained.get(person.groupId) ?? 0) + 1)
-    } else if (person.proposal) {
-      proposals++
-      continue
-    } else if (!included || draft.changes.has(person.id)) {
-      continue
+      const amount = mark === 'missing' ? model.penalty?.amount : mark === 'late' ? model.latePenalty?.amount : 0
+      estimatedDeduction = amount == null || estimatedDeduction == null ? null : estimatedDeduction + amount
     } else {
       automatic++
     }
     items.push({
       type: 'submission.set_status',
       input: {
-        task_id: model.taskId, student_id: person.id, status: mark ?? 'on_time',
+        task_id: model.taskId, student_id: studentId, status: mark ?? 'on_time',
         ...(mark ? {} : { only_if_no_proposal: true }),
       },
-      expect: person.expect,
+      expect,
     })
   }
-  return { items, automatic, proposals, retained, marked }
+  for (const [studentId, { before, after }] of draft.changes) {
+    if (!after && before) skipped.push({ studentId, name: before.name, reason: '點收時已被別處修改' })
+  }
+  return { items, skipped, automatic, proposals, retained, marked, estimatedDeduction }
 }

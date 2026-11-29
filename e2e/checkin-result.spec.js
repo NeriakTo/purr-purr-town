@@ -373,12 +373,15 @@ test('兩個復原入口先聚焦取消，Enter 和 Esc 零操作並還焦，重
     await expect(confirm(page)).toHaveCount(0)
     await expect(direct).toBeFocused()
   }
-  await show(page, taskId, { noPending: true })
   await openDetails(page)
   const nested = button(detail(page), '復原這次點收')
   for (const key of ['Enter', 'Escape']) {
     await nested.click()
     await expect(button(confirm(page), '取消')).toBeFocused()
+    if (key === 'Enter') {
+      await expect(confirm(page)).toContainText('3 筆放棄')
+      await show(page, taskId, { noPending: true })
+    }
     await expect(confirm(page)).toContainText('0 筆放棄')
     await expect(confirm(page)).toContainText('24 筆各送一筆復原')
     await expect(confirm(page)).toContainText('1 筆沒有成立')
