@@ -7,12 +7,16 @@ import { addTask } from './test-support/submissions.js'
 const sqlDirectory = new URL('./sql/', import.meta.url)
 const upgradeFile = '995-checkin-rounds.sql'
 
-async function installBeforeUpgrade(client) {
+async function installFiles(client, include) {
   const files = await readdir(sqlDirectory)
-  for (const file of files.filter(name => name.endsWith('.sql') && name < upgradeFile).sort()) {
+  for (const file of files.filter(name => name.endsWith('.sql') && include(name)).sort()) {
     await client.query(await readFile(new URL(file, sqlDirectory), 'utf8'))
   }
 }
+
+const installBeforeUpgrade = client => installFiles(client, name => name < upgradeFile)
+// 對照庫只裝到本增量為止；之後的增量（例如 996 換掉讀取函式）由各自的遷移測試比對。
+const installThroughUpgrade = client => installFiles(client, name => name <= upgradeFile)
 
 async function roundSchema(client) {
   const { rows } = await client.query(`
@@ -42,7 +46,7 @@ async function roundSchema(client) {
 describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('點收輪次增量 SQL', () => {
   test('增量交易可回滾，保留既有資料，表、索引、函式與權限和新庫相同', async () => {
     const upgrade = await readFile(new URL(upgradeFile, sqlDirectory), 'utf8')
-    const fresh = await openTestDatabase()
+    const fresh = await openTestDatabase(undefined, installThroughUpgrade)
     try {
       const previous = await openTestDatabase(undefined, installBeforeUpgrade)
       try {
