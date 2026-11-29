@@ -211,13 +211,7 @@
   color: var(--ppt-text);
 }
 
-.ppt-checkin-footer[hidden], .ppt-checkin-detail[hidden], .ppt-checkin[data-keyboard="true"] .ppt-checkin-footer .ppt-button {
-  padding-inline: 8px;
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.ppt-checkin-footer { display: none; }
+.ppt-checkin-footer[hidden], .ppt-checkin-detail[hidden], .ppt-checkin[data-keyboard="true"] .ppt-checkin-footer { display: none; }
 
 .ppt-checkin-footer__summary { flex: 1 1 auto; min-width: 0; }
 .ppt-checkin-summary {
@@ -264,13 +258,7 @@
 .ppt-checkin-task-message { font-size: 12px; }
 
 @media (max-width: 610px) {
-  .ppt-checkin-footer .ppt-button {
-  padding-inline: 8px;
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.ppt-checkin-footer { inset-inline: 4px; padding-inline: 6px; font-size: 12px; gap: 2px 4px; }
+  .ppt-checkin-footer { inset-inline: 4px; padding-inline: 6px; font-size: 12px; gap: 2px 4px; }
   .ppt-checkin-footer__summary { flex-basis: 100%; }
   .ppt-checkin-choice { margin-inline-end: auto; gap: 2px; }
   .ppt-checkin-choice .ppt-checkin-button { padding-inline: 3px; }
