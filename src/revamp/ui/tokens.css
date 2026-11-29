@@ -69,6 +69,32 @@
   --ppt-dis-bg: #EEF0F1;
   --ppt-dis-fg: #5F676D;
   --ppt-dis-line: #9AA3AA;
+  /* 厚底按鈕的表面、文字、輪廓與下緣。 */
+  --ppt-button-ink: #303E48;
+  --ppt-button-edge: #647885;
+  --ppt-button-base: #B9C8D2;
+  --ppt-button-pressed: #D4E8F3;
+  --ppt-button-primary-edge: #165278;
+  --ppt-button-primary-hover: #1A608B;
+  --ppt-button-primary-pressed: #164D70;
+  /* 慎用入口用白面，執行慎用動作用磚紅實面。 */
+  --ppt-button-caution-ink: #852D2A;
+  --ppt-button-caution-edge: #A0534C;
+  --ppt-button-caution-base: #C98B82;
+  --ppt-button-caution-hover: #FCEBEA;
+  --ppt-button-caution-pressed: #F6D9D6;
+  --ppt-button-danger-face: #9B3E36;
+  --ppt-button-danger-edge: #722B25;
+  --ppt-button-danger-hover: #89352E;
+  /* 虛線停用、選取與鍵盤焦點。 */
+  --ppt-button-disabled-face: #EDF0F2;
+  --ppt-button-disabled-ink: #505D67;
+  --ppt-button-disabled-edge: #6D7880;
+  --ppt-button-focus: #193D5B;
+  --ppt-button-selected-base: #537A90;
+  --ppt-button-status-pressed: #E0EDF4;
+  --ppt-button-pending-edge: #68747C;
+  --ppt-button-flat-edge: #8396A1;
   /* 頭像底 */
   --ppt-av-bg: #EAF4F7;
   /* 圓角四級、陰影三級 */

@@ -2,7 +2,7 @@
  * 寬度切換看容器（@container），不看視窗寬度。 */
 
 /* ---------- 按鈕 ---------- */
-.ppt-button {
+:is(.ppt-button, .ppt-dialog__close, .ppt-today-btn, .ppt-today__publish) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -10,28 +10,122 @@
   min-width: 44px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  color: var(--ppt-btn2-fg);
+  border: 1px solid var(--button-edge, var(--ppt-button-edge));
+  border-radius: 9px;
+  background: var(--button-face, var(--ppt-card));
+  color: var(--button-ink, var(--ppt-button-ink));
+  /* 外陰影保留 44 px 點擊盒與各頁原本的排版高度。 */
+  --button-travel: 4px;
+  --button-floor: 0 var(--button-travel) 0 var(--button-base, var(--ppt-button-base));
+  box-shadow: var(--button-floor);
   font: inherit;
   font-size: 15px;
   line-height: 20px;
   cursor: pointer;
-  transition: background-color .12s ease, border-color .12s ease;
 }
 
-.ppt-button:hover {
-  background: var(--ppt-ocean-tint);
+:is(.ppt-button--primary, .ppt-nested-button--primary, .ppt-today-btn--primary, .ppt-today__publish) {
+  --button-face: var(--ppt-ocean);
+  --button-edge: var(--ppt-button-primary-edge);
+  --button-base: var(--ppt-button-primary-edge);
+  --button-hover: var(--ppt-button-primary-hover);
+  --button-pressed: var(--ppt-button-primary-pressed);
+  --button-ink: var(--ppt-on-ocean);
+  font-weight: 700;
 }
 
-.ppt-button:disabled,
-.ppt-button:disabled:hover {
+.ppt-button--caution {
+  --button-edge: var(--ppt-button-caution-edge);
+  --button-base: var(--ppt-button-caution-base);
+  --button-hover: var(--ppt-button-caution-hover);
+  --button-pressed: var(--ppt-button-caution-pressed);
+  --button-ink: var(--ppt-button-caution-ink);
+}
+
+.ppt-button--danger {
+  --button-face: var(--ppt-button-danger-face);
+  --button-edge: var(--ppt-button-danger-edge);
+  --button-base: var(--ppt-button-danger-edge);
+  --button-hover: var(--ppt-button-danger-hover);
+  --button-pressed: var(--ppt-button-danger-edge);
+  --button-ink: var(--ppt-on-ocean);
+  font-weight: 700;
+}
+
+.ppt-button:where([aria-selected="true"], [aria-pressed="true"]:not(.ppt-button--status), label:has(input:checked)),
+.ppt-button--selected {
+  --button-face: var(--ppt-ocean-tint);
+  --button-edge: var(--ppt-button-focus);
+  --button-base: var(--ppt-button-selected-base);
+}
+
+.ppt-button--status {
+  position: relative;
+  --button-face: var(--button-status-face, var(--ppt-card));
+  --button-edge: var(--button-status-edge, var(--button-status-ink, var(--ppt-button-pending-edge)));
+  --button-base: var(--button-edge);
+  --button-ink: var(--button-status-ink, var(--ppt-pend-fg));
+  --button-hover: var(--ppt-v4-tint);
+  --button-pressed: var(--ppt-button-status-pressed);
+}
+
+.ppt-button--status[data-ppt-status="on_time"] { --button-status-face: var(--ppt-ok-bg); --button-status-ink: var(--ppt-ok-fg); }
+.ppt-button--status[data-ppt-status="late"] { --button-status-face: var(--ppt-late-bg); --button-status-ink: var(--ppt-late-fg); }
+.ppt-button--status[data-ppt-status="missing"] { --button-status-face: var(--ppt-miss-bg); --button-status-ink: var(--ppt-miss-fg); }
+.ppt-button--status[data-ppt-status="leave"] { --button-status-face: var(--ppt-leave-bg); --button-status-ink: var(--ppt-leave-fg); }
+.ppt-button--status[data-ppt-status="exempt"] { --button-status-face: var(--ppt-ex-bg); --button-status-ink: var(--ppt-ex-fg); }
+.ppt-button--status[data-ppt-status="makeup"] { --button-status-face: var(--ppt-re-bg); --button-status-ink: var(--ppt-re-fg); }
+
+.ppt-button--status[data-ppt-status="pending"] { border-style: dashed; }
+
+.ppt-button--status[aria-pressed="true"] {
+  --button-floor: inset 0 0 0 2px currentColor, 0 var(--button-travel) 0 var(--button-base);
+}
+
+.ppt-button--status[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px 4px auto auto;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.ppt-button.ppt-button--flat {
+  --button-travel: 0px;
+  --button-floor: none;
+}
+
+:is(.ppt-button, .ppt-dialog__close, .ppt-today-btn, .ppt-today__publish):where(:not(:disabled, [aria-disabled="true"], label:has(input:disabled))):hover {
+  background: var(--button-hover, var(--ppt-ocean-tint));
+}
+
+:is(.ppt-button, .ppt-dialog__close, .ppt-today-btn, .ppt-today__publish):where(:not(:disabled, [aria-disabled="true"], label:has(input:disabled))):active {
+  background: var(--button-pressed, var(--ppt-button-pressed));
+  translate: 0 var(--button-travel);
+  --button-floor: none;
+}
+
+.ppt-button--status[aria-pressed="true"]:where(:not(:disabled, [aria-disabled="true"])):active {
+  --button-floor: inset 0 0 0 2px currentColor;
+}
+
+:is(.ppt-button, .ppt-dialog__close, .ppt-today-btn, .ppt-today__publish):where(:disabled, [aria-disabled="true"], label:has(input:disabled)) {
+  --button-floor: none;
   border-style: dashed;
-  border-color: var(--ppt-dis-line);
-  background: var(--ppt-dis-bg);
-  color: var(--ppt-dis-fg);
+  border-color: var(--ppt-button-disabled-edge);
+  background: var(--ppt-button-disabled-face);
+  color: var(--ppt-button-disabled-ink);
+  font-weight: 400;
   cursor: not-allowed;
+}
+
+:is(.ppt-button, .ppt-dialog__close, .ppt-today-btn, .ppt-today__publish):is(:focus-visible, :has(> input:focus-visible)) {
+  outline: 2px solid var(--button-focus, var(--ppt-button-focus));
+  outline-offset: 3px;
+  box-shadow: var(--button-floor);
 }
 
 /* ---------- 共用視窗 ---------- */
@@ -99,25 +193,11 @@
 
 .ppt-dialog__close {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--ppt-r-2);
-  background: transparent;
-  color: var(--ppt-text);
-  font: inherit;
   font-size: 26px;
   line-height: 1;
-  cursor: pointer;
-  transition: background-color .12s ease;
-}
-
-.ppt-dialog__close:hover {
-  background: var(--ppt-ocean-tint);
 }
 
 .ppt-dialog__body {
