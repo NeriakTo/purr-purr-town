@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
+import { IDBFactory } from 'fake-indexeddb'
+import { createPinVerifier, pinState, readPin, verifyPin } from '../../../src/revamp/pin/pin-data.js'
+import { login as loginOnDevice, logout, querySession } from '../../../src/revamp/session/session.js'
+import { getLocalLogin, openQueueDatabase } from '../../../src/revamp/storage/queue-storage.js'
 import { buildV2App } from '../app.js'
 import { postAuth } from '../test-support/auth-http.js'
 import { openWebTestDatabase } from '../test-support/database.js'
@@ -56,6 +60,41 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('老師帳號 PIN', () => {
     expect(reset.statusCode).toBe(200)
     expect(reset.json()).not.toHaveProperty('token')
     expect((await session()).json().pin.salt).toBe(next.salt)
+  })
+
+  test('兩台裝置從真實路由快取同一 PIN，離線驗證且登出撤銷原工作階段', async () => {
+    const teacher = await createLegacyTeacher(database.client, { name: '測試02', passcode: '測試帳號密碼' })
+    const db = await openQueueDatabase({ factory: new IDBFactory() })
+    const secondDb = await openQueueDatabase({ factory: new IDBFactory() })
+    const transport = { send: async ({ path, bodyText, token }) => {
+      const response = await postAuth(app, path.split('/').at(-1), { token, body: JSON.parse(bodyText) })
+      return { kind: 'http', status: response.statusCode, via: 'direct', bodyText: response.body }
+    } }
+    const device = { db, transport, clock: { now: Date.now } }
+    const login = database => loginOnDevice({ ...device, db: database }, { name: teacher.name, passcode: teacher.passcode })
+    try {
+      expect(pinState(await readPin(db, teacher.id))).toBe('unknown')
+      expect((await login(db)).kind).toBe('success')
+      expect(pinState(await readPin(db, teacher.id))).toBe('unset')
+      const { token } = await getLocalLogin(db)
+      const verifier = await createPinVerifier('2468')
+      expect((await postAuth(app, 'pin', { token, body: verifier })).statusCode).toBe(200)
+      expect((await login(secondDb)).kind).toBe('success')
+      expect((await querySession(device)).kind).toBe('success')
+      for (const storage of [db, secondDb]) {
+        const cached = await readPin(storage, teacher.id)
+        expect(cached).toEqual({ status: 'set', ...verifier })
+        expect(pinState(cached)).toBe('locked')
+        expect(await verifyPin('2468', cached)).toBe(true)
+      }
+      await logout(device)
+      expect(await getLocalLogin(db)).toBeUndefined()
+      expect((await postAuth(app, 'session', { token })).statusCode).toBe(401)
+      expect(await getLocalLogin(secondDb)).toBeDefined()
+    } finally {
+      db.close()
+      secondDb.close()
+    }
   })
 })
 

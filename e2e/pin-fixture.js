@@ -15,6 +15,7 @@ export async function saveTestPin(page, { beforeSave } = {}) {
   await expect(settings.getByText('PIN 已儲存')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(pinButton(pinHeader(page), '鎖上')).toBeVisible()
+  await page.evaluate(() => document.activeElement?.blur())
 }
 
 export async function typeTestPin(page, value = '2468') {
