@@ -75,7 +75,7 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
   const restricted = new Set(effects.filter(effect => effect.status === 'legacy_unresolved')
     .map(effect => keyed(effect.task_id, effect.student_id)))
   const confirmedIds = new Set(of(confirmed, 'task').filter(row => !row.incomplete).map(row => row.key.task_id))
-  return of(rows, 'task').filter(row => row.value.due_on && !row.incomplete).map(row => {
+  return of(rows, 'task').filter(row => row.value.due_on && row.value.title).map(row => {
     const id = row.key.task_id
     const proposals = proposalsByTask.get(id)
     const people = roster.flatMap(person => {
