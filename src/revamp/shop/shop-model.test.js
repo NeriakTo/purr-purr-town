@@ -26,10 +26,11 @@ it('只列在售商品，舊空庫存等於售完，缺欄及缺版本分開處�
   const model = buildShop([
     product('01', { disabled: true }), product('02', { stock: 0 }), product('03', { stock: null, name }),
     product('04', { stock: undefined }), product('05', {}, { incomplete: true }), product('06', {}, { rev: undefined }),
-    product('07', { name: null }),
+    product('07', { name: null }), product('08', { stock: null }, { incomplete: true }),
   ])
   expect(model.products.map(({ id, stock, ready }) => [id, stock, ready])).toEqual([
-    ['02', 0, true], ['03', 0, true], ['04', undefined, false], ['05', 4, false], ['06', 4, false],
+    ['02', 0, true], ['03', 0, true], ['04', undefined, false], ['05', undefined, false], ['06', undefined, false],
+    ['08', undefined, false],
   ])
   expect(model.products[1].name).toBe(name)
   expect(buildShop([product('01', { disabled: true })]).products).toEqual([])
@@ -51,6 +52,7 @@ it('三種貨幣沿確認設定換算，零價可買並讀商店圖示與名稱'
 it('售完優先於餘額不足，資料缺漏與未選不會開放購買', () => {
   const good = { ready: true, points: 9, stock: 4 }
   expect(purchaseBlock({ balance: 0 }, { ...good, stock: 0 })).toBe('sold_out')
+  expect(purchaseBlock({ balance: 0 }, { ...good, stock: 0, ready: false })).toBe('sold_out')
   expect(purchaseBlock({ balance: 0 }, good)).toBe('insufficient')
   expect(purchaseBlock({ balance: undefined }, good)).toBe('price_unavailable')
   expect(purchaseBlock(undefined, good)).toBe('unselected')
