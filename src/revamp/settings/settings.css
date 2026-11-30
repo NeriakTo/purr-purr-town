@@ -129,6 +129,9 @@
   border-top: 1px solid var(--ppt-line-2);
 }
 .ppt-settings__messages { flex: 1 1 6em; }
+.ppt-settings__quick { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr); gap: 12px; }
+.ppt-settings__quick > .ppt-nested-actions { grid-column: 1 / -1; }
+.ppt-settings__quick select[size] option { min-height: 44px; padding: 6px 4px; }
 .ppt-settings__assignees { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ppt-settings__assignees button { margin: 4px 4px 0 0; white-space: normal; }
 .ppt-settings__amount { margin-inline-start: auto; }
@@ -146,5 +149,5 @@
   .ppt-settings__scroll, .ppt-settings__footer { padding-inline: 10px; }
 }
 @media (max-width: 600px) {
-  .ppt-settings__assignees { grid-template-columns: 1fr; }
+  .ppt-settings__assignees, .ppt-settings__quick { grid-template-columns: 1fr; }
 }

@@ -61,7 +61,7 @@ export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onT
       <section className="ppt-settings__section">
         <h3>任務類型</h3>
         <div className="ppt-settings__actions">
-          {taskTypes.map(name => <span className="ppt-settings__chip" key={name}>{name}
+          {taskTypes.map(name => <span className="ppt-settings__chip" key={name}><span>{name}</span>
             <button className="ppt-button" type="button" disabled={disabled} aria-label={`刪除任務類型：${name}`}
               onClick={event => deleteType(name, event.currentTarget)}>×</button>
           </span>)}

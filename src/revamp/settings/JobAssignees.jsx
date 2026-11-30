@@ -15,32 +15,34 @@ export function JobAssignees({ jobs, firstJob, students, close, onSave, quick })
     setAssignments(previous => new Map(previous).set(job.id, ids))
   }
 
-  return <div className="ppt-settings-child">
+  return <div className={quick ? 'ppt-settings-child ppt-settings__quick' : 'ppt-settings-child'}>
     {quick && <label>職稱
-      <select value={selected} onChange={event => setSelected(event.target.value)}>
+      <select size={Math.min(jobs.length, 6)} value={selected} onChange={event => setSelected(event.target.value)}>
         {jobs.map(job => <option value={job.id} key={job.id}>{job.title}</option>)}
       </select>
     </label>}
-    <div className="ppt-settings__actions">
-      <button type="button" className="ppt-button" onClick={() => setAssigned([...assigned, ...remaining.map(student => student.id)])}>全選</button>
-      <button type="button" className="ppt-button" onClick={() => setAssigned([])}>清空</button>
-    </div>
-    <div className="ppt-settings__assignees">
-      <section className="ppt-settings__section">
-        <h3>已指派</h3>
-        <p>已指派 {assigned.length} 人</p>
-        {assigned.map(id => {
-          const student = students.get(id)
-          const label = student ? villagerLabel(student) : id
-          return <button key={id} type="button" className="ppt-button" aria-label={`移除指派：${student?.name ?? id}`}
-            onClick={() => setAssigned(assigned.filter(other => other !== id))}>{label}</button>
-        })}
-      </section>
-      <section className="ppt-settings__section">
-        <h3>未指派</h3>
-        {remaining.map(student => <button key={student.id} type="button" className="ppt-button"
-          onClick={() => setAssigned([...assigned, student.id])}>{villagerLabel(student)}</button>)}
-      </section>
+    <div>
+      <div className="ppt-settings__actions">
+        <button type="button" className="ppt-button" onClick={() => setAssigned([...assigned, ...remaining.map(student => student.id)])}>全選</button>
+        <button type="button" className="ppt-button" onClick={() => setAssigned([])}>清空</button>
+      </div>
+      <div className="ppt-settings__assignees">
+        <section className="ppt-settings__section">
+          <h3>已指派</h3>
+          <p>已指派 {assigned.length} 人</p>
+          {assigned.map(id => {
+            const student = students.get(id)
+            const label = student ? villagerLabel(student) : id
+            return <button key={id} type="button" className="ppt-button" aria-label={`移除指派：${student?.name ?? id}`}
+              onClick={() => setAssigned(assigned.filter(other => other !== id))}>{label}</button>
+          })}
+        </section>
+        <section className="ppt-settings__section">
+          <h3>未指派</h3>
+          {remaining.map(student => <button key={student.id} type="button" className="ppt-button"
+            onClick={() => setAssigned([...assigned, student.id])}>{villagerLabel(student)}</button>)}
+        </section>
+      </div>
     </div>
     <NestedActions>
       <NestedButton onClick={close}>取消</NestedButton>
