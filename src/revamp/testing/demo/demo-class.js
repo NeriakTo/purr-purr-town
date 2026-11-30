@@ -1,5 +1,4 @@
 import { applyReadRowsInTransaction } from '../../data/confirmed-data.js'
-import { taipeiDate } from '../../passport/passbook-model.js'
 import { PIN_SETTING, UNSET_PIN } from '../../pin/pin-data.js'
 import { getAccountSettingInTransaction, getClassStateInTransaction, requestResult, runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction, saveLocalLoginInTransaction } from '../../storage/queue-storage.js'
 
@@ -112,10 +111,12 @@ const demoSettingsRows = [
   ...demoJobs,
 ]
 
+const payrollDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short' })
+
 async function seedDemoPayroll(tx, now, seq) {
   const store = tx.objectStore('derivedState')
   const previous = await requestResult(store.get([DEMO_SCOPE.accountId, DEMO_SCOPE.classId]))
-  const today = taipeiDate(now)
+  const today = payrollDate.format(now)
   if (previous?.payroll?.length && previous.payroll[0].pay_date === today) return
   const period = today.slice(0, 7)
   const payroll = demoJobs.map(({ key: { job_id }, value }, index) => ({
