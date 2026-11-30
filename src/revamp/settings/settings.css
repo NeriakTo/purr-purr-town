@@ -156,3 +156,46 @@
 @media (max-width: 600px) {
   .ppt-settings__assignees, .ppt-settings__quick { grid-template-columns: 1fr; }
 }
+
+.ppt-settings__v26 :is(h4, label) { font-size: 13px; }
+.ppt-settings__v26 h4 { margin: 0 0 8px; }
+.ppt-settings__bar, .ppt-settings__secret { display: flex; gap: 8px; align-items: center; }
+.ppt-settings__bar { justify-content: space-between; flex-wrap: wrap; }
+.ppt-settings__bar h3 { margin: 0; }
+.ppt-settings__secret { align-items: end; }
+.ppt-settings__secret > div { flex: 1; }
+.ppt-settings__rule-groups { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ppt-settings__rule, .ppt-settings__product, .ppt-settings__event {
+  display: grid;
+  gap: 8px;
+  align-items: end;
+  min-width: 0;
+  padding: 8px;
+  margin-block: 0 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+}
+.ppt-settings__rule { grid-template-columns: minmax(0, 1fr) auto; }
+.ppt-settings__rule .ppt-settings__fields { grid-template-columns: minmax(0, 2fr) minmax(58px, 1fr) minmax(70px, 1fr); }
+.ppt-settings__product {
+  grid-template-columns: auto minmax(0, 1.5fr) minmax(64px, .7fr) minmax(68px, .8fr) minmax(85px, 1fr) minmax(0, 1.5fr) auto;
+}
+.ppt-settings__event { grid-template-columns: minmax(0, 1fr) minmax(65px, 100px) auto; }
+.ppt-settings__event > span { align-self: center; }
+.ppt-settings__rule p, .ppt-settings__row-message { grid-column: 1 / -1; }
+.ppt-settings__v26 button { white-space: normal; overflow-wrap: anywhere; }
+.ppt-settings__bar + .ppt-settings__actions button { max-width: 100%; }
+.ppt-settings__v26 label { min-width: 0; }
+.ppt-settings__section .ppt-settings__secret + p { margin-top: 6px; }
+
+@container (max-width: 760px) {
+  .ppt-settings__rule-groups { grid-template-columns: minmax(0, 1fr); }
+  .ppt-settings__product { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 470px) {
+  .ppt-settings__product { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ppt-settings__rule { grid-template-columns: minmax(0, 1fr); }
+  .ppt-settings__rule > button { justify-self: start; }
+  .ppt-settings__rule .ppt-settings__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ppt-settings__rule .ppt-settings__fields > label:first-child { grid-column: 1 / -1; }
+}

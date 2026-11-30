@@ -1,0 +1,57 @@
+import { PRODUCT_UNITS } from '../ops/product-settings.definitions.js'
+import { SettingsIcon } from './BehaviorSettings.jsx'
+
+const boundedStock = value => Number.isInteger(value) && value >= 0 && value <= 100000
+
+function ProductRow({ product, currency, disabled, affected, stockPending, setProduct }) {
+  const locked = disabled || product.incomplete
+  const editable = !locked && !product.disabled
+  const invalid = affected.has('product:' + product.id) || undefined
+  const set = patch => setProduct(product.id, patch)
+  const field = (key, label, numeric = false) => <label>{label}
+    {key === 'stock' && product.stock == null && <span aria-hidden="true">—</span>}
+    <input aria-label={label} aria-invalid={invalid} type={numeric ? 'number' : 'text'} value={product[key] ?? ''}
+      disabled={!editable || (key === 'stock' && stockPending)}
+      onChange={event => set({ [key]: event.target.value })} />
+  </label>
+  const tiers = { point: currency.base, fish: currency.tier1, cookie: currency.tier2 }
+  return <div className="ppt-settings__product" data-affected={invalid}>
+    <SettingsIcon icon={product.icon} disabled={!editable} onSelect={icon => set({ icon })} />
+    {field('name', '商品名稱')}
+    {field('stock', '庫存', true)}
+    {field('price', '價格', true)}
+    <label>幣別<select value={product.price_unit ?? ''} disabled={!editable} onChange={event => set({ price_unit: event.target.value })}>
+      {!PRODUCT_UNITS.includes(product.price_unit) && <option value={product.price_unit ?? ''}>—</option>}
+      {PRODUCT_UNITS.map(unit => <option key={unit} value={unit}>{tiers[unit].icon} {tiers[unit].name}</option>)}
+    </select></label>
+    {field('description', '描述（選填）')}
+    <button type="button" className="ppt-button" disabled={locked || (product.disabled && stockPending)}
+      onClick={() => set({ disabled: !product.disabled })}>{product.disabled ? '重新啟用' : '停用'}</button>
+    {product.needsInitial && field('initial_stock', '初始庫存', true)}
+    {stockPending && <p className="ppt-settings__row-message" role="alert">庫存有待送的異動，請等資料更新再儲存</p>}
+  </div>
+}
+
+export function ShopSettings({ meta, products, currency, disabled, metaLocked, affected, pendingStock, setMeta, setProduct }) {
+  return <div className="ppt-settings__v26">
+    <section className="ppt-settings__section" data-affected={affected.has('shopMeta') || undefined}>
+      <h3>商店資訊</h3>
+      <div className="ppt-settings__fields">
+        <label>商店名稱<input value={meta.name ?? ''} disabled={disabled || metaLocked}
+          onChange={event => setMeta({ ...meta, name: event.target.value })} /></label>
+        <SettingsIcon icon={meta.icon} disabled={disabled || metaLocked} onSelect={icon => setMeta({ ...meta, icon })} />
+      </div>
+    </section>
+    <section className="ppt-settings__section">
+      <h3>商品列表</h3>
+      {!products.length && <p>尚無商品</p>}
+      {products.map(product => <ProductRow key={product.id}
+        product={{ ...product, needsInitial: product.existing && !boundedStock(product.originalInitialStock) }}
+        currency={currency} disabled={disabled} affected={affected}
+        stockPending={pendingStock.has(product.id)} setProduct={setProduct} />)}
+      <button type="button" className="ppt-button" disabled={disabled} onClick={() =>
+        setProduct(crypto.randomUUID(), { name: '', stock: '', price: '', price_unit: 'point', description: null, icon: null, disabled: false })
+      }>＋ 新增商品</button>
+    </section>
+  </div>
+}
