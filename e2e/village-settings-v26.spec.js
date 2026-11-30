@@ -267,8 +267,9 @@ test('學期驗證先於密碼，明送空學期，裝置錯誤只重試密碼�
   expect(await page.evaluate(() => localStorage.getItem('ppt_comment_password'))).toBeNull()
 })
 
-test('離線重載沿用相同設定操作，取消未存草稿', async ({ page }) => {
+test('離線重載沿用相同設定操作，取消未存草稿', async ({ page, context }) => {
   const { requests, offline } = await setup(page)
+  await context.setOffline(true)
   offline(true)
   let dialog = await open(page)
   await show(dialog, '商店設定')
@@ -278,13 +279,22 @@ test('離線重載沿用相同設定操作，取消未存草稿', async ({ page 
   const [pending] = (await inspect(page)).queue
   expect(pending).toMatchObject({ expect: { rev: 1 }, payload: { key: 'shopMeta', value: { name: '待送商店', icon: '🐱' } } })
   await panel(dialog).getByLabel('商店名稱').fill('未存商店')
+  await context.route('**/*', async route => {
+    const request = route.request()
+    if (request.resourceType() === 'document' || /\/(assets|favicon)\//.test(request.url())) {
+      return route.fulfill({ response: await route.fetch() })
+    }
+    return route.fallback()
+  })
   await page.reload()
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
   await page.evaluate(scope => window.__pptTest.board.enterScope(scope), DEMO_SCOPE)
   dialog = await open(page)
   await show(dialog, '商店設定')
   await expect(panel(dialog).getByLabel('商店名稱')).toHaveValue('待送商店')
+  expect((await inspect(page)).queue).toMatchObject([{ op_id: pending.op_id, payload: pending.payload, expect: pending.expect }])
   offline(false)
+  await context.setOffline(false)
   await expect.poll(async () => (await inspect(page)).queue.length, { timeout: 12000 }).toBe(0)
   expect(requests.at(-1)).toMatchObject({ op_id: pending.op_id, payload: pending.payload, expect: pending.expect })
 })
