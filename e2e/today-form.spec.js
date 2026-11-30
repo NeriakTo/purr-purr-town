@@ -24,7 +24,7 @@ test('發布新任務不用三句說明字即可填寫，三個欄位沒有說�
   await form.getByLabel('任務名稱', { exact: true }).fill('數學習作')
   await form.getByLabel('頁碼', { exact: true }).fill('p.12')
   await expect(form.getByRole('button', { name: '發布', exact: true })).toBeEnabled()
-  const directory = process.env.PPT_CORRECTION_SHOTS
+  const directory = process.env.PPT_KFB_SHOTS
   if (directory) await page.screenshot({ path: join(directory, 'KFB-06-發布新任務.png'), animations: 'disabled' })
 })
 
@@ -152,10 +152,10 @@ for (const width of [1180, 1440, 390]) {
     await expect(publish).toHaveAttribute('aria-controls', await page.locator(FORM).getAttribute('id'))
     const today = await deviceToday(page)
     expect(await formFields(page)).toEqual([
-      { label: '任務名稱', kind: 'text', value: '', hint: NAME_HINT, name: '任務名稱', described: NAME_HINT },
+      { label: '任務名稱', kind: 'text', value: '', hint: null, name: '任務名稱', described: null },
       { label: '任務類型', kind: 'select', value: '作業', hint: null, name: '任務類型', described: null },
-      { label: '頁碼', kind: 'text', value: '', hint: NAME_HINT, name: '頁碼', described: NAME_HINT },
-      { label: '截止日', kind: 'date', value: nextDay(today), hint: '今日發布，可調整截止日期', name: '截止日', described: '今日發布，可調整截止日期' },
+      { label: '頁碼', kind: 'text', value: '', hint: null, name: '頁碼', described: null },
+      { label: '截止日', kind: 'date', value: nextDay(today), hint: null, name: '截止日', described: null },
       { label: '指派對象', kind: null, value: '全班 25 人', hint: null, name: null, described: null },
     ])
     await expect(page.locator(`${FORM} select option`)).toHaveText([...DEFAULT_TASK_TYPES])
@@ -175,7 +175,7 @@ for (const width of [1180, 1440, 390]) {
       'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'var(--ppt-v4-sh-card)',
     }, '表單外框')
     await expectStyle(page, `${FORM} .ppt-today-form__label`, { 'font-size': '12px', 'font-weight': '700', color: 'var(--ppt-text)' }, '標籤')
-    await expectStyle(page, `${FORM} .ppt-today-form__hint`, { 'font-size': '12px', color: 'var(--ppt-text-2)' }, '提示')
+    await expect(page.locator(`${FORM} .ppt-today-form__hint`)).toHaveCount(0)
     for (const selector of [`${FORM} input[type="text"]`, `${FORM} select`, `${FORM} input[type="date"]`]) {
       await expectStyle(page, selector, {
         'min-height': '44px', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-left-radius': 'var(--ppt-r-2)',

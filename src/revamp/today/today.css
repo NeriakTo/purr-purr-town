@@ -99,12 +99,6 @@
   font-size: 14px;
 }
 
-.ppt-today-form__hint {
-  color: var(--ppt-text-2);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .ppt-today-form__value {
   color: var(--ppt-text);
   font-size: 14px;
