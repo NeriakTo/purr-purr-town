@@ -1,0 +1,81 @@
+import { useId, useMemo, useState } from 'react'
+import Avatar from '../avatar/Avatar.jsx'
+import { digits } from '../passport/passbook-model.js'
+import { usePassportOffline } from '../passport/passport-data.js'
+import { useShopConnection, useShopData } from './shop-data.js'
+import { buildShop, purchaseBlock, shopAvailability, SHOP_NAME } from './shop-model.js'
+import './shop.css'
+
+const cardReasons = {
+  sold_out: '售完',
+  insufficient: '餘額不足',
+  price_unavailable: '目前無法確認價格或餘額',
+}
+
+function Villager({ villager, baseName, summary = false }) {
+  return <>
+    <Avatar value={villager.avatar} size={40} />
+    <span className="ppt-shop__villager-info">
+      <strong>{villager.name}</strong>
+      {villager.balance !== undefined && <span>{summary && '餘額：'}{digits(villager.balance)}{baseName}</span>}
+    </span>
+  </>
+}
+
+function Product({ product, reason, disabled, onClick }) {
+  return <button type="button" className="ppt-shop__product" disabled={disabled} onClick={onClick}>
+    {product.icon && <span className="ppt-shop__product-icon" aria-hidden="true">{product.icon}</span>}
+    <strong>{product.name}</strong>
+    {product.description && <span className="ppt-shop__product-description">{product.description}</span>}
+    {Number.isFinite(product.price) && product.unit && <b>{digits(product.price)}{product.unit}</b>}
+    {Number.isInteger(product.stock) && product.stock >= 0 && <span>剩餘 {digits(product.stock)}</span>}
+    {reason && <span className="ppt-shop__reason">{reason}</span>}
+  </button>
+}
+
+export default function Shop({ context, onPurchase }) {
+  const { db, scope } = context
+  const data = useShopData(db, scope)
+  const connected = useShopConnection()
+  const offline = usePassportOffline()
+  const [selectedId, select] = useState(null)
+  const rosterLabel = useId()
+  const model = useMemo(() => data && buildShop(data.confirmed), [data])
+  if (!model) return <div className="ppt-shop ppt-shop--loading" role="status">
+    {data === undefined ? '讀取中' : '商店資料無法讀取'}
+  </div>
+
+  const { students, products, baseName, meta } = model
+  const buyer = students.find(student => student.id === selectedId)
+  const unavailable = shopAvailability(data, offline, connected)
+  return <div className="ppt-shop">
+    <div className="ppt-shop__villagers">
+      <h3 id={rosterLabel}>選擇村民</h3>
+      <div className="ppt-shop__roster" role="group" aria-labelledby={rosterLabel}>
+        {students.map(villager => <button key={villager.id} type="button" aria-pressed={buyer?.id === villager.id}
+          onClick={() => select(villager.id)}>
+          <Villager villager={villager} baseName={baseName} />
+        </button>)}
+        {!students.length && <p>沒有可購買的村民</p>}
+      </div>
+    </div>
+    <div className="ppt-shop__goods">
+      {(meta.icon || (meta.name && meta.name !== SHOP_NAME)) && <div className="ppt-shop__meta">
+        {meta.icon && <span aria-hidden="true">{meta.icon}</span>}
+        {meta.name && meta.name !== SHOP_NAME && <strong>{meta.name}</strong>}
+      </div>}
+      {buyer && <div className="ppt-shop__buyer"><Villager villager={buyer} baseName={baseName} summary /></div>}
+      {unavailable && <p className="ppt-shop__notice" role="status">{unavailable}</p>}
+      <div className="ppt-shop__catalog">
+        {!products.length && <p className="ppt-shop__empty">商店空空如也</p>}
+        {products.map(product => {
+          const block = purchaseBlock(buyer, product)
+          const reason = block === 'sold_out' || !unavailable ? cardReasons[block] : null
+          return <Product key={product.id} product={product} reason={reason}
+            disabled={Boolean(unavailable || block)}
+            onClick={event => onPurchase?.(event.currentTarget, buyer, product, baseName)} />
+        })}
+      </div>
+    </div>
+  </div>
+}
