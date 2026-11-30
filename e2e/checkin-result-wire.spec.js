@@ -1144,6 +1144,32 @@ test('乙機部分復原遇到繳交衝突，逐筆明細沿用原輪受阻細�
 
 const deliveryTaskTitle = '測試作業1'
 
+test('拒絕收據沒有待確認提議時，結果列與逐筆只顯示沒送成', async ({ page, context }) => {
+  await backend(context, false, { commitAll: true })
+  await context.route(`${origin}/api/v2/ops`, route => route.fulfill({
+    json: {
+      server_time: new Date().toISOString(), class_seq: 1,
+      receipts: route.request().postDataJSON().ops.map(op => ({
+        op_id: op.op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, committed_at: null,
+        changes: [], warnings: [], replayed: false,
+        result: { noop: true, transactions: [], effects_added: [], effects_reversed: [] },
+      })),
+    },
+  }))
+  await work(page, true, false, [deliveryTaskTitle])
+  const handoff = await finish(page, deliveryTaskTitle)
+  await expect.poll(async () => (await inspect(page)).queue).toEqual([])
+  const count = `${handoff.operationIds.length} 筆沒送成`
+  await expect(footer(page).getByRole('status')).toContainText(count)
+  await expect(footer(page)).not.toContainText('需要處理')
+  await button(footer(page), '展開逐筆').click()
+  await expect(detail(page).getByRole('status')).toContainText(count)
+  await expect(detail(page).getByRole('status')).not.toContainText('需要處理')
+  const rows = detail(page).locator('tbody')
+  await expect(rows.getByText('沒送成', { exact: true })).toHaveCount(handoff.operationIds.length)
+  await expect(rows.getByRole('button')).toHaveCount(0)
+})
+
 test('斷線時頁首顯示等連線筆數，重連後以原編號送出並收起指示', async ({ page, context }, info) => {
   const api = await backend(context, false, { commitAll: true })
   await work(page, true, false, [deliveryTaskTitle])
@@ -1197,6 +1223,13 @@ test('來源拒絕留本機證據，異常一行可開啟詳情', async ({ page,
   await expect(banner).toHaveText('!送出有異常查看詳情')
   await expect.poll(async () => (await inspect(page)).queue).toEqual([])
   expect((await inspect(page)).attention.map(record => record.op_id).sort()).toEqual([...handoff.operationIds].sort())
+  await expect(footer(page)).toContainText(`${handoff.operationIds.length} 筆尚未確認`)
+  await expect(footer(page)).not.toContainText('需要處理')
+  await button(footer(page), '展開逐筆').click()
+  const resultRows = detail(page).locator('tbody')
+  await expect(resultRows.getByText('尚未確認', { exact: true })).toHaveCount(handoff.operationIds.length)
+  await expect(resultRows.getByRole('button')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.screenshot({ path: info.outputPath('04-送出有異常.png') })
 
   await details.click()

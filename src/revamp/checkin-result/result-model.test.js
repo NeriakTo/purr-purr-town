@@ -96,6 +96,28 @@ describe('02b 復原每一步', () => {
 })
 
 describe('02b 3.4 結果與摘要', () => {
+  it('只有有後續入口的列計入需要處理，拒絕與未定分開', () => {
+    const rows = [
+      row(1, { original: { phase: 'rejected', reason: '資料已更新' } }),
+      row(2, { original: { phase: 'undecided' } }),
+      row(3, { automatic: true, original: { phase: 'rejected', proposalConflict: true } }),
+      row(4, { undo: { phase: 'conflict', blocked: { now: '補交' } } }),
+      row(5, { undo: { phase: 'conflict', code: 'NOT_FOUND' } }),
+      row(6, { undo: { phase: 'inactive', retryable: true } }),
+      row(7, { undo: { phase: 'inactive', retryable: false } }),
+    ]
+    const result = buildCheckinResult(round(rows, true))
+    expect(result.buckets).toMatchObject({ attention: 3, failed: 1 })
+    expect(result.unconfirmed).toBe(1)
+    expect(result.rows.filter(row => row.result.group === 'attention').map(row => row.result.path))
+      .toEqual(['confirmation', 'blocked', 'retry'])
+    expect(result.rows.find(row => row.seat === 1).result)
+      .toMatchObject({ label: '沒送成', group: 'failed', reason: '資料已更新', path: null })
+    expect(result.rows.find(row => row.seat === 2).result)
+      .toMatchObject({ label: '尚未確認', group: null })
+    expect(result.rows.some(row => row.result.path === 'connection')).toBe(false)
+  })
+
   it('165、167、171、191：三組、人數、預估、同輪逐筆與座號排序', () => {
     const model = buildCheckinResult(round([
       row(1, { mark: 'missing', original: { phase: 'committed', deduction: 20, reward: 7 } }),
