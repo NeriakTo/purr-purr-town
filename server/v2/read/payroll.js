@@ -23,10 +23,24 @@ export async function queryPayroll(client, classId, readTime) {
     SELECT job.job_id, to_jsonb(periods.pay_date) AS pay_date, periods.period,
            to_jsonb(periods.first_day) AS first_day,
            CASE WHEN job.cycle = 'once' THEN job.origin = 'migration'
-                ELSE coalesce(periods.first_day < class.cutover_date, false) END AS needs_legacy_confirmation
+                ELSE coalesce(periods.first_day < class.cutover_date, false) END AS needs_legacy_confirmation,
+           coalesce(paid.students, '[]'::jsonb) AS paid_students
     FROM ppt.jobs AS job
     JOIN ppt.classes AS class ON class.class_id = job.class_id
     JOIN periods ON periods.cycle = job.cycle
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object(
+        'student_id', effect.student_id,
+        'paid_on', (coalesce(ledger.effective_at, ledger.occurred_at) AT TIME ZONE 'Asia/Taipei')::date
+      ) ORDER BY effect.student_id COLLATE "C") AS students
+      FROM ppt.effects AS effect
+      JOIN ppt.transactions AS ledger
+        ON ledger.class_id = effect.class_id AND ledger.student_id = effect.student_id
+        AND ledger.transaction_id = effect.root_transaction_id
+      WHERE effect.class_id = job.class_id AND effect.event = 'payroll'
+        AND effect.subject_kind = 'job_period' AND effect.subject_key = job.job_id || '|' || periods.period
+        AND effect.status = 'active'
+    ) AS paid ON true
     WHERE job.class_id = $1
     ORDER BY job.job_id COLLATE "C"
   `, [classId, readTime])
