@@ -20,3 +20,25 @@ it.each([
     db.close()
   }
 })
+
+it.each([
+  ['class.update_info', {}, '村莊基本資訊'],
+  ['job.save', {}, '職務設定'],
+  ['job.retire', {}, '停用職務'],
+  ['job.set_assignees', {}, '指派村民'],
+  ['payroll.run', {}, '發放薪資'],
+  ['setting.set', { key: 'taskTypes' }, '任務類型'],
+  ['setting.set', { key: 'semesterPeriods' }, '學期區間'],
+])('%s %j 過期時引導回村莊設定', async (type, payload, operation) => {
+  const db = await openQueueDatabase({ factory: new IDBFactory() })
+  try {
+    const scope = { accountId: '測試帳號', classId: '測試班級' }
+    await saveLocalLogin(db, { accountId: scope.accountId })
+    await saveNeedsAttention(db, scope, { ...scope, op_id: '測試操作', type, payload }, { code: 'STALE_STATE' })
+    expect(await readDeliveryIssues(db, scope)).toMatchObject([
+      { operation, reason: '設定資料有更新，請回村莊設定確認' },
+    ])
+  } finally {
+    db.close()
+  }
+})

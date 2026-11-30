@@ -5,6 +5,7 @@ import { addImportedDeduction, addImportedEffect, addImportedSubmission, addImpo
 import { adjustment, submit } from '../db-v2/test-support/operations.js'
 import { addImportedJob, assignJob, runPayroll, saveJob, setCutover } from '../db-v2/test-support/payroll.js'
 import { classInfo, updateClassInfo } from '../db-v2/test-support/class-student-group.js'
+import { undo } from '../db-v2/test-support/undo.js'
 import { correct } from '../db-v2/test-support/transactions.js'
 import { createTestClass, createTestSession, createTestTeacher } from './test-support/fixtures.js'
 import { expectNoNeighbor } from './test-support/read-boundaries.js'
@@ -207,7 +208,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('讀取候選、期別與寫
       for (const [index, job_id] of jobs.entries()) {
         expect(byId.get(job_id)).toEqual({
           job_id, pay_date, period: periods[index], first_day: firstDays[index],
-          needs_legacy_confirmation: warnings[index],
+          needs_legacy_confirmation: warnings[index], paid_students: [],
         })
       }
       const { result } = await commitReadOperation(client, runPayroll(target.classId, jobs, { pay_date }), teacher)
@@ -219,6 +220,39 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('讀取候選、期別與寫
         jobs.flatMap((job_id, index) => byId.get(job_id).needs_legacy_confirmation ? [] : [{ job_id, period: periods[index] }]),
       )
     })
+
+  test('發薪讀取只列同職務同一期有效已發村民，保留臺灣入帳日及撤銷後空列', async () => {
+    const context = fixture()
+    const { client, teacher } = context
+    const target = await createTestClass(client, { owner: teacher, students: ['enrolled', 'home_study'] })
+    const neighbor = await createTestClass(client, { owner: teacher })
+    let instant = '2026-11-15T15:59:59Z'
+    const app = context.makeApp({ clock: () => new Date(instant) })
+    const token = await createTestSession(client, teacher.id, { expiresAt: new Date('2027-03-01') })
+    const read = (mode = 'state', args = {}) => readJson({ ...context, target }, mode, args, { app, token })
+    const jobId = await addImportedJob(client, target.classId, { cycle: 'daily', assigneeIds: [target.studentId] })
+    await addImportedJob(client, neighbor.classId, { jobId, cycle: 'daily', assigneeIds: [neighbor.studentId] })
+    const run = classId => runPayroll(classId, [jobId], { pay_date: '2026-11-15' })
+    await commitReadOperation(client, run(neighbor.classId), teacher)
+    expect((await read()).payroll).toEqual([{
+      job_id: jobId, pay_date: '2026-11-15', first_day: '2026-11-15', period: '2026-11-15',
+      needs_legacy_confirmation: false, paid_students: [],
+    }])
+    const paid = await commitReadOperation(client, run(target.classId), teacher)
+    await client.query('UPDATE ppt.transactions SET effective_at = $3 WHERE class_id = $1 AND op_id = $2',
+      [target.classId, paid.op_id, '2026-11-15T16:30:00Z'])
+    const assigned = await commitReadOperation(client, assignJob(target.classId, jobId, target.studentIds), teacher)
+    expect((await read()).payroll[0].paid_students).toEqual([
+      { student_id: target.studentId, paid_on: '2026-11-16' },
+    ])
+    instant = '2026-11-15T16:00:00Z'
+    expect((await read('changes', { since_seq: assigned.class_seq })).payroll[0]).toMatchObject({
+      pay_date: '2026-11-16', paid_students: [],
+    })
+    instant = '2026-11-15T15:59:59Z'
+    await commitReadOperation(client, undo(target.classId, paid.op_id), teacher)
+    expect((await read()).payroll[0].paid_students).toEqual([])
+  })
 
   test('沒有新操作的增量在臺灣午夜更新發薪日並仍帶批次，序號零也帶衍生欄位', async () => {
     const context = fixture()
