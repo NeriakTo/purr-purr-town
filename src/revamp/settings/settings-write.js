@@ -30,7 +30,7 @@ export function rebaseDraft(draft, snapshot) {
   return new Map([...draft].filter(([key, { base }]) => sameBasis(base, snapshot.byAddress.get(key))))
 }
 
-function classChange(value, classId) {
+function classChange(value, classId, previousName) {
   const { name, alias, teacher_name, school_year } = value
   if (!name.trim()) return '班名不能空白'
   try {
@@ -44,7 +44,7 @@ function classChange(value, classId) {
   } catch {
     return '村莊別名與村長姓名各限 100 字'
   }
-  return { type: 'class.update_info', input: { class_id: classId, name: name.trim(), alias, teacher_name, school_year } }
+  return { type: 'class.update_info', input: { class_id: classId, name: name === previousName ? name : name.trim(), alias, teacher_name, school_year } }
 }
 
 function jobChanges(previous, value) {
@@ -61,7 +61,7 @@ function jobChanges(previous, value) {
   if (salary === '' || !Number.isInteger(amount) || amount < 0 || amount > 100000) {
     return '薪資須為 0 到 100000 的整數'
   }
-  const job = { title: title.trim(), salary: amount, cycle, icon, category }
+  const job = { title: title === previous?.title ? title : title.trim(), salary: amount, cycle, icon, category }
   const items = []
   if (!previous || previous.disabled || Object.keys(job).some(key => job[key] !== previous[key])) {
     items.push({ type: 'job.save', input: { job_id, ...job } })
@@ -78,8 +78,9 @@ export function draftOperations(draft, classId) {
   for (const [key, { base, value }] of draft) {
     let changes
     if (key === 'class') {
-      const result = classChange(value, classId)
+      const result = classChange(value, classId, base.value?.name)
       if (typeof result === 'string') return { problem: result }
+      if (base.value && Object.keys(base.value).every(field => base.value[field] === result.input[field])) continue
       changes = [result]
     } else if (key === 'taskTypes' || key === 'semesterPeriods') {
       if (key === 'taskTypes' && !value.length) return { problem: '至少保留一個任務類型' }

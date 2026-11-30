@@ -13,7 +13,7 @@ const dateFields = [
 ]
 
 export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onTypes, onPeriods,
-  entryPage, onEntry, entryFailed, disabled, pin, affected }) {
+  entryPage, onEntry, entryFailed, disabled, affected }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
   const typeInput = useRef(null)
@@ -96,6 +96,5 @@ export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onT
       </label>
       {entryFailed && <p role="alert">無法儲存進班開關</p>}
     </section>
-    {pin}
   </>
 }

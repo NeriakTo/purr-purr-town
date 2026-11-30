@@ -28,7 +28,7 @@ function rejectedAddress({ operation }) {
   return jobAddress(operation.payload.job_id)
 }
 
-export function VillageSettings({ general, jobs, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin }) {
+export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin }) {
   const [selected, setSelected] = useState('general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
@@ -89,9 +89,9 @@ export function VillageSettings({ general, jobs, close, save, notice, pending, r
       {selected === id && <>
         {readFailed && <p role="alert">無法讀取村莊設定，請再試一次</p>}
         {notCreated && <p role="alert">這個班沒有建成，不能再記</p>}
-        {!general && !readFailed && <p role="status">載入中</p>}
-        {general && <Panel {...(id === 'general' ? { ...general, pin } : jobs)} disabled={disabled} />}
-        {!general && id === 'general' && pin}
+        {!panels && !readFailed && <p role="status">載入中</p>}
+        {panels && <Panel {...panels[id]} disabled={disabled} />}
+        {id === 'general' && pin}
       </>}
     </div>)}
     <footer className="ppt-settings__footer">
@@ -208,7 +208,10 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
       const result = await writeSettings(db, scope, plan, isActive)
       if (!isActive()) return
       if (result.kind === 'created') {
-        setSubmission(result.operations.map(operation => operation.op_id))
+        setSubmission(previous => [
+          ...previous.filter(id => !rejected.some(record => record.operation.op_id === id)),
+          ...result.operations.map(operation => operation.op_id),
+        ])
         await refresh()
         if (!isActive()) return
         setDraft(new Map())
@@ -268,22 +271,25 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     })
   }
 
-  return <VillageSettings pin={pin} general={snapshot && {
-    info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
-    onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
-    onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
-  }} jobs={snapshot && {
-    jobs, affected, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,
-    setJob: (id, patch) => update(jobAddress(id), job => ({ ...job, id, ...patch })),
-    setAssignments: changes => setDraft(previous => {
-      let next = previous
-      for (const [id, assignee_ids] of changes) {
-        const address = jobAddress(id)
-        next = changeDraft(next, address, snapshot.byAddress.get(address), job => ({ ...job, assignee_ids }))
-      }
-      return next
-    }),
-    onExport: exportJobs, onPayroll: openPayroll,
+  return <VillageSettings pin={pin} panels={snapshot && {
+    general: {
+      info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
+      onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
+      onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
+    },
+    jobs: {
+      jobs, affected, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,
+      setJob: (id, patch) => update(jobAddress(id), job => ({ ...job, id, ...patch })),
+      setAssignments: changes => setDraft(previous => {
+        let next = previous
+        for (const [id, assignee_ids] of changes) {
+          const address = jobAddress(id)
+          next = changeDraft(next, address, snapshot.byAddress.get(address), job => ({ ...job, assignee_ids }))
+        }
+        return next
+      }),
+      onExport: exportJobs, onPayroll: openPayroll,
+    },
   }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated}
     busy={busy} canSave={draft.size > 0} pending={data?.pendingSettings}
     notice={notice || (rejected.length > 0 ? '有設定變更沒送成' : '')} />

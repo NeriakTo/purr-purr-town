@@ -28,9 +28,14 @@ function PayrollReceipt({ receipt, today, close }) {
       <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{receipt.date}{receipt.date === today && '（今天）'}</strong></p>
       <div role="status">
         <p className="ppt-settings__pair"><strong>已發放 {receipt.count} 人</strong><strong>+{receipt.total}</strong></p>
+        {receipt.paid.map(({ id, title, period, first_day, people, amount }) => <section className="ppt-settings__pay-row" key={id}>
+          <p className="ppt-settings__pair"><strong>{title}</strong><strong>+{amount}</strong></p>
+          <p>期別：{periodLabel({ period, first_day })}</p>
+          <p>{people.join('、')}</p>
+        </section>)}
         {receipt.skipped.length > 0 && <section><h3>這次不發的</h3>
-          {receipt.skipped.map(({ id, title, reason, period, count }) => <p key={id}>
-            {reasons[reason]}：{title}{period && ` · 期別：${periodLabel({ period })}`}{count > 0 && ` · ${count} 人`}
+          {receipt.skipped.map(({ id, title, reason, period, first_day, count }) => <p key={id}>
+            {reasons[reason]}：{title}{period && ` · 期別：${periodLabel({ period, first_day })}`}{count > 0 && ` · ${count} 人`}
           </p>)}
         </section>}
       </div>
@@ -39,11 +44,16 @@ function PayrollReceipt({ receipt, today, close }) {
   </div>
 }
 
-export function PayrollPreview({ source, today, close, submit, pending, problem, unavailable }) {
+export function PayrollPreview({ source, today, operation, close, submit, pending, problem, unavailable }) {
   const [cycles, setCycles] = useState(() => new Set(Object.keys(JOB_CYCLES)))
   const [includeLegacy, setIncludeLegacy] = useState(false)
   const [excluded, setExcluded] = useState(() => new Set())
-  const preview = buildPayrollPreview({ ...source, today, cycles, includeLegacy, excluded })
+  const payload = operation?.payload
+  const payDate = payload?.pay_date ?? today
+  const checkedLegacy = payload?.include_legacy_periods ?? includeLegacy
+  const checkedCycles = payload ? new Set(source.jobs.filter(job => payload.job_ids.includes(job.id)).map(job => job.cycle)) : cycles
+  const omitted = payload ? new Set(source.jobs.filter(job => !payload.job_ids.includes(job.id)).map(job => job.id)) : excluded
+  const preview = buildPayrollPreview({ ...source, today: payDate, cycles: checkedCycles, includeLegacy: checkedLegacy, excluded: omitted })
   const blocked = pending || unavailable
   const skipped = preview.skipped ?? []
   const candidates = preview.candidates ?? []
@@ -57,11 +67,11 @@ export function PayrollPreview({ source, today, close, submit, pending, problem,
 
   return <div className="ppt-settings-child ppt-settings-pay">
     <div className="ppt-settings__scroll">
-      <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{today}（今天）</strong></p>
+      <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{payDate}{payDate === today && '（今天）'}</strong></p>
       <h3>週期</h3>
       <div className="ppt-settings__actions">
         {Object.entries(JOB_CYCLES).map(([key, label]) => <button type="button" className="ppt-button" key={key}
-          aria-pressed={cycles.has(key)} disabled={blocked} onClick={() => toggle(cycles, key, setCycles)}>{label}</button>)}
+          aria-pressed={checkedCycles.has(key)} disabled={blocked} onClick={() => toggle(cycles, key, setCycles)}>{label}</button>)}
       </div>
       <h3>發放預覽</h3>
       {!preview.ready && <p role="alert">無法取得發薪資料，請連線後再試</p>}
@@ -69,7 +79,7 @@ export function PayrollPreview({ source, today, close, submit, pending, problem,
       {preview.ready && !candidates.length && skipped.length > 0 && <p>沒有可發放的薪資</p>}
       {candidates.map(row => <section key={row.id} className="ppt-settings__pay-row">
         <label className="ppt-settings__check">
-          <input type="checkbox" checked={!excluded.has(row.id)} disabled={blocked}
+          <input type="checkbox" checked={!omitted.has(row.id)} disabled={blocked}
             onChange={() => toggle(excluded, row.id, setExcluded)} />
           <strong>{row.title}</strong>
           <span className="ppt-settings__amount">+{row.amount}</span>
@@ -93,8 +103,8 @@ export function PayrollPreview({ source, today, close, submit, pending, problem,
           {row.paid.length > 0 && <div className="ppt-settings__people"><PaidPeople people={row.paid} /></div>}
         </section>)}
       </>}
-      {(includeLegacy || skipped.some(row => row.reason === 'legacy_period')) && <label className="ppt-settings__check">
-        <input type="checkbox" checked={includeLegacy} disabled={blocked} onChange={event => setIncludeLegacy(event.target.checked)} />
+      {(checkedLegacy || skipped.some(row => row.reason === 'legacy_period')) && <label className="ppt-settings__check">
+        <input type="checkbox" checked={checkedLegacy} disabled={blocked} onChange={event => setIncludeLegacy(event.target.checked)} />
         也發跨切換日
       </label>}
       {pending && <p role="status">待送</p>}
@@ -161,22 +171,39 @@ export function ConnectedPayroll({ db, scope, initial, close, isActive }) {
       setSelectedOperation(null)
       return
     }
+    const jobs = new Map(settingsJobs(data.confirmed).map(job => [job.id, job.title]))
+    const periods = new Map(data.payroll.map(row => [row.job_id, row]))
+    const firstDay = ({ job_id, period }) => {
+      const current = periods.get(job_id)
+      return current?.period === period ? current?.first_day : null
+    }
+    const paid = new Map()
+    for (const row of result.paid) {
+      const id = JSON.stringify([row.job_id, row.period])
+      const group = paid.get(id) ?? {
+        id, title: jobs.get(row.job_id) ?? row.job_id, period: row.period, first_day: firstDay(row), people: [], amount: 0,
+      }
+      const student = data.confirmed.students.get(row.student_id)
+      group.people.push(student ? villagerLabel(student) : row.student_id)
+      group.amount += row.amount
+      paid.set(id, group)
+    }
     const skipped = new Map()
     for (const row of result.skipped) {
-      const title = settingsJobs(initial.confirmed).find(job => job.id === row.job_id)?.title ?? row.job_id
+      const title = jobs.get(row.job_id) ?? row.job_id
       if (!Object.hasOwn(reasons, row.reason)) continue
       const id = JSON.stringify([row.job_id, row.reason, row.period])
       const count = skipped.get(id)?.count ?? 0
-      skipped.set(id, { id, title, reason: row.reason, period: row.period, count: count + (row.student_id ? 1 : 0) })
+      skipped.set(id, { id, title, reason: row.reason, period: row.period, first_day: firstDay(row), count: count + (row.student_id ? 1 : 0) })
     }
     setReceipt({
       date: attempted.current.payload.pay_date,
       count: new Set(result.paid.map(item => item.student_id)).size,
       total: result.paid.reduce((sum, item) => sum + item.amount, 0),
-      skipped: [...skipped.values()],
+      paid: [...paid.values()], skipped: [...skipped.values()],
     })
     getSyncRuntime()?.requestRead(scope)
-  }), [initial, isActive, scope])
+  }), [data, isActive, scope])
 
   async function submit(selection) {
     if (saving.current || pending || !isActive()) return
@@ -196,7 +223,10 @@ export function ConnectedPayroll({ db, scope, initial, close, isActive }) {
         getSyncRuntime()?.requestRead(scope)
         const fresh = await readSettings(db, scope)
         if (fresh && isActive()) setData(fresh)
-      } else if (result.kind !== 'payroll_pending') setProblem('發薪沒成功')
+      } else if (result.kind === 'payroll_pending') {
+        const fresh = await readSettings(db, scope)
+        if (fresh && isActive()) setData(fresh)
+      } else setProblem('發薪沒成功')
     } catch {
       if (isActive()) setProblem('發薪沒成功')
     } finally {
@@ -206,6 +236,6 @@ export function ConnectedPayroll({ db, scope, initial, close, isActive }) {
   }
 
   if (receipt) return <PayrollReceipt receipt={receipt} today={today} close={close} />
-  return <PayrollPreview source={source} today={today} close={close} submit={submit} pending={pending}
-    problem={problem || (rejection ? '發薪沒成功' : '')} unavailable={data.notCreated || data.pendingJobs} />
+  return <PayrollPreview source={source} today={today} operation={pendingOperation ?? (pending ? selectedOperation : null)}
+    close={close} submit={submit} pending={pending} problem={problem || (rejection ? '發薪沒成功' : '')} unavailable={data.notCreated || data.pendingJobs} />
 }
