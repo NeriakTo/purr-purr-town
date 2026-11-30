@@ -20,6 +20,13 @@ const available = {
   jobs: { label: '職務設定', Panel: JobSettings },
 }
 const visibleTabs = tabOrder.filter(id => Object.hasOwn(available, id))
+const conflictMessage = '這項設定剛被另一台裝置修改，請確認後再儲存'
+
+function rejectedAddress({ operation }) {
+  if (operation.type === 'class.update_info') return 'class'
+  if (operation.type === 'setting.set') return operation.payload.key
+  return jobAddress(operation.payload.job_id)
+}
 
 export function VillageSettings({ general, jobs, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin }) {
   const [selected, setSelected] = useState('general')
@@ -104,6 +111,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   const [draft, setDraft] = useState(() => new Map())
   const [readFailed, setReadFailed] = useState(false)
   const [notice, setNotice] = useState('')
+  const [conflicts, setConflicts] = useState(() => new Set())
   const [entryPage, setEntryPage] = useState()
   const [entryFailed, setEntryFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -133,9 +141,13 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     }
   }, [db, scope, isActive])
 
-  useEffect(() => appStore.subscribe(() => {
-    if (!scopeIsCurrent()) dialogStack.closeTree(parent())
-  }), [scopeIsCurrent, parent])
+  useEffect(() => {
+    function checkScope() {
+      if (!scopeIsCurrent()) dialogStack.closeTree(parent())
+    }
+    checkScope()
+    return appStore.subscribe(checkScope)
+  }, [scopeIsCurrent, parent])
   useEffect(() => { void refresh() }, [dataVersion, refresh])
 
   useEffect(() => {
@@ -176,6 +188,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   const jobs = snapshot ? [...new Set([...snapshot.byAddress.keys(), ...draft.keys()])]
     .filter(key => key.startsWith('job:')).map(valueOf) : []
   const jobDirty = [...draft.keys()].some(key => key.startsWith('job:'))
+  const affected = new Set([...conflicts, ...rejected.map(rejectedAddress)])
 
   function update(key, change) {
     setDraft(previous => changeDraft(previous, key, snapshot.byAddress.get(key), change))
@@ -190,6 +203,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     writing.current = true
     setBusy(true)
     setNotice('')
+    setConflicts(new Set())
     try {
       const result = await writeSettings(db, scope, plan, isActive)
       if (!isActive()) return
@@ -204,16 +218,21 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
         const latest = await refresh()
         if (!latest || !isActive()) return
         const retained = rebaseDraft(draft, latest.predicted)
+        const conflicting = new Set([...draft.keys()].filter(key => !retained.has(key)))
         if (result.code === 'SETTINGS_ROSTER_STALE') {
           for (const [key, { value, base }] of retained) {
             if (!key.startsWith('job:')) continue
             const ids = value.assignee_ids.filter(id => base.value?.assignee_ids.includes(id)
               || (value.id !== latest.predicted.dutyId && canAssign(latest.predicted.students.get(id))))
-            if (ids.length !== value.assignee_ids.length) retained.set(key, { base, value: { ...value, assignee_ids: ids } })
+            if (ids.length !== value.assignee_ids.length) {
+              retained.set(key, { base, value: { ...value, assignee_ids: ids } })
+              conflicting.add(key)
+            }
           }
         }
         setDraft(retained)
-        setNotice('這項設定剛被另一台裝置修改，請確認後再儲存')
+        setConflicts(conflicting)
+        setNotice(conflictMessage)
         getSyncRuntime()?.requestRead(scope)
       } else if (result.code === 'CLASS_NOT_CREATED') {
         await refresh()
@@ -249,11 +268,11 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   }
 
   return <VillageSettings pin={pin} general={snapshot && {
-    info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId,
+    info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
     onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
     onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
   }} jobs={snapshot && {
-    jobs, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,
+    jobs, affected, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,
     setJob: (id, patch) => update(jobAddress(id), job => ({ ...job, id, ...patch })),
     setAssignments: changes => setDraft(previous => {
       let next = previous

@@ -4,11 +4,12 @@ import { openNestedDialog } from '../nested/nested-dialog.js'
 import { JOB_CYCLES } from '../ops/job.definitions.js'
 import { JobAssignees } from './JobAssignees.jsx'
 import { SettingIconPicker } from './SettingIconPicker.jsx'
+import { jobAddress } from './settings-data.js'
 
 const categories = { cadre: '幹部', cleaning: '打掃', other: '其他' }
 const knownCategories = { 幹部: 'cadre', 打掃: 'cleaning', 其他: 'other' }
 
-export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, disabled, onExport, onPayroll }) {
+export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, disabled, onExport, onPayroll, affected }) {
   const [showDisabled, setShowDisabled] = useState(false)
   const inactiveCount = jobs.filter(job => job.disabled).length
   const assignableJobs = jobs.filter(job => !job.disabled && job.id !== dutyId)
@@ -43,10 +44,11 @@ export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, di
       {jobs.filter(job => !job.disabled || showDisabled).map(job => {
         const currentCategory = knownCategories[job.category] ?? job.category ?? 'other'
         const locked = disabled || job.disabled
-        return <section className="ppt-settings__job" key={job.id}>
+        const invalid = affected.has(jobAddress(job.id)) || undefined
+        return <section className="ppt-settings__job" key={job.id} data-affected={invalid}>
           <div className="ppt-settings__icon"><span>圖示</span><button className="ppt-button" type="button"
             aria-label="選擇圖示" disabled={locked} onClick={event => icon(job, event.currentTarget)}>{job.icon || '📋'}</button></div>
-          <label>職稱<input value={job.title} disabled={locked}
+          <label>職稱<input value={job.title} disabled={locked} aria-invalid={invalid}
             onChange={event => setJob(job.id, { title: event.target.value })} /></label>
           <label>分類<select value={currentCategory} disabled={locked}
             onChange={event => setJob(job.id, { category: event.target.value })}>

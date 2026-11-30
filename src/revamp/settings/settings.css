@@ -74,6 +74,7 @@
   background: var(--ppt-card);
 }
 .ppt-settings__section h3 { margin-bottom: 6px; }
+.ppt-settings [data-affected=true] { border-color: var(--ppt-miss-fg); }
 .ppt-settings__fields { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
 .ppt-settings__fields label, .ppt-settings__job label, .ppt-settings__icon {
   display: grid;

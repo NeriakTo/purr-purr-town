@@ -13,7 +13,7 @@ const dateFields = [
 ]
 
 export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onTypes, onPeriods,
-  entryPage, onEntry, entryFailed, disabled, pin }) {
+  entryPage, onEntry, entryFailed, disabled, pin, affected }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
   const typeInput = useRef(null)
@@ -49,16 +49,17 @@ export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onT
 
   return <>
     {info && <>
-      <section className="ppt-settings__section">
+      <section className="ppt-settings__section" data-affected={affected.has('class') || undefined}>
         <h3>村莊基本資訊</h3>
         <div className="ppt-settings__fields">
           {Object.entries(classFields).map(([key, label]) => <label key={key}>{label}
-            <input value={info[key]} disabled={disabled} onChange={event => onInfo({ ...info, [key]: event.target.value })} />
+            <input value={info[key]} disabled={disabled} aria-invalid={affected.has('class') || undefined}
+              onChange={event => onInfo({ ...info, [key]: event.target.value })} />
           </label>)}
         </div>
         <p className="ppt-settings__pair"><span>班級代號</span><span>{classId}</span></p>
       </section>
-      <section className="ppt-settings__section">
+      <section className="ppt-settings__section" data-affected={affected.has('taskTypes') || undefined}>
         <h3>任務類型</h3>
         <div className="ppt-settings__actions">
           {taskTypes.map(name => <span className="ppt-settings__chip" key={name}><span>{name}</span>
@@ -68,16 +69,18 @@ export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onT
         </div>
         <form className="ppt-settings__add" onSubmit={add}>
           <input ref={typeInput} aria-label="新任務類型" value={newType} disabled={disabled}
+            aria-invalid={affected.has('taskTypes') || undefined}
             onChange={event => { setNewType(event.target.value); setProblem('') }} />
           <button type="submit" className="ppt-button" disabled={disabled || !newType.trim()}>新增</button>
         </form>
         {problem && <p role="alert">{problem}</p>}
       </section>
-      <section className="ppt-settings__section">
+      <section className="ppt-settings__section" data-affected={affected.has('semesterPeriods') || undefined}>
         <h3>學期區間</h3>
         <div className="ppt-settings__fields">
           {dateFields.map(([key, field, label]) => <label key={label}>{label}
             <input type="date" disabled={disabled} value={periods[key]?.[field] ?? ''}
+              aria-invalid={affected.has('semesterPeriods') || undefined}
               onChange={event => onPeriods({
                 ...periods, [key]: { ...periods[key], [field]: event.target.value || null },
               })} />
