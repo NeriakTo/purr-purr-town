@@ -182,6 +182,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('驗證工作階段與登出
     expect(response.json()).toEqual({
       server_time: new Date(now).toISOString(), teacher: { id: teacher.id, name: teacher.name },
       expires_at: new Date(now + hour).toISOString(),
+      pin: { status: "unset" },
     })
     now += hour
     expectError(await session(token), 401, 'AUTH_EXPIRED')

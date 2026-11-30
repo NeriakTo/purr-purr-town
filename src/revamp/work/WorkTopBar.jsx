@@ -1,5 +1,4 @@
 import { navigateTo, PAGES } from '../app/app-store.js'
-import { openDialog } from '../app/dialog-stack.js'
 import { openFunction } from '../app/function-entry.js'
 import { FUNCTIONS } from '../app/functions.js'
 import { WaitingConnection } from '../attention/SyncNotices.jsx'
@@ -8,13 +7,15 @@ import { machineDate, useDeviceDate } from '../map/today.js'
 import Icon from '../ui/Icon.jsx'
 import { NO_TASKS, ratePercent } from './completion-rate.js'
 import { useCompletionRate } from './use-completion-rate.js'
-import { BACK_TO_LIST_LARGE_ICON, MAP_BUTTON_ICON, STUDENT_CHECKIN_ICON } from './work-icons.js'
+import { BACK_TO_LIST_LARGE_ICON, MAP_BUTTON_ICON } from './work-icons.js'
+import { usePinState } from '../pin/use-pin-state.js'
+import { pinGate } from '../pin/pin-gate.js'
 import '../map/band.css'
 import './work-topbar.css'
 
 // 工作畫面的頁首：第 4 版深色切面（外觀類別和地圖頁頂列共用 map/band.css）。
 // 左邊白卡由左到右是地圖鈕、班名欄（上：班名；下：進度條）、達成率、同步指示、鈴鐺的位置；
-// 中間留一段小島的空位；右邊十一顆鈕：九個功能、學生點收、返回列表。
+// 中間留一段小島的空位；右邊是九個功能、PIN 鎖與返回列表。
 // 九個功能與返回列表都呼叫 openFunction(代號, { returnFocus })，不自己開視窗、不自己切頁。
 // 達成率讀到之前不畫百分比與填色（格子照留），不先閃 0%。
 const DIALOG_FUNCTIONS = FUNCTIONS.filter(item => item.kind === 'dialog')
@@ -23,14 +24,10 @@ function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
-// 學生點收模式還沒有做：先開一個只有標題與關閉鈕的共用視窗，學生點收模式那兩包再換成確認小框。
-function openStudentCheckin(event) {
-  openDialog({ title: '學生點收', returnFocus: event.currentTarget })
-}
-
 export default function WorkTopBar({ classroomName, summary, bell }) {
   const rate = useCompletionRate()
   const today = useDeviceDate()
+  const pin = usePinState()
   const loaded = rate !== undefined
   return (
     <div className="ppt-band ppt-work-topbar">
@@ -67,10 +64,16 @@ export default function WorkTopBar({ classroomName, summary, bell }) {
             {name}
           </button>
         ))}
-        <button type="button" className="ppt-band-button ppt-work-topbar__fn ppt-work-topbar__fn--student" title="進入學生點收模式" onClick={openStudentCheckin}>
-          <Icon {...STUDENT_CHECKIN_ICON} />
-          學生點收
-        </button>
+        {pin === 'unlocked' && <button type="button" className="ppt-band-button ppt-work-topbar__fn ppt-work-topbar__fn--lock" title="鎖上" onClick={pinGate.lock}>
+          <span className="ppt-icon ppt-work-topbar__lock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <rect x="5" y="10" width="14" height="11" rx="2" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" />
+            </svg>
+          </span>
+          鎖上
+        </button>}
+        {pin === 'locked' && <span className="ppt-work-topbar__locked" role="status">已鎖上</span>}
         <button type="button" className="ppt-band-button ppt-work-topbar__fn" data-ppt-function="back-to-list" title="返回村莊列表" onClick={openFrom('back-to-list')}>
           <Icon {...BACK_TO_LIST_LARGE_ICON} />
           返回列表

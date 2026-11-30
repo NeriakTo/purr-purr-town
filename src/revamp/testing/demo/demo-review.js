@@ -5,12 +5,12 @@ import {
   saveClassStateInTransaction, saveLocalLoginInTransaction, serializeEntityKey,
 } from '../../storage/queue-storage.js'
 import { buildTaskRows } from '../hooks/work-page.js'
-import { buildDemoLogin, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, studentIdOf } from './demo-class.js'
+import { buildDemoLogin, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoPin, studentIdOf } from './demo-class.js'
 
 const id = suffix => `00000000-0000-4000-8000-${suffix.padStart(12, '0')}`
 export const reviewDeviceDay = now => machineDate(formatDeviceDate(new Date(now)))
 const scope = DEMO_REVIEW_SCOPE
-const stores = ['localLogin', 'classState', 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState']
+const stores = ['localLogin', 'classState', 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState', 'accountSettings']
 const students = DEMO_ROWS.filter(row => row.entity === 'student')
 const accounts = DEMO_ROWS.filter(row => row.entity === 'account')
 const adjustments = accounts.flatMap(({ key: { student_id }, value: { balance } }) => {
@@ -57,6 +57,7 @@ export function seedDemoReview(db, { now, refresh = false }) {
     const reviewing = login?.accountId === scope.accountId && login.token === demoLogin.token
     const legacyDemo = login?.accountId === DEMO_SCOPE.accountId && login.token === demoLogin.token
     if (refresh ? !reviewing : login && !reviewing && !legacyDemo) return false
+    await seedDemoPin(tx, scope.accountId)
     if (!refresh && (!reviewing || login.requiresLogin || Date.parse(login.expiresAt) <= now)) {
       await saveLocalLoginInTransaction(tx, demoLogin)
     }

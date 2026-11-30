@@ -175,9 +175,28 @@
   line-height: 16px;
 }
 
-/* 學生點收：2 像素海洋藍框，沒有屋頂色窄條 */
-.ppt-band.ppt-work-topbar .ppt-work-topbar__fn--student {
+/* 鎖上沿用頁首原有的位置及按鈕尺寸。 */
+.ppt-band.ppt-work-topbar .ppt-work-topbar__fn--lock {
   border: 2px solid var(--ppt-ocean);
+}
+
+.ppt-work-topbar__locked {
+  align-self: center;
+  padding: 5px 8px;
+  border: 1px solid var(--ppt-v4-hard-btn);
+  border-radius: 7px;
+  background: var(--ppt-v4-band);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ppt-work-topbar__lock-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 26px;
 }
 
 /* 九顆功能鈕下緣一條 4 像素屋頂色窄條（入口地圖上那一棟的屋頂色），疊在硬底陰影之前。

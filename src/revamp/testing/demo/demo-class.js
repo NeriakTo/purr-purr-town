@@ -1,5 +1,6 @@
 import { applyReadRowsInTransaction } from '../../data/confirmed-data.js'
-import { runStorageTransaction, saveClassStateInTransaction, saveLocalLoginInTransaction } from '../../storage/queue-storage.js'
+import { PIN_SETTING, UNSET_PIN } from '../../pin/pin-data.js'
+import { getAccountSettingInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction, saveLocalLoginInTransaction } from '../../storage/queue-storage.js'
 
 // 全站一致的一套假資料（只有測試建置才有）。之後各畫面包都往這一份加，不另開第二份。
 // 列的形狀照 docs/revamp/frontend-queue/01-收據與讀取格式逐欄對照.md「版本列」與樣本 read-state.json，不自創欄位。
@@ -87,9 +88,16 @@ export function buildDemoLogin(now, { expiresAt = new Date(now + 30 * DAY_MS).to
 }
 
 // 在同一個交易寫本機登入紀錄、班級狀態與列（列經 applyReadRowsInTransaction 寫入，和讀取同步走同一條路）。
+export async function seedDemoPin(tx, accountId) {
+  if (await getAccountSettingInTransaction(tx, accountId, PIN_SETTING) === undefined) {
+    await saveAccountSettingInTransaction(tx, accountId, PIN_SETTING, UNSET_PIN)
+  }
+}
+
 export function seedDemoClass(db, { now }) {
-  return runStorageTransaction(db, ['localLogin', 'classState', 'confirmedRows'], 'readwrite', async tx => {
+  return runStorageTransaction(db, ['localLogin', 'classState', 'confirmedRows', 'accountSettings'], 'readwrite', async tx => {
     await saveLocalLoginInTransaction(tx, buildDemoLogin(now))
+    await seedDemoPin(tx, DEMO_ACCOUNT_ID)
     await saveClassStateInTransaction(tx, DEMO_SCOPE, { notCreated: false, seenSeq: 1, appliedSeq: 1 })
     await applyReadRowsInTransaction(tx, DEMO_SCOPE, DEMO_ROWS)
   })

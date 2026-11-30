@@ -4,6 +4,9 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
+import { ensurePinUnlocked } from '../pin/ensure-pin.js'
+import { pinGate } from '../pin/pin-gate.js'
+import { appStore } from '../app/app-store.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import PassportBackpack from './PassportBackpack.jsx'
 import PassportEdit from './PassportEdit.jsx'
@@ -47,6 +50,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
+  const editChildren = useRef(new Set())
   const tabId = useId()
   const tabs = useRef({})
   const taskPanel = useRef(null)
@@ -73,6 +77,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       ),
     })
     trackChild(id)
+    if (tab === 'edit') editChildren.current.add(id)
   }
 
   function leave(action, opener) {
@@ -90,8 +95,25 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     })
   })
 
-  function select(next, opener, keyboard = false) {
+  useLayoutEffect(() => pinGate.subscribeLocked(accountId => {
+    if (tab !== 'edit' || scope?.accountId !== accountId) return
+    for (const id of editChildren.current) dialogStack.closeTree(id)
+    editChildren.current.clear()
+    setTab('tasks')
+    setEdit(null)
+    setEditConflict(false)
+    setFailure(null)
+    setSavedEdit(null)
+  }), [scope, tab])
+
+  async function select(next, opener, keyboard = false) {
     if (tab === next) return
+    if (next === 'edit') {
+      const { login } = appStore.getState()
+      const allowed = await ensurePinUnlocked({ db, scope: { ...scope, teacherName: login?.teacherName },
+        reason: '編輯資料', returnFocus: opener })
+      if (!allowed || !opener?.isConnected) return
+    }
     leave(() => {
       setDestination(null)
       setTab(next)

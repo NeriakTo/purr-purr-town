@@ -1,5 +1,7 @@
 import { getAccountSetting, saveAccountSetting } from '../storage/queue-storage.js'
 import { appStore, PAGES } from './app-store.js'
+import { ensurePinUnlocked } from '../pin/ensure-pin.js'
+import { leavePinClass } from '../pin/pin-gate.js'
 
 // 進班開關：選班後先到小鎮地圖或直接到工作畫面。存在這台裝置、依帳號記（帳號設定 entryPage），
 // 不是班級資料、不是操作，不進待送清單。預設先看地圖。
@@ -27,10 +29,11 @@ export async function saveEntryPage(db, accountId, page) {
 
 // 先讀這個帳號的設定，再換班（換班時頁面回到地圖），設定是工作畫面就接著切過去。回傳進到哪一頁。
 // 讀設定失敗時往外丟，不換班；呼叫端決定怎麼告訴使用者。
-export function createEnterClass({ whenDatabaseReady, setCurrentClass, navigateTo }) {
+export function createEnterClass({ whenDatabaseReady, setCurrentClass, navigateTo, authorize = () => true }) {
   return async function enterClass(scope) {
     const db = await whenDatabaseReady()
     const page = await readEntryPage(db, scope?.accountId)
+    if (!await authorize(db, scope, page)) return null
     setCurrentClass(scope)
     if (page === PAGES.work) navigateTo(PAGES.work)
     return page
@@ -41,4 +44,11 @@ export const enterClass = createEnterClass({
   whenDatabaseReady: () => appStore.whenDatabaseReady(),
   setCurrentClass: scope => appStore.setCurrentClass(scope),
   navigateTo: page => appStore.navigateTo(page),
+  authorize(db, scope, page) {
+    const { login, scope: activeScope } = appStore.getState()
+    if (activeScope?.classId !== scope.classId || activeScope.accountId !== scope.accountId) leavePinClass(activeScope)
+    return ensurePinUnlocked({ db, scope: { ...scope, teacherName: login?.teacherName },
+      reason: scope.classroomName && page === PAGES.map ? scope.classroomName + '｜小鎮地圖' :
+        page === PAGES.map ? '小鎮地圖' : scope.classroomName ?? '進入小鎮' })
+  },
 })

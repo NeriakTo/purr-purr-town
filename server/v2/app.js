@@ -6,6 +6,7 @@ import { createAccountRateLimit } from './auth/account-rate-limit.js'
 import { registerLoginRoute } from './auth/login.js'
 import { scheduleLoginTimeout } from './auth/login-timers.js'
 import { comparePassword } from './auth/password.js'
+import { registerPinRoute } from './auth/pin.js'
 import { createRelayCheck } from './auth/relay.js'
 import { registerSessionRoutes } from './auth/session-routes.js'
 import { createTeacherAuthentication } from './auth/session.js'
@@ -72,7 +73,8 @@ export function buildV2App({
   app.decorate('commentGeneration', commentGeneration)
   app.addHook('preClose', commentGeneration.close)
   app.decorate('backgroundJobContext', { pool, config: backgroundConfig, clock, timers, hooks, commentGeneration })
-  registerLoginRoute(app, { pool, config, clock, isGasRelay, sleep, verifyPassword, scheduleLoginTimer })
+  const verifyLogin = registerLoginRoute(app, { pool, config, clock, isGasRelay, sleep, verifyPassword, scheduleLoginTimer })
+  registerPinRoute(app, { pool, clock, authenticateTeacher, verifyLogin })
   registerSessionRoutes(app, { pool, clock, authenticateTeacher })
   registerSubmitRoute(app, { pool, config, clock, hooks, authenticateTeacher, commentGeneration })
   registerCancelRoute(app, { pool, config, clock, authenticateTeacher })

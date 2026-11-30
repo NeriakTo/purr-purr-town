@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { pinHeader, pinPrompt, saveTestPin } from './pin-fixture.js'
 import { DEMO_ROWS, DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 
 const shots = process.env.PPT_GADGETS_SCREENSHOTS
@@ -28,14 +29,14 @@ const tab = (page, name) => dialogOf(page).getByRole('tab', { name, exact: true 
 
 test.use({ timezoneId: 'Asia/Taipei', viewport: { width: 1180, height: 820 } })
 
-async function enter(page, view = 'work', { fakeClock = true } = {}) {
+async function enter(page, view = 'work', { fakeClock = true, path = './' } = {}) {
   if (fakeClock) {
     await page.clock.install({ time: startTime })
     await page.clock.pauseAt(new Date(+startTime + 1000))
   }
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.goto('./')
+  await page.goto(path)
   await page.locator('.ppt-app[data-app-status="ready"]').waitFor({ state: 'attached' })
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.shell))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
@@ -167,8 +168,8 @@ for (const { width, view, label, opener } of entryCases) {
   })
 }
 
-test('開啟者卸載時還焦到目前頁面，學生點收維持既有入口', async ({ page }) => {
-  await enter(page)
+test('開啟者卸載時還焦到目前頁面，PIN 關閉後回到受保護入口', async ({ page }) => {
+  await enter(page, 'work', { path: './?demo=1' })
   await openWork(page)
   await page.evaluate(() => window.__pptTest.shell.navigate('map'))
   await expect(page.locator('.ppt-work-topbar')).toHaveCount(0)
@@ -176,11 +177,14 @@ test('開啟者卸載時還焦到目前頁面，學生點收維持既有入口',
   await expect(page.locator('.ppt-page[data-page="map"]')).toBeFocused()
 
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
-  await page.getByRole('button', { name: '學生點收', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: '學生點收' })).toBeVisible()
+  await saveTestPin(page)
+  await pinHeader(page).getByRole('button', { name: '鎖上', exact: true }).click()
+  const settings = pinHeader(page).getByRole('button', { name: '村莊設定', exact: true })
+  await settings.click()
+  await expect(pinPrompt(page)).toBeVisible()
   await expect(dialogOf(page)).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: '學生點收', exact: true })).toBeFocused()
+  await expect(settings).toBeFocused()
 })
 
 test('1180 六態：實際操作取得平常、倒數中、時間到、等待、抽到與空名單', async ({ page }, testInfo) => {

@@ -1,5 +1,6 @@
 import { readQuery } from '../db.js'
 import { RequestError } from '../errors.js'
+import { readTeacherPin } from './pin.js'
 
 async function readTeacherName(pool, teacherId) {
   const { rows: [teacher] } = await readQuery(pool, 'SELECT id, name FROM public.teachers WHERE id = $1', [teacherId])
@@ -17,7 +18,8 @@ export function registerSessionRoutes(app, { pool, clock, authenticateTeacher })
   app.post('/api/v2/auth/session', route, async request => {
     const { actor, expiresAt } = request.teacherSession
     const teacher = await readTeacherName(pool, actor.id)
-    return { server_time: clock().toISOString(), teacher, expires_at: new Date(expiresAt).toISOString() }
+    const pin = await readTeacherPin((sql, params) => readQuery(pool, sql, params), actor.id)
+    return { server_time: clock().toISOString(), teacher, expires_at: new Date(expiresAt).toISOString(), pin }
   })
   app.post('/api/v2/auth/logout', route, async request => {
     await deleteSession(pool, request.teacherSession.tokenHash)

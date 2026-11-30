@@ -2,6 +2,7 @@ const LOGIN_PATH = '/api/v2/auth/login'
 const RELAY_PATHS = new Set([
   LOGIN_PATH,
   '/api/v2/auth/session',
+  '/api/v2/auth/pin',
   '/api/v2/auth/logout',
   '/api/v2/ops',
   '/api/v2/ops/lookup',

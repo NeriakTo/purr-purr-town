@@ -1,0 +1,170 @@
+.ppt-dialog--compact:has(.ppt-pin-challenge, .ppt-pin-password) {
+  border-top: 5px solid var(--ppt-ocean);
+  background: var(--ppt-card);
+}
+
+.ppt-dialog.ppt-dialog--compact:has(.ppt-pin-challenge) {
+  width: min(360px, calc(100vw - 32px));
+  max-width: 360px;
+}
+
+.ppt-dialog--compact:has(.ppt-pin-challenge, .ppt-pin-password) h2 {
+  color: var(--ppt-v4-band);
+  font-size: 22px;
+}
+
+.ppt-dialog--compact:has(.ppt-pin-challenge) h2 {
+  text-align: center;
+}
+
+.ppt-pin-challenge {
+  text-align: center;
+}
+
+.ppt-pin-challenge b {
+  display: block;
+  color: var(--ppt-text-2);
+}
+
+.ppt-pin-slots {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 13px;
+}
+
+.ppt-pin-slots span {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: 10px;
+  background: var(--ppt-v4-tint);
+  color: var(--ppt-v4-band);
+}
+
+.ppt-pin-slots span::before {
+  content: "";
+  border: 2px solid currentColor;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ppt-pin-slots span[data-filled="true"]::before {
+  background: currentColor;
+}
+
+.ppt-pin-status {
+  min-height: 1.4em;
+  margin: 4px 0 10px;
+  color: var(--ppt-danger);
+  font-size: 14px;
+}
+
+.ppt-pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ppt-pin-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.ppt-pin-actions--spread {
+  justify-content: space-between;
+}
+
+.ppt-pin-actions button,
+.ppt-pin-keypad button,
+.ppt-pin-form button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--ppt-button-edge);
+  border-radius: 10px;
+  background: var(--ppt-card);
+  color: var(--ppt-button-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ppt-pin-keypad button {
+  display: grid;
+  place-items: center;
+  min-height: 58px;
+  background: var(--ppt-v4-tint);
+  box-shadow: var(--ppt-v4-sh-btn);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.ppt-pin-keypad button:nth-child(10) {
+  font-size: 14px;
+}
+
+.ppt-pin-keypad button:disabled,
+.ppt-pin-actions button:disabled,
+.ppt-pin-form button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.ppt-pin-settings {
+  padding: 0 12px 12px;
+}
+
+.ppt-pin-settings h3,
+.ppt-pin-form h4 {
+  margin: 0 0 12px;
+  color: var(--ppt-v4-band);
+}
+
+.ppt-pin-form {
+  max-width: 440px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--ppt-v4-tint);
+}
+
+.ppt-pin-form label,
+.ppt-pin-password label {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ppt-pin-form input,
+.ppt-pin-password input {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: 9px;
+  background: var(--ppt-card);
+  color: inherit;
+  font: inherit;
+}
+
+button.ppt-pin-primary {
+  border-color: var(--ppt-button-primary-edge);
+  background: var(--ppt-ocean);
+  color: var(--ppt-card);
+}
+
+@media (max-height: 620px) {
+  .ppt-pin-keypad {
+    gap: 6px;
+  }
+
+  .ppt-pin-keypad button {
+    min-height: 44px;
+  }
+}

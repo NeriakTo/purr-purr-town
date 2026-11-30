@@ -1,5 +1,6 @@
 import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
+import { saveTestPin } from './pin-fixture.js'
 
 // 工作畫面窄的時候不破版：容器 1024 以下三欄由上到下排成一欄；頁首放不下一行時十一顆鈕整列換到下一列靠右，
 // 再窄時鈕自己換行。整頁沒有水平捲動（有橫幅、有視窗開著時也一樣），每段字不小於 12 像素。
@@ -15,13 +16,14 @@ async function openWorkPage(page, width, height = 844) {
   await page.setViewportSize({ width, height })
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
-  await page.goto('./')
+  await page.goto('./?demo=1')
   await page.locator(READY).waitFor({ state: 'attached' })
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.shell))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
+  await saveTestPin(page)
   return pageErrors
 }
 
@@ -128,8 +130,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.keyboard.press('Escape')
-    await page.locator(BUTTONS).nth(9).click()
-    await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+    await page.getByRole('button', { name: '鎖上', exact: true }).click()
+    await expect(page.locator('.ppt-work-topbar').getByText('已鎖上', { exact: true })).toBeVisible()
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     expect(pageErrors).toEqual([])
   })

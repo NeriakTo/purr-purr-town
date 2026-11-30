@@ -1,7 +1,8 @@
 import { deliveryDetails, seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
+import { pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
 
-// 工作畫面頁首的入口與小圖：九顆功能鈕與返回列表經功能代號接到同一個目的地、地圖鈕切回地圖頁、學生點收先開共用視窗；
+// 工作畫面頁首的入口與小圖：九顆功能鈕與返回列表經功能代號接到同一個目的地、地圖鈕切回地圖頁、PIN 已解鎖時可以鎖上；
 // 立體小圖的 1 倍與 2 倍、圖載不到時的樣子；對外請求 0；減少動態；可點範圍與字的大小。
 // 狀態一律經測試入口（window.__pptTest）帶入。
 const READY = '.ppt-app[data-app-status="ready"]'
@@ -10,10 +11,10 @@ const MAP_BUTTON = '.ppt-work-topbar__map'
 const BUTTONS = '.ppt-work-topbar__nav > button'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
 const FUNCTION_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定']
-const BUTTON_NAMES = [...FUNCTION_NAMES, '學生點收', '返回列表']
+const BUTTON_NAMES = [...FUNCTION_NAMES, '鎖上', '返回列表']
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 
-async function openEntry(page, { width = 1180, height = 900, path = './' } = {}) {
+async function openEntry(page, { width = 1180, height = 900, path = './?demo=1' } = {}) {
   await page.setViewportSize({ width, height })
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -33,6 +34,7 @@ async function enterWork(page) {
 async function openWorkPage(page, options) {
   const pageErrors = await openEntry(page, options)
   await enterWork(page)
+  await saveTestPin(page)
   return pageErrors
 }
 
@@ -67,7 +69,7 @@ test('九顆功能鈕：滑鼠、Enter、空白鍵各按一次，開出標題等
 
 test('返回列表：滑鼠、Enter、空白鍵都離開班級；提示文字是「返回村莊列表」', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
-  const back = page.locator(BUTTONS).nth(10)
+  const back = page.getByRole('button', { name: '返回列表', exact: true })
   await expect(back).toHaveText('返回列表')
   await expect(back).toHaveAttribute('title', '返回村莊列表')
   for (const how of PRESSES) {
@@ -75,7 +77,10 @@ test('返回列表：滑鼠、Enter、空白鍵都離開班級；提示文字是
     await expect(page.locator('[data-page]'), how).toHaveCount(0)
     await expect(page.locator(HEADER), how).toHaveCount(0)
     await expect(page.locator('[data-sync-kind]'), how).toHaveCount(0)
-    await enterWork(page)
+    const entering = page.evaluate(() => window.__pptTest.demoClass.enter())
+    await typeTestPin(page)
+    await entering
+    await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   }
   expect(pageErrors).toEqual([])
 })
@@ -95,23 +100,27 @@ test('地圖鈕：滑鼠、Enter、空白鍵都切到小鎮地圖頁；提示文
   expect(pageErrors).toEqual([])
 })
 
-test('學生點收：三種按法都開一個標題「學生點收」、只有關閉鈕的共用視窗，頁面仍是工作畫面，關閉後焦點回到這顆鈕', async ({ page }) => {
+test('鎖上：三種按法都顯示已鎖上，留在工作畫面，由受保護入口重新驗證', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
-  const student = page.locator(BUTTONS).nth(9)
-  await expect(student).toHaveText('學生點收')
-  await expect(student).toHaveAttribute('title', '進入學生點收模式')
-  const dialogs = page.locator('[role="dialog"]')
+  const lock = page.getByRole('button', { name: '鎖上', exact: true })
+  const settings = page.locator(HEADER).getByRole('button', { name: '村莊設定', exact: true })
+  await expect(lock).toHaveText('鎖上')
+  await expect(lock).toHaveAttribute('title', '鎖上')
   for (const how of PRESSES) {
-    await press(page, student, how)
-    await expect(dialogs, how).toHaveCount(1)
-    await expect(dialogs.locator('h2')).toHaveText('學生點收')
-    await expect(dialogs.locator('button')).toHaveCount(1)
-    await expect(dialogs.locator('.ppt-dialog__body')).toHaveCount(0)
-    expect(await dialogKeys(page)).toEqual([null])
+    await press(page, lock, how)
+    await expect(lock, how).toHaveCount(0)
+    await expect(page.locator(HEADER).getByText('已鎖上')).toBeVisible()
+    expect(await dialogKeys(page)).toEqual([])
     await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
+    await settings.click()
+    await expect(pinPrompt(page)).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(dialogs).toHaveCount(0)
-    await expect(student, `${how} 關閉後的焦點`).toBeFocused()
+    await expect(pinPrompt(page)).toHaveCount(0)
+    await expect(settings, `${how} 關閉後的焦點`).toBeFocused()
+    await settings.click()
+    await typeTestPin(page)
+    await expect(page.getByRole('dialog', { name: '村莊設定' })).toBeVisible()
+    await page.keyboard.press('Escape')
   }
   expect(pageErrors).toEqual([])
 })
@@ -119,12 +128,13 @@ test('學生點收：三種按法都開一個標題「學生點收」、只有�
 // 建置後的檔名是「名稱（@2x）-雜湊.png」，雜湊固定 8 個字元。
 const parseFile = file => file.match(/^([a-z-]+?)(@2x)?-[\w-]{8}\.png$/)?.slice(1, 3) ?? [file, undefined]
 const HEADER_ICONS = `${MAP_BUTTON} .ppt-icon, ${BUTTONS} .ppt-icon`
-const EXPECTED_FILES = ['map', ...FUNCTION_CODES, 'student-checkin', 'back-to-list-wide']
+const EXPECTED_FILES = ['map', ...FUNCTION_CODES, 'back-to-list-wide']
 const EXPECTED_SIZES = [[30, 24], ...Array(11).fill([36, 26])]
+const IMAGE_SIZES = [[30, 24], ...Array(10).fill([36, 26])]
 
 async function loadedIcons(page) {
   const images = page.locator(`${MAP_BUTTON} .ppt-icon img, ${BUTTONS} .ppt-icon img`)
-  await expect(images).toHaveCount(12)
+  await expect(images).toHaveCount(11)
   const read = list => list.map(image => ({
     complete: image.complete && image.naturalWidth > 0,
     file: new URL(image.currentSrc || image.src).pathname.split('/').pop(),
@@ -134,11 +144,11 @@ async function loadedIcons(page) {
   return images.evaluateAll(read)
 }
 
-test('立體小圖（像素比 1）：地圖鈕與十一顆鈕載 1 倍的檔，顯示 30×24 與 36×26', async ({ page }) => {
+test('立體小圖（像素比 1）：地圖鈕與十個圖片鈕載 1 倍的檔，顯示 30×24 與 36×26', async ({ page }) => {
   await openWorkPage(page)
   const loaded = await loadedIcons(page)
   expect(loaded.map(item => parseFile(item.file))).toEqual(EXPECTED_FILES.map(name => [name, undefined]))
-  expect(loaded.map(item => item.size)).toEqual(EXPECTED_SIZES)
+  expect(loaded.map(item => item.size)).toEqual(IMAGE_SIZES)
 })
 
 test('立體小圖（像素比 2）：載 2 倍的檔，顯示尺寸不變', async ({ browser, baseURL }) => {
@@ -147,7 +157,7 @@ test('立體小圖（像素比 2）：載 2 倍的檔，顯示尺寸不變', asy
   await openWorkPage(page)
   const loaded = await loadedIcons(page)
   expect(loaded.map(item => parseFile(item.file))).toEqual(EXPECTED_FILES.map(name => [name, '@2x']))
-  expect(loaded.map(item => item.size)).toEqual(EXPECTED_SIZES)
+  expect(loaded.map(item => item.size)).toEqual(IMAGE_SIZES)
   await context.close()
 })
 
@@ -185,12 +195,18 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   const urls = recordRequests(page)
   const pageErrors = await openWorkPage(page, { path: './?demo=1' })
   const dialogs = page.locator('[role="dialog"]')
-  for (let index = 0; index < 10; index++) {
+  for (let index = 0; index < 9; index++) {
     await page.locator(BUTTONS).nth(index).click()
     await expect(dialogs).toHaveCount(1)
     await page.keyboard.press('Escape')
     await expect(dialogs).toHaveCount(0)
   }
+  await page.getByRole('button', { name: '鎖上', exact: true }).click()
+  await page.getByRole('button', { name: '村莊設定', exact: true }).first().click()
+  await expect(pinPrompt(page)).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(pinPrompt(page)).toHaveCount(0)
+  await expect(page.locator('.ppt-work-topbar [data-sync-kind]')).toHaveCount(0)
   await seedDeliveryIssue(page)
   await deliveryDetails(page).click()
   await expect(dialogs).toHaveCount(1)
@@ -198,7 +214,7 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   await page.locator(MAP_BUTTON).click()
   await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'map')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
-  await page.locator(BUTTONS).nth(10).click()
+  await page.getByRole('button', { name: '返回列表', exact: true }).click()
   await expect(page.locator('[data-page]')).toHaveCount(0)
   expect(urls.length).toBeGreaterThan(0)
   expect(foreignRequests(urls, new URL(baseURL).origin)).toEqual([])

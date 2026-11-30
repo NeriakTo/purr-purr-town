@@ -54,6 +54,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('老師登入', () => {
       server_time: start.toISOString(), token, device_marker: marker,
       expires_at: new Date(start.getTime() + 90 * day).toISOString(),
       teacher: { id: teacher.id, name: teacher.name },
+      pin: { status: "unset" },
     })
     const state = await storedState()
     expect(state.sessions).toEqual([{
