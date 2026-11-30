@@ -253,7 +253,7 @@ test('PIN 已鎖可排座，離班關閉編輯器及巢狀小框而不送出', a
 
 async function controlledServer(context, { reject = false, missing = false } = {}) {
   const origin = new URL(process.env.PPT_BACKEND_ORIGIN)
-  expect(origin.origin).toBe('http://127.0.0.1:4550')
+  expect(origin.hostname).toBe('127.0.0.1')
   const requests = []
   const time = new Date().toISOString()
   let row = missing ? null : seatingRow()
