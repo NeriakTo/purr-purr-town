@@ -1,6 +1,6 @@
 import { listConfirmedRowsByEntityInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
-import { listOperationsInTransaction } from '../storage/queue-storage.js'
+import { listOperationsInTransaction, resolveExpectInTransaction } from '../storage/queue-storage.js'
 import { InvalidOperationInput, newEntityId, requireCalendarDay, requireId, requireText } from './validation.js'
 
 export const CORRECTION_ENTITY = 'correction'
@@ -8,7 +8,7 @@ export const isOpenCorrection = status => status === 'required' || status === 'r
 
 export function blocksNewCorrection(row) {
   return isOpenCorrection(row.value?.status) ||
-    (row.value?.status === 'confirmed' && row.pendingOperations?.length > 0)
+    (['confirmed', 'cancelled'].includes(row.value?.status) && row.pendingOperations?.length > 0)
 }
 
 function describeCorrection({ payload }) {
@@ -30,15 +30,29 @@ function prepareConfirm({ correction_id }) {
   return { payload: { correction_id }, expect: 'auto' }
 }
 
+function prepareCancel({ correction_id, reverse_effects }) {
+  requireId(correction_id, 'correction_id')
+  if (typeof reverse_effects !== 'boolean') {
+    throw new InvalidOperationInput('reverse_effects', '須選擇是否退分')
+  }
+  return { payload: { correction_id, reverse_effects }, expect: 'auto' }
+}
+
 function projectRequire({ payload }) {
   const { correction_id, ...fields } = payload
   return [{ entity: CORRECTION_ENTITY, key: { correction_id }, value: { ...fields, status: 'required' } }]
 }
 
-function projectConfirm({ payload: { correction_id } }, readValue) {
+const projectStatus = status => ({ payload: { correction_id } }, readValue) => {
   const key = { correction_id }
   if (!readValue(CORRECTION_ENTITY, key)) return []
-  return [{ entity: CORRECTION_ENTITY, key, value: { status: 'confirmed' } }]
+  return [{ entity: CORRECTION_ENTITY, key, value: { status } }]
+}
+
+const correctionProjectors = {
+  'correction.require': projectRequire,
+  'correction.confirm': projectStatus('confirmed'),
+  'correction.cancel': projectStatus('cancelled'),
 }
 
 async function projectedCorrections(tx, scope) {
@@ -46,10 +60,7 @@ async function projectedCorrections(tx, scope) {
     listConfirmedRowsByEntityInTransaction(tx, scope, CORRECTION_ENTITY),
     listOperationsInTransaction(tx, scope),
   ])
-  const operations = queue.filter(({ type }) => type === 'correction.require' || type === 'correction.confirm')
-  return projectRows(confirmed, operations, {
-    'correction.require': projectRequire, 'correction.confirm': projectConfirm,
-  }).rows
+  return projectRows(confirmed, queue, correctionProjectors).rows
 }
 
 async function checkRequire(tx, scope, { correction_id, task_id, student_id }, earlier = []) {
@@ -65,12 +76,19 @@ async function checkRequire(tx, scope, { correction_id, task_id, student_id }, e
 }
 
 async function checkConfirm(tx, scope, { correction_id }, earlier = []) {
-  if (earlier.some(item => item.type === 'correction.confirm' && item.payload.correction_id === correction_id)) {
+  if (earlier.some(item => ['correction.confirm', 'correction.cancel'].includes(item.type) &&
+      item.payload.correction_id === correction_id)) {
     return { kind: 'correction_not_open' }
   }
   const rows = await projectedCorrections(tx, scope)
   const round = rows.find(row => row.key.correction_id === correction_id)
-  if (!isOpenCorrection(round?.value?.status) || round.pendingOperations.some(item => item.status === 'cancelling')) {
+  if (!isOpenCorrection(round?.value?.status) || round.incomplete ||
+      round.pendingOperations.some(item => item.status === 'cancelling')) {
+    return { kind: 'correction_not_open' }
+  }
+  const basis = await resolveExpectInTransaction(tx, scope, describeCorrection({ payload: { correction_id } }).subject)
+  // 「記訂正」可接續處理，同輪其餘待送（含未投影的撤銷）要先定案。
+  if (basis.after_op && basis.after_op !== round.pendingOperations.at(-1)?.op_id) {
     return { kind: 'correction_not_open' }
   }
 }
@@ -85,7 +103,14 @@ export const definitions = [{
 }, {
   type: 'correction.confirm',
   prepare: prepareConfirm,
-  project: projectConfirm,
+  project: correctionProjectors['correction.confirm'],
+  describeTargets: describeCorrection,
+  checkInTransaction: checkConfirm,
+  requiresConnection: false,
+}, {
+  type: 'correction.cancel',
+  prepare: prepareCancel,
+  project: correctionProjectors['correction.cancel'],
   describeTargets: describeCorrection,
   checkInTransaction: checkConfirm,
   requiresConnection: false,

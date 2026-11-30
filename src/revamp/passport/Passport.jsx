@@ -1,9 +1,10 @@
-import { createElement, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
+import { createUndoOperation } from '../ops/undo.js'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
 import { pinGate } from '../pin/pin-gate.js'
 import { appStore } from '../app/app-store.js'
@@ -13,7 +14,10 @@ import PassportEdit from './PassportEdit.jsx'
 import PassportPassbook, { PassportCorrection } from './PassportPassbook.jsx'
 import PassportTasks from './PassportTasks.jsx'
 import PassportUse from './PassportUse.jsx'
-import { activePassport, readPassport, usePassportData, usePassportOffline, usePassportSettlements, writePassport } from './passport-data.js'
+import { activePassport, lookupPassportCorrectionReceipt, readPassport, refreshPassport, usePassportData, usePassportOffline,
+  usePassportSettlements, writePassport } from './passport-data.js'
+import { CANCEL, UNDO, confirmationChange, correctionConflictPaths, correctionEvidence, correctionPlan,
+  correctionRefund, passportCorrectionRows } from './passport-correction.js'
 import { changedEditFields, EDIT_LABELS, editFields, editPlan, LOCKED, monthDay, passportModel, submissionPlan } from './passport-model.js'
 import { taskUndoConflicts } from './passport-undo.js'
 import { passbookConflicts, passbookConflictPaths } from './passbook-conflicts.js'
@@ -35,7 +39,7 @@ const ERRORS = {
   save_failed: '變更未能儲存在這台裝置。',
 }
 
-export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId, taskId }) {
+export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId, taskId, correctionId }) {
   const { date, today } = useViewedDay()
   const offline = usePassportOffline()
   const data = usePassportData(db, scope, studentId)
@@ -46,6 +50,10 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const [edit, setEdit] = useState(null)
   const [failure, setFailure] = useState(null)
   const [saved, setSaved] = useState([])
+  const [correctionFocus, setCorrectionFocus] = useState(() => correctionId ? { id: correctionId } : null)
+  const [correctionWrites, setCorrectionWrites] = useState(new Map())
+  const [correctionFailures, setCorrectionFailures] = useState(new Map())
+  const [lookupReceipts, setLookupReceipts] = useState(new Map())
   const [editConflict, setEditConflict] = useState(false)
   const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -54,6 +62,9 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const tabId = useId()
   const tabs = useRef({})
   const taskPanel = useRef(null)
+  const shownConflicts = useRef(new Set())
+  const rereadCorrections = useRef(new Set())
+  const focusedCorrection = useRef(null)
   const model = useMemo(() => data && passportModel(data, studentId, date, today, taskId), [data, studentId, date, today, taskId])
   const book = useMemo(() => model && passbookModel(data, studentId, model), [data, studentId, model])
   const passbook = usePassbook({ db, scope, studentId, date, today, model, data, book, events })
@@ -65,6 +76,41 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const draft = edit?.draft ?? (model && editFields(model.student))
   const changes = edit ? changedEditFields(edit.base, edit.draft) : []
   const dirty = changes.length > 0
+  const correctionConflicts = new Map()
+  const correctionFeedback = new Map()
+  const correctionRows = useMemo(() => model ? passportCorrectionRows(data, model.corrections, {
+    focusedId: correctionFocus?.id, retained: new Set([...correctionWrites.keys(), ...correctionFailures.keys()]),
+    lookup: lookupReceipts,
+  }) : [], [model, data, correctionFocus, correctionWrites, correctionFailures, lookupReceipts])
+  const correctionActive = ['enrolled', 'home_study'].includes(model?.student.enrollment_status)
+
+  if (model) {
+    const evidence = correctionEvidence(data)
+    for (const record of data.attention) {
+      if (record.operation?.type !== UNDO || record.code !== 'UNDO_CONFLICT') continue
+      const original = evidence.confirmed.get(record.operation.payload.target_op_id)
+      const id = original?.payload.correction_id
+      if (!id || !model.corrections.some(item => item.id === id)) continue
+      if ((correctionConflicts.get(id)?.movedAt ?? -1) <= (record.movedAt ?? 0)) {
+        correctionConflicts.set(id, { ...record, current: record.current ?? record.receipt?.current })
+      }
+    }
+    for (const [id, operation] of correctionWrites) {
+      const round = model.corrections.find(item => item.id === id)
+      if (!round) continue
+      const event = events[operation.op_id]
+      const committed = event?.outcome === 'committed' || data.operations.some(item => item.op_id === operation.op_id) ||
+        data.confirmed.some(item => item.entity === 'correction' && item.key.correction_id === id && item.last_op_id === operation.op_id)
+      // 像 ALREADY_UNDONE 的定案會移出佇列並要求重讀，沒有 needsAttention 或成立通知。
+      const removed = data.dataVersion >= operation.observedVersion && !data.queue.some(item => item.op_id === operation.op_id)
+      const failed = data.attention.some(item => item.op_id === operation.op_id) ||
+        ['rejected', 'programmer_error', 'cancelled', 'held'].includes(event?.outcome) || removed
+      if (committed) correctionFeedback.set(id, { outcome: 'committed', type: operation.type,
+        refunds: correctionRefund(operation, event, round, book) })
+      else if (failed) correctionFeedback.set(id, { failure: ERRORS.changed })
+    }
+  }
+  for (const [id, failure] of correctionFailures) correctionFeedback.set(id, { failure })
 
   function confirm({ title, label, opener, action }) {
     const id = openNestedDialog({
@@ -91,6 +137,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   useLayoutEffect(() => {
     bindClose(close => {
       if (writing.current) return
+      const menu = taskPanel.current?.querySelector('[data-correction-more][aria-expanded="true"]')
+      if (menu) { menu.focus(); menu.click(); return }
       leave(close, document.activeElement)
     })
   })
@@ -236,6 +284,153 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       else if (row) { row.tabIndex = -1; row.focus() }
     })
   }
+
+  function correctionHeading(id) {
+    return taskPanel.current?.querySelector('[data-correction-id="' + CSS.escape(id) + '"] h4')
+  }
+
+  useLayoutEffect(() => {
+    if (!correctionFocus || focusedCorrection.current === correctionFocus || tab !== 'tasks') return
+    const heading = correctionHeading(correctionFocus.id)
+    if (!heading) return
+    const frame = requestAnimationFrame(() => {
+      if (heading.closest('[inert]')) return
+      heading.focus()
+      focusedCorrection.current = correctionFocus
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+
+  useEffect(() => {
+    const pending = correctionRows.filter(round => round.pending && correctionWrites.get(round.id)?.op_id !== round.pending.op_id)
+    if (!pending.length) return
+    setCorrectionWrites(new Map([...correctionWrites, ...pending.map(round =>
+      [round.id, { ...round.pending, observedVersion: data.dataVersion }])]))
+  }, [correctionRows, correctionWrites, data])
+
+  function restoreCorrectionFocus(round, opener) {
+    requestAnimationFrame(() => {
+      const heading = correctionHeading(round.id)
+      if (!heading || heading.closest('[inert]')) return
+      const active = document.activeElement
+      if (active === opener || active === document.body || active?.matches('[data-ppt-dialog]')) heading.focus()
+    })
+  }
+
+  async function saveCorrection(round, action, opener) {
+    if (locked || writing.current || !correctionActive) return
+    writing.current = true
+    setBusy(true)
+    setCorrectionFailures(previous => {
+      const next = new Map(previous)
+      next.delete(round.id)
+      return next
+    })
+    try {
+      let receipt = round.originalReceipt
+      if (action.type === UNDO && round.original && !receipt && !offline) {
+        const found = await lookupPassportCorrectionReceipt(db, scope, round.original.op_id).catch(() => undefined)
+        if (confirmationChange(found, round.original, round)) {
+          receipt = found
+          setLookupReceipts(previous => new Map(previous).set(round.original.op_id, found))
+        }
+      }
+      const result = await writePassport({
+        db, scope, studentId,
+        includeLedger: action.type === UNDO, includeCorrections: action.type === UNDO,
+        single: action.type === UNDO ? (db, scope, { original, receipt }, options) =>
+          createUndoOperation(db, scope, original, options, receipt) : undefined,
+        plan: snapshot => correctionPlan(snapshot, passportModel(snapshot, studentId, date, today), round, action, receipt),
+      })
+      if (result.kind === 'created') {
+        const operation = { ...result.operations[0], observedVersion: appStore.getState().dataVersion }
+        setCorrectionWrites(previous => new Map(previous).set(round.id, operation))
+      } else if (!['busy', 'undo_pending'].includes(result.kind)) {
+        const message = {
+          missing_confirmation: '查不到原本的訂正紀錄。',
+          already_undone: '這筆訂正已改過。',
+        }[result.kind] ?? ERRORS.changed
+        setCorrectionFailures(previous => new Map(previous).set(round.id, message))
+        getSyncRuntime()?.requestRead(scope)
+      }
+    } finally {
+      writing.current = false
+      setBusy(false)
+      restoreCorrectionFocus(round, opener)
+    }
+  }
+
+  function cancelCorrection(round, opener, heading) {
+    const id = openDialog({
+      variant: 'compact', title: '退回這一輪已扣的分？', initialFocus: '[data-correction-cancel]',
+      returnFocus: opener,
+      onRequestClose: close => {
+        close()
+        if (!opener?.isConnected || opener.disabled) restoreCorrectionFocus(round, heading)
+      },
+      content: <NestedActions>
+        <button type="button" className="ppt-button" data-correction-cancel onClick={() => dialogStack.requestClose(id)}>取消</button>
+        {[true, false].map(refund => <NestedButton key={String(refund)} onClick={() => {
+          closeDialog(id)
+          void saveCorrection(round, { type: CANCEL, refund }, opener)
+        }}>{refund ? '退分' : '不退分'}</NestedButton>)}
+      </NestedActions>,
+    })
+    trackChild(id)
+  }
+
+  function showCorrectionConflict(conflict, round, opener) {
+    const blocking = conflict.current?.reason === 'open_round_exists'
+    const available = correctionConflictPaths(conflict, round, model.corrections, book)
+    const paths = []
+    const openId = available.open?.id ?? (blocking && typeof conflict.current.correction_id === 'string' ?
+      conflict.current.correction_id : null)
+    if (openId) paths.push({ pathKey: 'round', text: '沿用現有這一輪', button: '看輪次' })
+    if (available.reward) paths.push({ pathKey: 'reward', text: '只退回那筆獎勵', button: '退回這筆' })
+    const who = conflict.current?.actor?.name
+    const id = openUndoBlocked({
+      card: blocking ? 'open-round' : 'correction-changed', subject: round.title,
+      now: blocking ? '另有一輪訂正還沒結束' : '後來被改過，原本的動作是訂正',
+      note: paths.length ? undefined : '目前不能回復', paths, who: typeof who === 'string' ? who : null,
+      returnFocus: opener,
+      onPath: async (path, { close }) => {
+        if (path === 'round' && !available.open) await refreshPassport(getSyncRuntime(), scope)
+        const fresh = await freshPath(id)
+        if (!fresh) return
+        const target = correctionConflictPaths(conflict, round, fresh.model.corrections, fresh.book)
+        if (path === 'round') {
+          const current = fresh.model.corrections.find(item => item.id === openId &&
+            item.taskId === round.taskId && !item.incomplete)
+          if (!current) return
+          close()
+          setCorrectionFocus({ id: current.id })
+          setTab('tasks')
+        } else if (path === 'reward' && target.reward) {
+          close()
+          setDestination({ kind: 'transaction', id: target.reward.root.transaction_id })
+          setTab('passbook')
+        }
+      },
+    })
+    trackChild(id)
+  }
+
+  useEffect(() => {
+    for (const [id, operation] of correctionWrites) {
+      if (!correctionFeedback.has(id) || rereadCorrections.current.has(operation.op_id)) continue
+      rereadCorrections.current.add(operation.op_id)
+      getSyncRuntime()?.requestRead(scope)
+    }
+    if (tab !== 'tasks' || taskPanel.current?.closest('[inert]') || busy) return
+    for (const [id, conflict] of correctionConflicts) {
+      if (correctionWrites.get(id)?.op_id !== conflict.op_id || shownConflicts.current.has(conflict.op_id)) continue
+      const round = correctionRows.find(round => round.id === id)
+      if (!round) continue
+      shownConflicts.current.add(conflict.op_id)
+      showCorrectionConflict(conflict, round, correctionHeading(id))
+      break
+    }
+  })
 
   function openCorrection(group, opener) {
     const id = openNestedDialog({
@@ -413,7 +608,10 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                 <PassportTasks model={model} date={date} today={today}
                   supplement={import.meta.env.MODE === 'test' ? supplement : undefined}
                   disabled={locked || busy} onStatus={(id, status) => mark([id], status)} onBatch={onBatch}
-                  onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback} />
+                  onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback}
+                  correction={{ rounds: correctionRows, feedback: correctionFeedback, conflicts: correctionConflicts,
+                    disabled: !correctionActive, onSave: saveCorrection, onCancel: cancelCorrection,
+                    onConflict: showCorrectionConflict }} />
                 </>
               ) : tab === 'passbook' ? (
                 <PassportPassbook book={book} control={passbook} locked={locked} destination={destination}

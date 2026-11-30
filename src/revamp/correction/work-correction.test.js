@@ -88,6 +88,33 @@ test('另一台已收時，拒絕會移除已訂正投影並保留舊交回與�
   expect(records).toMatchObject([{ op_id: operations[0].op_id, reason: 'INVALID_TRANSITION' }])
 })
 
+test('待送取消維持記訂正與收訂正互斥，拒絕後回復原輪', async () => {
+  const fields = input('測試02')
+  const { blockedCorrectionStudents, trackedCorrections } = await import('./correction-model.js')
+  const roster = [{ id: fields.student_id, status: 'enrolled' }]
+  await seed([change(fields, 'returned', 2), { entity: 'task', key: { task_id: taskId }, rev: 1, value: { title: taskId } }])
+  const cancel = reverse_effects => createOperationBatch(db, scope, [item('cancel', { ...fields, reverse_effects })], options)
+  expect((await cancel('false')).kind).toBe('invalid_input')
+  const { operations: [pending] } = await cancel(false)
+  expect(pending).toMatchObject({ payload: { correction_id: fields.correction_id, reverse_effects: false }, expect: { rev: 2 } })
+  expect((await round(fields.correction_id)).value.status).toBe('cancelled')
+  expect(blockedCorrectionStudents(await rows(), taskId)).toEqual(new Set([fields.student_id]))
+  expect(trackedCorrections(await rows(), roster)[0].entries[0]).toMatchObject({ pendingCancel: true, disabled: true })
+  expect((await cancel(true)).kind).toBe('correction_not_open')
+  expect((await createOperationBatch(db, scope, [item('confirm', fields)], options)).kind).toBe('correction_not_open')
+  expect((await createOperationBatch(db, scope, [item('require', input(fields.student_id))], options)).kind).toBe('correction_open')
+  await settle(receipt(pending, 'rejected'))
+  expect((await round(fields.correction_id)).value.status).toBe('returned')
+  expect(trackedCorrections(await rows(), roster)[0].entries[0]).toMatchObject({ pendingCancel: false, disabled: false })
+})
+
+test('同輪離線先記再取消使用 after_op', async () => {
+  const fields = input('測試01')
+  const { operations: [recorded] } = await createOperationBatch(db, scope, [item('require', fields)], options)
+  const { operations: [cancelled] } = await createOperationBatch(db, scope, [item('cancel', { ...fields, reverse_effects: true })], options)
+  expect(cancelled.expect).toEqual({ after_op: recorded.op_id })
+})
+
 test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不計入已復原', async () => {
   const fields = ['測試01', '測試02', '測試03'].map(input)
   const { createCorrectionBatch, readCorrectionResults, restoreCorrectionBatch, queueAutomaticCorrectionUndos } =

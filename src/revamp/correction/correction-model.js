@@ -23,11 +23,13 @@ export function trackedCorrections(rows, roster) {
     const person = people.get(student_id)
     if (!person || !tasks.has(task_id)) continue
     const markers = row.pendingOperations ?? []
-    const pending = status === 'confirmed' && markers.length > 0
+    const pendingConfirm = status === 'confirmed' && markers.length > 0
+    const pendingCancel = status === 'cancelled' && markers.length > 0
+    const pending = pendingConfirm || pendingCancel
     if (!isOpenCorrection(status) && !pending) continue
     if (!groups.has(task_id)) groups.set(task_id, { taskId: task_id, title: tasks.get(task_id), entries: [] })
     groups.get(task_id).entries.push({
-      id: row.key.correction_id, person, dueOn: due_on, note, pending,
+      id: row.key.correction_id, person, dueOn: due_on, note, pending: pendingConfirm, pendingCancel,
       disabled: pending || markers.some(item => item.status === 'cancelling') ||
         !['enrolled', 'home_study'].includes(person.status),
     })

@@ -284,3 +284,38 @@
     gap: 8px;
   }
 }
+.ppt-passport-corrections {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ppt-passport-correction .ppt-button,
+.ppt-passport-correction select {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: max(12px, 0.875rem);
+}
+
+.ppt-passport-correction h4 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppt-passport-correction h4:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.ppt-passport-correction__more {
+  position: relative;
+  margin-inline-start: auto;
+}
+
+.ppt-passport-correction__more [role="menu"] {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  margin-top: 4px;
+  white-space: nowrap;
+}
