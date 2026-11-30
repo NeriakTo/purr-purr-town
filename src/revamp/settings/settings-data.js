@@ -1,4 +1,3 @@
-import { DEFAULT_CURRENCY } from '../../utils/constants.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
@@ -19,7 +18,12 @@ const prefixes = { rule: ruleAddress, product: productAddress }
 const defaults = {
   ruleCategories: [],
   shopMeta: { name: '', icon: null },
-  currency: DEFAULT_CURRENCY,
+  // 同班級建立時的 currency 預設值。
+  currency: {
+    base: { name: '積分', icon: '💎' },
+    tier1: { name: '小魚乾', rate: 100, icon: '🐟' },
+    tier2: { name: '貓餅乾', rate: 1000, icon: '🍪' },
+  },
   agentLimits: AGENT_LIMIT_DEFAULTS,
   correctionOverdueGraceDays: 1,
   currentSemester: null,
