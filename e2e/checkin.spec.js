@@ -802,6 +802,7 @@ test('點收卡與結果卡只在同份作業提供下拉，選擇不送出', as
   }])
   await page.keyboard.press('Escape')
   await result.getByRole('button', { name: '關掉' }).click()
+  await expect(result).toBeHidden()
   await resultCard.click()
   await expect(assignment.getByRole('combobox')).toHaveCount(0)
   await expect(assignment.getByRole('button')).toHaveCount(7)
