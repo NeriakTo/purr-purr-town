@@ -21,10 +21,6 @@ export function create() {
       })
       return id
     },
-    async openConnected() {
-      const { openSquadManagement } = await import('../../squad-management/open-squad-management.js')
-      return openSquadManagement()
-    },
     async setNotCreated(notCreated) {
       const { db, scope } = appStore.getState()
       await saveClassState(db, scope, { notCreated })

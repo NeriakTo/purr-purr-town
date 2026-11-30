@@ -123,7 +123,7 @@ async function enterConnected(page) {
 }
 
 async function openConnected(page) {
-  await page.evaluate(() => window.__pptTest.squadManagement.openConnected())
+  await button(page, '小隊管理').click()
   await expect(mainDialog(page).getByRole('button', { name: /A 小隊/ })).toBeVisible()
   return mainDialog(page)
 }
