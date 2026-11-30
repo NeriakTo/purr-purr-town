@@ -1,0 +1,38 @@
+.ppt-banners .ppt-banner {
+  min-height: 54px;
+  padding-block: 2px;
+}
+
+.ppt-banners [data-banner="login"] {
+  border-color: var(--ppt-late-fg);
+  background: var(--ppt-late-bg);
+  color: var(--ppt-late-fg);
+}
+
+.ppt-banners [data-banner="login"] .ppt-banner__glyph {
+  display: none;
+}
+
+.ppt-waiting-connection {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--ppt-text);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ppt-waiting-connection > span {
+  color: var(--ppt-miss-fg);
+}
+
+.ppt-delivery-details {
+  display: grid;
+  gap: 8px;
+  max-height: min(58vh, 28rem);
+  margin-block: 0 16px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-inline-start: 20px;
+}

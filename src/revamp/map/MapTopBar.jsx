@@ -1,6 +1,6 @@
 import { openFunction } from '../app/functions.js'
+import { WaitingConnection } from '../attention/SyncNotices.jsx'
 import Icon from '../ui/Icon.jsx'
-import SyncIndicator from '../ui/SyncIndicator.jsx'
 import { BACK_TO_LIST_ICON } from './map-icons.js'
 import { machineDate, useDeviceDate } from './today.js'
 import './band.css'
@@ -12,7 +12,7 @@ function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
-export default function MapTopBar({ classroomName, summary, onOpenConnection, bell }) {
+export default function MapTopBar({ classroomName, summary, bell }) {
   const today = useDeviceDate()
   return (
     <div className="ppt-band ppt-map-topbar">
@@ -22,7 +22,7 @@ export default function MapTopBar({ classroomName, summary, onOpenConnection, be
           <time className="ppt-map-topbar__date" dateTime={machineDate(today)}>{today}</time>
         </div>
         <div className="ppt-map-topbar__status">
-          {summary && <SyncIndicator summary={summary} onOpen={onOpenConnection} />}
+          <WaitingConnection summary={summary} />
           <div className="ppt-map-topbar__bell" data-ppt-bell-slot="">{bell}</div>
         </div>
       </div>

@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
-import { openConnectionDialog } from '../app/connection-dialog.js'
 import { useAppState, useDialogStack } from '../app/use-app.js'
 import { STATUSES } from '../checkin/checkin-model.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
@@ -214,12 +213,11 @@ async function readBlocked(identity, row) {
 function DetailAction({ row, model, identity, fallback }) {
   const path = row.result.path
   const action = {
-    blocked: '怎麼處理', retry: '再復原一次', connection: '連線與待送', confirmation: '去待確認', restore: '去改在學',
+    blocked: '怎麼處理', retry: '再復原一次', confirmation: '去待確認', restore: '去改在學',
   }[path]
   if (!action || (path === 'blocked' && !row.undo?.blocked)) return null
 
   async function activate(opener) {
-    if (path === 'connection') openConnectionDialog({ returnFocus: opener })
     if (path === 'confirmation') openToConfirm(opener)
     if (path === 'retry') openConfirm(identity, opener, { retryId: row.opId, fallback })
     if (path === 'blocked') {

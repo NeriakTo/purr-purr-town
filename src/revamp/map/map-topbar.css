@@ -61,7 +61,7 @@
   gap: 6px;
 }
 
-.ppt-map-topbar__status:not(:has(button)) {
+.ppt-map-topbar__status:not(:has(.ppt-waiting-connection, button)) {
   display: contents;
 }
 

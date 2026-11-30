@@ -1,0 +1,58 @@
+import { CANCEL_ALREADY_SETTLED } from '../sender/cancellation.js'
+import {
+  getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, runStorageTransaction,
+} from '../storage/queue-storage.js'
+import { compareAttentionOrder } from './groups.js'
+
+const reasons = {
+  RELAY_FORBIDDEN: '轉送服務未開放',
+  CLASS_FORBIDDEN: '目前無法存取這個班級',
+  ORIGIN_FORBIDDEN: '網站設定不允許送出',
+  STALE_STATE: '已有較新的紀錄，可到學生護照修改',
+  NOT_FOUND: '找不到原資料',
+  ENTITY_INACTIVE: '這筆資料已停用',
+  CLASS_ARCHIVED: '班級已封存',
+  INSUFFICIENT_BALANCE: '點數不足',
+  OUT_OF_STOCK: '商品已售完',
+  PRICE_CHANGED: '商品價格已變更',
+  ITEM_ALREADY_USED: '道具已使用',
+  UNDO_CONFLICT: '原紀錄已變更，無法復原',
+  TX_ALREADY_REVERSED: '原交易已沖回',
+}
+
+const operations = {
+  'submission.set_status': '作業點收',
+  'submission.propose': '繳交提議',
+  'op.undo': '復原操作',
+  'points.adjust': '調整點數',
+  'shop.purchase': '購買商品',
+  'inventory.use': '使用道具',
+}
+
+function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
+  const { student_id, task_id, title } = operation.payload ?? {}
+  return {
+    opId: operation.op_id, studentId: student_id, taskId: task_id,
+    operation: Object.hasOwn(operations, operation.type) ? operations[operation.type] :
+      (typeof title === 'string' ? title : '班級操作'),
+    reason: Object.hasOwn(reasons, code) ? reasons[code] : fallback,
+  }
+}
+
+const blocked = new Set(['RELAY_FORBIDDEN', 'CLASS_FORBIDDEN', 'ORIGIN_FORBIDDEN', 'BAD_ENVELOPE', 'ROUTE_NOT_ALLOWED'])
+
+export function readDeliveryIssues(db, scope) {
+  return runStorageTransaction(db, ['localLogin', 'queuedOps', 'needsAttention'], 'readonly', async tx => {
+    if ((await getLocalLoginInTransaction(tx))?.accountId !== scope.accountId) return []
+    const [pending, history] = await Promise.all([
+      listOperationsInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
+    ])
+    const head = pending[0]
+    const code = head?.status === 'cancelling' ? head.cancelCode : head?.lastCode
+    return [
+      ...(blocked.has(code) ? [issue(head, code, '系統無法確認是否已復原')] : []),
+      ...history.filter(record => record.reason !== CANCEL_ALREADY_SETTLED).sort(compareAttentionOrder)
+        .map(record => issue(record.operation, record.code)),
+    ]
+  })
+}

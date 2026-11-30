@@ -2,9 +2,10 @@ import { navigateTo, PAGES } from '../app/app-store.js'
 import { openDialog } from '../app/dialog-stack.js'
 import { openFunction } from '../app/function-entry.js'
 import { FUNCTIONS } from '../app/functions.js'
+import { WaitingConnection } from '../attention/SyncNotices.jsx'
 import { FUNCTION_ICONS } from '../map/map-icons.js'
+import { machineDate, useDeviceDate } from '../map/today.js'
 import Icon from '../ui/Icon.jsx'
-import SyncIndicator from '../ui/SyncIndicator.jsx'
 import { NO_TASKS, ratePercent } from './completion-rate.js'
 import { useCompletionRate } from './use-completion-rate.js'
 import { BACK_TO_LIST_LARGE_ICON, MAP_BUTTON_ICON, STUDENT_CHECKIN_ICON } from './work-icons.js'
@@ -27,8 +28,9 @@ function openStudentCheckin(event) {
   openDialog({ title: '學生點收', returnFocus: event.currentTarget })
 }
 
-export default function WorkTopBar({ classroomName, summary, onOpenConnection, bell }) {
+export default function WorkTopBar({ classroomName, summary, bell }) {
   const rate = useCompletionRate()
+  const today = useDeviceDate()
   const loaded = rate !== undefined
   return (
     <div className="ppt-band ppt-work-topbar">
@@ -50,7 +52,10 @@ export default function WorkTopBar({ classroomName, summary, onOpenConnection, b
           </div>
         </div>
         <div className="ppt-work-topbar__status">
-          {summary && <SyncIndicator summary={summary} onOpen={onOpenConnection} />}
+          {summary?.offline && summary.q > 0 && <div className="ppt-work-topbar__waiting">
+            <time dateTime={machineDate(today)}>{today}</time>
+            <WaitingConnection summary={summary} />
+          </div>}
           <div className="ppt-work-topbar__bell" data-ppt-bell-slot="">{bell}</div>
         </div>
       </div>

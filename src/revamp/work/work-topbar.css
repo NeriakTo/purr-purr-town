@@ -126,6 +126,12 @@
   gap: 6px;
 }
 
+.ppt-work-topbar__waiting {
+  display: grid;
+  font-size: 12px;
+  line-height: 18px;
+}
+
 /* 鈴鐺的位置：空的時候不佔寬度、畫面上看不出來；放進鈴鐺後接在同步指示右邊 */
 .ppt-work-topbar__bell {
   display: inline-flex;

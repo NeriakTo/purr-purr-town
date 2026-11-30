@@ -34,6 +34,18 @@ export function syncIndicator(summary) {
   return { kind, glyph: INDICATOR[kind].glyph, label: INDICATOR[kind].label(summary) }
 }
 
+export function waitingConnection(summary) {
+  return summary?.offline && summary.q > 0 ? `${summary.q} 筆等連線` : null
+}
+
+export function deliveryBanner(summary, issue) {
+  if (summary?.login && !summary.offline) {
+    return { kind: 'login', title: '登入已到期', actions: [{ id: 'relogin', label: '重新登入' }] }
+  }
+  if (issue) return { kind: 'issue', title: '送出有異常', actions: [{ id: 'details', label: '查看詳情' }] }
+  return null
+}
+
 export function formatMonthDay(ms) {
   const date = new Date(ms)
   return `${date.getMonth() + 1}/${date.getDate()}`
