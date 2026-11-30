@@ -6,7 +6,18 @@ export const schoolworkSettlementObserver = {
   stores: [HISTORY_STORE, CORRECTION_RESULT_STORE],
   async onSettlement(tx, event) {
     await observeCheckinSettlement(tx, event)
-    await observeCorrectionSettlement(tx, event)
+    function keepTransaction(event) {
+      if (event.target.source?.name === CORRECTION_RESULT_STORE) event.preventDefault()
+    }
+    // 訂正請求仍要回報錯誤，只取消它讓共用交易自動中止的預設行為。
+    tx.addEventListener('error', keepTransaction)
+    try {
+      await observeCorrectionSettlement(tx, event)
+    } catch {
+      // 訂正結果最多寫入一次。失敗時保留原有結果，讓待送與點收繼續結案。
+    } finally {
+      tx.removeEventListener('error', keepTransaction)
+    }
   },
 }
 

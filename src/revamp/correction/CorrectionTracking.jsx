@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState, useProjectedRows } from '../app/use-app.js'
 import { projectors } from '../ops/index.js'
 import LineIcon from '../plaza/LineIcon.jsx'
@@ -13,6 +13,7 @@ function seatOf(person) {
 }
 
 function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
+  const groupId = useId()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState(null)
   const writing = useRef(false)
@@ -59,15 +60,19 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
         {group.entries.map(entry => {
           const { id, person, disabled, pending } = entry
           const pressed = pending || (!disabled && chosenIds.has(id))
+          const status = pressed ? '✓ 已訂正' : '要訂正'
+          const detail = commonNote ? '' : metadata(entry)
+          const detailId = detail ? `${groupId}-${id}` : undefined
           return (
             <li key={id}>
               <button type="button" className="ppt-button ppt-button--status ppt-correction-select"
+                aria-label={`${seatOf(person)} ${person.name} ${status}`} aria-describedby={detailId}
                 aria-pressed={pressed} disabled={busy || disabled} onClick={() => toggle(id)}>
                 <span className="ppt-correction-seat">{seatOf(person)}</span>
                 <span className="ppt-correction-name">{person.name}</span>
-                <span className="ppt-correction-status">{pressed ? '✓ 已訂正' : '要訂正'}</span>
+                <span className="ppt-correction-status">{status}</span>
+                {detail && <span className="ppt-correction-meta" id={detailId}>{detail}</span>}
               </button>
-              {!commonNote && metadata(entry) && <p className="ppt-correction-meta">{metadata(entry)}</p>}
             </li>
           )
         })}
@@ -116,7 +121,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
         setFailure('復原失敗，請再試一次。')
       }
     } catch {
-      setFailure('關掉失敗，請再試一次。')
+      setFailure(close ? '關掉失敗，請再試一次。' : '復原失敗，請再試一次。')
     } finally {
       setBusy(false)
       writing.current = false

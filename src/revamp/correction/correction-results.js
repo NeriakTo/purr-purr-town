@@ -16,8 +16,20 @@ const pending = { kind: 'pending' }
 const awaitingUndo = row => row.abandonRequested && row.original.kind === 'committed' && row.original.receipt?.result?.noop === false && !row.undo
 const unfinished = row => row.original.kind === 'pending' || row.undo?.kind === 'pending' || awaitingUndo(row)
 
+function validResultRow(row) {
+  return typeof row?.operation?.op_id === 'string' &&
+    typeof row.operation.payload?.correction_id === 'string' &&
+    typeof row.original?.kind === 'string'
+}
+
+function validResultBatches(draft) {
+  if (!Array.isArray(draft)) return []
+  return draft.filter(batch => typeof batch?.id === 'string' &&
+    Array.isArray(batch.rows) && batch.rows.length > 0 && batch.rows.every(validResultRow))
+}
+
 async function getResults(tx, scope) {
-  return (await getDraftInTransaction(tx, scope, RESULT_KEY)) ?? []
+  return validResultBatches(await getDraftInTransaction(tx, scope, RESULT_KEY))
 }
 
 function saveResults(tx, scope, batches) {
@@ -25,7 +37,7 @@ function saveResults(tx, scope, batches) {
 }
 
 function saveSettlement(tx, { accountId, classId }, batches) {
-  // 結案與原操作移出佇列共用交易。班級或登入的存取檢查由送出器執行。
+  // 先算完整份結果再以單一請求寫入。班級或登入的存取檢查由送出器執行。
   return requestResult(tx.objectStore(CORRECTION_RESULT_STORE).put({
     accountId, classId, draftId: RESULT_KEY, draft: batches,
   }))
@@ -159,7 +171,7 @@ export async function queueAutomaticCorrectionUndos(db, accountId, runtime) {
   for (const { classId, draftId, draft } of records) {
     if (draftId !== RESULT_KEY) continue
     const scope = { accountId, classId }
-    for (const batch of draft) {
+    for (const batch of validResultBatches(draft)) {
       const rows = batch.rows.filter(awaitingUndo)
       if (!rows.length) continue
       const result = await createUndoOperations(db, scope, undoItems(rows), {
