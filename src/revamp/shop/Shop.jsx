@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
-import Avatar from '../avatar/Avatar.jsx'
 import { digits } from '../passport/passbook-model.js'
+import { SeatingAvatar as VillagerAvatar } from '../seating/SeatingAvatar.jsx'
 import { useShopConnection, useShopData, useShopOffline } from './shop-data.js'
 import { buildShop, purchaseBlock, purchaseOutcome, shopAvailability, SHOP_NAME } from './shop-model.js'
 import ShopPurchase from './ShopPurchase.jsx'
@@ -15,7 +15,7 @@ const cardReasons = {
 
 function Villager({ villager, baseName, summary = false }) {
   return <>
-    <Avatar value={villager.avatar} size={40} />
+    <VillagerAvatar value={villager.avatar} />
     <span className="ppt-shop__villager-info">
       <strong>{villager.name}</strong>
       {villager.balance !== undefined && <span>{summary && '餘額：'}{digits(villager.balance)}{baseName}</span>}
