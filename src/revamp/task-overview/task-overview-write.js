@@ -1,14 +1,16 @@
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { receiptAmounts } from '../checkin-result/result-evidence.js'
 import { createOperationBatch } from '../ops/index.js'
 import { createUndoOperations } from '../ops/undo.js'
 import { lookupPassportCorrectionReceipt } from '../passport/passport-data.js'
 import { markCancellationInTransaction } from '../sender/cancellation.js'
-import { runStorageTransaction, StorageError } from '../storage/queue-storage.js'
+import { getDraftInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError } from '../storage/queue-storage.js'
 import { findTask, OVERVIEW_STORES, readOverviewInTransaction } from './task-overview-data.js'
 import { planStatus } from './task-overview-model.js'
 
 const stale = () => new StorageError('OVERVIEW_STALE', '資料已變更')
+export const TASK_RESTORE_DRAFT = 'task-overview-restore'
 export const operationOptions = { randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now }
 export const sameVersion = (left, right) => Boolean(left && right && left.rev === right.rev && left.after_op === right.after_op)
 
@@ -22,16 +24,16 @@ export function publishOverviewChange() {
   getSyncRuntime()?.wake()
 }
 
-export async function enqueueOverview(context, items, verify) {
+export async function enqueueOverview(context, items, verify, extraStores = []) {
   const { db, scope, isActive } = context
   if (!isActive()) return { kind: 'inactive' }
   try {
     const result = await createOperationBatch(db, scope, items, {
-      ...operationOptions, extraStores: ['derivedState'],
+      ...operationOptions, extraStores: ['derivedState', ...extraStores],
       async afterCreateInTransaction(tx, _scope, operations) {
         const latest = await readOverviewInTransaction(tx, scope, new Set(operations.map(op => op.op_id)))
         if (!isActive() || !latest) throw stale()
-        verify(latest, operations)
+        await verify(latest, operations, tx)
       },
     })
     if (result.kind === 'created') publishOverviewChange()
@@ -54,7 +56,8 @@ export async function changeOverviewStatus(context, card, selected, status) {
     for (const [index, person] of plan.allowed.entries()) {
       const row = byPerson.get(person.id)
       if (!row || !sameVersion(row.version, person.version) || !sameVersion(row.version, operations[index].expect) ||
-          row.proposal !== person.proposal || (row.restricted && status !== 'makeup')) throw stale()
+          row.proposal !== person.proposal || row.proposalVersion !== person.proposalVersion ||
+          (row.restricted && status !== 'makeup')) throw stale()
     }
   })
   return { ...result, plan }
@@ -83,24 +86,63 @@ export function summarizeStatusResult(states) {
 
 export function outcomeOf(data, events, opId) {
   const event = events[opId]
-  if (event?.outcome === 'committed') return summarizeOperation({ ...event, status: 'committed' })
+  if (event?.outcome === 'committed') {
+    const receipt = { ...event, status: 'committed' }
+    return summarizeOperation(receipt)
+  }
   if (data?.queue.some(op => op.op_id === opId)) return { kind: 'pending' }
-  const attention = data?.attention.find(record => record.operation.op_id === opId)
+  const attention = data?.attention?.find(record => record.operation.op_id === opId)
   if (attention) return { kind: 'rejected', attention }
-  if (event?.outcome === 'cancelled') return { kind: 'cancelled' }
+  if (['cancelled', 'rejected', 'held', 'programmer_error'].includes(event?.outcome)) return { kind: event.outcome }
   return { kind: 'unknown' }
 }
 
-export async function abandonOverviewOperations({ db, scope, isActive }, opIds) {
+export function statusDeduction(outcomes, taskId, estimates) {
+  let actual = 0
+  let pending = 0
+  for (const [index, state] of outcomes.entries()) {
+    if (state.kind === 'committed') {
+      if (state.receipt.result?.noop) continue
+      const amount = receiptAmounts(state.receipt, taskId).deduction
+      if (amount === null) return null
+      actual += amount
+    } else if (state.kind === 'pending' || state.kind === 'unknown') {
+      const amount = estimates[index]
+      if (amount == null) return null
+      pending += amount
+    }
+  }
+  return { actual, pending }
+}
+
+export function estimateStatusDeduction(data, person, status) {
+  if (person.queued || person.restricted || ['missing', 'late'].includes(person.status)) return null
+  if (!['missing', 'late'].includes(status)) return 0
+  const rules = data?.rows.filter(row => row.entity === 'rule' && !row.incomplete &&
+    row.value.kind === 'event' && row.value.event === 'submission.' + status && row.value.disabled === false)
+  const rule = rules?.length === 1 && rules[0]
+  const amount = rule?.value?.amount
+  return rule && !rule.pendingOperations?.length && Number.isSafeInteger(amount) && amount <= 0 ? -amount : null
+}
+
+export async function abandonOverviewOperations({ db, scope, isActive }, opIds, restoreTask = false) {
   try {
-    const changed = await runStorageTransaction(db, OVERVIEW_STORES, 'readwrite', async tx => {
+    const stores = restoreTask ? [...OVERVIEW_STORES, 'checkInDrafts'] : OVERVIEW_STORES
+    const changed = await runStorageTransaction(db, stores, 'readwrite', async tx => {
       const data = await readOverviewInTransaction(tx, scope)
       if (!data || data.notCreated || !isActive()) throw stale()
       const updated = []
       const queue = new Map(data.queue.map(op => [op.op_id, op]))
       for (const id of opIds) {
-        if (!queue.has(id)) continue
-        if (await markCancellationInTransaction(tx, scope, id) === 'updated') updated.push(id)
+        const op = queue.get(id)
+        if (!op || (restoreTask && op.type !== 'task.void')) continue
+        const result = await markCancellationInTransaction(tx, scope, id)
+        if (result === 'updated' || (restoreTask && result === 'already_cancelling')) updated.push(id)
+      }
+      if (restoreTask && updated.length) {
+        const draft = await getDraftInTransaction(tx, scope, TASK_RESTORE_DRAFT) ?? {}
+        for (const id of updated) draft[id] = queue.get(id).payload.task_id
+        await saveDraftInTransaction(tx, scope, TASK_RESTORE_DRAFT, draft)
       }
       if (!isActive()) throw stale()
       return updated

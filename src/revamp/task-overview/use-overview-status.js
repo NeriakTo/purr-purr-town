@@ -6,7 +6,8 @@ import { usePassportSettlements } from '../passport/passport-data.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { findTask } from './task-overview-data.js'
 import {
-  abandonOverviewOperations, changeOverviewStatus, outcomeOf, overviewWriteMessage, undoOverviewOperations,
+  abandonOverviewOperations, changeOverviewStatus, estimateStatusDeduction, outcomeOf, overviewWriteMessage,
+  undoOverviewOperations,
 } from './task-overview-write.js'
 
 const candidates = card => card.people.filter(person => person.version && person.status === 'pending')
@@ -26,6 +27,7 @@ export function useOverviewStatus(context, data) {
   const shownConflicts = useRef(new Set())
   const card = findTask(data, result?.taskId)
   const outcomes = result?.operations.map(op => outcomeOf(data, events, op.op_id)) ?? []
+  const restores = result?.undo?.map(op => outcomeOf(data, events, op.op_id)) ?? []
 
   useEffect(() => {
     const ids = data?.attention.filter(record =>
@@ -102,7 +104,11 @@ export function useOverviewStatus(context, data) {
         taskId: target.id, ids: new Set(change.plan.restricted.map(person => person.id)),
       })
       if (change.kind === 'created') {
-        setResult({ taskId: target.id, title: target.title, operations: change.operations, status })
+        setResult({ taskId: target.id, title: target.title, operations: change.operations, status,
+          estimates: change.plan.allowed.map(person => estimateStatusDeduction(data, person, status)),
+          name: change.plan.allowed.length === 1 ? change.plan.allowed[0].name : null,
+          trigger, selectionTrigger: batch?.trigger,
+        })
         cancelBatch(true)
         if (!batch && trigger) requestAnimationFrame(() => {
           if (!trigger.isConnected && isActive()) {
@@ -112,8 +118,9 @@ export function useOverviewStatus(context, data) {
             const student = people[0]
             const button = [...(article?.querySelectorAll('button[aria-label]') ?? [])]
               .find(node => node.getAttribute('aria-label')?.startsWith(student.seat + ' ' + student.name + ' '))
-            ;(button ?? article?.querySelector('button[aria-expanded]') ??
-              document.querySelector('.ppt-task-overview__filters button[aria-pressed="true"]'))?.focus({ preventScroll: true })
+            const fallback = button ?? article?.querySelector('button[aria-expanded]') ??
+              document.querySelector('.ppt-task-overview__filters button[aria-pressed="true"]')
+            fallback?.focus({ preventScroll: true })
           }
         })
       } else if (change.kind !== 'empty' || change.plan.unavailable.length) setError(overviewWriteMessage(change))
@@ -170,21 +177,18 @@ export function useOverviewStatus(context, data) {
   }, [card, context, data, events, isActive, result])
 
   function locate() {
-    setFocusSelection({ filter: 'voided' })
-    requestAnimationFrame(() => {
-      if (!isActive()) return
-      const panel = document.querySelector('.ppt-task-overview__scroll')
-      const target = [...(panel?.querySelectorAll('[data-task-overview-card]') ?? [])]
-        .find(element => element.dataset.taskOverviewCard === result?.taskId)
-      const restoreButton = [...(target?.querySelectorAll('button') ?? [])].find(node => node.textContent === '恢復')
-      restoreButton?.focus()
-    })
+    setFocusSelection({ filter: 'voided', taskId: result.taskId })
   }
 
   return {
-    batch, result, restricted, error, busy, outcomes, card, focusSelection,
+    batch, result, restricted, error, busy, outcomes, restores, card, focusSelection,
     startBatch, cancelBatch, toggleSelected, chooseAll, mark, restore, locate,
     releaseSelection: () => setFocusSelection(null),
-    dismiss: () => { setResult(null); setError(''); setRestricted(null) },
+    dismiss() {
+      focus(result?.selectionTrigger ?? result?.trigger ?? document.querySelector('.ppt-task-overview__tabs [aria-selected="true"]'))
+      setResult(null)
+      setError('')
+      setRestricted(null)
+    },
   }
 }

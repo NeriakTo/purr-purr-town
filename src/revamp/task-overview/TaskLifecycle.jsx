@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
-import { findTask } from './task-overview-data.js'
+import { activeOverviewClass, findTask, useOverview } from './task-overview-data.js'
 import { enqueueOverview, overviewWriteMessage, requireVersion } from './task-overview-write.js'
+import { useTaskLifecycle } from './use-task-lifecycle.js'
 import './task-overview.css'
 
 export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
@@ -41,7 +42,7 @@ export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
     }
   }
 
-  const proposalCount = target?.people.filter(person => person.proposal).length ?? 0
+  const proposalCount = target?.proposalCount ?? 0
   return <div className="ppt-task-overview-void">
     <strong>{target?.title ?? card.title}</strong>
     <div className="ppt-task-overview-void__choices">
@@ -74,7 +75,7 @@ export function TaskLifecycleResult({ lifecycle }) {
   return <div className="ppt-task-overview__result" role="status">
     <div>
       <b>{result.card.title}</b>
-      {!rejected && <div>{label}{amount !== null && '，退回 ' + amount + ' 分'}</div>}
+      {!rejected && <div>{label}{amount > 0 && '，退回 ' + amount + ' 分'}</div>}
       {unresolved > 0 && <small>{unresolved} 筆舊紀錄的扣分還沒裁決，{committed ? '這次沒有退' : '預計不會退'}</small>}
       {(error || rejected || restoreStatus?.kind === 'rejected') && <div role="alert">{error || '有變更未送成。'}</div>}
     </div>
@@ -82,5 +83,18 @@ export function TaskLifecycleResult({ lifecycle }) {
       onClick={() => void restore(result.card, true)}>恢復</NestedButton>}
     <NestedButton onClick={dismiss}>關掉</NestedButton>
   </div>
+}
+
+export function TodayTaskLifecycleResult({ record, dismiss }) {
+  const { db, scope } = record
+  const { scope: currentScope } = useAppState()
+  const context = { db, scope, isActive: () => activeOverviewClass(db, scope) }
+  const data = useOverview(currentScope === scope ? db : null, scope)
+  const lifecycle = useTaskLifecycle(context, data, record)
+  useEffect(() => {
+    if (currentScope !== scope) Promise.resolve().then(dismiss)
+  }, [currentScope, dismiss, scope])
+  return currentScope === scope
+    ? <TaskLifecycleResult lifecycle={{ ...lifecycle, dismiss }} /> : null
 }
 

@@ -6,8 +6,7 @@ import { meaningfulCheckinDraft } from '../checkin/checkin-model.js'
 import CorrectionTracking from '../correction/CorrectionTracking.jsx'
 import { projectors } from '../ops/index.js'
 import LineIcon from '../plaza/LineIcon.jsx'
-import { TaskLifecycleResult } from '../task-overview/TaskLifecycle.jsx'
-import { useTodayTaskLifecycle } from '../task-overview/use-task-lifecycle.js'
+import { TodayTaskLifecycleResult } from '../task-overview/TaskLifecycle.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
@@ -27,7 +26,7 @@ import './today.css'
 export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const today = useTodayTasks()
   const projected = useProjectedRows(projectors)
-  const taskLifecycle = useTodayTaskLifecycle()
+  const [voidResult, setVoidResult] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
   const [trackingByTask, setTrackingByTask] = useState(new Map())
@@ -133,7 +132,8 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           (checkin.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
       )}
       <PublishResult publishRef={publishRef} />
-      {taskLifecycle.lifecycle && <TaskLifecycleResult lifecycle={taskLifecycle.lifecycle} />}
+      {voidResult && <TodayTaskLifecycleResult key={voidResult.operation.op_id} record={voidResult}
+        dismiss={() => setVoidResult(null)} />}
       {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
           {today.cards.map(card => {
@@ -162,7 +162,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])}
             card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true),
               onVoidRecorded: record => {
-                taskLifecycle.recorded(record)
+                setVoidResult(record)
                 requestAnimationFrame(() => {
                   if (!menu.opener.isConnected && !document.querySelector('[data-ppt-dialog]')) {
                     publishRef.current?.focus({ preventScroll: true })

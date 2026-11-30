@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ClipboardList, ClipboardCheck, FileText } from 'lucide-react'
 import { STATUS, monthDay } from '../passport/passport-model.js'
 import LineIcon from '../plaza/LineIcon.jsx'
@@ -34,6 +34,7 @@ function TaskPeople({ card, disabled, actions, batch, restrictedIds }) {
             <span className="ppt-task-overview__seat">{person.seat}</span>
             <span>{person.name}</span>
             {person.proposal && <small>學生記{STATUS[person.proposal]}</small>}
+            {person.automatic && <small>自動</small>}
             {person.queued && <small>待送</small>}
           </>
           return <div className="ppt-task-overview__person" key={person.id}>
@@ -68,19 +69,21 @@ function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) 
     <header className="ppt-task-overview__card-head">
       <span className="ppt-task-overview__type-icon"><TypeIcon size={21} aria-hidden="true" /></span>
       <div className="ppt-task-overview__task">
-        <small>{card.type}</small>
+        <div className="ppt-task-overview__metadata">
+          <small>截止 {monthDay(card.due)}</small>
+          <small>{card.type}</small>
+        </div>
         <h3 id={headingId}>{card.title}</h3>
-        <small>截止 {monthDay(card.due)}{card.published && card.published !== card.due && <> · 建立 {monthDay(card.published)}</>}</small>
+        {card.published && card.published !== card.due && <small>建立 {monthDay(card.published)}</small>}
       </div>
       {card.voided ? <span>已作廢</span> : <div className="ppt-task-overview__progress">
         <b>{card.done}/{card.total}</b>
         <small>{card.remaining ? '剩 ' + card.remaining + ' 人' : '全員完成'}</small>
-        <progress max={card.total || 1} value={card.total ? card.done : 1} aria-label={card.done + '/' + card.total} />
       </div>}
       <div className="ppt-task-overview__actions">
         <OverviewButton disabled={!card.exportable} onClick={event => actions?.download(card, event.currentTarget)}>匯出</OverviewButton>
         {card.voided
-          ? <OverviewButton disabled={data.notCreated || Boolean(actions?.busy)}
+          ? <OverviewButton disabled={disabled} data-task-overview-restore
             onClick={event => actions?.restore(card, event.currentTarget)}>恢復</OverviewButton>
           : <>
             <OverviewButton disabled={disabled} onClick={event => actions?.record(card, event.currentTarget)}>記訂正</OverviewButton>
@@ -88,6 +91,8 @@ function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) 
           </>}
         <OverviewButton aria-expanded={expanded} onClick={expand}>{expanded ? '收起' : '展開'}</OverviewButton>
       </div>
+      {!card.voided && <progress max={card.total || 1} value={card.total ? card.done : 1}
+        aria-label={card.done + '/' + card.total} />}
     </header>
     {card.queued && <small>待送</small>}
     {expanded && <TaskPeople card={card} disabled={disabled} actions={actions} batch={batch}
@@ -124,6 +129,8 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
 
   const overview = data?.overview
   const displayedFilter = focusSelection?.filter ?? filter
+  const displayedTab = focusSelection ? 'work' : tab
+  const displayedView = focusSelection ? 'tasks' : view
   const filters = overview ? [
     ...baseFilters.map(([key, label]) => [key, label, filterTasks(overview, key).length]),
     ...overview.types.map(type => [type, type, filterTasks(overview, type).length]),
@@ -132,6 +139,7 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
 
   function chooseTab(next) {
     actions?.cancelBatch()
+    actions?.releaseSelection()
     setTab(next)
     if (scrollRef.current) scrollRef.current.scrollTop = 0
   }
@@ -139,7 +147,7 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
   function keyboardTab(event) {
     if (!['Home', 'End', 'ArrowRight', 'ArrowLeft'].includes(event.key)) return
     event.preventDefault()
-    const next = event.key === 'Home' ? 'work' : event.key === 'End' ? 'correction' : tab === 'work' ? 'correction' : 'work'
+    const next = event.key === 'Home' ? 'work' : event.key === 'End' ? 'correction' : displayedTab === 'work' ? 'correction' : 'work'
     chooseTab(next)
     const index = tabs.findIndex(([key]) => key === next)
     event.currentTarget.parentElement.children[index]?.focus()
@@ -163,33 +171,45 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
   }
 
   const cards = overview && filterTasks(overview, displayedFilter)
+  useLayoutEffect(() => {
+    if (!focusSelection) return
+    const panel = scrollRef.current
+    const target = [...panel.querySelectorAll('[data-task-overview-card]')]
+      .find(element => element.dataset.taskOverviewCard === focusSelection.taskId)
+    const button = target?.querySelector('[data-task-overview-restore]')
+    if (button && !button.disabled) button.focus()
+    else panel.parentElement.querySelector('.ppt-task-overview__filters button[aria-pressed="true"]')?.focus()
+  }, [focusSelection])
   return <div className="ppt-task-overview">
-    <div role="tablist" className="ppt-task-overview__tabs">
-      {tabs.map(([key, label]) => <OverviewButton key={key} role="tab" id={id + '-' + key}
-        aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={id + '-panel'}
-        onClick={() => chooseTab(key)} onKeyDown={keyboardTab}>{label}</OverviewButton>)}
-    </div>
-    <div className="ppt-task-overview__panel" role="tabpanel" id={id + '-panel'} aria-labelledby={id + '-' + tab}>
-      {tab === 'work' && <div className="ppt-task-overview__row" role="group" aria-label="看法">
+    <div className="ppt-task-overview__head">
+      <div role="tablist" className="ppt-task-overview__tabs">
+        {tabs.map(([key, label]) => <OverviewButton key={key} role="tab" id={id + '-' + key}
+          aria-selected={displayedTab === key} tabIndex={displayedTab === key ? 0 : -1} aria-controls={id + '-panel'}
+          onClick={() => chooseTab(key)} onKeyDown={keyboardTab}>{label}</OverviewButton>)}
+      </div>
+      {displayedTab === 'work' && <div className="ppt-task-overview__row" role="group" aria-label="看法">
         {[['tasks', '依作業'], ['students', '依學生']].map(([key, label]) =>
-          <OverviewButton key={key} aria-pressed={view === key} onClick={() => {
+          <OverviewButton key={key} aria-pressed={displayedView === key} onClick={() => {
             actions?.cancelBatch()
+            actions?.releaseSelection()
             setView(key)
             if (scrollRef.current) scrollRef.current.scrollTop = 0
           }}>{label}</OverviewButton>)}
       </div>}
-      {overview && tab === 'work' && view === 'tasks' && <Filters filters={filters} select={chooseFilter}
+    </div>
+    <div className="ppt-task-overview__panel" role="tabpanel" id={id + '-panel'} aria-labelledby={id + '-' + displayedTab}>
+      {overview && displayedTab === 'work' && displayedView === 'tasks' && <Filters filters={filters} select={chooseFilter}
         current={displayedFilter} />}
-      {overview && tab === 'correction' && <Filters filters={[
+      {overview && displayedTab === 'correction' && <Filters filters={[
         ['ongoing', '進行中', overview.ongoing.length], ['ended', '已結束', overview.ended.length],
       ]} current={correctionFilter} select={setCorrectionFilter} />}
       {overview && data.notCreated && <p role="status">這個班沒有建成，不能再記</p>}
       {results}
-      {view === 'tasks' && tab === 'work' && renderBatch?.()}
+      {displayedView === 'tasks' && displayedTab === 'work' && renderBatch?.()}
       <div className="ppt-task-overview__scroll" ref={scrollRef}>
         {data === null && <p role="alert">暫時讀不到任務。</p>}
-        {overview && tab === 'correction' && <TaskOverviewCorrections data={data} ended={correctionFilter === 'ended'} />}
-        {overview && tab === 'work' && (view === 'students' ? <StudentView students={overview.students} /> :
+        {overview && displayedTab === 'correction' && <TaskOverviewCorrections data={data} ended={correctionFilter === 'ended'} />}
+        {overview && displayedTab === 'work' && (displayedView === 'students' ? <StudentView students={overview.students} /> :
           cards.length ? <div className="ppt-task-overview__list">
             {cards.map(card => <TaskCard key={card.id} card={card} data={data} actions={actions} restricted={restricted}
               expanded={expanded.has(card.id)} expand={() => toggleCard(card.id)} batch={batch} />)}

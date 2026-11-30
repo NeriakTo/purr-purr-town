@@ -34,7 +34,7 @@ export async function readOverviewInTransaction(tx, scope, excluded = new Set())
   return {
     confirmed, rows, queue, effects, notCreated: state.notCreated,
     classroomName: classroom?.value?.name ?? state.classSummary?.name ?? '',
-    overview: buildTaskOverview({ confirmed, rows, effects, knownMissing }),
+    overview: buildTaskOverview({ confirmed, rows, effects, knownMissing, queue }),
   }
 }
 

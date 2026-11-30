@@ -63,7 +63,7 @@ export default function ConnectedTaskOverview({ context, close }) {
   return <TaskOverview data={data} actions={actions} renderBatch={renderBatch} batch={status.batch}
     restricted={status.restricted} focusSelection={status.focusSelection} results={<>
       <StatusResult result={status.result} card={status.card} error={status.error} busy={actions.busy}
-        outcomes={status.outcomes} onRestore={event => void status.restore(event.currentTarget)}
+        outcomes={status.outcomes} restores={status.restores} onRestore={event => void status.restore(event.currentTarget)}
         onLocate={status.locate} onClose={status.dismiss} />
       <TaskLifecycleResult lifecycle={lifecycle} />
       {downloadError && <p role="alert">匯出失敗，請再試一次。</p>}

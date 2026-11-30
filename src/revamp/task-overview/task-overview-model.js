@@ -7,6 +7,7 @@ import { taskName } from '../today/today-model.js'
 const DONE = new Set(['on_time', 'late', 'makeup'])
 const EXCUSED = new Set(['leave', 'exempt'])
 const STATUS_ORDER = ['pending', 'on_time', 'late', 'missing', 'leave', 'exempt', 'makeup']
+const proposalStatuses = new Set(['on_time', 'late', 'missing'])
 export const MARKS = STATUS_ORDER.slice(1)
 const names = new Intl.Collator('zh-Hant-TW')
 const keyed = (task, person) => JSON.stringify([task, person])
@@ -37,7 +38,8 @@ export function submissionFor(index, task, person) {
 export function correctionRows(rows) {
   return of(rows, 'correction').filter(row => !row.incomplete).map(({ key, value, pendingOperations }) => ({
     id: key.correction_id, taskId: value.task_id, studentId: value.student_id, status: value.status,
-    round: value.round ?? 1, due: value.due_on, note: value.note, pending: Boolean(pendingOperations?.length),
+    round: value.round ?? 1, due: value.due_on, overdue: value.overdue_on, note: value.note,
+    pending: Boolean(pendingOperations?.length),
     open: blocksNewCorrection({ value, pendingOperations }),
   }))
 }
@@ -50,23 +52,42 @@ function compareTasks(a, b) {
   return a.due.localeCompare(b.due) || names.compare(a.id, b.id)
 }
 
-function cardsOf({ rows, confirmed, effects, knownMissing }, roster) {
+function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
   const submissions = submissionRows(rows)
-  const activeProposals = new Map(of(rows, PROPOSAL_ENTITY).map(row => [
-    keyed(row.key.task_id, row.key.student_id), row.value.proposed_status,
-  ]))
+  const creations = new Map(queue.filter(op => op.type === 'task.create').map(op => [op.payload.task_id, op.op_id]))
+  const proposalsByTask = new Map()
+  function setProposal(taskId, studentId, status, version) {
+    if (!proposalsByTask.has(taskId)) proposalsByTask.set(taskId, new Map())
+    const people = proposalsByTask.get(taskId)
+    if (proposalStatuses.has(status)) people.set(studentId, { status, version })
+    else people.delete(studentId)
+  }
+  for (const row of of(rows, 'confirmation')) {
+    const { task_id, student_id, kind, status, proposed_status } = row.value
+    if (!row.incomplete && kind === 'leader_proposal' && status === 'pending') {
+      setProposal(task_id, student_id, proposed_status, row.key.confirmation_id + ':' + row.rev)
+    }
+  }
+  for (const row of of(rows, PROPOSAL_ENTITY)) {
+    setProposal(row.key.task_id, row.key.student_id, row.value.proposed_status,
+      row.value.op_id ?? row.pendingOperations?.at(-1)?.op_id ?? null)
+  }
   const restricted = new Set(effects.filter(effect => effect.status === 'legacy_unresolved')
     .map(effect => keyed(effect.task_id, effect.student_id)))
   const confirmedIds = new Set(of(confirmed, 'task').filter(row => !row.incomplete).map(row => row.key.task_id))
   return of(rows, 'task').filter(row => row.value.due_on && !row.incomplete).map(row => {
     const id = row.key.task_id
+    const proposals = proposalsByTask.get(id)
     const people = roster.flatMap(person => {
       const key = keyed(id, person.id)
       const submission = submissions.get(key)
       const status = statusOf(submission?.value)
       if (status === NOT_ASSIGNED) return []
+      const proposal = status === 'pending' && proposals?.get(person.id)
+      const provenance = submission?.pendingOperations?.at(-1)?.op_id
       return [{
-        ...person, status, proposal: status === 'pending' ? activeProposals.get(key) || null : null,
+        ...person, status, proposal: proposal?.status ?? null, proposalVersion: proposal?.version ?? null,
+        automatic: status === 'exempt' && Boolean(provenance && provenance === creations.get(id)),
         restricted: restricted.has(key), queued: Boolean(submission?.pendingOperations?.length),
         version: person.incomplete ? null : overviewVersion(submission, knownMissing),
       }]
@@ -79,14 +100,15 @@ function cardsOf({ rows, confirmed, effects, knownMissing }, roster) {
       voided: row.value.voided === true, queued: Boolean(row.pendingOperations?.length),
       version: overviewVersion(row, false), exportable: confirmedIds.has(id),
       lastOpId: row.last_op_id,
+      proposalCount: proposals?.size ?? 0,
       legacyCount: effects.filter(effect => effect.task_id === id && effect.status === 'legacy_unresolved').length,
     }
   })
 }
 
-export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing = true }) {
+export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing = true, queue = [] }) {
   const roster = rosterOf(rows)
-  const cards = cardsOf({ rows, confirmed, effects, knownMissing }, roster)
+  const cards = cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster)
   const active = cards.filter(card => !card.voided)
     .sort((a, b) => Number(!a.remaining) - Number(!b.remaining) || compareTasks(a, b))
   const voided = cards.filter(card => card.voided).sort(compareTasks)
@@ -98,8 +120,15 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   const corrections = correctionRows(rows).filter(round => titles.has(round.taskId)).map(round => ({
     ...round, title: titles.get(round.taskId), person: people.get(round.studentId),
   }))
-  const ongoing = corrections.filter(round => round.open && activeIds.has(round.taskId))
-  const ended = corrections.filter(round => !round.open && !isOpenCorrection(round.status))
+  const latestRounds = new Map()
+  for (const round of corrections) {
+    const key = keyed(round.taskId, round.studentId)
+    latestRounds.set(key, Math.max(latestRounds.get(key) ?? 0, round.round))
+  }
+  const isCurrentRound = round => round.round === latestRounds.get(keyed(round.taskId, round.studentId))
+  const ongoing = corrections.filter(round => round.open && isCurrentRound(round) && activeIds.has(round.taskId))
+  const ended = corrections.filter(round => (!round.open && !isOpenCorrection(round.status)) ||
+    (round.status === 'returned' && (!isCurrentRound(round) || !activeIds.has(round.taskId))))
     .sort((a, b) => names.compare(a.title, b.title) || b.round - a.round || (a.person?.seat ?? 0) - (b.person?.seat ?? 0))
   const incompleteByPerson = new Map(roster.map(person => [person.id, []]))
   for (const card of active) {

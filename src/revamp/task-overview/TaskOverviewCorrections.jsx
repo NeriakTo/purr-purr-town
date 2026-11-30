@@ -24,12 +24,18 @@ export default function TaskOverviewCorrections({ data, ended }) {
       })}
     </div>
   }
+  const historicalReturns = new Set(overview.ended.filter(round => round.status === 'returned').map(round => round.id))
+  const trackingRows = rows.filter(row => row.entity !== 'correction' || !historicalReturns.has(row.key.correction_id))
   const taskIds = [...new Set(rows.filter(row => row.entity === 'correction')
     .map(row => row.value?.task_id))]
     .filter(id => overview.active.some(card => card.id === id))
   return taskIds.length
     ? <fieldset disabled={notCreated} className="ppt-task-overview__corrections">
-      {taskIds.map(id => <CorrectionTracking key={id} taskId={id} rows={rows} />)}
+      {taskIds.map(id => <div key={id}>
+        <CorrectionTracking taskId={id} rows={trackingRows} />
+        {overview.ongoing.filter(round => round.taskId === id && round.overdue && round.person).map(round =>
+          <small key={round.id}>{round.person.seat} 號 {round.person.name} · 逾期</small>)}
+      </div>)}
     </fieldset>
     : <p>目前沒有訂正</p>
 }

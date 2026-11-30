@@ -18,10 +18,20 @@ export function openTaskOverview({ name, size }, { returnFocus } = {}) {
     title: name, size, key, returnFocus, initialFocus: '.ppt-dialog__close',
     content: createElement(ConnectedTaskOverview, { context, close }),
   })
+  let timeout
+  let expiry = login.expiresAt
   function check() {
     if (!isCurrent()) close()
+    else if (appStore.getState().login.expiresAt !== expiry) scheduleExpiry()
   }
-  const timeout = setTimeout(check, Math.min(2_147_483_647, Math.max(0, Date.parse(login.expiresAt) - Date.now() + 1)))
+  function scheduleExpiry() {
+    clearTimeout(timeout)
+    if (!isCurrent()) return close()
+    expiry = appStore.getState().login.expiresAt
+    const expiresAt = Date.parse(expiry)
+    timeout = setTimeout(scheduleExpiry, Math.min(2_147_483_647, Math.max(1, expiresAt - Date.now() + 1)))
+  }
+  scheduleExpiry()
   const stopApp = appStore.subscribe(check)
   const stopDialogs = dialogStack.subscribe(() => {
     if (present()) return
