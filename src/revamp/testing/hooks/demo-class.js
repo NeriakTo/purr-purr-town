@@ -1,4 +1,6 @@
 import { appStore } from '../../app/app-store.js'
+import { enterClass } from '../../app/entry-page.js'
+import { enableDemoPin } from '../../pin/pin-gate.js'
 import {
   createOperations, getLocalLogin, listOperations, saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
@@ -11,6 +13,7 @@ import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 export const name = 'demoClass'
 
 const TEST_OPERATION_TYPE = '測試用操作'
+const demoEnabled = () => new URLSearchParams(globalThis.location?.search).get('demo') === '1'
 
 function requireCount(count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
@@ -18,9 +21,19 @@ function requireCount(count) {
 
 async function enter() {
   const db = await appStore.whenDatabaseReady()
+  const previousLogin = await getLocalLogin(db)
   await seedDemoClass(db, { now: Date.now() })
-  appStore.setCurrentClass(DEMO_SCOPE)
   appStore.notifyDataChanged()
+  if (demoEnabled()) {
+    enableDemoPin(DEMO_SCOPE.accountId)
+    const current = appStore.getCurrentClass()
+    if (previousLogin?.accountId !== DEMO_SCOPE.accountId ||
+        current?.classId !== DEMO_SCOPE.classId || current.accountId !== DEMO_SCOPE.accountId) {
+      await enterClass({ ...DEMO_SCOPE, classroomName: '測試班' })
+    }
+  } else {
+    appStore.setCurrentClass(DEMO_SCOPE)
+  }
   return DEMO_SCOPE
 }
 
@@ -77,8 +90,9 @@ async function enterReview() {
   const db = await appStore.whenDatabaseReady()
   const now = Date.now()
   if (!await seedDemoReview(db, { now })) return
-  appStore.setCurrentClass(DEMO_REVIEW_SCOPE)
   appStore.notifyDataChanged()
+  enableDemoPin(DEMO_REVIEW_SCOPE.accountId)
+  if (!await enterClass({ ...DEMO_REVIEW_SCOPE, classroomName: '測試班' })) return
 
   let day = reviewDeviceDay(now)
   const timer = setInterval(() => {

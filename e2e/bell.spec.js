@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { pinHeader, pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
 import { studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ timezoneId: 'Asia/Taipei', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
@@ -38,6 +39,7 @@ for (const name of ['work', 'map']) {
   for (const [width, height] of [[1180, 820], [1440, 900], [820, 1180], [390, 844]]) {
     test(`${name} ${width}：44 方形、徽章與位置無關，清單符合錨點與寬度`, async ({ page }, info) => {
       await open(page, name, width, height)
+      if (name === 'work') await saveTestPin(page)
       const seen = []
       for (const [student, badge] of [[0, ''], [2, '2'], [100, '99+']]) {
         await seed(page, { student })
@@ -328,6 +330,7 @@ for (const [width, height, columns, scrollbar = 0] of [[1180, 820, 4], [1180, 82
 for (const [name, width] of [['work', 1180], ['work', 1163], ['map', 1180], ['map', 1024]]) {
   test(`${name} ${width}：長班名與「要處理 128」保留日期規則、換列及控制項可達性`, async ({ page }, info) => {
     await open(page, name, width)
+    if (name === 'work') await saveTestPin(page)
     await page.evaluate(async () => {
       await window.__pptTest.mapPage.renameClass('測試用的八字班名')
       await window.__pptTest.demoClass.createNeedsAttention(128)
@@ -360,7 +363,7 @@ for (const [name, width] of [['work', 1180], ['work', 1163], ['map', 1180], ['ma
   })
 }
 
-test('受控換頁、切班、離班與登出會清除開啟狀態，學生點收入口內無鈴鐺', async ({ page }) => {
+test('受控換頁、切班、離班與登出會清除開啟狀態，PIN 視窗內無鈴鐺', async ({ page }) => {
   await open(page, 'work')
   await seed(page, allKinds)
   await openBell(page)
@@ -375,8 +378,10 @@ test('受控換頁、切班、離班與登出會清除開啟狀態，學生點�
   await expect(trigger(page)).toHaveCount(0)
   await navigate(page, 'work')
   await seed(page, { student: 2 })
-  await page.getByRole('button', { name: '學生點收', exact: true }).click()
-  const student = page.getByRole('dialog', { name: '學生點收' })
+  await saveTestPin(page)
+  await pinHeader(page).getByRole('button', { name: '鎖上', exact: true }).click()
+  await pinHeader(page).getByRole('button', { name: '村莊設定', exact: true }).click()
+  const student = pinPrompt(page)
   await expect(student).toBeVisible()
   await expect(student.locator('.ppt-bell__trigger')).toHaveCount(0)
   await expect(page.locator('.ppt-shell')).toHaveAttribute('inert', '')
@@ -384,7 +389,9 @@ test('受控換頁、切班、離班與登出會清除開啟狀態，學生點�
   await page.getByRole('button', { name: '返回列表', exact: true }).click()
   await expect(trigger(page)).toHaveCount(0)
 
-  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  const entering = page.evaluate(() => window.__pptTest.demoClass.enter())
+  await typeTestPin(page)
+  await entering
   await expect(status(page)).toBeVisible()
   await seed(page, { student: 2 })
   await openBell(page)
@@ -392,7 +399,9 @@ test('受控換頁、切班、離班與登出會清除開啟狀態，學生點�
   await expect(trigger(page)).toHaveCount(0)
   await expect(panel(page)).toHaveCount(0)
   await expect(page.locator('.ppt-bell__live')).toHaveCount(0)
-  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  const reentering = page.evaluate(() => window.__pptTest.demoClass.enter())
+  await typeTestPin(page)
+  await reentering
   await expect(status(page)).toBeVisible()
   await expect(trigger(page)).toHaveCount(0)
   await expect(page.locator('.ppt-bell__live')).toBeEmpty()

@@ -23,7 +23,7 @@ export function createDialogStack() {
     for (const listener of [...listeners]) listener()
   }
 
-  function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window', onRequestClose, initialFocus } = {}) {
+  function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window', onRequestClose, initialFocus, parent = returnFocus?.closest?.('[data-ppt-dialog]')?.dataset.pptDialog } = {}) {
     if (typeof title !== 'string' || !title) throw new TypeError('視窗需要標題')
     if (!DIALOG_SIZES.includes(size)) throw new TypeError(`視窗寬度只有 S、M、L 三級，收到 ${size}`)
     if (!DIALOG_VARIANTS.includes(variant)) throw new TypeError(`視窗樣式只有 window、compact 兩種，收到 ${String(variant)}`)
@@ -32,7 +32,7 @@ export function createDialogStack() {
       if (existing) return existing.id
     }
     const id = `ppt-dialog-${nextId++}`
-    setStack([...stack, Object.freeze({ id, title, size, content, key, closeOnEsc, returnFocus, variant, onRequestClose, initialFocus })])
+    setStack([...stack, Object.freeze({ id, title, size, content, key, closeOnEsc, returnFocus, variant, onRequestClose, initialFocus, ...(parent ? { parent } : {}) })])
     return id
   }
 
@@ -41,6 +41,18 @@ export function createDialogStack() {
     if (!entry) return false
     pendingFocus = entry.returnFocus ?? null
     setStack(stack.filter(item => item.id !== id))
+    return true
+  }
+
+  function closeTree(id) {
+    const entry = stack.find(item => item.id === id)
+    if (!entry) return false
+    const removed = new Set([id])
+    for (const item of stack) {
+      if (removed.has(item.parent)) removed.add(item.id)
+    }
+    pendingFocus = entry.returnFocus ?? null
+    setStack(stack.filter(item => !removed.has(item.id)))
     return true
   }
 
@@ -62,6 +74,7 @@ export function createDialogStack() {
   return {
     open,
     close,
+    closeTree,
     requestClose,
     closeTop,
     getStack: () => stack,

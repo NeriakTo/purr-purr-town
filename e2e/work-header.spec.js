@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { saveTestPin } from './pin-fixture.js'
 
 // 工作畫面的頁首：第 4 版深色切面、白卡與十一顆鈕等高、和地圖頁頂列同高同位、長班名、鈴鐺位置、焦點框。
 // 狀態一律經測試入口（window.__pptTest）帶入。
@@ -14,13 +15,13 @@ const SYNC = `${CARD} [data-sync-kind]`
 const BELL_SLOT = '[data-ppt-bell-slot]'
 const BUTTONS = '.ppt-work-topbar__nav > button'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
-const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '學生點收', '返回列表']
+const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '鎖上', '返回列表']
 
 async function openWorkPage(page, width, height = 900) {
   await page.setViewportSize({ width, height })
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
-  await page.goto('./')
+  await page.goto('./?demo=1')
   await page.locator(READY).waitFor({ state: 'attached' })
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.shell && window.__pptTest?.mapPage))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
@@ -28,6 +29,7 @@ async function openWorkPage(page, width, height = 900) {
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
   await expect(page.locator(SYNC)).toHaveCount(1)
+  await saveTestPin(page)
   return pageErrors
 }
 

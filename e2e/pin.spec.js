@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
-const prompt = page => page.getByRole('dialog', { name: '輸入四位數 PIN' })
-const work = page => page.locator('[data-page="work"]')
+const prompt = page => page.getByRole('alertdialog', { name: '輸入四位數 PIN' })
+const work = page => page.locator('.ppt-work-topbar')
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 
 async function demo(page) {
@@ -55,7 +55,9 @@ test('冷卻跨重整保存，驗證成功後再重整仍解鎖，新開頁要�
   await page.clock.fastForward(31000)
   await digits(page, '2468')
   await expect(prompt(page)).toHaveCount(0)
+  await expect(page.locator('[data-page="map"]')).toBeVisible()
   await page.reload()
+  await expect(page.locator('[data-page="map"]')).toBeVisible()
   await expect(prompt(page)).toHaveCount(0)
   const other = await context.newPage()
   await other.goto(page.url())

@@ -20,6 +20,10 @@ async function reenter() {
   return enterClass(DEMO_SCOPE)
 }
 
+function enterCached(scope = DEMO_SCOPE) {
+  return enterClass({ ...scope, classroomName: '測試班' })
+}
+
 // 照讀取同步寫列的同一條路（applyReadRowsInTransaction）寫 class 那一列；版號加一才蓋得過去。
 async function renameClass(newName) {
   if (typeof newName !== 'string' || !newName) throw new TypeError('班名要是非空字串')
@@ -40,5 +44,5 @@ async function readDemoEntryPage() {
 const dialogKeys = () => dialogStack.getStack().map(entry => entry.key)
 
 export function create() {
-  return Object.freeze({ reenter, renameClass, readEntryPage: readDemoEntryPage, dialogKeys })
+  return Object.freeze({ reenter, enterCached, renameClass, readEntryPage: readDemoEntryPage, dialogKeys })
 }

@@ -1,5 +1,7 @@
+import { parsePin, PIN_SETTING } from '../pin/pin-data.js'
 import {
-  getDeviceSetting, getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+  deleteLocalLoginInTransaction, getDeviceSetting, getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+  saveAccountSettingInTransaction,
   saveDeviceSetting, saveDeviceSettingInTransaction, saveLocalLoginInTransaction,
 } from '../storage/queue-storage.js'
 
@@ -13,6 +15,8 @@ export const LOGIN_RESULT_KINDS = Object.freeze([
 
 const LOGIN_PATH = '/api/v2/auth/login'
 const SESSION_PATH = '/api/v2/auth/session'
+const PIN_PATH = '/api/v2/auth/pin'
+const LOGOUT_PATH = '/api/v2/auth/logout'
 const LOGIN_BODY_LIMIT = 4 * 1024
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
@@ -75,6 +79,10 @@ function rateLimitResult({ retry_after, reason }, forLogin) {
   return { kind: 'rate_limited', retry_after }
 }
 
+function announcePinChange({ accountId, previousAccountId }) {
+  globalThis.window?.dispatchEvent(new CustomEvent('ppt-teacher-pin', { detail: { accountId, previousAccountId } }))
+}
+
 export async function login({ db, transport, clock }, { name, passcode }) {
   if (typeof name !== 'string' || name.length === 0 || name.length > 50 ||
       typeof passcode !== 'string' || passcode.length === 0) return { kind: 'invalid_input' }
@@ -115,22 +123,29 @@ export async function login({ db, transport, clock }, { name, passcode }) {
     loggedInAt,
   }
   try {
-    await runStorageTransaction(db, ['localLogin', 'deviceSettings'], 'readwrite', async tx => {
+    const previous = await runStorageTransaction(db, ['localLogin', 'deviceSettings', 'accountSettings'], 'readwrite', async tx => {
+      const previous = await getLocalLoginInTransaction(tx)
       await saveLocalLoginInTransaction(tx, record)
       await saveDeviceSettingInTransaction(tx, markerKey, body.device_marker)
+      const pin = parsePin(body)
+      if (pin) await saveAccountSettingInTransaction(tx, record.accountId, PIN_SETTING, pin)
+      return previous
     })
+    announcePinChange({ accountId: record.accountId, previousAccountId: previous?.accountId })
   } catch {
     return { kind: 'storage_error' }
   }
   return { kind: 'success', accountId: record.accountId, teacherName: record.teacherName }
 }
 
-async function updateMatchingLogin(db, token, update) {
-  return runStorageTransaction(db, 'localLogin', 'readwrite', async tx => {
+async function updateMatchingLogin(db, token, update, pin) {
+  const stores = pin ? ['localLogin', 'accountSettings'] : 'localLogin'
+  return runStorageTransaction(db, stores, 'readwrite', async tx => {
     const current = await getLocalLoginInTransaction(tx)
     if (!current || current.token !== token) return false
     const patch = update(current)
     if (patch) await saveLocalLoginInTransaction(tx, { ...current, ...patch })
+    if (pin) await saveAccountSettingInTransaction(tx, current.accountId, PIN_SETTING, pin)
     return true
   })
 }
@@ -163,12 +178,47 @@ export async function querySession({ db, transport, clock }) {
     if (status !== 200) return authFailure(response)
     if (!isSessionBody(body) || body.teacher.id !== accountId) return { kind: 'invalid_response' }
 
+    const pin = parsePin(body)
     const applied = await updateMatchingLogin(db, token, () => ({
       expiresAt: body.expires_at, requiresLogin: false,
-    }))
+    }), pin)
+    if (applied && pin) announcePinChange({ accountId })
     return applied ? { kind: 'success', checkedAt: clock.now() } : { kind: 'stale_session' }
   } catch {
     return { kind: 'storage_error' }
+  }
+}
+
+export async function updateTeacherPin({ db, transport }, accountId, verifier, passcode) {
+  try {
+    const current = await getLocalLogin(db)
+    if (current?.accountId !== accountId || !isTokenOrMarker(current.token)) return { kind: 'no_login' }
+    const marker = await getDeviceSetting(db, 'device_marker:' + current.teacherName)
+    const input = verifier ?? { verify_password: true }
+    const bodyText = JSON.stringify({ ...input, passcode, device_marker: isTokenOrMarker(marker) ? marker : undefined })
+    const response = await sendAuthRequest(transport, { path: PIN_PATH, token: current.token, bodyText })
+    const { body, status } = response
+    if (status === 401 && body?.error?.code === 'LOGIN_FAILED') return { kind: 'login_failed' }
+    if (status !== 200) return authFailure(response)
+    if (!verifier) return { kind: body?.verified === true ? 'success' : 'invalid_response' }
+    const pin = parsePin(body)
+    if (pin?.status !== 'set' || pin.hash !== verifier.hash || pin.salt !== verifier.salt) return { kind: 'invalid_response' }
+    const applied = await updateMatchingLogin(db, current.token, () => null, pin)
+    return applied ? { kind: 'success', pin } : { kind: 'stale_session' }
+  } catch {
+    return { kind: 'storage_error' }
+  }
+}
+
+export async function logout({ db, transport }) {
+  const current = await runStorageTransaction(db, 'localLogin', 'readwrite', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    await deleteLocalLoginInTransaction(tx)
+    return login
+  })
+  announcePinChange({ previousAccountId: current?.accountId })
+  if (isTokenOrMarker(current?.token)) {
+    await sendAuthRequest(transport, { path: LOGOUT_PATH, token: current.token, bodyText: '{}' })
   }
 }
 
