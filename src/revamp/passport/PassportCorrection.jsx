@@ -1,0 +1,99 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { isOpenCorrection } from '../ops/correction.definitions.js'
+import { CANCEL, CONFIRM, UNDO } from './passport-correction.js'
+import { digits } from './passbook-model.js'
+
+const statusLabel = {
+  confirmed: '訂正完成', required: '要訂正', returned: '待看', cancelled: '已取消這一輪。',
+}
+const savedLabel = {
+  [CONFIRM]: '已記訂正完成。', [CANCEL]: '已取消這一輪。', [UNDO]: '已改為要訂正。',
+}
+
+function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, onConflict }) {
+  const field = useId()
+  const heading = useRef(null)
+  const more = useRef(null)
+  const menuItem = useRef(null)
+  const [draft, setDraft] = useState(null)
+  const [menu, setMenu] = useState(false)
+  const status = round.projectedStatus
+  const current = status === 'confirmed' ? 'confirmed' : 'required'
+  const locked = disabled || round.incomplete || Boolean(round.pending) || status === 'cancelled'
+  const selected = !locked && draft?.status === round.status && draft.rev === round.rev &&
+    draft.opId === round.original?.op_id ? draft.selected : current
+
+  useLayoutEffect(() => {
+    if (menu) menuItem.current?.focus()
+  }, [menu])
+
+  function save(event) {
+    if (locked || selected === current) return
+    onSave(round, { type: selected === 'confirmed' ? CONFIRM : UNDO }, event.currentTarget)
+    setDraft(null)
+  }
+
+  return (
+    <section className="ppt-passport-card ppt-passport-checkin ppt-passport-correction"
+      data-correction-id={round.id} data-correction-status={status}>
+      <div className="ppt-passport-line">
+        <h4 tabIndex={-1} ref={heading}>{round.title} 第 {round.number} 輪</h4>
+        {!locked && isOpenCorrection(status) &&
+          <div className="ppt-passport-correction__more" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false)
+          }}>
+            <button type="button" className="ppt-button" aria-expanded={menu} aria-haspopup="menu" ref={more}
+              data-correction-more onClick={() => setMenu(value => !value)} onKeyDown={event => {
+                if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
+                event.preventDefault()
+                setMenu(true)
+              }}>更多</button>
+            {menu && <div role="menu">
+              <button type="button" className="ppt-button" ref={menuItem} role="menuitem" onClick={() => {
+                setMenu(false)
+                onCancel(round, more.current, heading.current)
+              }}>取消這一輪</button>
+            </div>}
+          </div>}
+      </div>
+      {status !== 'cancelled' && <>
+        <p className="ppt-passport-line">
+          訂正｜<span className="ppt-passport-checkin__status" data-status={status === 'confirmed' ? 'ok' : undefined}>
+            {round.pending && status === 'confirmed' ? '已訂正' : statusLabel[status]}
+          </span>
+        </p>
+        <label htmlFor={field}>改狀態</label>
+        <select id={field} value={selected} disabled={locked} onChange={event => setDraft({
+          selected: event.currentTarget.value, status: round.status, rev: round.rev, opId: round.original?.op_id,
+        })}>
+          <option value="confirmed">訂正完成</option>
+          <option value="required">要訂正</option>
+        </select>
+        <button type="button" className="ppt-button ppt-button--primary"
+          disabled={locked || selected === current} onClick={save}>儲存狀態</button>
+      </>}
+      <div role="status" className="ppt-passport-checkin__feedback">
+        {round.pending ? <p>待送</p> : feedback?.outcome === 'committed' ?
+          <>
+            <p>{savedLabel[feedback.type]}</p>
+            {feedback.refunds.map((amount, index) => amount !== 0 && <p className="ppt-passport-checkin__refund" key={index}>
+              {amount < 0 ? '存摺沖回原加的' : '存摺沖回原扣的'} {digits(Math.abs(amount))} 分。
+            </p>)}
+          </> : (feedback?.failure || failed) && <p>沒存成{feedback?.failure && '，' + feedback.failure}</p>}
+      </div>
+      {failed && <button type="button" className="ppt-button"
+        onClick={event => onConflict(failed, round, event.currentTarget)}>這一筆撤不了</button>}
+    </section>
+  )
+}
+
+export default function PassportCorrection({ rounds, feedback, conflicts, disabled, ...actions }) {
+  if (!rounds.length) return null
+  return (
+    <section className="ppt-passport-corrections">
+      <h3>訂正清單 <small>{rounds.length} 項</small></h3>
+      {rounds.map(round => <CorrectionRow key={round.id} round={round} feedback={feedback.get(round.id)}
+        failed={conflicts.get(round.id)} disabled={disabled} {...actions} />)}
+    </section>
+  )
+}

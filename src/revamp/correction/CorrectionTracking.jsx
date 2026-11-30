@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState, useProjectedRows } from '../app/use-app.js'
 import { projectors } from '../ops/index.js'
+import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { correctionRoster, summarizeCorrectionBatch, trackedCorrections } from './correction-model.js'
@@ -60,7 +61,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
         {group.entries.map(entry => {
           const { id, person, disabled, pending } = entry
           const pressed = pending || (!disabled && chosenIds.has(id))
-          const status = pressed ? '✓ 已訂正' : '要訂正'
+          const status = entry.pendingCancel ? '待送' : pressed ? '✓ 已訂正' : '要訂正'
           const detail = commonNote ? '' : metadata(entry)
           const detailId = detail ? `${groupId}-${id}` : undefined
           return (
@@ -142,6 +143,15 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
       {summary.rejected && <p role="alert" className="ppt-correction-error">有訂正未送出。</p>}
       {summary.undoFailed && <p role="alert" className="ppt-correction-error">有訂正未復原。</p>}
       {failure && <p role="alert" className="ppt-correction-error">{failure}</p>}
+      {batch.type === 'correction.confirm' && <div className="ppt-correction-actions">{batch.rows.map(row => {
+        const id = row.operation.payload.correction_id
+        const person = peopleByRound.get(id)
+        if (!person || row.original.kind !== 'committed' || row.original.receipt?.result?.noop !== false ||
+            row.undo?.kind === 'committed' || row.undo?.kind === 'pending' || row.abandonRequested) return null
+        return <button key={id} type="button" className="ppt-button" onClick={event => openVillagerPassport({
+          studentId: person.id, title: `${person.seat} 號 ${person.name}`,
+        }, event.currentTarget, { correctionId: id })}>{seatOf(person)} {person.name}｜訂正完成</button>
+      })}</div>}
       {summary.conflicts.map(row => {
         const person = peopleByRound.get(row.operation.payload.correction_id)
         return <button type="button" className="ppt-button ppt-correction-conflict" key={row.operation.op_id}

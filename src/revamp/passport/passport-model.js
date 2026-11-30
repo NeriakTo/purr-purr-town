@@ -41,6 +41,14 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
       }
     })
   const checkinTask = tasks.find(task => task.id === taskId && task.status !== NOT_ASSIGNED)
+  const correctionTasks = new Map(of('task').filter(row => !row.incomplete && !row.value.voided)
+    .map(row => [row.key.task_id, taskName(row.value)]))
+  const corrections = of('correction').filter(row => row.value.student_id === studentId && correctionTasks.has(row.value.task_id))
+    .map(row => ({
+      id: row.key.correction_id, studentId, taskId: row.value.task_id, title: correctionTasks.get(row.value.task_id),
+      number: row.value.round ?? 1, status: row.value.status, rev: row.rev, basisRev: row.basis_rev, incomplete: row.incomplete,
+      pendingOperations: row.pendingOperations ?? [],
+    }))
   if (checkinTask) {
     const submission = submissions.get(taskId)
     checkinTask.version = JSON.stringify([submission?.rev, submission?.pendingOperations?.at(-1)?.op_id])
@@ -70,7 +78,7 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
     return { ...row, usedAt: tx?.effective_at ?? tx?.occurred_at ?? (!row.last_op_id || row.last_op_id === op?.op_id ? op?.committed_at : undefined) }
   })
   return {
-    student: student.value, students, group, jobs, current, history, used, checkinTask,
+    student: student.value, students, group, jobs, current, history, used, checkinTask, corrections,
     held: items.filter(row => row.value.status === 'held'),
     balance: confirmed.find(row => row.entity === 'account' && row.key.student_id === studentId && !row.incomplete)?.value?.balance,
     currency: currencyOf(rows),

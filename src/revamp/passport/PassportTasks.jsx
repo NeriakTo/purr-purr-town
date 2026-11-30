@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { STATUSES } from '../checkin/checkin-model.js'
 import LineIcon from '../plaza/LineIcon.jsx'
+import PassportCorrection from './PassportCorrection.jsx'
 import { digits } from './passbook-model.js'
 import { monthDay, STATUS } from './passport-model.js'
 
@@ -66,7 +67,7 @@ function CheckinTask({ task, disabled, onSave, feedback }) {
   </section>
 }
 
-export default function PassportTasks({ model, date, today, supplement, disabled, onStatus, onBatch, onCheckinSave, checkinFeedback }) {
+export default function PassportTasks({ model, date, today, supplement, disabled, onStatus, onBatch, onCheckinSave, checkinFeedback, correction }) {
   const batchDisabled = model.current.every(task => task.status === 'leave') ||
     model.current.some(task => task.incomplete || (task.restricted && task.status !== 'leave'))
   const checkin = model.checkinTask
@@ -75,6 +76,7 @@ export default function PassportTasks({ model, date, today, supplement, disabled
   return (
     <div className="ppt-passport-tasks">
       {checkin && <CheckinTask key={checkin.id} task={checkin} disabled={disabled} onSave={onCheckinSave} feedback={checkinFeedback} />}
+      {correction && <PassportCorrection {...correction} disabled={disabled || correction.disabled} />}
       <div className="ppt-passport-line">
         <h3>{date === today ? '今日任務' : monthDay(date) + ' 任務'}</h3>
         <button type="button" className="ppt-button" disabled={disabled || batchDisabled}

@@ -2,11 +2,13 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
+import { readCorrectionResults } from '../correction/correction-results.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
+import { sendOperationRequest } from '../sender/request-effects.js'
 import {
-  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
+  getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 
@@ -67,7 +69,23 @@ async function readPassportWithLedger(tx, scope, studentId) {
 }
 
 export async function readPassport(db, scope, studentId) {
-  return runStorageTransaction(db, [...STORES, ...LEDGER_STORES], 'readonly', tx => readPassportWithLedger(tx, scope, studentId))
+  const [snapshot, correctionBatches] = await Promise.all([
+    runStorageTransaction(db, [...STORES, ...LEDGER_STORES], 'readonly', tx => readPassportWithLedger(tx, scope, studentId)),
+    readCorrectionResults(db, scope),
+  ])
+  return snapshot && { ...snapshot, correctionBatches }
+}
+
+export async function lookupPassportCorrectionReceipt(db, scope, opId) {
+  const transport = getSyncRuntime()?.getTransport()
+  if (!transport || deviceOffline() || !activePassport(db, scope)) return
+  const login = await getLocalLogin(db)
+  if (!login?.token || login.accountId !== scope.accountId || !activePassport(db, scope)) return
+  const reply = await sendOperationRequest(transport, '/api/v2/ops/lookup', login.token,
+    JSON.stringify({ class_id: scope.classId, op_ids: [opId] }))
+  if (reply.kind !== 'http' || reply.status !== 200 || !activePassport(db, scope)) return
+  const results = JSON.parse(reply.bodyText)?.results
+  if (Array.isArray(results)) return results.find(receipt => receipt.op_id === opId)
 }
 
 export function usePassportData(db, scope, studentId) {
@@ -77,7 +95,7 @@ export function usePassportData(db, scope, studentId) {
     if (!db || !scope) return undefined
     let active = true
     readPassport(db, scope, studentId).then(
-      value => { if (active) setData(value) },
+      value => { if (active) setData(value && { ...value, dataVersion }) },
       () => { if (active) setData(null) },
     )
     return () => { active = false }
@@ -112,7 +130,7 @@ function wake(runtime) {
   runtime?.wake()
 }
 
-export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false, includeLedger = false }) {
+export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false, includeLedger = false, includeCorrections = false }) {
   const key = JSON.stringify(['passport', scope.accountId, scope.classId, studentId])
   if (writes.has(key)) return { kind: 'busy' }
   writes.add(key)
@@ -124,10 +142,13 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
   const read = () => runStorageTransaction(db, stores, 'readonly', readRows)
   const build = async () => {
     if (!isCurrent()) return { kind: 'changed' }
-    const result = await read()
+    const [result, correctionBatches] = await Promise.all([
+      read(),
+      includeCorrections ? readCorrectionResults(db, scope) : [],
+    ])
     if (!result || !isCurrent()) return { kind: 'changed' }
     if (result.state.notCreated) return { kind: 'not_created' }
-    const prepared = plan(result)
+    const prepared = plan(includeCorrections ? { ...result, correctionBatches } : result)
     if (prepared.kind !== 'ready' || !prepared.items.length) return prepared
 
     const options = runtime?.operationOptions ?? fallbackOptions
@@ -166,7 +187,7 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
   }
   try {
     if (!isCurrent()) return { kind: 'changed' }
-    if (requiresConnection && !(await confirmConnection(runtime, scope))) return { kind: 'connection_required' }
+    if (requiresConnection && !(await refreshPassport(runtime, scope))) return { kind: 'connection_required' }
     const locks = globalThis.navigator?.locks
     return await (locks ? locks.request(key, { ifAvailable: true }, lock => lock ? build() : { kind: 'busy' }) : build())
   } catch {
@@ -176,7 +197,7 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
   }
 }
 
-function confirmConnection(runtime, scope) {
+export function refreshPassport(runtime, scope) {
   if (!globalThis.navigator?.onLine || !runtime) return Promise.resolve(false)
   // 透過同步層重讀。必須看到本次請求到達成功狀態，不能沿用上一次的連線旗標。
   return new Promise(resolve => {
