@@ -18,7 +18,7 @@ test('正式入口打開 W10，從列表進編輯再返回並還焦', async ({ p
   await expect(dialog).toBeVisible()
   const card = dialog.getByRole('button', { name: /A 小隊/ })
   await expect(card).toBeVisible({ timeout: 3000 })
-  await expect(dialog.getByText('待分配村民', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: '待分配村民 1 人', exact: true })).toBeVisible()
   await expect(dialog.getByText('點選小隊卡片進行編輯', { exact: true })).toHaveCount(0)
   await card.click()
   await expect(dialog.getByText('正在編輯：A 小隊')).toBeVisible()
