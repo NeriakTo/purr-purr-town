@@ -36,10 +36,10 @@ test.describe('開關地圖功能視窗時保留版面', () => {
       })
       const scrollY = () => page.evaluate(() => window.scrollY)
       expect(await page.evaluate(() => innerWidth - document.documentElement.clientWidth)).toBe(gutter)
-      await page.mouse.move(5, 500)
-      await page.mouse.wheel(0, 100)
+      // 新橫幅下可捲距很短，先用同步定位確認有捲距，避免開窗前還有滾輪事件在排隊。
+      await page.evaluate(() => window.scrollTo({ top: 100, behavior: 'instant' }))
       await expect.poll(scrollY).toBeGreaterThan(0)
-      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
       const before = await measure()
       await canvas.evaluate(node => {
         window.islandResets = []
