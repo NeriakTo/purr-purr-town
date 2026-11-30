@@ -30,6 +30,80 @@ async function digits(page, value) {
   for (const digit of value) await button(prompt(page), digit).click()
 }
 
+async function openLockedSettings(page) {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await demo(page)
+  await setPin(page)
+  await button(work(page), '鎖上').click()
+  await button(work(page), '村莊設定').click()
+  await expect(button(prompt(page), '1')).toBeFocused()
+}
+
+for (const input of ['實體鍵盤', '螢幕數字鍵']) {
+  test(`${input}輸錯一次後可用實體鍵盤解鎖`, async ({ page }) => {
+    await openLockedSettings(page)
+    if (input === '實體鍵盤') {
+      for (const digit of '1357') await page.keyboard.press(digit)
+    } else {
+      await digits(page, '1357')
+    }
+    await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
+
+    for (const digit of '2468') await page.keyboard.press(digit, { delay: 250 })
+    await expect(page.getByRole('heading', { name: '一般設定' })).toBeVisible()
+    await expect(prompt(page)).toHaveCount(0)
+  })
+}
+
+test('冷卻時實體鍵盤不收數字，冷卻結束後可解鎖', async ({ page }) => {
+  await page.clock.install()
+  await openLockedSettings(page)
+  const status = prompt(page).getByRole('status')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await digits(page, '1357')
+    if (attempt < 4) await expect(status).toHaveText('PIN 不正確，請重輸')
+  }
+  await expect(status).toHaveText(/請等 [23][0-9] 秒再試/)
+  for (const digit of '2468') {
+    await page.keyboard.press(digit)
+    await expect(prompt(page).locator('.ppt-pin-slots')).toHaveAttribute('aria-label', '已輸入 0 位')
+  }
+  await expect(status).toContainText('秒再試')
+
+  await page.clock.fastForward(31_000)
+  await expect(button(prompt(page), '2')).toBeEnabled()
+  for (const digit of '2468') await page.keyboard.press(digit)
+  await expect(page.getByRole('heading', { name: '一般設定' })).toBeVisible()
+  await expect(prompt(page)).toHaveCount(0)
+})
+
+test('驗證尚未完成時不收第二組實體鍵盤輸入', async ({ page }) => {
+  await openLockedSettings(page)
+  const verification = await page.evaluateHandle(() => {
+    const subtle = crypto.subtle
+    const deriveBits = subtle.deriveBits
+    const pending = new Promise(resolve => {
+      subtle.deriveBits = (...args) => {
+        subtle.deriveBits = deriveBits
+        return new Promise(release => resolve(() => release(deriveBits.apply(subtle, args))))
+      }
+    })
+    return { pending }
+  })
+  for (const digit of '1357') await page.keyboard.press(digit)
+  await expect(button(prompt(page), '2')).toBeDisabled()
+  for (const digit of '2468') {
+    await page.keyboard.press(digit)
+    await expect(prompt(page).locator('.ppt-pin-slots')).toHaveAttribute('aria-label', '已輸入 4 位')
+  }
+  await verification.evaluate(async ({ pending }) => {
+    const release = await pending
+    release()
+  })
+  await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
+  await expect(prompt(page).locator('.ppt-pin-slots')).toHaveAttribute('aria-label', '已輸入 0 位')
+})
+
 test('設定 PIN 後鎖上，設定和評語要驗證，地圖仍可進入', async ({ page }) => {
   await demo(page)
   await setPin(page)
