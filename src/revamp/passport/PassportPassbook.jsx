@@ -238,7 +238,7 @@ export default function PassportPassbook({ book, control, locked, destination, o
         <h3>手動調整</h3>
         <form className="ppt-passbook-manual" onSubmit={manual}>
           <label>金額（正負）
-            <input ref={amountField} aria-label="金額" inputMode="text" placeholder="例如 -10" disabled={disabled}
+            <input ref={amountField} aria-label="金額" inputMode="text" disabled={disabled}
               aria-invalid={draft.amount !== '' && amount === null}
               value={draft.amount} onChange={event => setDraft({ ...draft, amount: event.target.value })} />
           </label>

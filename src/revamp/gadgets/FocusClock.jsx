@@ -6,7 +6,7 @@ export default function FocusClock({ clock }) {
   const [minutes, setMinutes] = useState(0)
   const [seconds, setSeconds] = useState(0)
   const { running, remaining, duration } = clock
-  const status = running ? '專注中...' : remaining ? '暫停中' : '準備開始'
+  const status = running ? '專注中...' : remaining ? '暫停中' : null
   const progress = Math.min(1, remaining / duration)
 
   return (
@@ -15,7 +15,7 @@ export default function FocusClock({ clock }) {
         <div className="ppt-gadgets__face">
           {running && <Cat className="ppt-gadgets__clock-cat" size={28} aria-hidden="true" />}
           <span className="ppt-gadgets__time">{formatCountdown(remaining)}</span>
-          <span>{status}</span>
+          <span className="ppt-gadgets__clock-status">{status}</span>
         </div>
       </div>
       <div className="ppt-gadgets__presets">
