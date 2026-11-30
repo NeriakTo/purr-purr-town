@@ -4,9 +4,10 @@ import {
   getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import {
-  accountChanged, markSending, readAccountOperations, recoverOperations, requireAccount, resumePaused, writeReceipts,
+  accountChanged, markSending, readAccountOperations, recoverOperations, releaseConnectionBackoff,
+  requireAccount, resumePaused, writeReceipts,
 } from './sender-storage.js'
-import { cancellationMoveReason, sendCancellation } from './cancellation.js'
+import { sendCancellation } from './cancellation.js'
 import { committedReceiptEvent, markExpiredRequest, notify } from './request-effects.js'
 
 export const SENDER_LOCK_NAME = 'ppt-revamp-sender'
@@ -47,7 +48,7 @@ function classState(head, now, accountStatus, wait) {
     return {
       ...base, status: 'waiting_cancel', cancelCode: head.cancelCode ?? null,
       nextAttemptAt: cancelRetryAt > now ? cancelRetryAt : null,
-      canMoveToAttention: Boolean(cancellationMoveReason(head.cancelCode)),
+      canMoveToAttention: false,
       waitingForTeacher: head.cancelCode === 'CLASS_FORBIDDEN' && nextAttemptAt === null &&
         wait?.status === 'waiting_cancel' && wait.retryAt === undefined,
     }
@@ -66,7 +67,9 @@ export function createSender({
   let state = { hasLock: false, status: 'stopped', accountId: null, classes: [] }
   let active
   let generation = 0
+  let waitEpoch = 0
   let interruptSleep
+  let reconnected = false
 
   function getState() {
     return { ...state, classes: state.classes.map(item => ({ ...item })) }
@@ -82,9 +85,19 @@ export function createSender({
     publish({ ...state, classes: state.classes.map(item => item.classId === next.classId ? next : item) })
   }
 
-  function wake() {
+  function nudge() {
     generation++
     interruptSleep?.()
+  }
+
+  function wake() {
+    waitEpoch++
+    nudge()
+  }
+
+  function reconnect() {
+    reconnected = true
+    nudge()
   }
 
   function sleep(delay, signal, roundGeneration) {
@@ -101,39 +114,41 @@ export function createSender({
   }
 
   function waitStatus(wait, login, relayPass) {
-    if (!wait || wait.generation !== generation) return undefined
+    if (!wait) return undefined
     if (wait.retryAt !== undefined) return wait.retryAt > clock.now() ? wait.status : undefined
+    if (wait.epoch !== waitEpoch) return undefined
     if (wait.status === 'waiting_login') return wait.value === login.token ? wait.status : undefined
-    if (wait.status === 'waiting_cancel') {
+    if (wait.status === 'waiting_cancel' || wait.status === 'waiting_class') {
       return wait.token === login.token && wait.value === relayPass ? wait.status : undefined
     }
     return wait.value === relayPass ? wait.status : undefined
   }
 
-  function recordWaits(waits, actions, login, relayPass, sendGeneration) {
+  function recordWaits(waits, actions, login, relayPass, epoch) {
     for (const action of actions) {
       const forLogin = action.type === 'wait_for_login'
       const forCancel = action.type === 'wait_for_cancel'
-      const key = action.level === 'receipt' ? action.op_id : null
+      const forClass = action.type === 'wait_for_class'
+      const key = action.level === 'receipt' || forClass ? action.op_id : null
       waits.set(key, {
-        status: forLogin ? 'waiting_login' : forCancel ? 'waiting_cancel' : 'waiting_relay_pass',
+        status: forLogin ? 'waiting_login' : forCancel ? 'waiting_cancel' : forClass ? 'waiting_class' : 'waiting_relay_pass',
         value: forLogin ? login.token : relayPass,
-        token: forCancel ? login.token : undefined,
+        token: forCancel || forClass ? login.token : undefined,
         cancelling: action.cancelling ?? false,
-        generation: sendGeneration,
+        epoch,
       })
     }
   }
 
-  async function processClass({ scope, head, items, view, relayPass, waits, signal, roundGeneration }) {
+  async function processClass({ scope, head, items, view, relayPass, waits, signal, epoch }) {
     if (view.status === 'waiting_cancel') {
       if (head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
-      const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, roundGeneration)
+      const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, epoch)
       const { read, retryAt, outcome, receiptEvent } = await sendCancellation(
         { db, transport, receiptApplier, clock, markRequiresLogin, rememberWait }, scope, head.op_id, signal,
       )
       if (retryAt !== undefined) {
-        waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt, generation })
+        waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt })
       }
       if (read) notify(onReadNeeded, read)
       if (outcome) notify(onSettled, { ...scope, op_id: head.op_id, outcome })
@@ -192,7 +207,7 @@ export function createSender({
         },
       } : receiptApplier
       const written = await writeReceipts(db, scope, decision, applier, clock.now)
-      recordWaits(waits, written.waiting, login, relayPass, roundGeneration)
+      recordWaits(waits, written.waiting, login, relayPass, epoch)
       if (written.invalidIds.length) {
         publishClass({ ...view, status: 'error', opId: written.invalidIds[0], reason: 'invalid_transition' })
       }
@@ -212,6 +227,7 @@ export function createSender({
     publish({ hasLock: true, status: 'running', accountId: null, classes: [] })
     while (!signal.aborted) {
       const roundGeneration = generation
+      const epoch = waitEpoch
       let deadline = clock.now() + idlePollMs
       try {
         let { login, operations } = await readSnapshot(db)
@@ -231,6 +247,15 @@ export function createSender({
             requireAccount(login, accountId)
           }
           takenOverAccount = accountId
+        }
+        if (reconnected && accountId !== null) {
+          reconnected = false
+          await releaseConnectionBackoff(db, accountId)
+          const snapshot = await readSnapshot(db)
+          login = snapshot.login
+          operations = snapshot.operations
+          requireAccount(login, accountId)
+          notify(onStateChange, getState())
         }
 
         const classes = groupByClass(operations)
@@ -257,7 +282,7 @@ export function createSender({
             const items = classes.get(view.classId)
             const scope = { accountId, classId: view.classId }
             const progress = await processClass({
-              scope, head: items[0], items, view, relayPass, waits, signal, roundGeneration,
+              scope, head: items[0], items, view, relayPass, waits, signal, epoch,
             })
             changed ||= progress
           }
@@ -337,5 +362,5 @@ export function createSender({
     }
   }
 
-  return { start, stop, wake, retryPaused, getState }
+  return { start, stop, wake, nudge, reconnect, retryPaused, getState }
 }

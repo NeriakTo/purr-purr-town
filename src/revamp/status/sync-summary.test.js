@@ -159,7 +159,7 @@ describe('從本機待送清單推算摘要', () => {
     }
   })
 
-  it('送出迴圈連續失敗到暫停，摘要可供頁首判為同步暫停', async () => {
+  it('送出迴圈連續失敗後仍在退避，同班後續保持等候', async () => {
     const f = await fixture()
     try {
       const [head] = await f.create(3)
@@ -171,8 +171,8 @@ describe('從本機待送清單推算摘要', () => {
         if (attempts < 5) f.clock.advance()
       }
       const result = await readSyncSummary(f.peer, scope, { now: f.clock.now() })
-      expect(result).toMatchObject({ pause: true, stuck: 1, wait: 2, q: 3 })
-      expect(syncKind(result)).toBe('pause')
+      expect(result).toMatchObject({ pause: false, stuck: 1, wait: 2, q: 3 })
+      expect(syncKind(result)).toBe('stuck')
     } finally {
       await f.close()
     }

@@ -6,7 +6,7 @@ import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
 import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
 import { getLocalLogin } from '../storage/queue-storage.js'
-import { connectDataChanges, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
+import { connectDataChanges, connectOnlineEvents, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
 const receiptApplier = Object.freeze({
   stores: RECEIPT_APPLY_STORES,
@@ -48,13 +48,14 @@ export function createSyncRuntime({
     clock, visibility, interval: foregroundPollMs,
     canRead: () => active && Boolean(previousScope) && previousScope.accountId === previousLogin?.accountId,
     requestRead: requestCurrentRead,
+    onReturn: () => { if (active) parts.sender.nudge() },
   })
 
-  function updateConnection(ready) {
-    if (connectionReady === ready) return
+  function updateConnection(ready, reread = true) {
+    const changed = connectionReady !== ready
     connectionReady = ready
     store.setSyncInputs({ offline: !ready })
-    if (!ready) requestCurrentRead()
+    if (changed && !ready && reread) requestCurrentRead()
   }
 
   async function checkReadSession({ accountId, status: readStatus, result }, db, transport) {
@@ -140,7 +141,9 @@ export function createSyncRuntime({
           return { kind: 'lost', via: 'direct', reason: 'invalid_request' }
         }
         const result = await trackedTransport.send(request)
-        observeConnection(result, updateConnection)
+        observeConnection(result, ready => {
+          if (onlineEvents?.navigator?.onLine !== false) updateConnection(ready)
+        })
         return result
       },
     })
@@ -259,7 +262,14 @@ export function createSyncRuntime({
       return
     }
     connectDataChanges(store, openChannel)
-    onlineEvents?.addEventListener('online', requestCurrentRead)
+    connectOnlineEvents(onlineEvents, {
+      onOnline() {
+        store.setSyncInputs({ offline: false })
+        if (active) parts.sender.reconnect()
+        requestCurrentRead()
+      },
+      onOffline: () => updateConnection(false, false),
+    })
     polling.start()
     store.subscribe(reconcile)
     reconcile()

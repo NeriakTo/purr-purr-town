@@ -55,15 +55,15 @@ it('暫時型留在原位', () => {
     ['AUTH_REQUIRED', request('AUTH_REQUIRED'), 'request', 'wait_for_login', '重新登入後重送'],
     ['AUTH_REQUIRED', gas('AUTH_REQUIRED'), 'gas', 'wait_for_login', '重新登入後重送'],
     ['AUTH_EXPIRED', request('AUTH_EXPIRED'), 'request', 'wait_for_login', '重新登入後重送'],
-    ['CLASS_FORBIDDEN', request('CLASS_FORBIDDEN'), 'request', 'wait_for_login', '重新登入後重送'],
-    ['CLASS_FORBIDDEN', submit(retry('a', 'CLASS_FORBIDDEN')), 'receipt', 'wait_for_login', '重新登入後重送'],
+    ['CLASS_FORBIDDEN', request('CLASS_FORBIDDEN'), 'request', 'wait_for_class', '保留待送'],
+    ['CLASS_FORBIDDEN', submit(retry('a', 'CLASS_FORBIDDEN')), 'receipt', 'wait_for_class', '保留待送'],
     ['RATE_LIMITED', request('RATE_LIMITED', { retry_after: 30 }), 'request', 'retry', '重送', 30],
     ['SERVER_BUSY', request('SERVER_BUSY'), 'request', 'retry', '重送', 2],
     ['SERVER_BUSY', submit(retry('a', 'SERVER_BUSY')), 'receipt', 'retry', '重送', 2],
     ['UPSTREAM_UNREACHABLE', gas('UPSTREAM_UNREACHABLE'), 'gas', 'retry', '重送', 2],
     ['INTERNAL_ERROR', request('INTERNAL_ERROR'), 'request', 'retry', '重送', 2],
     ['NOT_PROCESSED', submit(retry('a', 'NOT_PROCESSED')), 'receipt', 'retry', '重送', 2],
-    ['RELAY_FORBIDDEN', gas('RELAY_FORBIDDEN'), 'gas', 'wait_for_relay_pass', '重新登入後重送'],
+    ['RELAY_FORBIDDEN', gas('RELAY_FORBIDDEN'), 'gas', 'wait_for_relay_pass', '保留待送'],
     ['ROUTE_NOT_ALLOWED', gas('ROUTE_NOT_ALLOWED'), 'gas', 'start_cancel', '回報'],
     ['RESPONSE_LOST', lost, 'request', 'retry', undefined, 2],
   ]
@@ -130,9 +130,12 @@ it('整批忙碌與回應遺失均沿用所有編號', () => {
   }
 })
 
-it('只在第五次連續內部錯誤暫停', () => {
+it('連續內部錯誤超過五次仍退避重送', () => {
+  for (const internalErrors of [3, 4]) {
+    expect(decide(request('ORIGIN_FORBIDDEN'), { items: [item('a', { internalErrors })] }).actions[0])
+      .toMatchObject({ type: 'needs_attention', code: 'ORIGIN_FORBIDDEN', level: 'request', programmerError: true, internalErrors: 0 })
+  }
   for (const [result, code, level] of [
-    [request('ORIGIN_FORBIDDEN'), 'ORIGIN_FORBIDDEN', 'request'],
     [request('INTERNAL_ERROR'), 'INTERNAL_ERROR', 'request'],
     [submit(retry('a', 'INTERNAL_ERROR')), 'INTERNAL_ERROR', 'receipt'],
     [submit(retry('a', 'FUTURE_CODE')), 'FUTURE_CODE', 'receipt'],
@@ -142,17 +145,17 @@ it('只在第五次連續內部錯誤暫停', () => {
     expect(decide(result, { items: [item('a', { internalErrors: 3 })] }).actions[0], code)
       .toMatchObject({ type: 'retry', code, level, internalErrors: 4 })
     expect(decide(result, { items: [item('a', { internalErrors: 4 })] }).actions[0], code)
-      .toMatchObject({ type: 'pause', code, level, internalErrors: 5 })
+      .toMatchObject({ type: 'retry', code, level, internalErrors: 5 })
   }
 })
 
 it('請求錯誤全批計數，未處理收據保留計數', () => {
   const items = [item('a', { internalErrors: 4 }), item('b', { internalErrors: 2 })]
   expect(decide(request('INTERNAL_ERROR'), { items }).actions).toMatchObject([
-    { type: 'pause', internalErrors: 5 }, { type: 'retry', internalErrors: 3 },
+    { type: 'retry', internalErrors: 5 }, { type: 'retry', internalErrors: 3 },
   ])
   expect(decide(submit(retry('a', 'INTERNAL_ERROR'), retry('b', 'NOT_PROCESSED')), { items })
-    .actions).toMatchObject([{ type: 'pause', internalErrors: 5 }, { type: 'retry', internalErrors: 2 }])
+    .actions).toMatchObject([{ type: 'retry', internalErrors: 5 }, { type: 'retry', internalErrors: 2 }])
 })
 
 it('未列的定案拒絕直接記成程式錯誤', () => {

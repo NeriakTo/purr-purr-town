@@ -73,24 +73,11 @@ export function retryCancellation(context, scope, opId) {
   })
 }
 
-export function cancellationMoveReason(code) {
-  if (code === 'CLASS_FORBIDDEN') return CANCEL_CLASS_FORBIDDEN
-  if (code === 'BAD_ENVELOPE' || code === 'ROUTE_NOT_ALLOWED') return CANCEL_REQUEST_REJECTED
-}
-
 export function moveForbiddenCancellation(context, scope, opId) {
-  return changeCancellation(context, scope, opId, SETTLE_STORES, async (tx, operation) => {
+  return changeCancellation(context, scope, opId, QUEUE_WRITE_STORES, (_tx, operation) => {
     if (operation.status !== 'cancelling') return 'not_cancelling'
-    const reason = cancellationMoveReason(operation.cancelCode)
-    if (!reason) return 'not_forbidden'
-    const removed = await removeOperationInTransaction(tx, scope, opId, {
-      reason,
-      code: operation.cancelCode,
-      originalCode: operation.lastCode ?? null,
-      cancelSource: cancellationSource(operation),
-      movedAt: context.clock.now(),
-    })
-    return removed ? 'moved' : 'not_found'
+    if (['CLASS_FORBIDDEN', 'BAD_ENVELOPE', 'ROUTE_NOT_ALLOWED'].includes(operation.cancelCode)) return 'unresolved'
+    return 'not_forbidden'
   })
 }
 
@@ -118,6 +105,7 @@ function cancellationWait(action) {
     case 'RELAY_FORBIDDEN':
       return { ...wait, type: 'wait_for_relay_pass' }
     case 'CLASS_FORBIDDEN':
+    case 'ORIGIN_FORBIDDEN':
       return { ...wait, type: 'wait_for_cancel', level: 'receipt' }
   }
 }

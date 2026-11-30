@@ -289,7 +289,7 @@ it('班級最前筆退避時後兩筆不能越過它', async () => {
   expect((await f.call(1)).ids).toEqual(first.ids)
 })
 
-it('暫時結果保留操作，第五次內部錯誤暫停，老師可以再試一次', async () => {
+it('暫時結果保留操作，第五次內部錯誤仍自動重送', async () => {
   const [head] = await add()
   await makeSingle(head)
   await add()
@@ -305,14 +305,15 @@ it('暫時結果保留操作，第五次內部錯誤暫停，老師可以再試�
     expect((await operations())[0]).toMatchObject({ op_id: head.op_id, status: 'queued' })
     await advance(waiting.nextAttemptAt - clock.now())
   }
-  await f.state('paused')
-  expect(await operations()).toMatchObject([{ status: 'paused', consecutiveInternalErrors: 5 }, { status: 'queued' }])
-  await advance(600_000)
+  const waiting = await f.state('waiting_retry')
+  expect(await operations()).toMatchObject([{ status: 'queued', consecutiveInternalErrors: 5 }, { status: 'queued' }])
+  expect(waiting.nextAttemptAt).toBe(clock.now() + 60_000)
+  await advance(59_999)
   await ready()
   expect(f.calls).toHaveLength(7)
-  expect(await f.sender.retryPaused(scope, head.op_id)).toBe(true)
+  await advance(1)
   expect((await f.call(7)).ids).toEqual([head.op_id])
-  expect((await operations())[0]).toMatchObject({ attempts: 1, consecutiveInternalErrors: 0 })
+  expect((await operations())[0]).toMatchObject({ attempts: 8, consecutiveInternalErrors: 5 })
 })
 
 it('套用與移出同交易，套用丟錯後回滾並退避重送', async () => {
@@ -597,21 +598,23 @@ it('送出後改為放棄中，暫時回應留原位而定案照常結清', asyn
   expect(await operations()).toMatchObject([{ op_id: head.op_id, status: 'cancelling', lastCode: '原始原因' }])
 })
 
-it('甲班暫停仍可送完乙班', async () => {
+it('取得送出權後接手甲班舊暫停，乙班仍可送完', async () => {
   const [head] = await add()
   const [other] = await add(1, { to: otherClass })
   await updateOperation(peer, scope, head.op_id, { status: 'paused' })
   const f = setup()
   f.sender.start()
-  const call = await f.call(0)
+  const resumed = await f.call(0)
+  expect(resumed.ids).toEqual([head.op_id])
+  resumed.response.resolve(submit(retry(head.op_id, 'SERVER_BUSY')))
+  const call = await f.call(1)
   expect(call.ids).toEqual([other.op_id])
-  await f.state('paused')
   call.response.resolve(submit(saved(other.op_id)))
   await ready()
   expect(await operations(otherClass)).toEqual([])
 })
 
-it('單筆收據的 CLASS_FORBIDDEN 只讓甲班等登入，乙班照常送完', async () => {
+it('單筆收據的 CLASS_FORBIDDEN 只讓甲班等權限恢復，乙班照常送完', async () => {
   const [head] = await add()
   const [other] = await add(1, { to: otherClass })
   const f = setup()
@@ -623,13 +626,13 @@ it('單筆收據的 CLASS_FORBIDDEN 只讓甲班等登入，乙班照常送完',
   await until(() => f.calls.length > 1 || Number.isFinite(clock.next()))
   expect(f.calls[1]).toMatchObject({ ids: [other.op_id], token })
   f.calls[1].response.resolve(submit(saved(other.op_id)))
-  await f.state('waiting_login')
+  await f.state('waiting_class')
   await advance(DEFAULT_IDLE_POLL_MS)
   await until(() => f.calls.length > 2 || Number.isFinite(clock.next()))
 
   expect(f.calls).toHaveLength(2)
   expect(f.sender.getState().classes).toEqual([
-    { classId: scope.classId, opId: head.op_id, status: 'waiting_login' },
+    { classId: scope.classId, opId: head.op_id, status: 'waiting_class' },
   ])
   expect(await operations()).toMatchObject([
     { op_id: head.op_id, status: 'queued', lastCode: 'CLASS_FORBIDDEN' },

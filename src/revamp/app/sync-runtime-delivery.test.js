@@ -1,11 +1,9 @@
 import { afterEach, expect, it } from 'vitest'
+import { deferred, fixture, flush, http, routes, scope, until } from './sync-runtime.test-helper.js'
 import {
-  fixture, flush, http, routes, scope,
-} from './sync-runtime.test-helper.js'
-import {
-  createOperations, listNeedsAttention, updateOperation,
+  createOperations, deleteLocalLogin, listNeedsAttention, saveLocalLogin, updateOperation,
 } from '../storage/queue-storage.js'
-import { moveForbiddenCancellation } from '../sender/cancellation.js'
+import { moveForbiddenCancellation, requestCancellation } from '../sender/cancellation.js'
 
 const opened = []
 async function setup(options) {
@@ -29,6 +27,32 @@ it('取消回覆班級權限不足且結果未知時保留同一筆待送原件'
   expect(await listNeedsAttention(f.db, scope)).toEqual([])
 })
 
+it('送出遇來源拒絕且同時要求取消時，保留原件直到取消結果可確認', async () => {
+  const f = await setup()
+  const operation = await f.enqueue()
+  const submit = deferred()
+  const cancel = deferred()
+  f.setHandler(request => {
+    if (request.path === routes.submit) return submit.promise
+    if (request.path === routes.cancel) return cancel.promise
+    return f.respond(request)
+  })
+  f.runtime.start()
+  try {
+    await until(() => f.sendRecords().length === 1)
+    expect(await requestCancellation(f.runtime.getRequestContext(), scope, operation.op_id)).toEqual({ kind: 'updated' })
+    submit.resolve(http({ error: { code: 'ORIGIN_FORBIDDEN' } }, 403))
+    await until(() => f.requests.some(request => request.path === routes.cancel))
+    expect(await f.queue()).toMatchObject([{ ...matchesOperation(operation), status: 'cancelling' }])
+    expect(await listNeedsAttention(f.db, scope)).toEqual([])
+    cancel.resolve(f.respond(f.requests.find(request => request.path === routes.cancel)))
+    await f.drained()
+  } finally {
+    submit.resolve(http({ error: { code: 'ORIGIN_FORBIDDEN' } }, 403))
+    cancel.resolve(http({ error: { code: 'SERVER_BUSY' } }, 503))
+  }
+})
+
 it.each([
   ['送出', 'queued', 'lastCode', routes.submit],
   ['取消', 'cancelling', 'cancelCode', routes.cancel],
@@ -48,7 +72,7 @@ it.each([
   await flush()
   expect(f.requests.filter(request => request.path === path)).toHaveLength(0)
   onlineEvents.dispatchEvent(new Event('online'))
-  await flush()
+  await until(() => f.requests.some(request => request.path === path))
   expect((await f.queue()).find(operation => operation.op_id === limited.op_id)?.nextAttemptAt).toBe(retryAt)
   const ids = f.requests.filter(request => request.path === path)
     .flatMap(({ body }) => body.ops?.map(operation => operation.op_id) ?? [body.op_id])
@@ -69,4 +93,68 @@ it('切回前景即喚醒送出並保留重讀', async () => {
   await flush()
   expect(f.readRecords()).toHaveLength(previousReads + 1)
   expect(f.sendRecords().flatMap(({ body }) => body.ops.map(item => item.op_id))).toEqual([operation.op_id])
+})
+
+it('舊暫停項目取得送出權後照原編號與順序送出', async () => {
+  const f = await setup()
+  const operation = await f.enqueue()
+  await updateOperation(f.db, scope, operation.op_id, {
+    status: 'paused', nextAttemptAt: f.clock.now() + 60_000, consecutiveInternalErrors: 5,
+  })
+  f.runtime.start()
+  await f.drained()
+  expect(f.sendRecords().flatMap(({ body }) => body.ops)).toMatchObject([matchesOperation(operation)])
+})
+
+it('登出和換帳號保留三筆原件，原帳號重登後照序送出', async () => {
+  const f = await setup()
+  const operations = [await f.enqueue(), await f.enqueue(), await f.enqueue()]
+  await deleteLocalLogin(f.db)
+  f.store.notifyDataChanged()
+  f.runtime.start()
+  await flush()
+  expect(f.runtime.getState().status).toBe('signed_out')
+  expect(await f.queue()).toMatchObject(operations.map(matchesOperation))
+  await saveLocalLogin(f.db, { accountId: '測試帳號02', token: '42'.repeat(32) })
+  f.store.notifyDataChanged()
+  await until(() => f.runtime.getState().sender?.accountId === '測試帳號02')
+  expect(f.runtime.getState().sender.classes).toEqual([])
+  expect(f.sendRecords()).toEqual([])
+  expect(await f.queue()).toMatchObject(operations.map(matchesOperation))
+  await f.signIn()
+  await f.drained()
+  expect(f.sendRecords().flatMap(({ body }) => body.ops)).toMatchObject(operations.map(matchesOperation))
+})
+
+it('已送上去的現值優先，衝突與來源拒絕留證據，下一筆繼續送', async () => {
+  const f = await setup()
+  const conflict = await f.enqueue()
+  const originDenied = await f.enqueue()
+  const next = await f.enqueue()
+  for (const operation of [conflict, originDenied, next]) {
+    await updateOperation(f.db, scope, operation.op_id, { sendIndividually: true })
+  }
+  const current = { rev: 8, status: 'late' }
+  f.setHandler(request => {
+    const id = request.body.ops?.[0].op_id
+    if (id === conflict.op_id) return http({
+      class_seq: null, server_time: new Date(f.clock.now()).toISOString(),
+      receipts: [{
+        op_id: id, status: 'rejected', code: 'STALE_STATE', class_seq: null, committed_at: null,
+        replayed: false, current, changes: [], warnings: [],
+        result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+      }],
+    })
+    if (id === originDenied.op_id) return http({ error: { code: 'ORIGIN_FORBIDDEN' } }, 403)
+    return f.respond(request)
+  })
+  f.runtime.start()
+  await f.drained()
+  expect(f.sendRecords().flatMap(({ body }) => body.ops.map(op => op.op_id)))
+    .toEqual([conflict.op_id, originDenied.op_id, next.op_id])
+  const history = await listNeedsAttention(f.db, scope)
+  expect(history.sort((a, b) => a.operation.client_seq - b.operation.client_seq)).toMatchObject([
+    { code: 'STALE_STATE', current, operation: matchesOperation(conflict) },
+    { code: 'ORIGIN_FORBIDDEN', operation: matchesOperation(originDenied) },
+  ])
 })

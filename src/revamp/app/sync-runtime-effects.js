@@ -31,7 +31,7 @@ export function observeConnection(result, update) {
       (result.kind === 'gas_error' && result.code === 'UPSTREAM_UNREACHABLE')) update(false)
 }
 
-export function createForegroundPolling({ clock, visibility, interval, canRead, requestRead }) {
+export function createForegroundPolling({ clock, visibility, interval, canRead, requestRead, onReturn }) {
   if (!Number.isSafeInteger(interval) || interval <= 0 || interval > 2147483647) {
     throw new RangeError('定時重讀間隔須為計時器可接受的正整數毫秒')
   }
@@ -58,10 +58,19 @@ export function createForegroundPolling({ clock, visibility, interval, canRead, 
     visibility?.addEventListener('visibilitychange', () => {
       const returning = !visible && isVisible()
       visible = isVisible()
-      if (returning && canRead()) requestRead()
+      if (returning) {
+        onReturn?.()
+        if (canRead()) requestRead()
+      }
       update()
     })
   }
 
   return { start, update }
+}
+
+export function connectOnlineEvents(events, { onOnline, onOffline }) {
+  events?.addEventListener('online', onOnline)
+  events?.addEventListener('offline', onOffline)
+  if (events?.navigator?.onLine === false) onOffline()
 }

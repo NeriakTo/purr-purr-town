@@ -3,11 +3,11 @@ import { retryDelaySeconds } from './queue-rules.js'
 const requestActions = {
   AUTH_REQUIRED: 'wait_for_login',
   AUTH_EXPIRED: 'wait_for_login',
-  CLASS_FORBIDDEN: 'wait_for_login',
+  CLASS_FORBIDDEN: 'wait_for_class',
   RATE_LIMITED: 'retry',
   SERVER_BUSY: 'retry',
   INTERNAL_ERROR: 'internal_error',
-  ORIGIN_FORBIDDEN: 'internal_error',
+  ORIGIN_FORBIDDEN: 'needs_attention',
   BAD_ENVELOPE: 'bad_envelope',
 }
 
@@ -20,7 +20,7 @@ const gasActions = {
 }
 
 const retryActions = {
-  CLASS_FORBIDDEN: 'wait_for_login',
+  CLASS_FORBIDDEN: 'wait_for_class',
   SERVER_BUSY: 'retry',
   INTERNAL_ERROR: 'internal_error',
   NOT_PROCESSED: 'retry',
@@ -48,9 +48,10 @@ const outsideQueue = {
 }
 
 const groups = [
-  ['重送', ['RATE_LIMITED', 'SERVER_BUSY', 'UPSTREAM_UNREACHABLE', 'INTERNAL_ERROR', 'NOT_PROCESSED', 'ORIGIN_FORBIDDEN']],
-  ['重新登入後重送', ['AUTH_REQUIRED', 'AUTH_EXPIRED', 'CLASS_FORBIDDEN', 'RELAY_FORBIDDEN']],
-  ['回報', ['BAD_ENVELOPE', 'ROUTE_NOT_ALLOWED', 'INVALID_OP_ID', 'OP_ID_REUSED', ...reportCodes]],
+  ['重送', ['RATE_LIMITED', 'SERVER_BUSY', 'UPSTREAM_UNREACHABLE', 'INTERNAL_ERROR', 'NOT_PROCESSED']],
+  ['重新登入後重送', ['AUTH_REQUIRED', 'AUTH_EXPIRED']],
+  ['保留待送', ['CLASS_FORBIDDEN', 'RELAY_FORBIDDEN']],
+  ['回報', ['ORIGIN_FORBIDDEN', 'BAD_ENVELOPE', 'ROUTE_NOT_ALLOWED', 'INVALID_OP_ID', 'OP_ID_REUSED', ...reportCodes]],
   ['請老師處理', teacherCodes],
   ['移除', ['OK', 'HELD_FOR_TEACHER', 'OP_CANCELLED', ...rereadCodes]],
 ]
@@ -95,7 +96,8 @@ function decideTemporary(table, { endpoint, level, code, single, attempts, retry
   if (!type && (Object.hasOwn(codeDispositions, code) || level === 'gas')) {
     return undecided('unsupported_code_location')
   }
-  if (type === 'needs_attention' || (endpoint === 'cancel' && code === 'OP_ID_REUSED')) return attention(true)
+  if ((endpoint === 'submit' && type === 'needs_attention') ||
+      (endpoint === 'cancel' && (code === 'OP_ID_REUSED' || code === 'INVALID_OP_ID'))) return attention(true)
   if (endpoint === 'lookup') return { type: 'keep' }
   if (endpoint === 'cancel') {
     const action = { type: 'keep_cancelling' }
@@ -113,7 +115,7 @@ function withAction(item, context, fields, decision) {
   const { via } = context
   const internalErrors = countInternalErrors(item, context, fields.code, decision.type)
   let action = decision
-  if (decision.type === 'internal_error') action = { type: internalErrors >= 5 ? 'pause' : 'retry' }
+  if (decision.type === 'internal_error') action = { type: 'retry' }
   if (action.type === 'retry') {
     action = { ...action, waitSeconds: retryDelaySeconds(item.attempts, fields.retryAfter) }
   }

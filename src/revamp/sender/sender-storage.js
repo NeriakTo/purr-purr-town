@@ -64,6 +64,12 @@ export function recoverOperations(db, accountId, classId, now) {
       ? await readAccountOperations(tx, accountId)
       : await listOperationsInTransaction(tx, { accountId, classId })
     for (const operation of operations) {
+      if (classId === undefined && operation.status === 'paused') {
+        await updateOperationInTransaction(tx, { accountId, classId: operation.classId }, operation.op_id, {
+          status: transition(operation, 'resume'), nextAttemptAt: 0,
+        })
+        continue
+      }
       if (operation.status !== 'sending') continue
       const status = transition(operation, 'takeover')
       if (!status) return false
@@ -76,6 +82,23 @@ export function recoverOperations(db, accountId, classId, now) {
       await updateOperationInTransaction(tx, scope, operation.op_id, patch)
     }
     return true
+  })
+}
+
+const RECONNECT_CODES = new Set([
+  'RESPONSE_LOST', 'UPSTREAM_UNREACHABLE', 'SERVER_BUSY', 'INTERNAL_ERROR', 'NOT_PROCESSED',
+])
+
+export function releaseConnectionBackoff(db, accountId) {
+  return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
+    requireAccount(await getLocalLoginInTransaction(tx), accountId)
+    for (const operation of await readAccountOperations(tx, accountId)) {
+      const { status, classId, op_id, lastCode, cancelCode, nextAttemptAt } = operation
+      const code = status === 'cancelling' ? cancelCode : lastCode
+      if ((status === 'queued' || status === 'cancelling') && nextAttemptAt > 0 && RECONNECT_CODES.has(code)) {
+        await updateOperationInTransaction(tx, { accountId, classId }, op_id, { nextAttemptAt: 0 })
+      }
+    }
   })
 }
 
@@ -118,6 +141,7 @@ const events = {
   pause: 'pause',
   wait_for_login: 'retry',
   wait_for_relay_pass: 'retry',
+  wait_for_class: 'retry',
   retry_single: 'retry',
   start_cancel: 'report_unsaved',
   undecided: 'retry',
@@ -222,7 +246,10 @@ export function writeReceipts(db, scope, decision, applier, now) {
       const operation = operations.get(action.op_id)
       if (!operation) continue
       const removes = removalActions.has(action.type)
-      if (!removes && operation.status === 'cancelling') continue
+      // 取消意圖可能在送出後寫入。只有已保存的收據或確定無效的編號能取代這個意圖。
+      if (operation.status === 'cancelling' && (!removes ||
+          (action.code !== 'INVALID_OP_ID' && action.receipt?.status === 'retry') ||
+          !action.receipt)) continue
       const status = transition(operation, removes ? 'settled' : events[action.type])
       if (!status) {
         invalidIds.push(action.op_id)
@@ -230,7 +257,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
       }
       if (!removes) {
         const updated = await updateOperationInTransaction(tx, scope, action.op_id, retryPatch(operation, action, status, now))
-        if (updated && (action.type === 'wait_for_login' || action.type === 'wait_for_relay_pass')) waiting.push(action)
+        if (updated && action.type.startsWith('wait_for_')) waiting.push(action)
         continue
       }
       let attention

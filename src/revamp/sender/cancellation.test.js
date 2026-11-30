@@ -9,7 +9,7 @@ import {
   createOperations, listNeedsAttention, listOperations, openQueueDatabase, requestResult,
   runStorageTransaction, saveClassState, saveLocalLogin, updateOperation,
 } from '../storage/queue-storage.js'
-import { CANCEL_ALREADY_SETTLED, CANCEL_CLASS_FORBIDDEN, moveForbiddenCancellation, requestCancellation, retryCancellation } from './cancellation.js'
+import { CANCEL_ALREADY_SETTLED, moveForbiddenCancellation, requestCancellation, retryCancellation } from './cancellation.js'
 import { createSender } from './sender.js'
 const scope = { accountId: '測試帳號', classId: '測試班級' }
 const another = { ...scope, classId: '另一個測試班級' }
@@ -307,7 +307,7 @@ it('放棄失權時停在原位，明確重試才再送且不越過首筆', asyn
   clock.advance(3000)
   expect(await f.call(1)).toMatchObject({ path: cancelPath, body: call.body })
 })
-it('老師可將放棄失權的完整操作移入需要處理，後續項目恢復送出', async () => {
+it('取消失權時完整保留原操作，後續項目等待結果', async () => {
   const id = await add()
   const next = await add()
   expect(await move(id)).toEqual({ kind: 'not_cancelling' })
@@ -321,11 +321,10 @@ it('老師可將放棄失權的完整操作移入需要處理，後續項目恢�
   await settled()
   await saveClassState(peer, scope, { notCreated: true })
   const [original] = await queued()
-  expect(await move(id, f.sender.wake)).toEqual({ kind: 'moved' })
-  expect(await f.call(1)).toMatchObject({ path: submitPath, body: { ops: [expect.objectContaining({ op_id: next })] } })
-  expect(await attention()).toMatchObject([{
-    reason: CANCEL_CLASS_FORBIDDEN, code: 'CLASS_FORBIDDEN', originalCode: '原始原因', cancelSource: 'teacher', operation: original,
-  }])
+  expect(await move(id, f.sender.wake)).toEqual({ kind: 'unresolved' })
+  expect(await queued()).toMatchObject([original, { op_id: next, status: 'queued' }])
+  expect(f.calls).toHaveLength(1)
+  expect(await attention()).toEqual([])
 })
 it('放棄等登入時暫停帳號，喚醒後逐字使用新權杖', async () => {
   const id = await add()
@@ -435,7 +434,7 @@ it.each(cancellationRejections)('放棄收到 %s 時依放棄次數自動退避'
   ])
 })
 
-it.each(cancellationRejections)('放棄收到 %s 後，退避中可移入需要處理', async (_, code, response) => {
+it.each(cancellationRejections)('取消收到 %s 後，退避中保留原件', async (_, code, response) => {
   const id = await add()
   const next = await add()
   await updateOperation(peer, scope, id, { lastCode: '原始原因' })
@@ -445,18 +444,14 @@ it.each(cancellationRejections)('放棄收到 %s 後，退避中可移入需要�
   await settled()
   const [view] = f.sender.getState().classes
   const [original] = await queued()
-  expect(await move(id, f.sender.wake)).toEqual({ kind: 'moved' })
+  expect(await move(id, f.sender.wake)).toEqual({ kind: 'unresolved' })
   expect(view).toMatchObject({
     status: 'waiting_cancel', cancelCode: code, nextAttemptAt: clock.now() + 2000,
-    waitingForTeacher: false, canMoveToAttention: true,
+    waitingForTeacher: false, canMoveToAttention: false,
   })
-  expect(await attention()).toMatchObject([{
-    reason: 'CANCEL_REQUEST_REJECTED', code, originalCode: '原始原因', cancelSource: 'teacher',
-  }])
-  expect((await attention())[0].operation).toEqual(original)
-  expect(await f.call(1)).toMatchObject({
-    path: submitPath, body: { ops: [expect.objectContaining({ op_id: next })] },
-  })
+  expect(await attention()).toEqual([])
+  expect(await queued()).toMatchObject([original, { op_id: next, status: 'queued' }])
+  expect(f.calls).toHaveLength(1)
 })
 
 it.each([
@@ -487,19 +482,20 @@ it.each([
 it.each([
   ['HTTP CLASS_FORBIDDEN', () => forbidden],
   ['逐筆 CLASS_FORBIDDEN', id => cancelResult(id, temporary(id, 'CLASS_FORBIDDEN'))],
-])('放棄收到 %s 時停在原位並提供老師移出', async (_, response) => {
+])('取消收到 %s 時停在原位並禁止移出', async (_, response) => {
   const id = await add()
   await teacherCancel(id)
   const f = start()
   ;(await f.call(0)).response.resolve(response(id))
   await settled()
-  expect(f.sender.getState().classes[0].canMoveToAttention).toBe(true)
+  expect(f.sender.getState().classes[0].canMoveToAttention).toBe(false)
   expect(f.sender.getState().classes).toMatchObject([{
     status: 'waiting_cancel', cancelCode: 'CLASS_FORBIDDEN', nextAttemptAt: null,
     waitingForTeacher: true,
   }])
-  expect(await move(id, f.sender.wake)).toEqual({ kind: 'moved' })
-  expect(await attention()).toMatchObject([{ reason: CANCEL_CLASS_FORBIDDEN, code: 'CLASS_FORBIDDEN' }])
+  expect(await move(id, f.sender.wake)).toEqual({ kind: 'unresolved' })
+  expect(await queued()).toMatchObject([{ op_id: id, status: 'cancelling' }])
+  expect(await attention()).toEqual([])
 })
 
 it.each([
