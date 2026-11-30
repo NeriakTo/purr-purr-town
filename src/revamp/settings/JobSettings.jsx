@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { closeDialog, openDialog } from '../app/dialog-stack.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { JOB_CYCLES } from '../ops/job.definitions.js'
-import { JobAssignees, villagerLabel } from './JobAssignees.jsx'
+import { JobAssignees } from './JobAssignees.jsx'
 import { SettingIconPicker } from './SettingIconPicker.jsx'
 
 const categories = { cadre: '幹部', cleaning: '打掃', other: '其他' }
@@ -73,8 +73,4 @@ export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, di
       setJob(crypto.randomUUID(), { title: '', salary: 0, cycle: 'weekly', category: 'other', icon: null, disabled: false, assignee_ids: [] })
     }>新增職務</button>
   </>
-}
-
-export function namesOf(students) {
-  return students.map(villagerLabel).join('、')
 }

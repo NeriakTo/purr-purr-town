@@ -9,7 +9,6 @@ export function JobAssignees({ jobs, firstJob, students, close, onSave, quick })
   const [assignments, setAssignments] = useState(new Map())
   const job = jobs.find(job => job.id === selected)
   const assigned = assignments.get(job.id) ?? job.assignee_ids
-  const byId = new Map([...students].map(([id, student]) => [id, student]))
   const eligible = [...students.values()].filter(canAssign)
   const remaining = eligible.filter(student => !assigned.includes(student.id))
   function setAssigned(ids) {
@@ -31,7 +30,7 @@ export function JobAssignees({ jobs, firstJob, students, close, onSave, quick })
         <h3>已指派</h3>
         <p>已指派 {assigned.length} 人</p>
         {assigned.map(id => {
-          const student = byId.get(id)
+          const student = students.get(id)
           const label = student ? villagerLabel(student) : id
           return <button key={id} type="button" className="ppt-button" aria-label={`移除指派：${student?.name ?? id}`}
             onClick={() => setAssigned(assigned.filter(other => other !== id))}>{label}</button>

@@ -1,4 +1,14 @@
-import { useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { appStore } from '../app/app-store.js'
+import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
+import { readEntryPage, saveEntryPage } from '../app/entry-page.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { useAppState } from '../app/use-app.js'
+import { ConnectedPayroll } from './PayrollPreview.jsx'
+import { canAssign } from './payroll-preview.js'
+import { jobAddress, readSettings } from './settings-data.js'
+import { exportConfirmedJobs } from './settings-export.js'
+import { changeDraft, draftOperations, rebaseDraft, writeSettings } from './settings-write.js'
 import { GeneralSettings } from './GeneralSettings.jsx'
 import { JobSettings } from './JobSettings.jsx'
 import './settings.css'
@@ -11,25 +21,25 @@ const available = {
 }
 const visibleTabs = tabOrder.filter(id => Object.hasOwn(available, id))
 
-export function VillageSettings({ general, jobs, close, save, notice, pending, readFailed, notCreated, canSave, pin }) {
+export function VillageSettings({ general, jobs, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin }) {
   const [selected, setSelected] = useState('general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
   const prefix = useId()
 
-  function measure(element) {
+  const measure = useCallback(element => {
     const before = element.scrollLeft > 1
     const after = element.scrollLeft + element.clientWidth + 1 < element.scrollWidth
     setOverflow(previous => previous.before === before && previous.after === after ? previous : { before, after })
-  }
+  }, [])
 
-  function track(element) {
+  const track = useCallback(element => {
     tablist.current = element
     if (!element) return
     const observer = new ResizeObserver(() => measure(element))
     observer.observe(element)
     return () => observer.disconnect()
-  }
+  }, [measure])
 
   function choose(id, fromKeyboard) {
     setSelected(id)
@@ -54,7 +64,7 @@ export function VillageSettings({ general, jobs, close, save, notice, pending, r
   const controls = (direction, label) => <button type="button" className="ppt-button ppt-settings__tab-arrow"
     onClick={() => tablist.current?.scrollBy({ left: direction * 120 })} aria-label={label}>{direction > 0 ? '›' : '‹'}</button>
   const { Panel } = available[selected]
-  const disabled = Boolean(notCreated || readFailed)
+  const disabled = Boolean(notCreated || readFailed || busy)
   return <div className="ppt-settings">
     <div className="ppt-settings__tabbar">
       {overflow.before && controls(-1, '捲到前面的分頁')}
@@ -86,4 +96,175 @@ export function VillageSettings({ general, jobs, close, save, notice, pending, r
       <button type="button" className="ppt-button ppt-settings__primary" onClick={save} disabled={disabled || !canSave}>儲存設定</button>
     </footer>
   </div>
+}
+
+export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }) {
+  const { dataVersion } = useAppState()
+  const [data, setData] = useState()
+  const [draft, setDraft] = useState(() => new Map())
+  const [readFailed, setReadFailed] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [entryPage, setEntryPage] = useState()
+  const [entryFailed, setEntryFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [submission, setSubmission] = useState([])
+  const reading = useRef(0)
+  const writing = useRef(false)
+  const entryWrite = useRef(0)
+  const scopeIsCurrent = useCallback(() => {
+    const state = appStore.getState()
+    return state.db === db && state.scope === activeScope && state.login?.accountId === scope.accountId
+  }, [activeScope, db, scope.accountId])
+  const isActive = useCallback(() => scopeIsCurrent() && dialogStack.getStack().some(entry => entry.id === parent()),
+    [scopeIsCurrent, parent])
+
+  const refresh = useCallback(async () => {
+    const version = ++reading.current
+    try {
+      const next = await readSettings(db, scope)
+      if (version === reading.current && isActive() && next) {
+        setData(next)
+        setReadFailed(false)
+      }
+      return next
+    } catch {
+      if (version === reading.current && isActive()) setReadFailed(true)
+      return undefined
+    }
+  }, [db, scope, isActive])
+
+  useEffect(() => appStore.subscribe(() => {
+    if (!scopeIsCurrent()) dialogStack.closeTree(parent())
+  }), [scopeIsCurrent, parent])
+  useEffect(() => { void refresh() }, [dataVersion, refresh])
+
+  useEffect(() => {
+    const generation = entryWrite.current
+    let active = true
+    readEntryPage(db, scope.accountId).then(page => {
+      if (active && isActive() && generation === entryWrite.current) setEntryPage(page)
+    }, () => {
+      if (active && isActive() && generation === entryWrite.current) setEntryFailed(true)
+    })
+    return () => { active = false }
+  }, [dataVersion, db, scope.accountId, isActive])
+
+  const rejected = data?.rejected.filter(record => submission.includes(record.operation.op_id)) ?? []
+  const rejectionKey = rejected.map(record => record.operation.op_id).join(',')
+  useEffect(() => {
+    if (rejectionKey) getSyncRuntime()?.requestRead(scope)
+  }, [rejectionKey, scope])
+
+  async function updateEntry(page) {
+    const generation = ++entryWrite.current
+    const oldPage = entryPage
+    setEntryPage(page)
+    setEntryFailed(false)
+    try {
+      await saveEntryPage(db, scope.accountId, page)
+      appStore.notifyDataChanged()
+    } catch {
+      if (isActive() && generation === entryWrite.current) {
+        setEntryPage(oldPage)
+        setEntryFailed(true)
+      }
+    }
+  }
+
+  const snapshot = data?.predicted
+  const valueOf = key => draft.get(key)?.value ?? snapshot?.byAddress.get(key)?.value
+  const jobs = snapshot ? [...new Set([...snapshot.byAddress.keys(), ...draft.keys()])]
+    .filter(key => key.startsWith('job:')).map(valueOf) : []
+  const jobDirty = [...draft.keys()].some(key => key.startsWith('job:'))
+
+  function update(key, change) {
+    setDraft(previous => changeDraft(previous, key, snapshot.byAddress.get(key), change))
+    setNotice('')
+  }
+
+  async function save() {
+    if (writing.current || !isActive()) return
+    const plan = draftOperations(draft, scope.classId)
+    if (plan.problem) return setNotice(plan.problem)
+    if (!plan.items.length) return setDraft(new Map())
+    writing.current = true
+    setBusy(true)
+    setNotice('')
+    try {
+      const result = await writeSettings(db, scope, plan, isActive)
+      if (!isActive()) return
+      if (result.kind === 'created') {
+        setSubmission(result.operations.map(operation => operation.op_id))
+        await refresh()
+        if (!isActive()) return
+        setDraft(new Map())
+        appStore.notifyDataChanged()
+        getSyncRuntime()?.wake()
+      } else if (result.code === 'SETTINGS_STALE' || result.code === 'SETTINGS_ROSTER_STALE') {
+        const latest = await refresh()
+        if (!latest || !isActive()) return
+        const retained = rebaseDraft(draft, latest.predicted)
+        if (result.code === 'SETTINGS_ROSTER_STALE') {
+          for (const [key, { value, base }] of retained) {
+            if (!key.startsWith('job:')) continue
+            const ids = value.assignee_ids.filter(id => base.value?.assignee_ids.includes(id)
+              || (value.id !== latest.predicted.dutyId && canAssign(latest.predicted.students.get(id))))
+            if (ids.length !== value.assignee_ids.length) retained.set(key, { base, value: { ...value, assignee_ids: ids } })
+          }
+        }
+        setDraft(retained)
+        setNotice('這項設定剛被另一台裝置修改，請確認後再儲存')
+        getSyncRuntime()?.requestRead(scope)
+      } else if (result.code === 'CLASS_NOT_CREATED') {
+        await refresh()
+      } else setNotice('這項設定沒有存到這台裝置，請再試一次')
+    } catch {
+      if (isActive()) setNotice('這項設定沒有存到這台裝置，請再試一次')
+    } finally {
+      writing.current = false
+      if (isActive()) setBusy(false)
+    }
+  }
+
+  async function exportJobs() {
+    if (jobDirty || data.pendingJobs) return setNotice(jobDirty ? '請先儲存職務設定' : '職務設定待送')
+    try {
+      const current = await readSettings(db, scope)
+      if (!current || !isActive()) return
+      if (current.pendingJobs) return setNotice('職務設定待送')
+      const info = current.confirmed.byAddress.get('class')?.value
+      await exportConfirmedJobs(current.confirmed, info?.alias || info?.name)
+    } catch {
+      if (isActive()) setNotice('無法匯出職務表')
+    }
+  }
+
+  function openPayroll(returnFocus) {
+    if (jobDirty || data.pendingJobs) return setNotice(jobDirty ? '請先儲存職務設定' : '職務設定待送')
+    const id = openDialog({
+      title: '發放薪資', size: 'S', returnFocus,
+      content: <ConnectedPayroll db={db} scope={scope} initial={data} close={() => closeDialog(id)}
+        isActive={() => isActive() && dialogStack.getStack().some(entry => entry.id === id)} />,
+    })
+  }
+
+  return <VillageSettings pin={pin} general={snapshot && {
+    info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId,
+    onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
+    onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
+  }} jobs={snapshot && {
+    jobs, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,
+    setJob: (id, patch) => update(jobAddress(id), job => ({ ...job, id, ...patch })),
+    setAssignments: changes => setDraft(previous => {
+      let next = previous
+      for (const [id, assignee_ids] of changes) {
+        const address = jobAddress(id)
+        next = changeDraft(next, address, snapshot.byAddress.get(address), job => ({ ...job, assignee_ids }))
+      }
+      return next
+    }),
+    onExport: exportJobs, onPayroll: openPayroll,
+  }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated}
+    busy={busy} canSave={draft.size > 0} pending={data?.pendingSettings}
+    notice={notice || (rejected.length > 0 ? '有設定變更沒送成' : '')} />
 }
