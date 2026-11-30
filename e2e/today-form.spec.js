@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import process from 'node:process'
+import { join } from 'node:path'
 import { DEFAULT_TASK_TYPES, nextDay } from '../src/revamp/today/today-model.js'
 
 // 今日任務的「發布新任務」與就地展開的表單：鈕的外觀、三種按法展開、五個欄位與提示、預設值、「發布」停用、
@@ -10,6 +12,21 @@ const PUBLISH = '.ppt-today__publish'
 const FORM = '.ppt-today-form'
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 const NAME_HINT = '寫座號，不寫姓名或綽號'
+
+test('發布新任務不用三句說明字即可填寫，三個欄位沒有說明關聯', async ({ page }) => {
+  await openWorkPage(page)
+  await page.locator(PUBLISH).click()
+  const form = page.locator(FORM)
+  await expect(form.getByText(NAME_HINT, { exact: true })).toHaveCount(0, { timeout: 2000 })
+  await expect(form.getByText('今日發布，可調整截止日期', { exact: true })).toHaveCount(0)
+  await expect(form.locator('input[aria-describedby]')).toHaveCount(0)
+  await expect(form.getByLabel('截止日', { exact: true })).toBeEditable()
+  await form.getByLabel('任務名稱', { exact: true }).fill('數學習作')
+  await form.getByLabel('頁碼', { exact: true }).fill('p.12')
+  await expect(form.getByRole('button', { name: '發布', exact: true })).toBeEnabled()
+  const directory = process.env.PPT_CORRECTION_SHOTS
+  if (directory) await page.screenshot({ path: join(directory, 'KFB-06-發布新任務.png'), animations: 'disabled' })
+})
 
 async function openWorkPage(page, { width = 1180, height = 820 } = {}) {
   await page.setViewportSize({ width, height })

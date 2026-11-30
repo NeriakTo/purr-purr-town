@@ -116,16 +116,17 @@ async function wire(context) {
   }
 }
 
-async function start(page, server, existingSeat) {
+async function start(page, server, existingSeat, otherTasks = []) {
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.workPage))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
-  const taskId = await page.evaluate(async title => {
-    const sample = await window.__pptTest.workPage.seedTodayTasks([{ title }])
-    return sample.tasks[0].key.task_id
-  }, title)
-  const rows = existingSeat ? [sampleRound(taskId, existingSeat, 'returned')] : []
+  const tasks = [{ title, seat: existingSeat }, ...otherTasks]
+  const taskIds = await page.evaluate(async titles => {
+    const sample = await window.__pptTest.workPage.seedTodayTasks(titles.map(title => ({ title })))
+    return sample.tasks.map(task => task.key.task_id)
+  }, tasks.map(task => task.title))
+  const rows = tasks.flatMap(({ seat }, index) => seat ? [sampleRound(taskIds[index], seat, 'returned')] : [])
   for (const row of rows) server.seed(row)
   await page.evaluate(rows => window.__pptTest.board.loadConfirmed({ rows, token: 'a'.repeat(64) }), rows)
   await expect(task(page)).toBeVisible()
@@ -159,6 +160,92 @@ async function screenshot(page, name) {
 
 test.describe('訂正受控接線', () => {
   test.skip(!origin, '需要本機受控收據位址')
+
+  test('全選與反向全選只改可勾的座號，保留已開輪與本機待送的停用狀態', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 16)
+    await context.setOffline(true)
+    server.unavailable(true)
+    await add(page, [2])
+    const dialog = await record(page)
+    const before = (await inspect(page)).queue
+    const seats = dialog.getByRole('button', { name: /^\d+ 號 / })
+    const enabled = seats.and(dialog.locator('button:enabled'))
+    const disabled = seats.and(dialog.locator('button:disabled'))
+    await expect(disabled).toHaveCount(2)
+    await expect(seatButton(dialog, 2)).toBeDisabled()
+    await expect(seatButton(dialog, 16)).toBeDisabled()
+    await expect(button(dialog, '全選')).toBeVisible({ timeout: 2000 })
+    await button(dialog, '全選').click()
+    await expect(enabled.and(dialog.locator('[aria-pressed="false"]'))).toHaveCount(0)
+    await expect(disabled.and(dialog.locator('[aria-pressed="true"]'))).toHaveCount(0)
+    await screenshot(page, 'KFB-01-記訂正全選')
+    await button(dialog, '反向全選').click()
+    await expect(seats.and(dialog.locator('[aria-pressed="true"]'))).toHaveCount(0)
+    await expect(button(dialog, '送出')).toBeDisabled()
+    await seatButton(dialog, 4).click()
+    await button(dialog, '反向全選').click()
+    await expect(enabled.and(dialog.locator('[aria-pressed="false"]'))).toHaveCount(1)
+    await expect(seatButton(dialog, 4)).toHaveAttribute('aria-pressed', 'false')
+    await expect(seatButton(dialog, 7)).toHaveAttribute('aria-pressed', 'true')
+    await expect(disabled.and(dialog.locator('[aria-pressed="true"]'))).toHaveCount(0)
+    await screenshot(page, 'KFB-02-記訂正反向全選')
+    expect((await inspect(page)).queue).toEqual(before)
+    expect(server.operations).toEqual([])
+  })
+
+  test('預設收起訂正清單，更多可逐份展開及收起，收訂正後保留結果與復原', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 16, [{ title: '另一份有訂正作業', seat: 7 }, { title: '尚未訂正的作業' }])
+    await expect(tracking(page)).toHaveCount(0, { timeout: 2000 })
+    await screenshot(page, 'KFB-03-工作畫面預設')
+    const trackingItem = page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true })
+    const more = button(task(page), '更多')
+    await more.click()
+    await expect(trackingItem).toHaveAttribute('aria-checked', 'false')
+    await page.keyboard.press('End')
+    await expect(trackingItem).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(more).toBeFocused()
+    await expect(tracking(page)).toHaveCount(1)
+    await expect(task(page).locator('xpath=following-sibling::*[1]').locator('.ppt-correction-tracking')).toBeVisible()
+    await expect(toggle(page, 16)).toBeVisible()
+    await expect(toggle(page, 7)).toHaveCount(0)
+    await screenshot(page, 'KFB-04-任務卡下方訂正追蹤')
+    await page.setViewportSize({ width: 390, height: 820 })
+    await tracking(page).scrollIntoViewIfNeeded()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
+    await screenshot(page, 'KFB-07-390-任務卡下方訂正追蹤')
+    await page.setViewportSize({ width: 1180, height: 820 })
+    await more.click()
+    await expect(trackingItem).toHaveAttribute('aria-checked', 'true')
+    await trackingItem.click()
+    await expect(tracking(page)).toHaveCount(0)
+    await more.click()
+    await trackingItem.click()
+    await toggle(page, 16).click()
+    await button(tracking(page), '送出 1 人').click()
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    await expect(button(result(page), '復原')).toBeVisible()
+    await screenshot(page, 'KFB-05-送出後結果列')
+    await more.click()
+    await expect(trackingItem).toHaveAttribute('aria-checked', 'true')
+    await trackingItem.click()
+    await expect(tracking(page)).toHaveCount(0)
+    await more.click()
+    await trackingItem.click()
+    await expect(button(result(page), '復原')).toBeVisible()
+  })
+
+  test('沒有任何訂正輪的任務停用訂正追蹤', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server)
+    await button(task(page), '更多').click()
+    const item = page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true })
+    await expect(item).toBeDisabled({ timeout: 2000 })
+    await expect(item).toHaveAttribute('aria-checked', 'false')
+    await expect(tracking(page)).toHaveCount(0)
+  })
 
   test('1180 寬時期限與備註在可點列框內，列間互不重疊', async ({ page, context }) => {
     const server = await wire(context)
