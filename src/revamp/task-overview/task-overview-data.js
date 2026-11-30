@@ -1,0 +1,66 @@
+import { useEffect, useState } from 'react'
+import { appStore } from '../app/app-store.js'
+import { useAppState } from '../app/use-app.js'
+import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
+import { projectRows } from '../data/predicted-data.js'
+import { projectors } from '../ops/index.js'
+import { getLocalSessionState } from '../session/session.js'
+import {
+  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
+  requestResult, runStorageTransaction,
+} from '../storage/queue-storage.js'
+import { buildTaskOverview } from './task-overview-model.js'
+
+export const OVERVIEW_STORES = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'derivedState']
+
+export function activeOverviewClass(db, scope) {
+  const current = appStore.getState()
+  return Boolean(db && scope && current.db === db && current.scope === scope &&
+    current.login?.accountId === scope.accountId && getLocalSessionState(current.login, Date.now()) === 'valid')
+}
+
+export async function readOverviewInTransaction(tx, scope, excluded = new Set()) {
+  const [login, confirmed, allQueued, state, derived] = await Promise.all([
+    getLocalLoginInTransaction(tx), listConfirmedRowsInTransaction(tx, scope),
+    listOperationsInTransaction(tx, scope), getClassStateInTransaction(tx, scope),
+    requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
+  ])
+  if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
+  const queue = allQueued.filter(operation => !excluded.has(operation.op_id))
+  const { rows } = projectRows(confirmed, queue, projectors)
+  const knownMissing = Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
+  const effects = derived?.legacy_effects ?? []
+  const classroom = confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
+  return {
+    confirmed, rows, queue, effects, notCreated: state.notCreated,
+    classroomName: classroom?.value?.name ?? state.classSummary?.name ?? '',
+    overview: buildTaskOverview({ confirmed, rows, effects, knownMissing }),
+  }
+}
+
+export function readOverview(db, scope) {
+  if (!db || !scope) return Promise.resolve(null)
+  return runStorageTransaction(db, [...OVERVIEW_STORES, 'needsAttention'], 'readonly', async tx => {
+    const data = await readOverviewInTransaction(tx, scope)
+    return data && { ...data, attention: await listNeedsAttentionInTransaction(tx, scope) }
+  })
+}
+
+export function useOverview(db, scope) {
+  const { dataVersion } = useAppState()
+  const [data, setData] = useState()
+  useEffect(() => {
+    if (!db || !scope) return undefined
+    let current = true
+    readOverview(db, scope).then(
+      value => { if (current) setData(value) },
+      () => { if (current) setData(null) },
+    )
+    return () => { current = false }
+  }, [dataVersion, db, scope])
+  return data
+}
+
+export function findTask(data, id) {
+  return data?.overview.active.find(card => card.id === id) ?? data?.overview.voided.find(card => card.id === id)
+}

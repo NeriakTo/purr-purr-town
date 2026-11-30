@@ -1,0 +1,146 @@
+.ppt-dialog:has(> .ppt-dialog__body > .ppt-task-overview) {
+  height: min(40rem, calc(100dvh - 2rem));
+}
+
+.ppt-dialog:has(> .ppt-dialog__body > .ppt-task-overview) > .ppt-dialog__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding-block-start: 0;
+}
+
+.ppt-task-overview {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ppt-ink);
+  font-size: 14px;
+}
+
+.ppt-task-overview__panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  min-height: 0;
+}
+
+.ppt-task-overview__tabs,
+.ppt-task-overview__row,
+.ppt-task-overview__actions,
+.ppt-task-overview__chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ppt-task-overview__tabs {
+  border-bottom: 1px solid var(--ppt-button-disabled-ink);
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.ppt-task-overview__filters {
+  display: flex;
+  flex: 0 0 auto;
+  overflow-x: auto;
+  gap: 6px;
+  padding: 3px 3px 6px;
+  align-items: center;
+}
+
+.ppt-task-overview button,
+.ppt-task-overview__filters button {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 13px;
+}
+
+.ppt-task-overview__filters button {
+  flex: 0 0 auto;
+}
+
+.ppt-task-overview [aria-selected="true"] {
+  border-color: var(--ppt-button-selected-base);
+  background: var(--ppt-button-selected-base);
+  color: var(--ppt-paper);
+}
+
+.ppt-task-overview__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+
+.ppt-task-overview__list {
+  display: grid;
+  gap: 8px;
+}
+
+.ppt-task-overview__card {
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--ppt-button-selected-base);
+  border-radius: 10px;
+  background: var(--ppt-paper);
+}
+
+.ppt-task-overview__card[data-voided="true"] { border-style: dashed; }
+
+.ppt-task-overview__card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.ppt-task-overview__type-icon,
+.ppt-task-overview__seat {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  flex: none;
+  border-radius: 7px;
+  background: var(--ppt-leave-bg);
+  color: var(--ppt-leave-fg);
+}
+
+.ppt-task-overview__type-icon { width: 44px; height: 44px; }
+.ppt-task-overview h3 { margin: 0; font-size: 15px; }
+.ppt-task-overview h4 { margin: 0 0 4px; font-size: 14px; }
+.ppt-task-overview small { font-size: 12px; }
+.ppt-task-overview__task { overflow-wrap: anywhere; }
+.ppt-task-overview__progress { display: grid; gap: 2px; }
+.ppt-task-overview__progress progress { width: 70px; accent-color: var(--ppt-button-selected-base); }
+.ppt-task-overview__people { display: grid; gap: 8px; padding-block: 8px 2px; }
+.ppt-task-overview__people > button { justify-self: start; }
+.ppt-task-overview__person { max-width: 100%; }
+
+.ppt-task-overview__chip,
+.ppt-task-overview__person button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding-inline: 7px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-task-overview__chip input { margin: 0; }
+.ppt-task-overview__student h3 { display: flex; gap: 6px; align-items: center; }
+.ppt-task-overview__corrections { min-width: 0; border: 0; padding: 0; margin: 0; }
+.ppt-task-overview__corrections .ppt-correction-tracking > h3 { display: none; }
+
+@container (width < 31rem) {
+  .ppt-task-overview__card-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ppt-task-overview__actions { grid-column: 1 / -1; }
+  .ppt-task-overview__type-icon { width: 34px; height: 34px; }
+}
