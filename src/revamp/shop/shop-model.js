@@ -28,11 +28,12 @@ export function buildShop(confirmed) {
       const { name, icon, description, price, price_unit: denomination } = row.value
       const inventoryKnown = versionReady(row) && row.value.disabled === false
       const stock = inventoryKnown ? row.value.stock : undefined
-      const points = productPricePoints(row.value, currency.value)
-      const ready = inventoryKnown && (denomination === 'point' || !currency.incomplete) &&
-        (stock === null || (Number.isInteger(stock) && stock >= 0)) && points !== undefined
+      const pricingKnown = inventoryKnown && (denomination === 'point' || !currency.incomplete)
+      const points = pricingKnown ? productPricePoints(row.value, currency.value) : undefined
+      const ready = (stock === null || (Number.isInteger(stock) && stock >= 0)) && points !== undefined
       return {
-        id: row.key.product_id, name, icon, description, stock: stock === null ? 0 : stock, points, price, denomination, ready,
+        id: row.key.product_id, name, icon, description, stock: stock === null ? 0 : stock,
+        points, price: points === undefined ? undefined : price, denomination, ready,
         unit: tiers[denomination]?.name,
       }
     })
