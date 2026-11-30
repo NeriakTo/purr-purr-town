@@ -53,6 +53,9 @@ async function projectedCorrections(tx, scope) {
 }
 
 async function checkRequire(tx, scope, { correction_id, task_id, student_id }, earlier = []) {
+  if (earlier.some(item => item.type === 'correction.require' && item.payload.correction_id === correction_id)) {
+    return { kind: 'correction_id_used' }
+  }
   if (earlier.some(item => item.type === 'correction.require' && item.payload.task_id === task_id &&
       item.payload.student_id === student_id)) return { kind: 'correction_open' }
   const rows = await projectedCorrections(tx, scope)

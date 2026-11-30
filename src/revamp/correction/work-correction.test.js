@@ -14,9 +14,11 @@ const input = student_id => ({ task_id: taskId, student_id, correction_id: rando
 const item = (type, input) => ({ type: 'correction.' + type, input })
 const applier = { stores: RECEIPT_APPLY_STORES, applyReceipt: applyReceiptInTransaction, observeSubmitSequence: observeSubmitSequenceInTransaction }
 let db
+let factory
 beforeEach(async () => {
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-  db = await openQueueDatabase({ factory: new IDBFactory() })
+  factory = new IDBFactory()
+  db = await openQueueDatabase({ factory })
   await saveLocalLogin(db, { accountId: scope.accountId })
 })
 afterEach(() => {
@@ -52,6 +54,11 @@ test('同作業座號格擋住待送與舊交回，已結束可以另開一輪',
   const { blockedCorrectionStudents } = await import('./correction-model.js')
   expect([...blockedCorrectionStudents(await rows(), taskId)].sort()).toEqual(['測試01', '測試02'])
   expect((await createOperationBatch(db, scope, [item('require', input('測試01'))], options)).kind).toBe('correction_open')
+  const sameStudent = [input('測試04'), input('測試04')]
+  expect((await createOperationBatch(db, scope, sameStudent.map(entry => item('require', entry)), options)).kind).toBe('correction_open')
+  const sameId = [input('測試04'), input('測試05')]
+  sameId[1].correction_id = sameId[0].correction_id
+  expect((await createOperationBatch(db, scope, sameId.map(entry => item('require', entry)), options)).kind).toBe('correction_id_used')
   expect((await createOperationBatch(db, scope, [item('require', input('測試03'))], options)).kind).toBe('created')
   expect((await createOperationBatch(db, scope, [item('require', { ...input('測試04'), due_on: '2026-02-30' })], options)).kind).toBe('invalid_input')
 })
@@ -97,6 +104,8 @@ test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不�
     { type: 'op.undo', payload: { target_op_id: a.op_id } },
     { type: 'op.undo', payload: { target_op_id: b.op_id } },
   ])
+  db.close()
+  db = await openQueueDatabase({ factory })
   const late = receipt(c, 'committed', [change(fields[2], 'required', 1)], undefined, 3)
   await settle(late)
   await settle(late)

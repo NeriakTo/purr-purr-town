@@ -9,6 +9,11 @@
   gap: 12px;
 }
 
+.ppt-dialog:has(.ppt-correction-record) .ppt-dialog__header {
+  color: var(--ppt-ocean-press);
+  background: var(--ppt-ocean-tint);
+}
+
 .ppt-correction-seats {
   display: grid;
   grid-template-columns: repeat(5, minmax(44px, 1fr));
@@ -16,11 +21,23 @@
 }
 
 .ppt-correction-seats .ppt-button {
+  position: relative;
   min-width: 0;
   min-height: 48px;
   padding: 0;
   font-size: 17px;
   font-variant-numeric: tabular-nums;
+}
+
+.ppt-correction-seats .ppt-button[aria-pressed="true"]::after {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  content: '';
+  transform: rotate(45deg);
 }
 
 .ppt-correction-record label {
@@ -80,6 +97,10 @@
   overflow-wrap: anywhere;
 }
 
+.ppt-correction-result .ppt-correction-actions {
+  justify-content: flex-start;
+}
+
 .ppt-correction-group header {
   display: flex;
   flex-wrap: wrap;
@@ -132,6 +153,10 @@
   color: var(--ppt-ok-fg);
 }
 
+.ppt-correction-select[aria-pressed="true"]::after {
+  content: none;
+}
+
 .ppt-correction-actions {
   display: flex;
   flex-wrap: wrap;
@@ -146,6 +171,7 @@
 }
 
 .ppt-correction-result {
+  border-color: var(--ppt-ocean-press);
   border-left: 5px solid var(--ppt-ocean);
   background: var(--ppt-ocean-tint);
 }

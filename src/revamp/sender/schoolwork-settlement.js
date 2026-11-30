@@ -11,7 +11,7 @@ export const schoolworkSettlementObserver = {
 }
 
 export function startSchoolworkSettlementTracking(store, getRuntime, queueAutomaticCheckinUndos) {
-  registerSettlementObserver(correctionSettlementObserver)
+  registerSettlementObserver(schoolworkSettlementObserver)
   let busy = false
   let changed = false
   let last
@@ -34,6 +34,8 @@ export function startSchoolworkSettlementTracking(store, getRuntime, queueAutoma
       ])
       // 仍有本機意圖時，下次資料刷新會再次處理。
       if (results.some(result => result.status === 'fulfilled' && result.value)) store.notifyDataChanged()
+    } catch {
+      // 同步環境可能正在重建。等資料刷新後再處理。
     } finally {
       busy = false
       if (changed) {

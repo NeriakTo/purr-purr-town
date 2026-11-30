@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { pinButton, pinHeader, pinPrompt, saveTestPin } from './pin-fixture.js'
-import { DEMO_REVIEW_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { DEMO_REVIEW_SCOPE, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 const origin = process.env.PPT_BACKEND_ORIGIN
 const title = '測試作業1'
@@ -12,7 +12,9 @@ const button = (root, name) => root.getByRole('button', { name, exact: true })
 const task = page => page.locator('.ppt-today-card').filter({ hasText: title })
 const tracking = page => page.locator('.ppt-correction-tracking')
 const result = page => tracking(page).locator('.ppt-correction-result')
-const toggle = (page, seat) => tracking(page).getByRole('button', { name: new RegExp('^' + String(seat).padStart(2, '0') + ' ') })
+const toggle = (page, seat) => tracking(page).getByRole('button', {
+  name: new RegExp('^' + String(seat).padStart(2, '0') + ' .*(要訂正|已訂正)$'),
+})
 const inspect = (page, scope) => page.evaluate(scope => window.__pptTest.studentMode.inspect(scope), scope)
 test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
 
@@ -29,7 +31,10 @@ async function wire(context) {
   let unavailable = false
   let blockedOnUndo = null
   let rejectOnConfirm = null
+  let dropSubmit = false
+  let dropCancel = false
   const operations = []
+  const cancellations = []
   const rounds = new Map()
   const previous = new Map()
   const saved = new Map()
@@ -68,6 +73,9 @@ async function wire(context) {
     const path = new URL(route.request().url()).pathname
     const body = route.request().postDataJSON()
     const reply = json => route.fulfill({ json: { server_time: time, ...json } })
+    if (path.endsWith('/auth/pin')) {
+      return reply({ pin: { status: 'set', salt: body.salt, hash: body.hash, iterations: body.iterations } })
+    }
     if (path.endsWith('/read/classes')) return reply({ classes: [] })
     if (path.endsWith('/read/state') || path.endsWith('/read/changes')) {
       const full = path.endsWith('/state')
@@ -77,18 +85,34 @@ async function wire(context) {
           : { full: false, since_seq: body.since_seq, transactions: [], operations: [] }),
       })
     }
-    if (!path.endsWith('/ops')) return route.abort()
     if (unavailable) return route.abort()
+    if (path.endsWith('/ops/cancel')) {
+      cancellations.push(body.op_id)
+      if (dropCancel) {
+        dropCancel = false
+        return route.abort()
+      }
+      const original = saved.get(body.op_id)
+      if (original) return reply({ receipt: { ...original, replayed: true } })
+      return reply({ receipt: makeReceipt({ op_id: body.op_id }, 'cancelled', 'CANCELLED') })
+    }
+    if (!path.endsWith('/ops')) return route.abort()
     operations.push(...body.ops)
     const receipts = body.ops.map(apply)
+    if (dropSubmit) {
+      dropSubmit = false
+      return route.abort()
+    }
     return reply({ receipts, class_seq: seq })
   })
   return {
     operations,
+    cancellations,
     seed: row => rounds.set(row.key.correction_id, row),
     unavailable: value => { unavailable = value },
     blockUndo: seat => { blockedOnUndo = studentIdOf(seat) },
     rejectConfirm: seat => { rejectOnConfirm = studentIdOf(seat) },
+    dropResponses: () => { dropSubmit = true; dropCancel = true },
   }
 }
 
@@ -213,12 +237,36 @@ test.describe('訂正受控接線', () => {
     await expect(result(page).getByText('有訂正未送出。')).toBeVisible()
     expect((await inspect(page)).attention).toMatchObject([{ op_id: pending[1].op_id, reason: 'INVALID_TRANSITION' }])
   })
+
+  test('原操作已成立但送出與取消回應都遺失，重開後依原收據只補一筆撤銷', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server)
+    server.dropResponses()
+    await add(page, [2])
+    await expect.poll(() => server.operations.length).toBe(1)
+    const [original] = server.operations
+    await expect(result(page).getByText('已成立 0 筆')).toBeVisible()
+    await button(result(page), '復原').click()
+    await expect.poll(() => server.cancellations.length).toBe(1)
+    await page.reload()
+    await page.waitForFunction(() => Boolean(window.__pptTest?.workPage))
+    await page.evaluate(async scope => {
+      await window.__pptTest.studentMode.selectClass(scope)
+      window.__pptTest.shell.navigate('work')
+      dispatchEvent(new Event('online'))
+    }, DEMO_SCOPE)
+    await expect(result(page).getByText('已復原 1 筆')).toBeVisible({ timeout: 12_000 })
+    expect(server.cancellations).toEqual([original.op_id, original.op_id])
+    expect(server.operations.map(op => op.type)).toEqual(['correction.require', 'op.undo'])
+    expect(server.operations[1].payload.target_op_id).toBe(original.op_id)
+    await expect.poll(async () => (await inspect(page)).queue).toEqual([])
+    await expect(tracking(page).getByText('目前沒有訂正')).toBeVisible()
+  })
 })
 
 test('示範站用既有待送入口走記訂正和收訂正，顯示本機結果', async ({ page }) => {
   await page.goto('./?demo=1&scenario=review')
-  await page.waitForFunction(() => Boolean(window.__pptTest?.workPage))
-  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
   await expect(task(page)).toBeVisible()
   await add(page, [2])
   await expect(result(page).getByText('已記訂正')).toBeVisible()

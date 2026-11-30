@@ -146,7 +146,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
       })}
       <div className="ppt-correction-actions">
         {summary.restorable && <button type="button" className="ppt-button ppt-button--caution" disabled={busy}
-          onClick={() => void act(false)}>復原</button>}
+          onClick={() => void act(false)}><LineIcon name="re" />復原</button>}
         <button type="button" className="ppt-button" disabled={busy} onClick={() => void act(true)}>關掉</button>
       </div>
     </div>
