@@ -17,19 +17,19 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
   const original = row.original ?? { phase: 'unknown' }
   const undo = (restored || remote) && original.phase === 'committed' ? row.undo : null
   if (original.phase === 'rejected') {
-    return disposition('rejected',
-      original.handled ? '沒有成立，已處理' : restored ? '沒有成立，不用復原' : '需要處理',
-      original.handled ? null : 'attention', {
-        reason: original.reason,
-        path: original.handled ? null : row.automatic && original.proposalConflict ? 'confirmation' : 'connection',
-        eligible: remote ? null : 'uncommitted',
-      })
+    const proposalConflict = row.automatic && original.proposalConflict
+    const confirmation = proposalConflict && !original.handled
+    const label = !proposalConflict ? '沒送成' :
+      original.handled ? '沒有成立，已處理' : restored ? '沒有成立，不用復原' : '需要處理'
+    const group = !proposalConflict ? 'failed' : confirmation ? 'attention' : null
+    return disposition('rejected', label, group, {
+      reason: original.reason,
+      path: confirmation ? 'confirmation' : null,
+      eligible: remote ? null : 'uncommitted',
+    })
   }
   if (original.phase === 'cancelled') {
     return disposition('cancelled', '已放棄，沒有送出', 'abandoned')
-  }
-  if (original.phase === 'undecided') {
-    return disposition('unknown', '需要處理', 'attention', { path: 'connection' })
   }
   if (original.phase === 'cancelling' || undo?.phase === 'cancelling') {
     const reason = offline || original.offline || undo?.offline ? '連線後才會完成' : null
@@ -47,10 +47,13 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
     })
   }
   if (undo?.phase === 'conflict' || undo?.phase === 'inactive') {
-    return disposition(undo.phase, undo.phase === 'conflict' ? '撤不了' : '要先恢復', 'attention', {
+    const retry = undo.retryable && !notCreated && (!remote || row.undoCode === 'OK')
+    const inactive = undo.phase === 'inactive'
+    const path = retry ? 'retry' : inactive ? 'restore' : undo.blocked ? 'blocked' : null
+    const group = path === 'retry' || path === 'blocked' ? 'attention' : null
+    return disposition(undo.phase, inactive ? '要先恢復' : '撤不了', group, {
       reason: undo.reason,
-      path: undo.retryable && !notCreated && (!remote || row.undoCode === 'OK') ? 'retry' : undo.phase === 'inactive' ? 'restore' :
-        undo.blocked ? 'blocked' : undo.code ? 'connection' : 'blocked',
+      path,
       remainingDeduction: Object.hasOwn(undo, 'remainingDeduction') ? undo.remainingDeduction : original.deduction,
     })
   }
@@ -58,7 +61,7 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
     return disposition('undo-pending',
       undo.automatic ? '這一筆其實已經送到並成立' : '復原待送', 'pending', {
         note: undo.automatic ? '已自動存一筆復原：復原待送' : null,
-        reason: pending[undo.phase], path: ['login', 'paused'].includes(undo.phase) ? 'connection' : null,
+        reason: pending[undo.phase], path: null,
         deduction: undo.estimatedDeduction, estimated: true,
       })
   }
@@ -76,7 +79,7 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
   if (Object.hasOwn(pending, original.phase)) {
     return disposition('pending', '待送', 'pending', {
       reason: pending[original.phase], eligible: remote || original.canAbandon === false ? null : 'abandon',
-      path: ['login', 'paused'].includes(original.phase) ? 'connection' : null,
+      path: null,
       deduction: restored ? undefined : row.estimatedDeduction, estimated: true,
     })
   }
@@ -95,7 +98,7 @@ export function buildCheckinResult(round, { notCreated = false, restored = round
   const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated, offline, remote }) }))
   rows.sort((a, b) => (priority[a.result.group] ?? 2) - (priority[b.result.group] ?? 2) ||
     (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.opId.localeCompare(b.opId))
-  const buckets = { established: 0, undone: 0, abandoned: 0, pending: 0, attention: 0 }
+  const buckets = { established: 0, undone: 0, abandoned: 0, pending: 0, attention: 0, failed: 0 }
   const confirmation = { restore: 0, abandon: 0, uncommitted: 0 }
   let onTime = 0
   let missing = 0

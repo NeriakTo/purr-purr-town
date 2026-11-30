@@ -28,8 +28,8 @@ describe('02b 復原每一步', () => {
 
   it.each([
     ['202', 'queued', null, null], ['203', 'sending', '送出中', null],
-    ['204', 'retry', '還沒送成，稍後自動再試', null], ['205', 'login', '等重新登入', 'connection'],
-    ['205', 'paused', '同步暫停', 'connection'], ['206', 'blocked', '卡住', null],
+    ['204', 'retry', '還沒送成，稍後自動再試', null], ['205', 'login', '等重新登入', null],
+    ['205', 'paused', '同步暫停', null], ['206', 'blocked', '卡住', null],
   ])('%s：復原 %s 仍歸待送', (_line, phase, reason, path) => {
     expect(undo(phase, { estimatedDeduction: 20 })).toMatchObject({ label: '復原待送', group: 'pending', reason, path, deduction: 20, estimated: true })
   })
@@ -52,7 +52,7 @@ describe('02b 復原每一步', () => {
   it('209：衝突逐筆保留原因、分流及仍扣點數', () => {
     const model = buildCheckinResult(round([row(1, {
       original: { phase: 'committed', deduction: 55 },
-      undo: { phase: 'conflict', reason: '繳交狀態後來被改過' },
+      undo: { phase: 'conflict', reason: '繳交狀態後來被改過', blocked: { now: '補交' } },
     })], true))
     expect(model.rows[0].result).toMatchObject({ label: '撤不了', group: 'attention', path: 'blocked', reason: '繳交狀態後來被改過' })
     expect(model.remainingDeduction).toBe(55)
@@ -60,9 +60,10 @@ describe('02b 復原每一步', () => {
   })
 
   it.each(['要復原請先恢復這份作業', '請先把這位學生改回在學'])('210：%s，恢復後才顯示單筆再試', reason => {
-    expect(undo('inactive', { reason })).toMatchObject({ label: '要先恢復', path: 'restore', reason, group: 'attention' })
+    expect(undo('inactive', { reason })).toMatchObject({ label: '要先恢復', path: 'restore', reason, group: null })
     const model = buildCheckinResult(round([row(1, { undo: { phase: 'inactive', retryable: true } })], true))
     expect(model.rows[0].result.path).toBe('retry')
+    expect(model.buckets.attention).toBe(1)
     expect(planResultConfirmation(model).restore).toEqual([])
     expect(planResultConfirmation(model, 'op-1').restore).toEqual(['op-1'])
   })
@@ -90,7 +91,7 @@ describe('02b 復原每一步', () => {
 
   it('215：放棄時收到原筆拒絕，不用復原並保留處理原因', () => {
     expect(original('rejected', { reason: '版本不符' })).toMatchObject({
-      label: '沒有成立，不用復原', reason: '版本不符', group: 'attention', path: 'connection',
+      label: '沒送成', reason: '版本不符', group: 'failed', path: null, eligible: 'uncommitted',
     })
   })
 })
@@ -126,8 +127,8 @@ describe('02b 3.4 結果與摘要', () => {
       row(2, { mark: 'leave', original: { phase: 'rejected' } }),
       row(5, { mark: 'late', original: { phase: 'queued' } }),
     ]))
-    expect(model).toMatchObject({ onTime: 1, missing: 2, buckets: { established: 1, pending: 2, attention: 1 }, deduction: 50, reward: 7, estimated: true })
-    expect(model.rows.map(({ seat }) => seat)).toEqual([2, 4, 5, 1, 3])
+    expect(model).toMatchObject({ onTime: 1, missing: 2, buckets: { established: 1, pending: 2, attention: 0, failed: 2 }, deduction: 50, reward: 7, estimated: true })
+    expect(model.rows.map(({ seat }) => seat)).toEqual([4, 5, 1, 2, 3])
   })
 
   it('165、194：定論後只加已成立實額；證據沒有時收起合計', () => {
@@ -149,9 +150,9 @@ describe('02b 3.4 結果與摘要', () => {
     expect(planResultConfirmation(before)).toEqual({
       restore: [], abandon: [], uncommitted: ['op-1', 'op-2', 'op-3'],
     })
-    expect(after.buckets.attention).toBe(2)
+    expect(after.buckets).toMatchObject({ attention: 1, failed: 1 })
     expect(after.rows.map(({ result }) => [result.label, result.path])).toEqual([
-      ['沒有成立，不用復原', 'confirmation'], ['沒有成立，不用復原', 'connection'], ['沒有成立，已處理', null],
+      ['沒有成立，不用復原', 'confirmation'], ['沒送成', null], ['沒有成立，已處理', null],
     ])
   })
 
@@ -161,10 +162,10 @@ describe('02b 3.4 結果與摘要', () => {
       row(2, { original: { phase: 'cancelled' } }),
       row(3, { undo: { phase: 'queued', estimatedDeduction: 20 } }),
       row(4, { original: { phase: 'rejected' } }),
-      row(5, { undo: { phase: 'conflict' } }),
+      row(5, { undo: { phase: 'conflict', blocked: { now: '補交' } } }),
     ]
     expect(buildCheckinResult(round(rows, true))).toMatchObject({
-      buckets: { established: 0, undone: 1, abandoned: 1, pending: 1, attention: 2 },
+      buckets: { established: 0, undone: 1, abandoned: 1, pending: 1, attention: 1, failed: 1 },
       estimated: true, deduction: 24, reward: -5, canOpenConfirm: false,
     })
   })

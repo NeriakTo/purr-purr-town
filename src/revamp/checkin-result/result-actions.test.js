@@ -58,7 +58,7 @@ async function confirmation() {
 }
 const confirm = (selection) => confirmCheckinResult(queue.db, scope, selection, runtime)
 
-it('完成時只展開當輪已列入需要處理的筆，其他輪的拒絕與當輪待送維持收起', async () => {
+it('完成時只展開當輪有拒絕紀錄的結果，其他輪的拒絕與當輪待送維持收起', async () => {
   const { revealCheckinHistoryWithAttention, setCheckinHistoryVisibility } = await import('./result-storage.js')
   const earlier = await original('1', '測試作業1')
   await seedTask('測試作業1', earlier)
@@ -76,7 +76,7 @@ it('完成時只展開當輪已列入需要處理的筆，其他輪的拒絕與�
   await revealCheckinHistoryWithAttention(queue.db, scope, first)
   const statement = await read()
   expect(statement.round.hidden).toBe(false)
-  expect(buildCheckinResult(statement.round, statement).buckets).toMatchObject({ attention: 1, pending: 1 })
+  expect(buildCheckinResult(statement.round, statement).buckets).toMatchObject({ attention: 0, failed: 1, pending: 1 })
 })
 
 it('本輪寫入失敗，混合復原的新增及放棄全部回滾，原筆仍可重試', async () => {
@@ -215,7 +215,7 @@ it('金額只採結案實額，缺少證據收起合計', async () => {
   expect(buildCheckinResult(settled.round, settled)).toMatchObject({ deduction: null, reward: 4, estimated: false })
 })
 
-it('只有本輪拒絕計入需要處理，面板結案後仍保留原列', async () => {
+it('只有本輪拒絕計入沒送成，舊面板紀錄移除後仍保留原列', async () => {
   const first = await original('1')
   const other = await original('2')
   await seed(first)
@@ -224,12 +224,12 @@ it('只有本輪拒絕計入需要處理，面板結案後仍保留原列', asyn
   const operation = { accountId: scope.accountId, classId: scope.classId, op_id: first }
   await saveNeedsAttention(queue.db, scope, operation, { reason: 'STALE_STATE' })
   const before = await readCheckinHistory(queue.db, scope)
-  expect(buildCheckinResult(before.round, before).buckets.attention).toBe(1)
+  expect(buildCheckinResult(before.round, before).buckets).toMatchObject({ attention: 0, failed: 1 })
   await deleteNeedsAttention(queue.db, scope, first)
   const after = await readCheckinHistory(queue.db, scope)
   const model = buildCheckinResult(after.round, after)
-  expect(model.buckets.attention).toBe(0)
-  expect(model.rows.map(row => [row.opId, row.result.label])).toEqual([[first, '沒有成立，已處理']])
+  expect(model.buckets).toMatchObject({ attention: 0, failed: 1 })
+  expect(model.rows.map(row => [row.opId, row.original.handled, row.result.label])).toEqual([[first, true, '沒送成']])
 })
 
 it('未註冊觀察者時，結案交易不會開啟本輪紀錄', async () => {

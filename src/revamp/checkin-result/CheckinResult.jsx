@@ -28,11 +28,15 @@ const emptyCache = { subscribe: () => () => {}, getSnapshot: () => emptyRounds }
 
 function summaryText(model) {
   const { buckets, restored } = model
-  const waiting = `待送 ${buckets.pending}、需要處理 ${buckets.attention}`
-  const unconfirmed = model.remote && model.unconfirmed ? `、${model.unconfirmed} 筆尚未確認` : ''
-  if (restored && model.remote) return `已復原 ${buckets.undone}、已成立 ${buckets.established}、${waiting}${unconfirmed}`
-  return restored ? `已復原 ${buckets.undone}、已放棄沒送出 ${buckets.abandoned}、${waiting}`
-    : `已成立 ${buckets.established}、${waiting}${unconfirmed}`
+  const counts = []
+  if (restored) counts.push(`已復原 ${buckets.undone}`)
+  if (restored && !model.remote) counts.push(`已放棄沒送出 ${buckets.abandoned}`)
+  else counts.push(`已成立 ${buckets.established}`)
+  counts.push(`待送 ${buckets.pending}`)
+  if (buckets.attention) counts.push(`需要處理 ${buckets.attention}`)
+  if (buckets.failed) counts.push(`${buckets.failed} 筆沒送成`)
+  if (model.unconfirmed) counts.push(`${model.unconfirmed} 筆尚未確認`)
+  return counts.join('、')
 }
 
 function useProjectedRemote(snapshot) {
@@ -215,7 +219,7 @@ function DetailAction({ row, model, identity, fallback }) {
   const action = {
     blocked: '怎麼處理', retry: '再復原一次', confirmation: '去待確認', restore: '去改在學',
   }[path]
-  if (!action || (path === 'blocked' && !row.undo?.blocked)) return null
+  if (!action) return null
 
   async function activate(opener) {
     if (path === 'confirmation') openToConfirm(opener)
@@ -370,7 +374,8 @@ export default function CheckinResult({ result }) {
           <div className="ppt-checkin-receipt__counts">
             <span><b>{buckets.established}</b> 筆已成立</span>
             <span><b>{buckets.pending}</b> 筆待送</span>
-            {model.remote && model.unconfirmed > 0 && <span><b>{model.unconfirmed}</b> 筆尚未確認</span>}
+            {buckets.failed > 0 && <span><b>{buckets.failed}</b> 筆沒送成</span>}
+            {model.unconfirmed > 0 && <span><b>{model.unconfirmed}</b> 筆尚未確認</span>}
           </div>
         </div>}
       <div className="ppt-checkin-result__actions">
