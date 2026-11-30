@@ -78,6 +78,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('工作畫面的訂正與真
         [reward.effective_at, confirmed.committed_at],
       )
       expect(reward).toMatchObject({ kind: 'rule_auto', amount: '7' })
+      expect(reward.effective_at.toISOString()).toBe(new Date(confirmed.committed_at).toISOString())
       expect(dates.effective_day).toBe(dates.committed_day)
       expect(dates.effective_day).not.toBe('2025-01-01')
       const batch = (await readCorrectionResults(db, scope))[0]

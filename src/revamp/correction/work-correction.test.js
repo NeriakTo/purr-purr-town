@@ -94,10 +94,11 @@ test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不�
     await import('./correction-results.js')
   const { schoolworkSettlementObserver } = await import('../sender/schoolwork-settlement.js')
   registerSettlementObserver(schoolworkSettlementObserver)
+  await seed([change(fields[0], 'returned', 1), change(fields[1], 'required', 1), change(fields[2], 'required', 1)])
   const { operations: [a, b, c] } = await createCorrectionBatch(db, scope,
-    fields.map(entry => item('require', entry)), taskId, options)
-  await settle(receipt(a, 'committed', [change(fields[0], 'required', 1)]),
-    receipt(b, 'committed', [change(fields[1], 'required', 1)], undefined, 2))
+    fields.map(entry => item('confirm', entry)), taskId, options)
+  await settle(receipt(a, 'committed', [change(fields[0], 'confirmed', 2)]),
+    receipt(b, 'committed', [change(fields[1], 'confirmed', 2)], undefined, 2))
   expect(await restoreCorrectionBatch(db, scope, a.op_id, options)).toBe('updated')
   expect(await listOperations(db, scope)).toMatchObject([
     { op_id: c.op_id, status: 'cancelling' },
@@ -106,7 +107,7 @@ test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不�
   ])
   db.close()
   db = await openQueueDatabase({ factory })
-  const late = receipt(c, 'committed', [change(fields[2], 'required', 1)], undefined, 3)
+  const late = receipt(c, 'committed', [change(fields[2], 'confirmed', 2)], undefined, 3)
   await settle(late)
   await settle(late)
   expect(await Promise.all([
@@ -115,8 +116,10 @@ test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不�
   ])).toContain(true)
   const undos = await listOperations(db, scope)
   expect(undos.map(op => op.payload.target_op_id)).toEqual([a.op_id, b.op_id, c.op_id])
-  await settle(receipt(undos[0], 'committed', [change(fields[0], 'cancelled', 2)], undefined, 4),
+  await settle(receipt(undos[0], 'committed', [change(fields[0], 'returned', 3)], undefined, 4),
     receipt(undos[1], 'rejected', [], { reason: 'open_round_exists' }))
+  expect((await round(fields[0].correction_id)).value.status).toBe('returned')
+  expect((await round(fields[1].correction_id)).value.status).toBe('confirmed')
   const [batch] = await readCorrectionResults(db, scope)
   expect(batch).toMatchObject({ restored: true, rows: [
     { undo: { kind: 'committed' } }, { undo: { kind: 'rejected', receipt: { code: 'UNDO_CONFLICT' } } },
