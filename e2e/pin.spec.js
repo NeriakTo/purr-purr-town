@@ -210,19 +210,19 @@ test('正式分支缺驗證資料擋進班，連線後在不同裝置用同一 P
       online = true
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
       await expect(button(prompt(page), '2')).toBeEnabled()
-      if (index === 0) {
-        await shot(page, '09-進班PIN-1180')
-        await page.setViewportSize({ width: 390, height: 844 })
-        await shot(page, '08-進班PIN-390')
-        await page.setViewportSize({ width: 1180, height: 820 })
-      }
       await digits(page, '2468')
       await expect(page.locator(`[data-page="${destination}"]`)).toBeVisible()
       expect(await entering).toBe(destination)
       online = false
       await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
       const offlineEntry = page.evaluate(() => window.__pptTest.mapPage.enterCached())
-      await expect(button(prompt(page), '2')).toBeEnabled()
+      await expect(button(prompt(page), '1')).toBeFocused()
+      if (index === 0) {
+        await shot(page, '09-進班PIN-1180')
+        await page.setViewportSize({ width: 390, height: 844 })
+        await shot(page, '08-進班PIN-390')
+        await page.setViewportSize({ width: 1180, height: 820 })
+      }
       await digits(page, '2468')
       expect(await offlineEntry).toBe(destination)
     } finally {
