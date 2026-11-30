@@ -46,7 +46,8 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const closeMenu = useCallback(() => setMenu(null), [])
 
   function toggleMenu(card, opener) {
-    setMenu(current => (current?.taskId === card.taskId ? null : { taskId: card.taskId, opener }))
+    const scrollTop = opener.closest('.ppt-today__list').scrollTop
+    setMenu(current => (current?.taskId === card.taskId ? null : { taskId: card.taskId, opener, scrollTop }))
   }
 
   function setTracking(taskId, open) {
@@ -54,8 +55,9 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   }
 
   // 捲動卡片清單時關選單；焦點在選單裡時還給「更多」（不捲動畫面）。
-  function handleListScroll() {
-    if (menu === null) return
+  function handleListScroll(event) {
+    // 捲到「更多」才點開時，之前的捲動事件可能在選單開啟後才送達。
+    if (menu === null || event.currentTarget.scrollTop === menu.scrollTop) return
     if (document.activeElement?.closest('.ppt-today-menu')) menu.opener.focus({ preventScroll: true })
     setMenu(null)
   }
