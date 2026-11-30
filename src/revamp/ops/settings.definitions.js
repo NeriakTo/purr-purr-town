@@ -3,6 +3,40 @@ import { InvalidOperationInput, requireCalendarDay, requireText } from './valida
 const targetOf = ({ key }) => ({ entity: 'setting', key: { key } })
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
+export const AGENT_LIMIT_DEFAULTS = Object.freeze({
+  max_students_per_call: 5,
+  max_students_per_10min: 10,
+  max_points_per_tx: 200,
+  max_points_per_student_per_day: 300,
+  max_pending_held: 5,
+})
+
+export const newSettingKeys = [
+  'ruleCategories', 'shopMeta', 'currency', 'agentLimits', 'correctionOverdueGraceDays', 'currentSemester',
+]
+const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
+
+export function validNewSetting(key, value) {
+  switch (key) {
+    case 'ruleCategories':
+      return Array.isArray(value) && value.every(isObject)
+    case 'shopMeta':
+      return isObject(value)
+    case 'currency':
+      return isObject(value) && [value.base, value.tier1, value.tier2].every(isObject)
+        && [value.tier1.rate, value.tier2.rate].every(rate => integer(rate, 1, 100000))
+    case 'agentLimits':
+      return isObject(value) && Object.keys(value).length === Object.keys(AGENT_LIMIT_DEFAULTS).length
+        && Object.keys(AGENT_LIMIT_DEFAULTS).every(field => integer(value[field], 1, 100000))
+    case 'correctionOverdueGraceDays':
+      return integer(value, 0, 365)
+    case 'currentSemester':
+      return value === null || (typeof value === 'string' && /^[0-9]{2,3}-[12]$/.test(value))
+    default:
+      return false
+  }
+}
+
 function prepare({ key, value }) {
   if (key === 'taskTypes') {
     if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length ||
@@ -18,6 +52,8 @@ function prepare({ key, value }) {
       if (start != null) requireCalendarDay(start, 'value')
       if (end != null) requireCalendarDay(end, 'value')
     }
+  } else if (newSettingKeys.includes(key)) {
+    if (!validNewSetting(key, value)) throw new InvalidOperationInput('value', '無效的村莊設定值')
   } else {
     throw new InvalidOperationInput('key', '無效的村莊設定鍵')
   }
