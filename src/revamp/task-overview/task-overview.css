@@ -144,3 +144,41 @@
   .ppt-task-overview__actions { grid-column: 1 / -1; }
   .ppt-task-overview__type-icon { width: 34px; height: 34px; }
 }
+
+.ppt-task-overview-void,
+.ppt-task-overview-void__choices {
+  display: grid;
+  gap: 8px;
+}
+
+.ppt-task-overview-void__choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--ppt-button-selected-base);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ppt-task-overview-void__choices label:has(:checked) { background: var(--ppt-leave-bg); }
+
+.ppt-task-overview__result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--ppt-button-selected-base);
+  border-radius: 8px;
+  background: var(--ppt-paper);
+  font-size: 13px;
+}
+
+.ppt-task-overview__result > div {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -256,6 +256,11 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
         await expect(dialog.getByLabel('期限（選填）')).toBeVisible()
         await expect(dialog.getByLabel('備註（選填）')).toBeVisible()
         await expect(dialog.getByRole('button', { name: '送出', exact: true })).toBeDisabled()
+      } else if (entry.item === '作廢') {
+        await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
+        await expect(dialog.getByRole('radio', { name: '照原金額退回' })).toBeVisible()
+        await expect(dialog.getByRole('radio', { name: '不退' })).toBeVisible()
+        await expect(dialog.getByRole('button', { name: '作廢', exact: true })).toBeDisabled()
       } else {
         expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
       }

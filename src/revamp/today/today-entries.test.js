@@ -2,12 +2,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { closeDialog, dialogStack } from '../app/dialog-stack.js'
+import { TaskVoidForm } from '../task-overview/TaskLifecycle.jsx'
 import {
   LastCheckinResultMenuContext, MORE_ITEMS, openCheckin, openEditTask, openLastCheckinResult, openProjection, openRecordCorrection, openVoidTask,
 } from './today-entries.js'
 import RecordCorrection from './RecordCorrection.jsx'
 
-// 今日任務的六個入口：都開只有標題與關閉鈕的共用視窗，關閉後焦點回到按的那一個；不經功能代號、沒有視窗鍵。
+// 今日任務的視窗入口在關閉後還焦，不經功能代號，也沒有視窗鍵。
 afterEach(() => {
   for (const entry of dialogStack.getStack()) closeDialog(entry.id)
 })
@@ -33,7 +34,8 @@ describe('今日任務的六個入口', () => {
     for (const [open, title, size] of [[openRecordCorrection, '記訂正', 'S'], [openEditTask, '編輯', 'M'], [openVoidTask, '作廢', 'S']]) {
       open(card, opener)
       expect(top()).toMatchObject({ title, size, key: null, returnFocus: opener,
-        content: open === openRecordCorrection ? { type: RecordCorrection, props: { card } } : null,
+        content: open === openRecordCorrection ? { type: RecordCorrection, props: { card } }
+          : open === openVoidTask ? { type: TaskVoidForm, props: { card } } : null,
       })
     }
   })

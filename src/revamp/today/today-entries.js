@@ -1,6 +1,7 @@
 import { createContext, createElement } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { openTaskVoid } from '../task-overview/open-task-void.js'
 import RecordCorrection from './RecordCorrection.jsx'
 
 // card 來自 buildTodayTasks，opener 是操作入口。視窗關閉後共用視窗負責還焦點。
@@ -29,9 +30,9 @@ export function openEditTask(card, opener) {
   return openDialog({ title: '編輯', returnFocus: opener })
 }
 
-// 「更多」的作廢：S 級（之後是巢狀小框）。
+// 「更多」在 S 級視窗顯示共用作廢確認。
 export function openVoidTask(card, opener) {
-  return openDialog({ title: '作廢', size: 'S', returnFocus: opener })
+  return openTaskVoid(card, opener)
 }
 
 export function openLastCheckinResult(card, opener, reopen) {

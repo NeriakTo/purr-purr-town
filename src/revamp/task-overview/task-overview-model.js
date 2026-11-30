@@ -78,7 +78,8 @@ function cardsOf({ rows, confirmed, effects, knownMissing }, roster) {
       type: row.value.task_type, due: row.value.due_on, published: row.value.published_on,
       voided: row.value.voided === true, queued: Boolean(row.pendingOperations?.length),
       version: overviewVersion(row, false), exportable: confirmedIds.has(id),
-      basisRev: row.rev, lastOpId: row.last_op_id,
+      lastOpId: row.last_op_id,
+      legacyCount: effects.filter(effect => effect.task_id === id && effect.status === 'legacy_unresolved').length,
     }
   })
 }

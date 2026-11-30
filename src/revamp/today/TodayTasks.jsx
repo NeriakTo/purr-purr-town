@@ -6,6 +6,8 @@ import { meaningfulCheckinDraft } from '../checkin/checkin-model.js'
 import CorrectionTracking from '../correction/CorrectionTracking.jsx'
 import { projectors } from '../ops/index.js'
 import LineIcon from '../plaza/LineIcon.jsx'
+import { TaskLifecycleResult } from '../task-overview/TaskLifecycle.jsx'
+import { useTodayTaskLifecycle } from '../task-overview/use-task-lifecycle.js'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
@@ -25,6 +27,7 @@ import './today.css'
 export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const today = useTodayTasks()
   const projected = useProjectedRows(projectors)
+  const taskLifecycle = useTodayTaskLifecycle()
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
   const [trackingByTask, setTrackingByTask] = useState(new Map())
@@ -130,6 +133,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           (checkin.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
       )}
       <PublishResult publishRef={publishRef} />
+      {taskLifecycle.lifecycle && <TaskLifecycleResult lifecycle={taskLifecycle.lifecycle} />}
       {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
           {today.cards.map(card => {
@@ -156,7 +160,16 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
       {menuCard && <LastCheckinResultMenuContext.Provider value={hasResult ? reopenResult : null}>
         <DiscardCheckinDraftMenuContext.Provider value={canDiscard ? checkin.discardFromMenu : null}>
           <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])}
-            card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true) }}
+            card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true),
+              onVoidRecorded: record => {
+                taskLifecycle.recorded(record)
+                requestAnimationFrame(() => {
+                  if (!menu.opener.isConnected && !document.querySelector('[data-ppt-dialog]')) {
+                    publishRef.current?.focus({ preventScroll: true })
+                  }
+                })
+              },
+            }}
             opener={menu.opener} onClose={closeMenu} trackingOpen={menuTrackingOpen}
             trackingAvailable={menuTrackingAvailable} onToggleTracking={() => setTracking(menuCard.taskId, !menuTrackingOpen)} />
         </DiscardCheckinDraftMenuContext.Provider>

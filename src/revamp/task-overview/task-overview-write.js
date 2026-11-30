@@ -10,7 +10,12 @@ import { planStatus } from './task-overview-model.js'
 
 const stale = () => new StorageError('OVERVIEW_STALE', '資料已變更')
 export const operationOptions = { randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now }
-const sameVersion = (left, right) => Boolean(left && right && left.rev === right.rev && left.after_op === right.after_op)
+export const sameVersion = (left, right) => Boolean(left && right && left.rev === right.rev && left.after_op === right.after_op)
+
+export function requireVersion(current, basis, operation, voided) {
+  if (current?.voided !== voided || !sameVersion(basis.version, current.version) ||
+      !sameVersion(current.version, operation.expect)) throw stale()
+}
 
 export function publishOverviewChange() {
   appStore.notifyDataChanged()
@@ -59,8 +64,12 @@ export function summarizeOperation(receipt, transactions = []) {
   if (!receipt || receipt.status !== 'committed') return { kind: receipt?.status ?? 'unknown', receipt, amount: null }
   const ids = receipt.result?.transactions
   const byId = new Map(transactions.map(tx => [tx.transaction_id, tx.amount]))
+  const reversed = receipt.result?.effects_reversed
   const amount = Array.isArray(ids) && ids.length && ids.every(id => Number.isFinite(byId.get(id)))
-    ? ids.reduce((total, id) => total + byId.get(id), 0) : null
+    ? ids.reduce((total, id) => total + byId.get(id), 0)
+    : receipt.type === 'task.void' && Array.isArray(ids) && ids.length > 0 && ids.length === reversed?.length &&
+      reversed.every(effect => Number.isFinite(effect.effective_amount))
+      ? -reversed.reduce((total, effect) => total + effect.effective_amount, 0) : null
   return { kind: 'committed', receipt, amount }
 }
 
