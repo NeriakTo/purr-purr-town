@@ -37,8 +37,16 @@ const villageSettings = {
   'job.retire': '停用職務',
   'job.set_assignees': '指派村民',
   'payroll.run': '發放薪資',
+  'product.save': '商品列表',
+  'product.retire': '停用商品',
+  'rule.save': '規則名稱',
+  'rule.retire': '停用規則',
 }
-const villageSettingKeys = { taskTypes: '任務類型', semesterPeriods: '學期區間' }
+const villageSettingKeys = {
+  taskTypes: '任務類型', semesterPeriods: '學期區間', ruleCategories: '類別管理',
+  shopMeta: '商店資訊', currency: '貨幣設定', agentLimits: '小野的上限',
+  correctionOverdueGraceDays: '逾期寬限天數', currentSemester: '當前學期',
+}
 
 function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
   const { student_id, task_id, title } = operation.payload ?? {}

@@ -1,6 +1,7 @@
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
+import { AGENT_LIMIT_DEFAULTS, newSettingKeys } from '../ops/settings.definitions.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
@@ -11,10 +12,48 @@ export const jobCategories = { cadre: '幹部', cleaning: '打掃', other: '其�
 export const jobCategoryKeys = { 幹部: 'cadre', 打掃: 'cleaning', 其他: 'other' }
 export const jobAddress = id => 'job:' + id
 export const generalKeys = ['class', 'taskTypes', 'semesterPeriods']
-export const settingStores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'derivedState', 'needsAttention']
+export const ruleAddress = id => 'rule:' + id
+export const productAddress = id => 'product:' + id
+const prefixes = { rule: ruleAddress, product: productAddress }
+const defaults = {
+  ruleCategories: [],
+  shopMeta: { name: '橘喵商店', icon: '🐱' },
+  currency: {
+    base: { name: '積分', icon: '💎' },
+    tier1: { name: '小魚乾', icon: '🐟', rate: 100 },
+    tier2: { name: '貓餅乾', icon: '🍪', rate: 1000 },
+  },
+  agentLimits: AGENT_LIMIT_DEFAULTS,
+  correctionOverdueGraceDays: 1,
+  currentSemester: null,
+}
+
+function settingValue(key, value) {
+  if (key === 'currentSemester') return value ?? null
+  if (key === 'ruleCategories') return Array.isArray(value) ? value : defaults.ruleCategories
+  if (key === 'currency') return {
+    ...value,
+    base: { ...defaults.currency.base, ...value?.base },
+    tier1: { ...defaults.currency.tier1, ...value?.tier1 },
+    tier2: { ...defaults.currency.tier2, ...value?.tier2 },
+  }
+  if (key === 'shopMeta' || key === 'agentLimits') return { ...defaults[key], ...value }
+  return value ?? defaults[key]
+}
+
+export const settingStores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'derivedState', 'needsAttention', 'queuedTargets']
 export const isSettingsOperation = operation => operation.type === 'class.update_info'
   || operation.type.startsWith('job.') || operation.type === 'payroll.run'
-  || (operation.type === 'setting.set' && generalKeys.slice(1).includes(operation.payload.key))
+  || Object.hasOwn(prefixes, operation.type.split('.')[0])
+  || (operation.type === 'setting.set' && [...generalKeys.slice(1), ...newSettingKeys].includes(operation.payload.key))
+
+export function settingsAddress({ type, payload }) {
+  if (type === 'class.update_info') return 'class'
+  if (type === 'setting.set') return payload.key
+  if (type.startsWith('product.')) return productAddress(payload.product_id)
+  if (type.startsWith('rule.')) return ruleAddress(payload.rule_id)
+  return jobAddress(payload.job_id)
+}
 const isPayrollInput = op => op.type.startsWith('job.')
   || op.type.startsWith('student.') || op.type === 'class.create' || op.type === 'op.undo'
   || (op.type === 'setting.set' && op.payload.key === 'dutyJobId')
@@ -38,11 +77,18 @@ export function settingsSnapshot(rows) {
     ['taskTypes', entry(settings.get('taskTypes'), taskTypesOf(rows))],
     ['semesterPeriods', entry(settings.get('semesterPeriods'), settings.get('semesterPeriods')?.value?.value ?? {})],
   ])
+  for (const key of newSettingKeys) {
+    const row = settings.get(key)
+    byAddress.set(key, entry(row, settingValue(key, row?.value?.value)))
+  }
   const students = new Map(rows.filter(row => row.entity === 'student' && row.value && !row.incomplete)
     .sort((a, b) => (a.value.seat_number ?? Infinity) - (b.value.seat_number ?? Infinity)
       || a.key.student_id.localeCompare(b.key.student_id))
     .map(row => [row.key.student_id, { ...row.value, id: row.key.student_id }]))
   for (const row of rows) {
+    if (Object.hasOwn(prefixes, row.entity) && (row.value || row.incomplete)) {
+      byAddress.set(prefixes[row.entity](row.key[row.entity + '_id']), entry(row, row.value))
+    }
     if (row.entity !== 'job' || !row.value) continue
     const id = row.key.job_id
     const { title = '', salary = 0, icon = null, category = null, cycle, disabled = false, assignee_ids = [] } = row.value
@@ -58,18 +104,26 @@ export const settingsJobs = snapshot => [...snapshot.byAddress]
   .filter(([key]) => key.startsWith('job:')).map(([, entry]) => entry.value)
 
 export async function readSettingsInTransaction(tx, scope, omit = []) {
-  const [rows, queue, state, derived] = await Promise.all([
+  const productPrefix = [scope.accountId, scope.classId, 'product']
+  const productRange = IDBKeyRange.bound(productPrefix, [...productPrefix, []], false, true)
+  const [rows, queue, state, derived, productTargets] = await Promise.all([
     listConfirmedRowsInTransaction(tx, scope),
     listOperationsInTransaction(tx, scope),
     getClassStateInTransaction(tx, scope),
     requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
+    requestResult(tx.objectStore('queuedTargets').getAll(productRange)),
   ])
   const operations = queue.filter(operation => !omit.includes(operation.op_id))
+  const pendingStock = new Set(operations.filter(op => op.type === 'shop.purchase').map(op => op.payload.product_id))
+  const undos = new Set(operations.filter(op => op.type === 'op.undo').map(op => op.op_id))
+  for (const { op_id, entityKey } of productTargets) {
+    if (undos.has(op_id)) pendingStock.add(JSON.parse(entityKey).product_id)
+  }
   const confirmed = settingsSnapshot(rows)
   const predicted = settingsSnapshot(projectRows(rows, operations, projectors).rows)
   const fresh = derived && derived.class_seq >= state.appliedSeq && derived.class_seq >= state.seenSeq
   return {
-    confirmed, predicted, notCreated: state.notCreated, operations,
+    confirmed, predicted, notCreated: state.notCreated, operations, pendingStock,
     payroll: fresh ? derived.payroll : [],
     pendingJobs: operations.some(isPayrollInput),
     pendingSettings: operations.some(isSettingsOperation),
