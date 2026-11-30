@@ -4,10 +4,7 @@ import { openNestedDialog } from '../nested/nested-dialog.js'
 import { JOB_CYCLES } from '../ops/job.definitions.js'
 import { JobAssignees } from './JobAssignees.jsx'
 import { SettingIconPicker } from './SettingIconPicker.jsx'
-import { jobAddress } from './settings-data.js'
-
-const categories = { cadre: '幹部', cleaning: '打掃', other: '其他' }
-const knownCategories = { 幹部: 'cadre', 打掃: 'cleaning', 其他: 'other' }
+import { jobAddress, jobCategories, jobCategoryKeys } from './settings-data.js'
 
 export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, disabled, onExport, onPayroll, affected }) {
   const [showDisabled, setShowDisabled] = useState(false)
@@ -42,7 +39,7 @@ export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, di
     {!jobs.length && <p>尚無職務</p>}
     <div className="ppt-settings__jobs">
       {jobs.filter(job => !job.disabled || showDisabled).map(job => {
-        const currentCategory = knownCategories[job.category] ?? job.category ?? 'other'
+        const currentCategory = jobCategoryKeys[job.category] ?? job.category ?? 'other'
         const locked = disabled || job.disabled
         const invalid = affected.has(jobAddress(job.id)) || undefined
         return <section className="ppt-settings__job" key={job.id} data-affected={invalid}>
@@ -52,8 +49,8 @@ export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, di
             onChange={event => setJob(job.id, { title: event.target.value })} /></label>
           <label>分類<select value={currentCategory} disabled={locked}
             onChange={event => setJob(job.id, { category: event.target.value })}>
-            {!Object.hasOwn(categories, currentCategory) && <option value={currentCategory}>{currentCategory}</option>}
-            {Object.entries(categories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {!Object.hasOwn(jobCategories, currentCategory) && <option value={currentCategory}>{currentCategory}</option>}
+            {Object.entries(jobCategories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
           <label>薪資<input type="number" min="0" max="100000" step="1" value={job.salary}
             disabled={locked} onChange={event => setJob(job.id, { salary: event.target.value })} /></label>

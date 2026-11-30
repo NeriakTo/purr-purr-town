@@ -7,6 +7,8 @@ import {
 } from '../storage/queue-storage.js'
 import { taskTypesOf } from '../today/today-model.js'
 
+export const jobCategories = { cadre: '幹部', cleaning: '打掃', other: '其他' }
+export const jobCategoryKeys = { 幹部: 'cadre', 打掃: 'cleaning', 其他: 'other' }
 export const jobAddress = id => 'job:' + id
 export const generalKeys = ['class', 'taskTypes', 'semesterPeriods']
 export const settingStores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'derivedState', 'needsAttention']
