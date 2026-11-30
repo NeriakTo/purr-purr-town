@@ -1,0 +1,80 @@
+import { useState } from 'react'
+import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { openNestedDialog } from '../nested/nested-dialog.js'
+import { JOB_CYCLES } from '../ops/job.definitions.js'
+import { JobAssignees, villagerLabel } from './JobAssignees.jsx'
+import { SettingIconPicker } from './SettingIconPicker.jsx'
+
+const categories = { cadre: '幹部', cleaning: '打掃', other: '其他' }
+const knownCategories = { 幹部: 'cadre', 打掃: 'cleaning', 其他: 'other' }
+
+export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, disabled, onExport, onPayroll }) {
+  const [showDisabled, setShowDisabled] = useState(false)
+  const inactiveCount = jobs.filter(job => job.disabled).length
+  const assignableJobs = jobs.filter(job => !job.disabled && job.id !== dutyId)
+  function assign(job, returnFocus, quick = false) {
+    const eligibleJobs = quick ? assignableJobs : [job]
+    const id = openDialog({
+      title: quick ? '快速分配' : '指派村民', size: 'M', returnFocus,
+      content: <JobAssignees jobs={eligibleJobs} firstJob={job.id} students={students} quick={quick}
+        close={() => closeDialog(id)} onSave={setAssignments} />,
+    })
+  }
+  function icon(job, returnFocus) {
+    openNestedDialog({
+      title: '選擇圖示', returnFocus,
+      content: ({ close }) => <SettingIconPicker value={job.icon} close={close}
+        onSelect={next => setJob(job.id, { icon: next })} />,
+    })
+  }
+
+  return <>
+    <div className="ppt-settings__actions">
+      <button type="button" className="ppt-button" disabled={disabled || !assignableJobs.length}
+        onClick={event => assign(assignableJobs[0], event.currentTarget, true)}>快速分配</button>
+      <button type="button" className="ppt-button" disabled={!jobs.some(job => !job.disabled)} onClick={onExport}>匯出</button>
+      <button type="button" className="ppt-button ppt-settings__primary" disabled={disabled}
+        onClick={event => onPayroll(event.currentTarget)}>發放薪資</button>
+      {inactiveCount > 0 && <label className="ppt-settings__check"><input type="checkbox" checked={showDisabled}
+        onChange={event => setShowDisabled(event.target.checked)} />顯示已停用 {inactiveCount}</label>}
+    </div>
+    {!jobs.length && <p>尚無職務</p>}
+    <div className="ppt-settings__jobs">
+      {jobs.filter(job => !job.disabled || showDisabled).map(job => {
+        const currentCategory = knownCategories[job.category] ?? job.category ?? 'other'
+        const locked = disabled || job.disabled
+        return <section className="ppt-settings__job" key={job.id}>
+          <div className="ppt-settings__icon"><span>圖示</span><button className="ppt-button" type="button"
+            aria-label="選擇圖示" disabled={locked} onClick={event => icon(job, event.currentTarget)}>{job.icon || '📋'}</button></div>
+          <label>職稱<input value={job.title} disabled={locked}
+            onChange={event => setJob(job.id, { title: event.target.value })} /></label>
+          <label>分類<select value={currentCategory} disabled={locked}
+            onChange={event => setJob(job.id, { category: event.target.value })}>
+            {!Object.hasOwn(categories, currentCategory) && <option value={currentCategory}>{currentCategory}</option>}
+            {Object.entries(categories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
+          <label>薪資<input type="number" min="0" max="100000" step="1" value={job.salary}
+            disabled={locked} onChange={event => setJob(job.id, { salary: event.target.value })} /></label>
+          <label>週期<select value={job.cycle} disabled={locked} onChange={event => setJob(job.id, { cycle: event.target.value })}>
+            {Object.entries(JOB_CYCLES).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+          </select></label>
+          <div className="ppt-settings__icon"><span>指派村民</span>{job.id === dutyId
+            ? <span className="ppt-settings__duty">照布告欄的名單</span>
+            : <button className="ppt-button" type="button" disabled={locked} onClick={event => assign(job, event.currentTarget)}>
+              {job.assignee_ids.map(id => students.get(id)?.name ?? id).join('、') || '未指派'}
+            </button>}
+          </div>
+          <button className="ppt-button" type="button" disabled={disabled}
+            onClick={() => setJob(job.id, { disabled: !job.disabled })}>{job.disabled ? '重新啟用' : '停用'}</button>
+        </section>
+      })}
+    </div>
+    <button type="button" className="ppt-button" disabled={disabled} onClick={() =>
+      setJob(crypto.randomUUID(), { title: '', salary: 0, cycle: 'weekly', category: 'other', icon: null, disabled: false, assignee_ids: [] })
+    }>新增職務</button>
+  </>
+}
+
+export function namesOf(students) {
+  return students.map(villagerLabel).join('、')
+}
