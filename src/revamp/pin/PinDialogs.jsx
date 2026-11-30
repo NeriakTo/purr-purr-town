@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { PIN_PATTERN } from '../../../server/v2/auth/pin-format.js'
 import { readAttempts, readPinAccess, storeTeacherPin, tryPin, verifyPinResetPassword } from './pin-gate.js'
@@ -18,6 +18,7 @@ export function PinChallenge({ db, scope, reason, access, attempts, isTop, activ
   const [until, setUntil] = useState(attempts?.lockedUntil ?? 0)
   const [now, setNow] = useState(Date.now)
   const [busy, setBusy] = useState(false)
+  const challengeRef = useRef(null)
   const entered = useRef('')
   const checking = useRef(false)
   const remaining = Math.max(0, Math.ceil((until - now) / 1000))
@@ -54,6 +55,15 @@ export function PinChallenge({ db, scope, reason, access, attempts, isTop, activ
     const timer = window.setInterval(() => setNow(Date.now()), 200)
     return () => window.clearInterval(timer)
   }, [remaining])
+
+  useLayoutEffect(() => {
+    if (!busy || !isTop()) return
+    const panel = challengeRef.current?.closest('[role="alertdialog"]')
+    if (!panel) return
+    const focused = panel.ownerDocument.activeElement
+    // 停用數字鍵會讓它失去焦點。把焦點留在小框內，讓重輸的按鍵能通過視窗防護。
+    if (!panel.contains(focused) || focused.matches(':disabled')) panel.focus({ preventScroll: true })
+  }, [busy, isTop])
 
   async function enter(value) {
     if (disabled || checking.current) return
@@ -98,7 +108,7 @@ export function PinChallenge({ db, scope, reason, access, attempts, isTop, activ
     return () => window.removeEventListener('keydown', handleKey)
   })
 
-  return <div className="ppt-pin-challenge">
+  return <div ref={challengeRef} className="ppt-pin-challenge">
     <b>{reason}</b>
     <div className="ppt-pin-slots" aria-label={`已輸入 ${digits.length} 位`}>
       {Array.from({ length: 4 }, (_, index) => <span key={index} aria-hidden="true" data-filled={index < digits.length} />)}
