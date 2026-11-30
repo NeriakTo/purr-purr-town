@@ -1,11 +1,10 @@
-import { createElement, lazy, Suspense } from 'react'
+import { createElement } from 'react'
 import { appStore } from '../app/app-store.js'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { getLocalSessionState } from '../session/session.js'
+import { ConnectedSeating } from './ConnectedSeating.jsx'
 import { watchSeatingRejections } from './seating-delivery.js'
 import './seating.css'
-
-const ConnectedSeating = lazy(() => import('./ConnectedSeating.jsx').then(module => ({ default: module.ConnectedSeating })))
 
 watchSeatingRejections()
 
@@ -25,13 +24,13 @@ export function openSeating({ name, size }, { returnFocus } = {}) {
   const present = () => dialogStack.getStack().some(entry => entry.id === id)
   const id = openDialog({
     title: name, size, key, returnFocus, variant: 'fullscreen',
-    content: createElement(Suspense, { fallback: null }, createElement(ConnectedSeating, {
+    content: createElement(ConnectedSeating, {
       db, scope, isActive: () => inClass() && present(),
       registerClose(handler) {
         requestClose = handler
         return () => { requestClose = undefined }
       },
-    })),
+    }),
     onRequestClose(close, viaEscape) {
       if (inClass() && requestClose) requestClose(close, viaEscape)
       else close()

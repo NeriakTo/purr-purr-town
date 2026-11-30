@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
-import Avatar from '../avatar/Avatar.jsx'
+import { SeatingAvatar } from './SeatingAvatar.jsx'
 import { cellContent, displayPositions, objectLabel } from './seating-model.js'
 
 const shift = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }
@@ -22,7 +22,7 @@ function SeatingCell({ position, content, disabled, tabIndex, selected, onChoose
       disabled={disabled} tabIndex={tabIndex}
       onKeyDown={onKeyDown} onClick={() => onChoose(position, item)}>
       {student ? <>
-        <Avatar value={student.avatar} />
+        <SeatingAvatar value={student.avatar} />
         <span className="ppt-seating__student-label"><b>{student.seat}號</b>{' '}<span>{student.name}</span></span>
       </> : <span>{text}</span>}
     </button>

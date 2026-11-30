@@ -1,8 +1,8 @@
 import { useId, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
-import Avatar from '../avatar/Avatar.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { SettingIconPicker } from '../settings/SettingIconPicker.jsx'
+import { SeatingAvatar } from './SeatingAvatar.jsx'
 import { objectLabel, presetObjects, studentLabel, waitingStudents } from './seating-model.js'
 
 function Source({ source, label, avatar, icon, disabled, selected, onChoose }) {
@@ -12,7 +12,7 @@ function Source({ source, label, avatar, icon, disabled, selected, onChoose }) {
     aria-label={label} aria-pressed={Boolean(selected && (source.student
       ? selected.student === source.student && !selected.from : selected.object === source.object))}
     disabled={disabled} onClick={() => onChoose(source)}>
-    {avatar !== undefined && <Avatar value={avatar} />}
+    {avatar !== undefined && <SeatingAvatar value={avatar} />}
     {icon && <span aria-hidden="true">{icon}</span>}
     <span>{label}</span>
   </button>
