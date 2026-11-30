@@ -32,8 +32,8 @@ function EventRule({ eventKey, label, rules, disabled, affected, missingAmount, 
     {!active && !history.length && <p>尚未啟用</p>}
     {!active && history.length > 1 && <label className="ppt-settings__row-message">選擇要重新啟用的規則
       <select value={selected} disabled={disabled} onChange={event => setSelected(event.target.value)}>
-        <option value="">—</option>
-        {history.map(rule => <option key={rule.id} value={rule.id}>{rule.name} · {rule.amount} · {rule.id}</option>)}
+        <option value="" hidden />
+        {history.map(rule => <option key={rule.id} value={rule.id}>{rule.name} · {rule.amount}</option>)}
       </select>
     </label>}
   </div>
