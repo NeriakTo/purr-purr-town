@@ -1,6 +1,16 @@
+.ppt-dialog--compact:has(.ppt-pin-challenge, .ppt-pin-password) {
+  border-top: 5px solid var(--ppt-ocean);
+  background: var(--ppt-card);
+}
+
 .ppt-dialog.ppt-dialog--compact:has(.ppt-pin-challenge) {
   width: min(360px, calc(100vw - 32px));
   max-width: 360px;
+}
+
+.ppt-dialog--compact:has(.ppt-pin-challenge, .ppt-pin-password) h2 {
+  color: var(--ppt-v4-band);
+  font-size: 22px;
 }
 
 .ppt-dialog--compact:has(.ppt-pin-challenge) h2 {
@@ -13,6 +23,7 @@
 
 .ppt-pin-challenge b {
   display: block;
+  color: var(--ppt-text-2);
 }
 
 .ppt-pin-slots {
@@ -27,9 +38,10 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border: 1px solid var(--ppt-wood-line);
+  border: 1px solid var(--ppt-box-line);
   border-radius: 10px;
-  background: var(--ppt-paper);
+  background: var(--ppt-v4-tint);
+  color: var(--ppt-v4-band);
 }
 
 .ppt-pin-slots span::before {
@@ -74,10 +86,10 @@
   min-height: 44px;
   min-width: 44px;
   padding: 6px 12px;
-  border: 1px solid var(--ppt-line);
+  border: 1px solid var(--ppt-button-edge);
   border-radius: 10px;
-  background: white;
-  color: var(--ppt-text);
+  background: var(--ppt-card);
+  color: var(--ppt-button-ink);
   font: inherit;
   cursor: pointer;
 }
@@ -85,8 +97,11 @@
 .ppt-pin-keypad button {
   display: grid;
   place-items: center;
-  min-height: 52px;
-  font-size: 21px;
+  min-height: 58px;
+  background: var(--ppt-v4-tint);
+  box-shadow: var(--ppt-v4-sh-btn);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
 
@@ -108,14 +123,15 @@
 .ppt-pin-settings h3,
 .ppt-pin-form h4 {
   margin: 0 0 12px;
+  color: var(--ppt-v4-band);
 }
 
 .ppt-pin-form {
   max-width: 440px;
-  border: 1px solid var(--ppt-wood-line);
+  border: 1px solid var(--ppt-box-line);
   border-radius: 14px;
   padding: 14px;
-  background: var(--ppt-paper);
+  background: var(--ppt-v4-tint);
 }
 
 .ppt-pin-form label,
@@ -130,17 +146,17 @@
   width: 100%;
   min-height: 44px;
   padding: 6px 10px;
-  border: 1px solid var(--ppt-line);
+  border: 1px solid var(--ppt-box-line);
   border-radius: 9px;
-  background: white;
+  background: var(--ppt-card);
   color: inherit;
   font: inherit;
 }
 
 button.ppt-pin-primary {
-  border-color: var(--ppt-wood-dark);
-  background: var(--ppt-wood-dark);
-  color: white;
+  border-color: var(--ppt-button-primary-edge);
+  background: var(--ppt-ocean);
+  color: var(--ppt-card);
 }
 
 @media (max-height: 620px) {

@@ -85,9 +85,12 @@ test('鎖上時護照鍵盤不會跳過驗證，點收與復原仍可操作', as
   await shot(page, '01-頁首鎖上')
   await button(work(page), '鎖上').click()
   await expect(work(page).getByText('已鎖上')).toBeVisible()
+  await openCard(page)
   await shot(page, '02-已鎖上')
+  await page.keyboard.press('Escape')
   await button(work(page), '村莊設定').click()
   await expect(prompt(page)).toBeVisible()
+  await expect(button(prompt(page), '1')).toBeFocused()
   await shot(page, '03-進設定跳PIN')
   await digits(page, '1111')
   await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
@@ -172,6 +175,7 @@ test('正式分支缺驗證資料擋進班，連線後在不同裝置用同一 P
     const device = await browser.newContext()
     try {
       const page = await device.newPage()
+      await page.setViewportSize(index ? { width: 390, height: 844 } : { width: 1180, height: 820 })
       let online = false
       await page.route('**/api/v2/auth/session', route => online ? route.fulfill({
         json: { teacher: { id: DEMO_SCOPE.accountId, name: '測試01' },
@@ -198,7 +202,6 @@ test('正式分支缺驗證資料擋進班，連線後在不同裝置用同一 P
         db.close()
         await window.__pptTest.shell.openFunction('back-to-list')
       }, { accountId: DEMO_SCOPE.accountId, destination })
-      if (index === 1) await page.setViewportSize({ width: 390, height: 844 })
       const entering = page.evaluate(() => window.__pptTest.mapPage.enterCached())
       await expect(prompt(page).getByRole('status')).toHaveText('請先連上網路再輸入 PIN。')
       await expect(button(prompt(page), '2')).toBeDisabled()
@@ -206,7 +209,12 @@ test('正式分支缺驗證資料擋進班，連線後在不同裝置用同一 P
       online = true
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
       await expect(button(prompt(page), '2')).toBeEnabled()
-      await shot(page, index ? '08-進班PIN-390' : '09-進班PIN-1180')
+      if (index === 0) {
+        await shot(page, '09-進班PIN-1180')
+        await page.setViewportSize({ width: 390, height: 844 })
+        await shot(page, '08-進班PIN-390')
+        await page.setViewportSize({ width: 1180, height: 820 })
+      }
       await digits(page, '2468')
       await expect(page.locator(`[data-page="${destination}"]`)).toBeVisible()
       expect(await entering).toBe(destination)

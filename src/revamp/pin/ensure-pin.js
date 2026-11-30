@@ -18,8 +18,10 @@ export async function ensurePinUnlocked({ db, scope, reason, returnFocus }) {
 
   return new Promise(resolve => {
     let accepted = false
+    const canEnter = access.state === 'locked' && (attempts?.lockedUntil ?? 0) <= Date.now()
     const id = openDialog({
-      title: PIN_TITLE, variant: 'compact', returnFocus, initialFocus: '.ppt-pin-cancel',
+      title: PIN_TITLE, variant: 'compact', returnFocus,
+      initialFocus: canEnter ? '.ppt-pin-keypad button' : '.ppt-pin-cancel',
       content: createElement(PinChallenge, {
         db, scope, reason, access, attempts,
         isTop: () => dialogStack.getStack().at(-1)?.id === id,
