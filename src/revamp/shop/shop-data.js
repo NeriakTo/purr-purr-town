@@ -7,7 +7,7 @@ import { createPurchase } from '../ops/index.js'
 import { writePassport } from '../passport/passport-data.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
-  listOperationsInTransaction, runStorageTransaction,
+  listOperationsInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import { buildShop, purchaseBlock } from './shop-model.js'
 
@@ -17,30 +17,33 @@ export function activeShop(db, scope) {
     current.scope === scope && current.login?.accountId === scope.accountId && !current.login.requiresLogin)
 }
 
-export function readShop(db, scope) {
-  return runStorageTransaction(db, ['localLogin', 'classState', 'confirmedRows', 'queuedOps', 'needsAttention'],
+export function readShop(db, scope, opId) {
+  const stores = ['localLogin', 'classState', 'confirmedRows', 'queuedOps', 'needsAttention']
+  if (opId) stores.push('readOperations')
+  return runStorageTransaction(db, stores,
     'readonly', async tx => {
       const login = await getLocalLoginInTransaction(tx)
       if (login?.accountId !== scope.accountId) return null
-      const [state, confirmed, queue, attention] = await Promise.all([
+      const [state, confirmed, queue, attention, readOperation] = await Promise.all([
         getClassStateInTransaction(tx, scope), listConfirmedRowsInTransaction(tx, scope),
         listOperationsInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
+        opId && requestResult(tx.objectStore('readOperations').get([scope.accountId, scope.classId, opId])),
       ])
-      return { state, confirmed, queue, attention }
+      return { state, confirmed, queue, attention, readOperation }
     })
 }
 
-export function useShopData(db, scope) {
+export function useShopData(db, scope, opId) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   useEffect(() => {
     let active = true
-    readShop(db, scope).then(
+    readShop(db, scope, opId).then(
       value => { if (active) setData(value) },
       () => { if (active) setData(null) },
     )
     return () => { active = false }
-  }, [db, scope, dataVersion])
+  }, [db, scope, dataVersion, opId])
   return data
 }
 

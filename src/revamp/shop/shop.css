@@ -87,6 +87,23 @@
   font-size: 13px;
 }
 
+.ppt-shop__roster-entry {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.ppt-shop__roster-person {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ppt-shop__pending {
+  font-size: 12px;
+  color: var(--ppt-ocean-press);
+}
+
 .ppt-shop__meta,
 .ppt-shop__buyer,
 .ppt-shop__notice {

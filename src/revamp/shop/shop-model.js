@@ -56,11 +56,20 @@ export function shopAvailability(data, offline, connected) {
 export function purchaseOutcome(data, operation, event, initial) {
   if (!operation) return 'confirm'
   const { op_id, payload } = operation
+  const outcome = event?.op_id === op_id ? event.outcome : undefined
   const item = data?.confirmed?.find(row => row.entity === 'inventory_item' && row.key.item_id === payload.item_id)
-  if (event?.op_id === op_id && event.outcome === 'committed') return 'committed'
+  if (outcome === 'committed') return 'committed'
   if (item && versionReady(item) && item.last_op_id === op_id &&
       item.value?.student_id === payload.student_id && item.value.product_id === payload.product_id) return 'committed'
-  return initial ? 'processing' : 'confirming'
+  const stored = data?.readOperation
+  if (stored?.op_id === op_id && stored.type === 'shop.purchase' &&
+      stored.payload.student_id === payload.student_id && stored.payload.product_id === payload.product_id &&
+      stored.payload.item_id === payload.item_id) return 'committed'
+  if (['rejected', 'programmer_error', 'cancelled'].includes(outcome) ||
+      data?.attention?.some(row => row.op_id === op_id)) return 'rejected'
+  const pending = data?.queue?.find(row => row.op_id === op_id)
+  return initial && (!pending || ['queued', 'sending'].includes(pending.status)) &&
+    !pending?.lastCode && (pending?.attempts ?? 0) < 2 ? 'processing' : 'confirming'
 }
 
 export function confirmedPurchaseBalance(data, operation) {
@@ -72,4 +81,17 @@ export function confirmedPurchaseBalance(data, operation) {
   const price = payload.expect_price_points
   // 兩個安全整數才能從這筆確認餘額精確還原扣除前的值。
   return [after, price, after + price].every(Number.isSafeInteger) ? { before: after + price, after } : null
+}
+
+export function rejectionMessage(code, current, originalPoints) {
+  switch (code) {
+    case 'OUT_OF_STOCK': return '沒有買成：這個商品剛好賣完了'
+    case 'INSUFFICIENT_BALANCE': return '沒有買成：點數不足'
+    case 'ENTITY_INACTIVE': return '沒有買成：商品或村民已停用'
+    case 'PRICE_CHANGED':
+      return current?.ready && current.points !== originalPoints
+        ? '沒有買成：價格剛改成' + current.price + current.unit
+        : '沒有買成：商品價格已變更'
+    default: return '沒有買成'
+  }
 }

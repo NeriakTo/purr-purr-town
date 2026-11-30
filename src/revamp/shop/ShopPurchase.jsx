@@ -1,31 +1,60 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { digits } from '../passport/passbook-model.js'
 import { usePassportOffline, usePassportSettlements } from '../passport/passport-data.js'
 import { submitPurchase, useShopConnection, useShopData } from './shop-data.js'
-import { confirmedPurchaseBalance, purchaseOutcome, shopAvailability } from './shop-model.js'
+import { buildShop, confirmedPurchaseBalance, purchaseOutcome, rejectionMessage, shopAvailability } from './shop-model.js'
 
-export default function ShopPurchase({ context, buyer, product, baseName, close, setBlocked }) {
+const localFailures = {
+  changed: '商品或村民資料已更新',
+  price_changed: '價格已變更，請重新選擇商品',
+  price_unavailable: '目前無法確認價格或餘額',
+  sold_out: '沒有買成：這個商品剛好賣完了',
+  insufficient: '沒有買成：點數不足',
+  not_created: '這個班沒有建成，不能再記',
+  connection_required: '連線確認後才能購買',
+  connection_check_failed: '連線確認後才能購買',
+}
+
+export default function ShopPurchase({ context, buyer, product, baseName, close, setBlocked, setWaitingId }) {
   const { db, scope } = context
-  const data = useShopData(db, scope)
+  const [attempt, setAttempt] = useState(null)
+  const data = useShopData(db, scope, attempt?.op_id)
   const offline = usePassportOffline()
   const connected = useShopConnection()
   const events = usePassportSettlements(scope)
-  const [attempt, setAttempt] = useState(null)
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [expired, setExpired] = useState(false)
   const inFlight = useRef(false)
   const statusRef = useRef(null)
   const unavailable = shopAvailability(data, offline, connected)
-  const phase = purchaseOutcome(data, attempt, events[attempt?.op_id], true)
+  const phase = purchaseOutcome(data, attempt, events[attempt?.op_id], !expired && !offline)
   const waiting = busy || phase === 'processing'
   const confirming = !attempt && !failure
   const balance = phase === 'committed' ? confirmedPurchaseBalance(data, attempt) : null
+  const model = useMemo(() => data && buildShop(data.confirmed), [data])
+  const actualProduct = model?.products.find(row => row.id === product.id)
+  const actualBuyer = model?.students.find(row => row.id === buyer.id)
+  const attention = data?.attention.find(row => row.op_id === attempt?.op_id)
+  const unchanged = actualProduct?.stock === product.stock && actualBuyer?.balance === buyer.balance
 
   useLayoutEffect(() => {
     setBlocked(waiting)
+    setWaitingId(waiting ? attempt?.op_id ?? null : null)
     if (waiting && !statusRef.current.closest('[inert]')) statusRef.current.focus({ preventScroll: true })
-  }, [setBlocked, waiting])
+  }, [attempt, setBlocked, setWaitingId, waiting])
+
+  useEffect(() => {
+    if (!attempt) return undefined
+    const timer = setTimeout(() => setExpired(true), 15000)
+    return () => clearTimeout(timer)
+  }, [attempt])
+
+  useEffect(() => {
+    if (phase === 'rejected') getSyncRuntime()?.requestRead(scope)
+  }, [phase, scope])
 
   async function submit() {
     if (inFlight.current || !data || unavailable || !confirming) return
@@ -45,7 +74,13 @@ export default function ShopPurchase({ context, buyer, product, baseName, close,
         : phase === 'committed' ? <>
           <p>已買到：{product.name}放進{buyer.name}的背包</p>
           {balance && <p>餘額 {digits(balance.before)}變成{digits(balance.after)}{baseName}</p>}
-        </> : failure ? <p>沒有買成</p>
+        </> : phase === 'rejected' ? <>
+          <p>{rejectionMessage(attention?.code, actualProduct, product.points)}</p>
+          <p>點數沒有扣</p>
+        </> : phase === 'confirming' ? <>
+          <p>結果確認中</p>
+          {unchanged && <p>還不知道有沒有買成，點數與庫存先不動</p>}
+        </> : failure ? <p>{unavailable || localFailures[failure] || '沒有買成'}</p>
           : <>
             {product.icon && <span className="ppt-shop__product-icon" aria-hidden="true">{product.icon}</span>}
             <p><strong>{buyer.name} 購買「{product.name}」</strong></p>

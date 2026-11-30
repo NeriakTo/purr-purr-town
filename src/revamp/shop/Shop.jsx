@@ -4,7 +4,7 @@ import Avatar from '../avatar/Avatar.jsx'
 import { digits } from '../passport/passbook-model.js'
 import { usePassportOffline } from '../passport/passport-data.js'
 import { useShopConnection, useShopData } from './shop-data.js'
-import { buildShop, purchaseBlock, shopAvailability, SHOP_NAME } from './shop-model.js'
+import { buildShop, purchaseBlock, purchaseOutcome, shopAvailability, SHOP_NAME } from './shop-model.js'
 import ShopPurchase from './ShopPurchase.jsx'
 import './shop.css'
 
@@ -41,6 +41,7 @@ export default function Shop({ context }) {
   const connected = useShopConnection()
   const offline = usePassportOffline()
   const [selectedId, select] = useState(null)
+  const [waitingId, setWaitingId] = useState(null)
   const rosterLabel = useId()
   const model = useMemo(() => data && buildShop(data.confirmed), [data])
   if (!model) return <div className="ppt-shop ppt-shop--loading" role="status">
@@ -50,6 +51,15 @@ export default function Shop({ context }) {
   const { students, products, baseName, meta } = model
   const buyer = students.find(student => student.id === selectedId)
   const unavailable = shopAvailability(data, offline, connected)
+  const pending = data.queue.filter(op => op.type === 'shop.purchase' && op.op_id !== waitingId &&
+    purchaseOutcome(data, op) === 'confirming')
+  const productNames = new Map(data.confirmed.filter(row => row.entity === 'product')
+    .map(row => [row.key.product_id, row.value?.name]))
+
+  function pendingLabel(op) {
+    const name = productNames.get(op.payload.product_id)
+    return name ? name + '：結果確認中' : '結果確認中'
+  }
 
   function openPurchase(opener, product) {
     const panel = opener.closest('[data-ppt-dialog]')
@@ -70,7 +80,8 @@ export default function Shop({ context }) {
       title: '確認購買', variant: 'compact', parent, returnFocus: opener,
       initialFocus: '.ppt-shop-purchase__dismiss', onRequestClose: dismiss,
       content: <ShopPurchase context={context} buyer={buyer} product={product} baseName={baseName}
-        close={() => dialogStack.closeTop({ viaEscape: true })} setBlocked={value => { blocked = value }} />,
+        close={() => dialogStack.closeTop({ viaEscape: true })} setWaitingId={setWaitingId}
+        setBlocked={value => { blocked = value }} />,
     })
   }
   return <div className="ppt-shop">
@@ -79,9 +90,17 @@ export default function Shop({ context }) {
       <div className="ppt-shop__roster" role="group" aria-labelledby={rosterLabel}>
         {students.map(villager => <button key={villager.id} type="button" aria-pressed={buyer?.id === villager.id}
           onClick={() => select(villager.id)}>
-          <Villager villager={villager} baseName={baseName} />
+          <span className="ppt-shop__roster-entry">
+            <span className="ppt-shop__roster-person"><Villager villager={villager} baseName={baseName} /></span>
+            {pending.filter(op => op.payload.student_id === villager.id).map(op =>
+              <span key={op.op_id} className="ppt-shop__pending">{pendingLabel(op)}</span>)}
+          </span>
         </button>)}
         {!students.length && <p>沒有可購買的村民</p>}
+        {pending.filter(op => !students.some(student => student.id === op.payload.student_id)).map(op => {
+          const student = data.confirmed.find(row => row.entity === 'student' && row.key.student_id === op.payload.student_id)
+          return <p key={op.op_id} className="ppt-shop__pending">{student?.value?.name} {pendingLabel(op)}</p>
+        })}
       </div>
     </div>
     <div className="ppt-shop__goods">
