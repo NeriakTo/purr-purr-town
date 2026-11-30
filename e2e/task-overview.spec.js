@@ -445,3 +445,224 @@ test('待送發布無確認任務，不提供下載', async ({ page }) => {
   await expect(card).toBeVisible()
   await expect(button(card, '匯出')).toBeDisabled()
 })
+
+const otherScope = { ...DEMO_SCOPE, classId: 'overview-other-class' }
+const restoreIntents = page => page.evaluate(scope =>
+  window.__pptTest.taskOverview.readRestoreIntents(scope), DEMO_SCOPE)
+const applyReceipt = (page, receipt) => page.evaluate(({ scope, receipt }) =>
+  window.__pptTest.taskOverview.applyReceipt(scope, receipt), { scope: DEMO_SCOPE, receipt })
+const confirmedTask = async page => (await snapshot(page)).rows.find(row =>
+  row.entity === 'task' && row.key.task_id === taskId)
+
+async function controlledServer(context, settlement = 'committed') {
+  const origin = new URL(process.env.PPT_BACKEND_ORIGIN)
+  expect(origin.hostname).toBe('127.0.0.1')
+  const voidReply = Promise.withResolvers()
+  const restoreReply = Promise.withResolvers()
+  const sent = []
+  const cancellations = []
+  const time = new Date().toISOString()
+  let current = rows[0]
+  let classSeq = 1
+  const baseClass = DEMO_ROWS.find(row => row.entity === 'class')
+  const otherClass = {
+    ...baseClass,
+    key: { class_id: otherScope.classId },
+    value: { ...baseClass.value, name: '測試班02' },
+  }
+  const receipt = (opId, status, changes = []) => ({
+    op_id: opId, status, replayed: false,
+    code: { committed: 'OK', rejected: 'STALE_STATE', cancelled: 'OP_CANCELLED' }[status],
+    changes, class_seq: status === 'committed' ? 2 : null,
+    warning: null, warnings: [], committed_at: status === 'committed' ? time : null,
+    result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+  })
+  const change = (prior, opId, fields) => ({
+    ...prior, prev_rev: prior.rev, rev: prior.rev + 1, prev_value: prior.value,
+    last_op_id: opId, value: { ...prior.value, ...fields },
+  })
+
+  await context.route(origin.origin + '/api/v2/**', async route => {
+    const { pathname } = new URL(route.request().url())
+    const body = route.request().postDataJSON()
+    const send = json => route.fulfill({ json: { server_time: time, ...json } })
+    if (pathname.endsWith('/read/classes')) return send({ classes: [] })
+    if (pathname.endsWith('/read/state') || pathname.endsWith('/read/changes')) {
+      const full = pathname.endsWith('/state')
+      const otherClassRead = body.class_id === otherScope.classId
+      return send({
+        class_id: body.class_id, class_seq: otherClassRead ? 1 : classSeq,
+        rows: otherClassRead ? [otherClass] : [...DEMO_ROWS, current, ...rows.slice(1)],
+        legacy_effects: [], payroll: [], agent_batches: [],
+        ...(full ? { operations: { items: [], next: null }, transactions: { items: [], next: null } }
+          : { full: false, since_seq: body.since_seq, operations: [], transactions: [] }),
+      })
+    }
+    if (pathname.endsWith('/ops/cancel')) {
+      cancellations.push(body)
+      const original = change(rows[0], body.op_id, { voided: true })
+      if (settlement === 'committed' && classSeq === 1) {
+        current = original
+        classSeq = 2
+      }
+      return send({
+        receipt: receipt(body.op_id, settlement, settlement === 'committed' ? [original] : []),
+        class_seq: classSeq,
+      })
+    }
+    if (!pathname.endsWith('/ops')) return route.abort()
+    sent.push(...body.ops.map(op => ({ ...op, class_id: body.class_id })))
+    const [operation] = body.ops
+    if (operation.type === 'task.void') {
+      await voidReply.promise
+      return route.abort('failed')
+    }
+    if (operation.type !== 'task.restore') return route.abort()
+    await restoreReply.promise
+    current = change(current, operation.op_id, { voided: false })
+    classSeq++
+    return send({
+      receipts: [{ ...receipt(operation.op_id, 'committed', [current]), class_seq: classSeq }],
+      class_seq: classSeq,
+    })
+  })
+  return {
+    sent, cancellations, otherClass, voidReply, restoreReply,
+    laterEdit(opId) {
+      const original = change(rows[0], opId, { voided: true })
+      current = change(original, 'overview-other-edit', { title: '測試作業03' })
+      classSeq = 3
+      return [receipt(opId, 'committed', [original]),
+        { ...receipt(current.last_op_id, 'committed', [current]), class_seq: classSeq }]
+    },
+  }
+}
+
+async function closeWithRestoreIntent(page, server) {
+  await enter(page, { connected: true })
+  const root = await open(page)
+  const confirm = await voidDialog(root, taskCard(root))
+  await confirm.getByRole('radio', { name: '不退', exact: true }).check()
+  await button(confirm, '作廢').click()
+  await expect.poll(() => server.sent.map(op => op.type)).toEqual(['task.void'])
+  const [original] = server.sent
+  await expect(root.getByText('作廢待送', { exact: true })).toBeVisible()
+  await button(root.locator('.ppt-task-overview__result'), '恢復').click()
+  await expect.poll(async () => (await snapshot(page)).queue.map(op => [op.op_id, op.status]))
+    .toEqual([[original.op_id, 'cancelling']])
+  await button(root, '關閉').click()
+  await expect(root).toHaveCount(0)
+  return original.op_id
+}
+
+test('關窗後原作廢成立，只入列一筆恢復並使用成立版號', async ({ page, context }) => {
+  const server = await controlledServer(context)
+  try {
+    const opId = await closeWithRestoreIntent(page, server)
+    server.voidReply.resolve()
+    await expect.poll(() => server.sent.map(op => op.type)).toEqual(['task.void', 'task.restore'])
+    const [, restore] = server.sent
+    const applied = await confirmedTask(page)
+    expect(applied).toMatchObject({ rev: 2, last_op_id: opId, value: { voided: true } })
+    expect(restore).toMatchObject({ class_id: DEMO_SCOPE.classId, payload: { task_id: taskId },
+      expect: { rev: applied.rev } })
+    expect((await snapshot(page)).queue.map(op => op.op_id)).toEqual([restore.op_id])
+    await expect.poll(() => restoreIntents(page)).toEqual({})
+    server.restoreReply.resolve()
+    await expect.poll(async () => (await snapshot(page)).queue).toEqual([])
+    const root = await open(page)
+    await expect(taskCard(root)).toBeVisible()
+    expect(server.sent.map(op => op.type)).toEqual(['task.void', 'task.restore'])
+  } finally {
+    server.voidReply.resolve()
+    server.restoreReply.resolve()
+  }
+})
+
+for (const [settlement, label] of [['rejected', '原作廢遭拒'], ['cancelled', '放棄原作廢成功']]) {
+  test(label + '後清除關窗恢復意圖，零入列恢復', async ({ page, context }) => {
+    const server = await controlledServer(context, settlement)
+    try {
+      const opId = await closeWithRestoreIntent(page, server)
+      const recorded = await restoreIntents(page)
+      server.voidReply.resolve()
+      await expect.poll(async () => (await snapshot(page)).queue).toEqual([])
+      expect(server.cancellations).toEqual([{ class_id: DEMO_SCOPE.classId, op_id: opId }])
+      expect((await snapshot(page)).attention.map(item => item.code))
+        .toEqual(settlement === 'rejected' ? ['STALE_STATE'] : [])
+      expect(await confirmedTask(page)).toMatchObject({ rev: 1, value: { voided: false } })
+      await expect.poll(async () => [recorded, await restoreIntents(page)]).toEqual([{ [opId]: taskId }, {}])
+      expect(server.sent.map(op => op.type)).toEqual(['task.void'])
+    } finally {
+      server.voidReply.resolve()
+      server.restoreReply.resolve()
+    }
+  })
+}
+
+test('原作廢之後已有其他操作改列，清除意圖且零入列恢復', async ({ page, context }) => {
+  const server = await controlledServer(context)
+  try {
+    const opId = await closeWithRestoreIntent(page, server)
+    const recorded = await restoreIntents(page)
+    for (const receipt of server.laterEdit(opId)) await applyReceipt(page, receipt)
+    server.voidReply.resolve()
+    await expect.poll(async () => (await snapshot(page)).queue).toEqual([])
+    expect(await confirmedTask(page)).toMatchObject({
+      rev: 3, last_op_id: 'overview-other-edit', value: { title: '測試作業03', voided: true },
+    })
+    await expect.poll(async () => [recorded, await restoreIntents(page)]).toEqual([{ [opId]: taskId }, {}])
+    expect(server.sent.map(op => op.type)).toEqual(['task.void'])
+  } finally {
+    server.voidReply.resolve()
+    server.restoreReply.resolve()
+  }
+})
+
+test('換班時保留原班恢復意圖，切回原班才入列', async ({ page, context }) => {
+  const server = await controlledServer(context)
+  try {
+    const opId = await closeWithRestoreIntent(page, server)
+    await page.evaluate(({ scope, row }) => {
+      const { board } = window.__pptTest
+      return board.loadConfirmed({ scope, rows: [row] }).then(() => board.enterScope(scope))
+    }, { scope: otherScope, row: server.otherClass })
+    await expect(page.locator('.ppt-class-name')).toHaveText('測試班02')
+    server.voidReply.resolve()
+    await expect.poll(async () => (await snapshot(page)).queue).toEqual([])
+    expect(await confirmedTask(page)).toMatchObject({ rev: 2, last_op_id: opId, value: { voided: true } })
+    expect(await restoreIntents(page)).toEqual({ [opId]: taskId })
+    expect(await page.evaluate(async scope => (await window.__pptTest.studentMode.inspect(scope)).queue,
+      otherScope)).toEqual([])
+    expect(server.sent.map(op => op.type)).toEqual(['task.void'])
+    await page.evaluate(scope => window.__pptTest.board.enterScope(scope), DEMO_SCOPE)
+    await expect.poll(() => server.sent.map(op => op.type)).toEqual(['task.void', 'task.restore'])
+    expect(server.sent[1]).toMatchObject({ class_id: DEMO_SCOPE.classId, expect: { rev: 2 } })
+    await expect.poll(() => restoreIntents(page)).toEqual({})
+    server.restoreReply.resolve()
+    await expect.poll(async () => (await snapshot(page)).queue).toEqual([])
+  } finally {
+    server.voidReply.resolve()
+    server.restoreReply.resolve()
+  }
+})
+
+test('版本不全任務有標題與期限仍可查閱，停用寫入和匯出，無標題列隱藏', async ({ page }) => {
+  await enter(page)
+  const titled = taskRow('overview-old-titled', { title: '測試作業04' })
+  const untitled = taskRow('overview-old-untitled', { title: null })
+  await applyReceipt(page, { status: 'committed', class_seq: 2,
+    changes: [titled, untitled].map(row => ({ ...row, prev_rev: 2, rev: 3 })) })
+  const saved = (await snapshot(page)).rows.filter(row => [titled.key.task_id, untitled.key.task_id].includes(row.key.task_id))
+  expect(saved.map(row => row.incomplete)).toEqual([true, true])
+
+  const root = await open(page)
+  const card = root.getByRole('article', { name: '測試作業04', exact: true })
+  await expect(card).toBeVisible()
+  await expect(card.getByText('截止 11/30', { exact: true })).toBeVisible()
+  await button(card, '展開').click()
+  for (const action of [/測試01/, '批次操作', '作廢', '記訂正', '匯出']) {
+    await expect(button(card, action)).toBeDisabled()
+  }
+  await expect(root.locator('[data-task-overview-card="overview-old-untitled"]')).toHaveCount(0)
+})
