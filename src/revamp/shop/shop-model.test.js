@@ -46,6 +46,7 @@ it('三種貨幣沿確認設定換算，零價可買並讀商店圖示與名稱'
   expect(model.products.map(({ points, unit }) => [points, unit])).toEqual([[0, '測試點'], [160, '測試魚'], [1000, '測試餅']])
   expect(purchaseBlock({ balance: 0 }, model.products[0])).toBeNull()
   const [uncertain] = buildShop([setting('currency', {}, { incomplete: true }), product('03', { price_unit: 'fish' })]).products
+  expect(uncertain).toMatchObject({ price: undefined, points: undefined })
   expect(purchaseBlock({ balance: 10000 }, uncertain)).toBe('price_unavailable')
 })
 
