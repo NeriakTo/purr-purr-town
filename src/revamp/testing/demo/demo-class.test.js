@@ -87,3 +87,20 @@ describe('全站假資料：符合後端的實際形狀', () => {
     expect((await listConfirmedRowsByEntity(db, DEMO_SCOPE, 'class'))[0].value.name).toBe('測試班')
   })
 })
+
+it('示範附加種子可讀到設定、有效及停用規則、商品與已指派職務', async () => {
+  const db = await openQueueDatabase({ factory: new IDBFactory() })
+  try {
+    await seedDemoClass(db, { now: Date.UTC(2026, 10, 15), withSettings: true })
+    const rows = entity => listConfirmedRowsByEntity(db, DEMO_SCOPE, entity)
+    expect((await rows('setting')).map(row => row.key.key)).toEqual(expect.arrayContaining(['ruleCategories', 'shopMeta', 'currency']))
+    expect(await rows('rule')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ value: expect.objectContaining({ disabled: false }) }),
+      expect.objectContaining({ value: expect.objectContaining({ disabled: true }) }),
+    ]))
+    expect((await rows('product')).length).toBeGreaterThan(0)
+    expect((await rows('job')).some(row => !row.value.disabled && row.value.assignee_ids.length)).toBe(true)
+  } finally {
+    db.close()
+  }
+})
