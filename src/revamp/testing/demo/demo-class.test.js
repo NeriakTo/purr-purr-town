@@ -104,3 +104,20 @@ it('示範附加種子可讀到設定、有效及停用規則、商品與已指�
     db.close()
   }
 })
+
+it('一般示範班有部份入座和預設物件，基礎測試資料沒有座位種子', async () => {
+  const db = await openQueueDatabase({ factory: new IDBFactory() })
+  try {
+    const now = Date.UTC(2026, 10, 15)
+    const rows = () => listConfirmedRowsByEntity(db, DEMO_SCOPE, 'seating')
+    await seedDemoClass(db, { now })
+    expect(await rows()).toEqual([])
+    await seedDemoClass(db, { now, withSettings: true, withSeating: true })
+    const [row] = await rows()
+    expect(row).toMatchObject({ key: { class_id: DEMO_SCOPE.classId }, rev: 1, value: { rows: 6, cols: 8, view: 'teacher' } })
+    expect(Object.values(row.value.seats)).toHaveLength(18)
+    expect(Object.values(row.value.objects)).toContain('door')
+  } finally {
+    db.close()
+  }
+})

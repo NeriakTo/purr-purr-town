@@ -62,3 +62,17 @@ it.each([
     db.close()
   }
 })
+
+it('座位表存檔的版本拒收引導回座位表', async () => {
+  const db = await openQueueDatabase({ factory: new IDBFactory() })
+  try {
+    const scope = { accountId: '測試帳號', classId: '測試班級' }
+    await saveLocalLogin(db, { accountId: scope.accountId })
+    await saveNeedsAttention(db, scope, { ...scope, op_id: '測試操作', type: 'seating.save' }, { code: 'STALE_STATE' })
+    expect(await readDeliveryIssues(db, scope)).toMatchObject([
+      { operation: '座位表存檔', reason: '座位表有更新，請回座位表確認' },
+    ])
+  } finally {
+    db.close()
+  }
+})
