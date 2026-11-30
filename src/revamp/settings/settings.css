@@ -28,7 +28,7 @@
   outline: 2px solid var(--ppt-ocean-press);
   outline-offset: 2px;
 }
-.ppt-settings .ppt-settings__primary {
+.ppt-settings .ppt-settings__primary:not(:disabled) {
   background: var(--ppt-ocean-press);
   border-color: var(--ppt-ocean-press);
   color: var(--ppt-paper);
@@ -102,6 +102,7 @@
 }
 .ppt-settings__pair { justify-content: space-between; }
 .ppt-settings__section .ppt-settings__pair { margin-top: 7px; }
+.ppt-settings__section .ppt-settings__pair > :first-child { flex: none; }
 .ppt-settings__pair > :last-child { text-align: end; }
 .ppt-settings__check { min-width: 44px; min-height: 44px; cursor: pointer; }
 .ppt-settings__check:focus-within { outline: 2px solid var(--ppt-ocean-press); outline-offset: 1px; }
@@ -131,7 +132,10 @@
 }
 .ppt-settings__messages { flex: 1 1 6em; }
 .ppt-settings__quick { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr); gap: 12px; }
-.ppt-settings__quick > .ppt-nested-actions { grid-column: 1 / -1; }
+.ppt-dialog--m:has(.ppt-settings-assign) > .ppt-dialog__body { display: flex; overflow: hidden; }
+.ppt-settings-assign { display: flex; flex: 1; flex-direction: column; }
+.ppt-settings-assign .ppt-settings__scroll { padding: 0 4px; }
+.ppt-settings-assign .ppt-nested-actions { flex: none; }
 .ppt-settings__quick select[size] option { min-height: 44px; padding: 6px 4px; }
 .ppt-settings__assignees { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ppt-settings__assignees button { margin: 4px 4px 0 0; white-space: normal; }
