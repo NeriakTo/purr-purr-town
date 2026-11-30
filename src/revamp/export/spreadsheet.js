@@ -1,5 +1,49 @@
 const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } })
 const center = { horizontal: 'center', vertical: 'middle' }
+const filenameLimit = 240
+const invalidFilenameChars = '<>:"/\\|?*'
+
+export function cleanSpreadsheetFilename(filename) {
+  const clean = [...filename].map(character => {
+    const code = character.codePointAt(0)
+    return code < 32 || (code >= 127 && code <= 159) || invalidFilenameChars.includes(character) ? '_' : character
+  }).join('').trim().replace(/^[. ]+|[. ]+$/g, '')
+  const encoder = new TextEncoder()
+  if (encoder.encode(clean).length <= filenameLimit) return clean || '匯出.xlsx'
+
+  function fit(characters, size) {
+    const result = []
+    for (const character of characters) {
+      const bytes = encoder.encode(character).length
+      if (bytes > size) break
+      size -= bytes
+      result.push(character)
+    }
+    return result
+  }
+
+  const characters = [...clean]
+  const head = fit(characters, 130)
+  const end = fit(characters.slice(head.length).reverse(), filenameLimit - encoder.encode(head.join('') + '-').length)
+  return head.join('') + '-' + end.reverse().join('')
+}
+
+function downloadBuffer(buffer, filename, host) {
+  if (!host.isConnected) return
+  const link = document.createElement('a')
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const url = URL.createObjectURL(blob)
+  try {
+    link.href = url
+    link.download = cleanSpreadsheetFilename(filename)
+    host.append(link)
+    link.click()
+  } finally {
+    link.remove()
+    // 讓瀏覽器先接手非同步下載。
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  }
+}
 
 // columns 接 { title, width }，rows 每列接對應欄位的陣列。
 // rowStyle 可依列序回傳 { fillColor, bold }。儲存格維持值的型別，字串會寫成文字。
@@ -39,16 +83,5 @@ export async function downloadSpreadsheet({ filename, sheetName, title, columns,
     })
   })
 
-  const buffer = await workbook.xlsx.writeBuffer()
-  if (!downloadHost.isConnected) return
-  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  downloadHost.append(link)
-  link.click()
-  link.remove()
-  // 下載由瀏覽器非同步接手，立即撤銷可能先於下載讀取。
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  downloadBuffer(await workbook.xlsx.writeBuffer(), filename, downloadHost)
 }
