@@ -18,13 +18,25 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
   const blocked = blockedCorrectionStudents(rows, card.taskId)
   const current = isCurrentCorrectionClass(db, scope)
   const eligible = person => current && ['enrolled', 'home_study'].includes(person.status) && !blocked.has(person.id)
-  const chosen = roster.filter(person => selected.has(person.id) && eligible(person))
+  const selectable = roster.filter(eligible)
+  const chosen = selectable.filter(person => selected.has(person.id))
 
   function toggle(id) {
     setSelected(previous => {
       const next = new Set(previous)
       if (next.has(id)) next.delete(id)
       else next.add(id)
+      return next
+    })
+  }
+
+  function selectSeats(invert) {
+    setSelected(previous => {
+      const next = new Set(previous)
+      for (const { id } of selectable) {
+        if (invert && previous.has(id)) next.delete(id)
+        else next.add(id)
+      }
       return next
     })
   }
@@ -51,6 +63,12 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
   return (
     <form className="ppt-correction-record" onSubmit={submit}>
       <b>{card.title}</b>
+      <div className="ppt-correction-actions ppt-correction-bulk">
+        <button type="button" className="ppt-button" disabled={busy || !selectable.length}
+          onClick={() => selectSeats(false)}>全選</button>
+        <button type="button" className="ppt-button" disabled={busy || !selectable.length}
+          onClick={() => selectSeats(true)}>反向全選</button>
+      </div>
       <div className="ppt-correction-seats">
         {roster.map(person => (
           <button type="button" className="ppt-button" key={person.id} aria-label={`${person.seat} 號 ${person.name}`}
