@@ -1,0 +1,168 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
+import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import { openNestedDialog } from '../nested/nested-dialog.js'
+import { SeatingGrid } from './SeatingGrid.jsx'
+import { SeatingPanel } from './SeatingPanel.jsx'
+import { SeatingToolbar } from './SeatingToolbar.jsx'
+import {
+  clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
+} from './seating-model.js'
+
+const noAnnouncement = () => undefined
+const accessibility = {
+  screenReaderInstructions: { draggable: '' },
+  announcements: {
+    onDragStart: noAnnouncement, onDragOver: noAnnouncement, onDragEnd: noAnnouncement, onDragCancel: noAnnouncement,
+  },
+}
+
+export function SeatingEditor({ first, students, notCreated, registerClose, onSave, onReload, onExport, onPrint, isActive }) {
+  const [base, setBase] = useState(first)
+  const [value, setValue] = useState(first.value)
+  const [reset, setReset] = useState(0)
+  const [problem, setProblem] = useState('')
+  const [selected, setSelected] = useState(null)
+  const [drag, setDrag] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const saving = useRef(false)
+  const cancelDrag = useRef(false)
+  const body = useRef(null)
+  const objects = useMemo(() => objectCatalog(value), [value])
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const disabled = busy || notCreated
+
+  function place(item, key) {
+    if (disabled) return false
+    const next = placeItem(value, item, key, students)
+    if (next === value) return false
+    setValue(next)
+    setProblem('')
+    return true
+  }
+
+  function chooseCell(key, item) {
+    if (disabled) return
+    if (!selected) setSelected(item ?? null)
+    else if (selected.from === key || place(selected, key)) setSelected(null)
+  }
+
+  function chooseSource(item) {
+    if (disabled) return
+    const again = (item.student && item.student === selected?.student && !selected.from)
+      || (item.object && item.object === selected?.object)
+    setSelected(again ? null : item)
+  }
+
+  function conflict(returnFocus) {
+    openNestedDialog({
+      title: '座位表剛被另一台裝置改過',
+      returnFocus,
+      content: ({ close }) => <>
+        <p><strong>你這次排的還沒存</strong></p>
+        <p>重新載入會換成另一台存的版本，你這次排的不會留</p>
+        <NestedActions>
+          <NestedButton onClick={close}>取消</NestedButton>
+          <NestedButton primary onClick={async () => {
+            const latest = await onReload().catch(() => null)
+            if (!isActive()) return
+            if (latest?.value) {
+              setBase(latest)
+              setValue(latest.value)
+              setSelected(null)
+              setProblem('')
+              setReset(version => version + 1)
+            } else setProblem('座位表讀取失敗，請再開一次')
+            close()
+          }}>重新載入</NestedButton>
+        </NestedActions>
+      </>,
+    })
+  }
+
+  useLayoutEffect(() => registerClose(async (close, viaEscape) => {
+    if (viaEscape && (selected || drag)) {
+      cancelDrag.current = Boolean(drag)
+      setSelected(null)
+      setDrag(null)
+      return
+    }
+    if (saving.current) return
+    if (notCreated) {
+      close()
+      return
+    }
+    saving.current = true
+    setBusy(true)
+    const result = await onSave(base, value).catch(() => null)
+    if (!isActive()) return
+    if (result?.kind === 'created' || result?.code === 'CLASS_NOT_CREATED') close()
+    else if (result?.code === 'SEATING_STALE') {
+      const closeControl = body.current?.closest('[data-ppt-dialog]')?.querySelector('.ppt-dialog__close')
+      conflict(closeControl)
+    } else setProblem('座位表還沒存，請再試一次')
+    saving.current = false
+    setBusy(false)
+  }))
+
+  function focusGrid() {
+    body.current?.querySelector('[data-seating-position][tabindex="0"]')?.focus()
+  }
+
+  return <>
+    <div className="ppt-seating__toolbar" key={reset}>
+      <SeatingToolbar value={value} disabled={disabled} onProblem={setProblem}
+        onSize={(dimension, size) => {
+          setValue(current => resizeSeating(current, dimension, size, students))
+          setSelected(null)
+        }}
+        onView={() => setValue(current => ({ ...current, view: current.view === 'student' ? 'teacher' : 'student' }))}
+        onClear={() => {
+          setValue(current => clearSeats(current, students))
+          setSelected(null)
+          setProblem('')
+        }}
+        onExport={async () => {
+          setProblem('')
+          try { await onExport(value, students, objects) }
+          catch { if (isActive()) setProblem('匯出失敗，請再試一次') }
+        }}
+        onPrint={() => {
+          setProblem('')
+          try { onPrint(value, students, objects) }
+          catch { setProblem('無法開啟列印視窗') }
+        }} />
+    </div>
+    <div className="ppt-seating__body" ref={body}>
+      <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={accessibility}
+        onDragStart={({ active }) => {
+          cancelDrag.current = false
+          setSelected(null)
+          setDrag(active.data.current.item)
+        }}
+        onDragCancel={() => setDrag(null)}
+        onDragEnd={({ active, over }) => {
+          if (over && !cancelDrag.current) place(active.data.current.item, over.id)
+          setDrag(null)
+        }}>
+        <SeatingPanel value={value} students={students} disabled={disabled} selected={selected}
+          onChoose={chooseSource} onProblem={setProblem} focusGrid={focusGrid}
+          onAdd={object => setValue(current => ({ ...current, custom_objects: [...current.custom_objects, object] }))}
+          onRemove={id => {
+            setValue(current => removeCustomObject(current, id))
+            if (selected?.object === id) setSelected(null)
+          }} />
+        <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled}
+          notCreated={notCreated} problem={problem} onChoose={chooseCell} onRemove={key => {
+            const { [key]: removed, ...remaining } = value.objects
+            if (removed !== undefined) setValue({ ...value, objects: remaining })
+          }} />
+        <DragOverlay dropAnimation={null}>
+          {drag && <span aria-hidden="true" className="ppt-seating__drag">
+            {drag.object ? objectLabel(objects.get(drag.object)) : studentLabel(students.get(drag.student))}
+          </span>}
+        </DragOverlay>
+      </DndContext>
+    </div>
+  </>
+}
