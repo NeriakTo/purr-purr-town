@@ -251,7 +251,14 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
       await expect(page.locator(MENU), '開視窗前選單已關').toHaveCount(0)
       await expect(dialog.locator('.ppt-dialog__title')).toHaveText(entry.title)
       await expect(dialog).toHaveClass(new RegExp(`ppt-dialog--${entry.size}\\b`))
-      expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+      if (entry.item === '記訂正') {
+        await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
+        await expect(dialog.getByLabel('期限（選填）')).toBeVisible()
+        await expect(dialog.getByLabel('備註（選填）')).toBeVisible()
+        await expect(dialog.getByRole('button', { name: '送出', exact: true })).toBeDisabled()
+      } else {
+        expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+      }
       await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
@@ -322,7 +329,7 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
 // 畫面文字的封閉清單：看得到的字、提示文字、按鈕名稱與替身視窗標題只能是這些，加上資料本身（作業名、任務類型、數字）。
 const FIXED = [
   '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '指派對象', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
-  '取消', '發布', '更多', '記訂正', '編輯', '作廢',
+  '取消', '發布', '更多', '記訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
 ]
 const TITLES = ['投影模式', '待送']
 const DETAIL = /^截止今天｜待收 \d+｜完成 \d+\/\d+$/

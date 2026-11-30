@@ -1,12 +1,12 @@
 import { createUndoOperations } from '../ops/undo.js'
 import { markCancellationInTransaction } from '../sender/cancellation.js'
-import { registerSettlementObserver } from '../sender/sender-storage.js'
+import { startSchoolworkSettlementTracking } from '../sender/schoolwork-settlement.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, requestResult, runStorageTransaction, StorageError,
 } from '../storage/queue-storage.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
 import {
-  getHistory, historyRounds, HISTORY_STORE, observeCheckinSettlement, putHistory, readCheckinHistory,
+  getHistory, historyRounds, HISTORY_STORE, putHistory, readCheckinHistory,
   readCheckinHistoryInTransaction, RESULT_STORES,
 } from './result-storage.js'
 
@@ -157,33 +157,5 @@ export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
 }
 
 export function startCheckinSettlementTracking(store, getRuntime) {
-  registerSettlementObserver({ stores: [HISTORY_STORE], onSettlement: observeCheckinSettlement })
-  let busy = false
-  let changed = false
-  let last
-  async function refresh() {
-    const { db, login, dataVersion } = store.getState()
-    const accountId = login?.accountId
-    if (!db || !accountId ||
-        (last?.db === db && last.accountId === accountId && last.dataVersion === dataVersion)) return
-    if (busy) {
-      changed = true
-      return
-    }
-    last = { db, accountId, dataVersion }
-    busy = true
-    try {
-      if (await queueAutomaticCheckinUndos(db, accountId, getRuntime())) store.notifyDataChanged()
-    } catch {
-      // 仍有本機意圖，下次既有的資料刷新會重試。
-    } finally {
-      busy = false
-      if (changed) {
-        changed = false
-        void refresh()
-      }
-    }
-  }
-  store.subscribe(refresh)
-  void refresh()
+  return startSchoolworkSettlementTracking(store, getRuntime, queueAutomaticCheckinUndos)
 }

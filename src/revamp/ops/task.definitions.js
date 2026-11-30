@@ -1,14 +1,5 @@
 import { noTargets } from './registry.js'
-import { InvalidOperationInput, newEntityId, requireId, requireText } from './validation.js'
-
-function requireCalendarDay(value, field) {
-  if (typeof value === 'string' && value.length === 10 && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)
-      && !value.startsWith('0000-')) {
-    const day = new Date(value)
-    if (Number.isFinite(day.getTime()) && day.toISOString().startsWith(value)) return
-  }
-  throw new InvalidOperationInput(field, '須填寫有效的西元日期，格式為 YYYY-MM-DD')
-}
+import { InvalidOperationInput, newEntityId, requireCalendarDay, requireId, requireText } from './validation.js'
 
 function requireTaskText(value, field, min, message) {
   try {

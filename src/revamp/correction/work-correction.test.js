@@ -85,8 +85,8 @@ test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不�
   const fields = ['測試01', '測試02', '測試03'].map(input)
   const { createCorrectionBatch, readCorrectionResults, restoreCorrectionBatch, queueAutomaticCorrectionUndos } =
     await import('./correction-results.js')
-  const { correctionSettlementObserver } = await import('../sender/schoolwork-settlement.js')
-  registerSettlementObserver(correctionSettlementObserver)
+  const { schoolworkSettlementObserver } = await import('../sender/schoolwork-settlement.js')
+  registerSettlementObserver(schoolworkSettlementObserver)
   const { operations: [a, b, c] } = await createCorrectionBatch(db, scope,
     fields.map(entry => item('require', entry)), taskId, options)
   await settle(receipt(a, 'committed', [change(fields[0], 'required', 1)]),

@@ -32,8 +32,8 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('工作畫面的訂正與真
       const { createCorrectionBatch, readCorrectionResults, restoreCorrectionBatch } =
         await import('../../src/revamp/correction/correction-results.js')
       const { summarizeCorrectionBatch } = await import('../../src/revamp/correction/correction-model.js')
-      const { correctionSettlementObserver } = await import('../../src/revamp/sender/schoolwork-settlement.js')
-      registerSettlementObserver(correctionSettlementObserver)
+      const { schoolworkSettlementObserver } = await import('../../src/revamp/sender/schoolwork-settlement.js')
+      registerSettlementObserver(schoolworkSettlementObserver)
       await saveLocalLogin(db, { accountId: teacher.id, token: fixture.token })
       const applier = { stores: RECEIPT_APPLY_STORES, applyReceipt: applyReceiptInTransaction,
         observeSubmitSequence: observeSubmitSequenceInTransaction }

@@ -5,6 +5,7 @@ import { closeDialog, dialogStack } from '../app/dialog-stack.js'
 import {
   LastCheckinResultMenuContext, MORE_ITEMS, openCheckin, openEditTask, openLastCheckinResult, openProjection, openRecordCorrection, openVoidTask,
 } from './today-entries.js'
+import RecordCorrection from './RecordCorrection.jsx'
 
 // 今日任務的六個入口：都開只有標題與關閉鈕的共用視窗，關閉後焦點回到按的那一個；不經功能代號、沒有視窗鍵。
 afterEach(() => {
@@ -31,7 +32,9 @@ describe('今日任務的六個入口', () => {
     const opener = { id: 'more' }
     for (const [open, title, size] of [[openRecordCorrection, '記訂正', 'S'], [openEditTask, '編輯', 'M'], [openVoidTask, '作廢', 'S']]) {
       open(card, opener)
-      expect(top()).toMatchObject({ title, size, content: null, key: null, returnFocus: opener })
+      expect(top()).toMatchObject({ title, size, key: null, returnFocus: opener,
+        content: open === openRecordCorrection ? { type: RecordCorrection, props: { card } } : null,
+      })
     }
   })
 
