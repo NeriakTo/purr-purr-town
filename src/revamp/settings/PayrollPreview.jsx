@@ -7,8 +7,7 @@ import { readSettings, settingsJobs } from './settings-data.js'
 import { payrollSource, writePayroll } from './settings-write.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { JOB_CYCLES } from '../ops/job.definitions.js'
-import { villagerLabel } from './JobAssignees.jsx'
-import { buildPayrollPreview, periodLabel } from './payroll-preview.js'
+import { buildPayrollPreview, periodLabel, villagerLabel } from './payroll-preview.js'
 
 const reasons = {
   duty_job: '值日職務',

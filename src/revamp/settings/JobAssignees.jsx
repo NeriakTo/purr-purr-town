@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
-import { canAssign } from './payroll-preview.js'
-
-export const villagerLabel = student => student.seat_number == null ? student.name : `${student.seat_number}號 ${student.name}`
+import { canAssign, villagerLabel } from './payroll-preview.js'
 
 export function JobAssignees({ jobs, firstJob, students, close, onSave, quick }) {
   const [selected, setSelected] = useState(firstJob)

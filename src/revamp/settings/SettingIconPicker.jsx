@@ -4,7 +4,7 @@ import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 
 export function SettingIconPicker({ value, onSelect, close }) {
   const [custom, setCustom] = useState('')
-  const valid = /^\p{Emoji}(?:[\p{Emoji}\u200d\uFE0F\u20E3]*)$/u.test(custom)
+  const valid = /^\p{Emoji}(?:\p{Emoji}|\u200d|\uFE0F|\u20E3)*$/u.test(custom)
     && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(custom)
   function choose(icon) {
     onSelect(icon)

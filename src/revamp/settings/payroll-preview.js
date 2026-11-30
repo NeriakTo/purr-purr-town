@@ -49,3 +49,5 @@ export function buildPayrollPreview({ jobs, payroll = [], students, dutyId, toda
   }
   return { ready: true, payable, candidates, skipped, count: people.size, total }
 }
+
+export const villagerLabel = student => student.seat_number == null ? student.name : `${student.seat_number}號 ${student.name}`
