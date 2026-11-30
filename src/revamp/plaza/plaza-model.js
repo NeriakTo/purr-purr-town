@@ -188,12 +188,12 @@ export function buildPlaza({ rows, date, today = date }) {
       }
     }
     const group = groups.get(code)
-    const leader = students.find(student => student.key.student_id === group?.leader_student_id)
+    const leader = members.find(student => student.key.student_id === group?.leader_student_id)
     const ratio = counted === 0 ? 0 : done / counted
     return {
       code,
       name: typeof group?.name === 'string' && group.name !== '' ? group.name : `${code} 小隊`,
-      leaderName: leader?.value.enrollment_status === 'enrolled' ? leader.value.name ?? '' : null,
+      leaderName: leader ? leader.value.name ?? '' : null,
       flag: flagOf(code),
       done,
       counted,

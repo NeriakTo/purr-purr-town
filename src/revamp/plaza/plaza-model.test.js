@@ -294,3 +294,8 @@ describe('輸入檢查', () => {
     expect(() => buildPlaza({ rows: [], date: '2026/11/25' })).toThrow(TypeError)
   })
 })
+
+it('在學組長移到另一隊後，原小隊標題不顯示該組長', () => {
+  const rows = [group('A', 'A 小隊', 's2'), student('s1', 1), student('s2', 2, { group_key: 'B' })]
+  expect(buildPlaza({ rows, date: TODAY }).squads[0]).toMatchObject({ code: 'A', leaderName: null })
+})
