@@ -24,10 +24,10 @@ export function SeatingToolbar({ value, disabled, onSize, onView, onClear, onExp
   const studentView = value.view === 'student'
   return <>
     <div className="ppt-seating__dimensions">
+      <span>行</span>
       <SizeInput dimension="rows" label="行數（1 到 12）" value={value.rows} {...{ disabled, onSize, onProblem }} />
-      <span>行 ×</span>
+      <span>×列</span>
       <SizeInput dimension="cols" label="列數（1 到 12）" value={value.cols} {...{ disabled, onSize, onProblem }} />
-      <span>列</span>
     </div>
     <button type="button" className="ppt-button ppt-seating__view"
       aria-label={studentView ? '切換為老師視角' : '切換為學生視角'} aria-pressed={studentView} onClick={onView}>

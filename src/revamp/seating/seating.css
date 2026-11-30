@@ -134,10 +134,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .ppt-seating__student-tools input {
-  width: 100%;
+  flex: 1;
+  width: 0;
 }
 
 .ppt-seating__list {

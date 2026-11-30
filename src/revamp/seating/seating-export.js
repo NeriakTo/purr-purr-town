@@ -59,14 +59,18 @@ export function printSeating(classroomName, value, students, objects) {
   const title = documentTitle(classroomName)
   doc.title = title
   doc.documentElement.lang = 'zh-Hant'
+  const colors = getComputedStyle(document.documentElement)
+  for (const token of ['--ppt-ex-bg', '--ppt-line', '--ppt-text-2']) {
+    doc.documentElement.style.setProperty(token, colors.getPropertyValue(token))
+  }
   const style = doc.createElement('style')
   style.textContent = `
     @page { size: A4 landscape; margin: 10mm; }
     body { font: 14px system-ui, sans-serif; text-align: center; }
     h1 { font-size: 20px; margin: 0 0 10px; }
-    p { background: #eee; border: 1px solid #aaa; padding: 4px; margin: 6px auto; width: 50%; }
+    p { background: var(--ppt-ex-bg); border: 1px solid var(--ppt-line); padding: 4px; margin: 6px auto; width: 50%; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    td { border: 1px solid #777; height: 32px; padding: 2px; overflow-wrap: anywhere; }
+    td { border: 1px solid var(--ppt-text-2); height: 32px; padding: 2px; overflow-wrap: anywhere; }
     tr { break-inside: avoid; }
   `
   doc.head.append(style)
