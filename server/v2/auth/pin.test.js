@@ -48,6 +48,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('老師帳號 PIN', () => {
     expect(pinState(parsePin({ pin }), true)).toBe('unlocked')
 
     const next = { ...payload, salt: 'ef'.repeat(16), passcode: teacher.passcode }
+    expect((await save({ verify_password: true, passcode: '錯誤密碼' })).statusCode).toBe(401)
+    expect((await save({ verify_password: true, passcode: teacher.passcode })).json()).toEqual({ verified: true })
+    expect((await session()).json().pin.salt).toBe(payload.salt)
+    expect((await save({ ...next, passcode: undefined })).statusCode).toBe(401)
     const reset = await save(next)
     expect(reset.statusCode).toBe(200)
     expect(reset.json()).not.toHaveProperty('token')

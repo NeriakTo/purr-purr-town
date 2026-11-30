@@ -8,6 +8,7 @@ import { readLoginOptions } from './login-options.js'
 import { createLoginDeadline } from './login-timers.js'
 import { createVerifySlots } from './login-verify-slots.js'
 import { createPasswordCheck } from './password.js'
+import { readTeacherPin } from './pin.js'
 import { hashSessionToken, sessionExpiresAt, sessionLifetimeMs } from './session.js'
 
 const loginPath = '/api/v2/auth/login'
@@ -29,7 +30,7 @@ async function readTeacherCandidates(pool, name) {
     SELECT id, name, passcode_hash, TRUNC(EXTRACT(EPOCH FROM created_at) * 1000000)::text AS created_at
     FROM public.teachers WHERE name = $1 LIMIT 2
   `, [name])
-  return rows.map(teacher => ({ ...teacher, created_at: readCreationTime(teacher.created_at) }))
+  return rows
 }
 
 function readCreationTime(value) {
@@ -58,6 +59,7 @@ function issueLogin({ pool, config, clock }, teacher, existingMarker, relayed) {
       expires_at: new Date(sessionExpiresAt(session)).toISOString(),
       device_marker: marker,
       teacher: { id: teacher.id, name: teacher.name },
+      pin: await readTeacherPin(client.query.bind(client), teacher.id),
     }
   })
 }
@@ -97,6 +99,13 @@ export function registerLoginRoute(app, context) {
     const relayed = isGasRelay(request.headers)
     const candidates = await readTeacherCandidates(pool, name)
     const teacher = candidates.length === 1 ? candidates[0] : undefined
+    return verifyLogin(request, reply, { name, passcode, marker, teacher, relayed, duplicate: candidates.length > 1 },
+      (existingMarker, relayed) => issueLogin(context, teacher, existingMarker, relayed))
+  })
+  return verifyLogin
+
+  async function verifyLogin(request, reply, { name, passcode, marker, teacher: candidate, duplicate, relayed = isGasRelay(request.headers) }, onVerified) {
+    const teacher = candidate && { ...candidate, created_at: readCreationTime(candidate.created_at) }
     const existingMarker = await readDeviceMarker(pool, marker, teacher)
     const category = loginCategory(existingMarker, relayed)
     const release = await admitLogin(category, teacher)
@@ -107,17 +116,18 @@ export function registerLoginRoute(app, context) {
       const attempt = { name, marker: existingMarker, relayed, ip: request.ip, category, teacher }
       const verified = await verifyInBucket(attempt, checkPassword)
       if (!verified) throw new RequestError('LOGIN_FAILED')
-      return await issueLogin(context, teacher, existingMarker, relayed)
+      return await onVerified(existingMarker, relayed)
     } finally {
       finishProcessing()
     }
 
     async function checkPassword(compare) {
-      if (candidates.length > 1) {
+      if (duplicate) {
         logError(app.log, loginPath, { code: 'DUPLICATE_LOGIN_NAME' })
         return false
       }
+      if (!passcode) return false
       return compare(await preparePasswordCheck(passcode, teacher))
     }
-  })
+  }
 }
