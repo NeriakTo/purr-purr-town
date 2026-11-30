@@ -85,10 +85,12 @@ function openSample(sample) {
 export function create() {
   let sample
   return Object.freeze({
-    async loadConfirmed({ scope = appStore.getState().scope, rows, operations = [], transactions = [], class_seq = 1, token }) {
+    async loadConfirmed({ scope = appStore.getState().scope, rows, operations = [], transactions = [],
+      legacyEffects = [], class_seq = 1, token }) {
       const db = await appStore.whenDatabaseReady()
       if (token) await saveLocalLogin(db, { ...await getLocalLogin(db), token })
-      await storeClassRead(db, scope, { rows, operations, transactions, class_seq, legacy_effects: [], payroll: [], agent_batches: [] }, false)
+      await storeClassRead(db, scope, { rows, operations, transactions, class_seq,
+        legacy_effects: legacyEffects, payroll: [], agent_batches: [] }, false)
       appStore.notifyDataChanged()
     },
     enterScope(scope) {

@@ -10,7 +10,7 @@ import { leavePinClass, pinGate } from '../pin/pin-gate.js'
 // 入口一律接到同一個目的地。九個功能現在開的都是只有標題與關閉鈕的共用視窗，內容由各功能的包接上。
 // 名稱照線框圖 1-共用.js 的 WF.FUNCS（已統一的叫法）。
 export const FUNCTIONS = Object.freeze([
-  { code: 'tasks', name: '任務總覽', kind: 'dialog', size: 'L' },
+  { code: 'tasks', name: '任務總覽', kind: 'dialog', size: 'M' },
   { code: 'history', name: '村莊歷史', kind: 'dialog', size: 'L' },
   { code: 'shop', name: '橘喵商店', kind: 'dialog', size: 'L' },
   { code: 'wealth', name: '財富榜', kind: 'dialog', size: 'L' },

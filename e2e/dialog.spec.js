@@ -282,7 +282,7 @@ test('開啟鈕與頁面區目前那一頁都不在了（視窗開著時離開�
 // input 是一般輸入框；fieldset 是 fieldset 包住的輸入框；refuse 是呼叫 focus() 也拿不到焦點的按鈕。
 async function openWithConfirm(page, middleKind) {
   const dialog = page.locator('[role="dialog"]')
-  await page.evaluate(() => window.__pptTest.shell.openFunction('tasks'))
+  await page.evaluate(() => window.__pptTest.shell.openEmptyTestDialog())
   await expect(dialog).toHaveCount(1)
   await dialog.evaluate((panel, kind) => {
     const make = (tag, props = {}) => Object.assign(document.createElement(tag), props)

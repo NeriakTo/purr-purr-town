@@ -48,6 +48,7 @@ export function create() {
     page: () => appStore.getCurrentPage(),
     setSyncInputs: patch => appStore.setSyncInputs(patch),
     openFunction: code => openFunction(code),
+    openEmptyTestDialog: () => openDialog({ title: '測試空視窗', size: 'M' }),
     openTestDialog,
   })
 }

@@ -1,0 +1,33 @@
+import { createElement } from 'react'
+import { appStore } from '../app/app-store.js'
+import { dialogStack, openDialog } from '../app/dialog-stack.js'
+import ConnectedTaskOverview from './ConnectedTaskOverview.jsx'
+import { activeOverviewClass } from './task-overview-data.js'
+
+export function openTaskOverview({ name, size }, { returnFocus } = {}) {
+  const { db, scope, login } = appStore.getState()
+  const isCurrent = () => activeOverviewClass(db, scope)
+  if (!isCurrent()) return null
+  const key = 'function:tasks'
+  const existing = dialogStack.getStack().find(entry => entry.key === key)
+  if (existing) return existing.id
+  const present = () => dialogStack.getStack().some(entry => entry.id === id)
+  const close = () => dialogStack.closeTree(id)
+  const context = { db, scope, isActive: () => isCurrent() && present() }
+  const id = openDialog({
+    title: name, size, key, returnFocus, initialFocus: '.ppt-dialog__close',
+    content: createElement(ConnectedTaskOverview, { context, close }),
+  })
+  function check() {
+    if (!isCurrent()) close()
+  }
+  const timeout = setTimeout(check, Math.min(2_147_483_647, Math.max(0, Date.parse(login.expiresAt) - Date.now() + 1)))
+  const stopApp = appStore.subscribe(check)
+  const stopDialogs = dialogStack.subscribe(() => {
+    if (present()) return
+    clearTimeout(timeout)
+    stopApp()
+    stopDialogs()
+  })
+  return id
+}

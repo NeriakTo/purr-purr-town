@@ -6,6 +6,7 @@ import {
 } from '../../storage/queue-storage.js'
 import { DEMO_REVIEW_SCOPE, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
+import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
 
 // 測試入口：寫入假資料班級並進入該班，建立待送、需要處理，把待送標成暫停，把登入紀錄改成到期。
 // 寫進真的本機資料庫，畫面走真的讀取路徑；每次寫完發一次資料變更通知。
@@ -19,11 +20,12 @@ function requireCount(count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
 }
 
-async function enter() {
+async function enter({ taskOverview = false } = {}) {
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
   await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo })
+  if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   appStore.notifyDataChanged()
   if (demoEnabled()) {
     enableDemoPin(DEMO_SCOPE.accountId)
@@ -126,7 +128,7 @@ export function create() {
   const scenario = params.get('scenario')
   if (demo === '1') {
     const open = scenario === 'review' ? enterReview : enter
-    open().catch(reportDemoError)
+    open({ taskOverview: scenario === 'task-overview' }).catch(reportDemoError)
   }
   return api
 }
