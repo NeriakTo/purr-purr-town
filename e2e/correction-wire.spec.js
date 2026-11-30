@@ -160,6 +160,61 @@ async function screenshot(page, name) {
 test.describe('訂正受控接線', () => {
   test.skip(!origin, '需要本機受控收據位址')
 
+  test('1180 寬時期限與備註在可點列框內，列間互不重疊', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 16)
+    await add(page, [2, 7], { due: '2026-12-09', note: '測試備註' })
+    await expect(result(page).getByText('已成立 2 筆')).toBeVisible()
+    await button(result(page), '關掉').click()
+
+    const rows = tracking(page).locator('li')
+    await expect(rows).toHaveCount(3)
+    const bounds = await rows.evaluateAll(items => items.map(item => {
+      const button = item.querySelector('button').getBoundingClientRect()
+      const meta = item.querySelector('.ppt-correction-meta')?.getBoundingClientRect()
+      return { button: button.toJSON(), meta: meta?.toJSON() }
+    }))
+    for (const { button, meta } of bounds.slice(0, 2)) {
+      expect(meta).toBeDefined()
+      expect(meta.top).toBeGreaterThan(button.top)
+      expect(meta.bottom).toBeLessThan(button.bottom)
+      expect(meta.left).toBeGreaterThan(button.left)
+      expect(meta.right).toBeLessThan(button.right)
+      expect(button.height).toBeGreaterThan(bounds[2].button.height)
+    }
+    expect(bounds[2].meta).toBeUndefined()
+    expect(bounds[0].button.bottom).toBeLessThan(bounds[1].button.top)
+    expect(bounds[1].button.bottom).toBeLessThan(bounds[2].button.top)
+    await rows.first().getByText('2026-12-09｜測試備註', { exact: true }).click()
+    await expect(toggle(page, 2)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('復原路徑拋出例外時顯示復原失敗', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server)
+    await add(page, [2])
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    server.unavailable(true)
+    await context.setOffline(true)
+    const undo = button(result(page), '復原')
+    await undo.evaluate(element => {
+      element.addEventListener('click', () => {
+        const entries = Object.entries
+        Object.entries = object => {
+          const pairs = entries(object)
+          // 復原結束後更新畫面版本時拋錯，走結果元件的例外分支。
+          if (pairs.length === 1 && pairs[0][0] === 'dataVersion') {
+            Object.entries = entries
+            throw new Error('測試：復原後更新畫面失敗')
+          }
+          return pairs
+        }
+      }, { once: true })
+    })
+    await undo.click()
+    await expect(result(page).getByRole('alert')).toHaveText('復原失敗，請再試一次。')
+  })
+
   test('鎖上可記訂正、收訂正及逐筆復原，一人撤不了時只計兩筆成立', async ({ page, context }) => {
     const server = await wire(context)
     await start(page, server, 16)
