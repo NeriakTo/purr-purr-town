@@ -27,15 +27,18 @@ const operations = {
   'points.adjust': '調整點數',
   'shop.purchase': '購買商品',
   'inventory.use': '使用道具',
+  'group.assign_students': '小隊分配',
+  'group.save': '小隊名稱與組長',
 }
 
 function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
   const { student_id, task_id, title } = operation.payload ?? {}
+  const staleSquad = code === 'STALE_STATE' && (operation.type === 'group.assign_students' || operation.type === 'group.save')
   return {
     opId: operation.op_id, studentId: student_id, taskId: task_id,
     operation: Object.hasOwn(operations, operation.type) ? operations[operation.type] :
       (typeof title === 'string' ? title : '班級操作'),
-    reason: Object.hasOwn(reasons, code) ? reasons[code] : fallback,
+    reason: staleSquad ? '小隊資料有更新，請回小隊管理確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,
   }
 }
 
