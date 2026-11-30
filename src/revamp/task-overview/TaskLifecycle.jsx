@@ -97,4 +97,3 @@ export function TodayTaskLifecycleResult({ record, dismiss }) {
   return currentScope === scope
     ? <TaskLifecycleResult lifecycle={{ ...lifecycle, dismiss }} /> : null
 }
-
