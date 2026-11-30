@@ -29,6 +29,7 @@ const operations = {
   'inventory.use': '使用道具',
   'group.assign_students': '小隊分配',
   'group.save': '小隊名稱與組長',
+  'seating.save': '座位表存檔',
 }
 
 const villageSettings = {
@@ -59,7 +60,8 @@ function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
     opId: operation.op_id, studentId: student_id, taskId: task_id,
     operation: settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
       (typeof title === 'string' ? title : '班級操作')),
-    reason: staleSquad ? '小隊資料有更新，請回小隊管理確認' :
+    reason: code === 'STALE_STATE' && operation.type === 'seating.save' ? '座位表有更新，請回座位表確認' :
+      staleSquad ? '小隊資料有更新，請回小隊管理確認' :
       staleSetting ? '設定資料有更新，請回村莊設定確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,
   }
 }

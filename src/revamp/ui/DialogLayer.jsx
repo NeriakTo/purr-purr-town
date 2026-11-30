@@ -71,8 +71,10 @@ function DialogFrame({ entry, isTop, depth }) {
     )
   }
 
+  const fullscreen = entry.variant === 'fullscreen'
   return (
-    <div className="ppt-dialog-backdrop" inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
+    <div className={fullscreen ? 'ppt-dialog-backdrop ppt-dialog-backdrop--fullscreen' : 'ppt-dialog-backdrop'}
+      inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
       <section
         ref={panelRef}
         role="dialog"
@@ -80,12 +82,12 @@ function DialogFrame({ entry, isTop, depth }) {
         aria-labelledby={titleId}
         tabIndex={-1}
         data-ppt-dialog={entry.id}
-        className={`ppt-dialog ppt-dialog--${entry.size.toLowerCase()}`}
+        className={`ppt-dialog ppt-dialog--${fullscreen ? 'fullscreen' : entry.size.toLowerCase()}`}
       >
         <header className="ppt-dialog__header">
           <h2 id={titleId} className="ppt-dialog__title">{entry.title}</h2>
           <button type="button" className="ppt-dialog__close" aria-label="關閉" onClick={() => dialogStack.requestClose(entry.id)}>
-            <span aria-hidden="true">×</span>
+            {fullscreen ? '關閉' : <span aria-hidden="true">×</span>}
           </button>
         </header>
         {entry.content !== null && <div className="ppt-dialog__body">{entry.content}</div>}

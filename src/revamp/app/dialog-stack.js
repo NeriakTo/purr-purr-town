@@ -4,7 +4,7 @@
 export const DIALOG_SIZES = Object.freeze(['S', 'M', 'L'])
 
 // 視窗樣式：一般視窗（預設）與巢狀確認小框（寬最多 384、沒有頂端標題列與關閉鈕，畫法在 ui/DialogLayer.jsx）。
-const DIALOG_VARIANTS = Object.freeze(['window', 'compact'])
+const DIALOG_VARIANTS = Object.freeze(['window', 'compact', 'fullscreen'])
 
 // 呼叫開啟函式的當下，鍵盤焦點所在的元件就是預設的歸還對象。
 function currentFocus() {
@@ -26,7 +26,7 @@ export function createDialogStack() {
   function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window', onRequestClose, initialFocus, parent = returnFocus?.closest?.('[data-ppt-dialog]')?.dataset.pptDialog } = {}) {
     if (typeof title !== 'string' || !title) throw new TypeError('視窗需要標題')
     if (!DIALOG_SIZES.includes(size)) throw new TypeError(`視窗寬度只有 S、M、L 三級，收到 ${size}`)
-    if (!DIALOG_VARIANTS.includes(variant)) throw new TypeError(`視窗樣式只有 window、compact 兩種，收到 ${String(variant)}`)
+    if (!DIALOG_VARIANTS.includes(variant)) throw new TypeError(`視窗樣式只有 window、compact、fullscreen 三種，收到 ${String(variant)}`)
     if (key !== null) {
       const existing = stack.find(entry => entry.key === key)
       if (existing) return existing.id
@@ -57,18 +57,19 @@ export function createDialogStack() {
   }
 
   // 使用者可請視窗先詢問。程式清理用 close 或 closeTop()，直接關閉。
-  function requestClose(id) {
+  function requestClose(id, viaEscape = false) {
     const top = stack.at(-1)
     if (!top || top.id !== id) return false
     if (!top.onRequestClose) return close(id)
-    top.onRequestClose(() => close(id))
+    if (top.variant === 'fullscreen') top.onRequestClose(() => close(id), viaEscape)
+    else top.onRequestClose(() => close(id))
     return true
   }
 
   function closeTop({ viaEscape = false } = {}) {
     const top = stack.at(-1)
     if (!top || (viaEscape && !top.closeOnEsc)) return false
-    return viaEscape ? requestClose(top.id) : close(top.id)
+    return viaEscape ? requestClose(top.id, true) : close(top.id)
   }
 
   return {

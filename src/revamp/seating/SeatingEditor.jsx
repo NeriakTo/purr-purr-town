@@ -17,7 +17,7 @@ const accessibility = {
   },
 }
 
-export function SeatingEditor({ first, students, notCreated, registerClose, onSave, onReload, onExport, onPrint, isActive }) {
+export function SeatingEditor({ first, students, notCreated, registerClose, onSave, onReload, onExport, onPrint, isActive, readFailed }) {
   const [base, setBase] = useState(first)
   const [value, setValue] = useState(first.value)
   const [reset, setReset] = useState(0)
@@ -153,7 +153,7 @@ export function SeatingEditor({ first, students, notCreated, registerClose, onSa
             if (selected?.object === id) setSelected(null)
           }} />
         <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled}
-          notCreated={notCreated} problem={problem} onChoose={chooseCell} onRemove={key => {
+          notCreated={notCreated} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onRemove={key => {
             const { [key]: removed, ...remaining } = value.objects
             if (removed !== undefined) setValue({ ...value, objects: remaining })
           }} />
