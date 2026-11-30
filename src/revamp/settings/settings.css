@@ -58,7 +58,7 @@
   z-index: 1;
   box-shadow: -10px 0 14px var(--ppt-paper);
 }
-.ppt-settings__tab-arrow:first-child {
+.ppt-settings__tab-arrow[data-direction=before] {
   inset-inline-start: 4px;
   inset-inline-end: auto;
   box-shadow: 10px 0 14px var(--ppt-paper);
@@ -199,3 +199,18 @@
   .ppt-settings__rule .ppt-settings__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ppt-settings__rule .ppt-settings__fields > label:first-child { grid-column: 1 / -1; }
 }
+
+.ppt-settings__tabs { scroll-padding-inline: 52px; }
+.ppt-settings__tabbar:has([data-direction=before]) .ppt-settings__tabs {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 52px);
+  mask-image: linear-gradient(to right, transparent, black 52px);
+}
+.ppt-settings__tabbar:has([data-direction=after]) .ppt-settings__tabs {
+  -webkit-mask-image: linear-gradient(to left, transparent, black 52px);
+  mask-image: linear-gradient(to left, transparent, black 52px);
+}
+.ppt-settings__tabbar:has([data-direction=before]):has([data-direction=after]) .ppt-settings__tabs {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 52px, black calc(100% - 52px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 52px, black calc(100% - 52px), transparent);
+}
+.ppt-settings__product > label, .ppt-settings__event > label { display: grid; gap: 3px; }

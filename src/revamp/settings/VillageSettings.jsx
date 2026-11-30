@@ -6,11 +6,16 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { ConnectedPayroll } from './PayrollPreview.jsx'
 import { canAssign } from './payroll-preview.js'
-import { jobAddress, readSettings } from './settings-data.js'
+import { jobAddress, productAddress, readSettings, ruleAddress, settingsAddress } from './settings-data.js'
 import { exportConfirmedJobs } from './settings-export.js'
 import { changeDraft, draftOperations, rebaseDraft, writeSettings } from './settings-write.js'
 import { GeneralSettings } from './GeneralSettings.jsx'
 import { JobSettings } from './JobSettings.jsx'
+import { AutomationSettings } from './AutomationSettings.jsx'
+import { BehaviorSettings } from './BehaviorSettings.jsx'
+import { CommentSettings } from './CommentSettings.jsx'
+import { CurrencySettings } from './CurrencySettings.jsx'
+import { ShopSettings } from './ShopSettings.jsx'
 import './settings.css'
 
 // 後續工作包只需在原順序加入各自的內容元件。
@@ -18,14 +23,30 @@ const tabOrder = ['general', 'jobs', 'rules', 'shop', 'currency', 'automation', 
 const available = {
   general: { label: '一般設定', Panel: GeneralSettings },
   jobs: { label: '職務設定', Panel: JobSettings },
+  rules: { label: '行為規範', Panel: BehaviorSettings },
+  shop: { label: '商店設定', Panel: ShopSettings },
+  currency: { label: '貨幣設定', Panel: CurrencySettings },
+  automation: { label: '自動化設定', Panel: AutomationSettings },
+  comments: { label: '評語設定', Panel: CommentSettings },
 }
 const visibleTabs = tabOrder.filter(id => Object.hasOwn(available, id))
 const conflictMessage = '這項設定剛被另一台裝置修改，請確認後再儲存'
 
-function rejectedAddress({ operation }) {
-  if (operation.type === 'class.update_info') return 'class'
-  if (operation.type === 'setting.set') return operation.payload.key
-  return jobAddress(operation.payload.job_id)
+const passwordKey = 'ppt_comment_password'
+
+function readCommentPassword() {
+  try {
+    return localStorage.getItem(passwordKey) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function inferSemester() {
+  const date = new Date()
+  const month = date.getMonth() + 1
+  const year = date.getFullYear() - 1911 - (month < 8 ? 1 : 0)
+  return year + (month >= 2 && month <= 7 ? '-2' : '-1')
 }
 
 export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin }) {
@@ -69,6 +90,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
   }
 
   const controls = (direction, label) => <button type="button" className="ppt-button ppt-settings__tab-arrow"
+    data-direction={direction < 0 ? 'before' : 'after'}
     onClick={() => tablist.current?.scrollBy({ left: direction * 120 })} aria-label={label}>{direction > 0 ? '›' : '‹'}</button>
   const { Panel } = available[selected]
   const disabled = Boolean(notCreated || readFailed || busy)
@@ -116,6 +138,10 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   const [entryFailed, setEntryFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [submission, setSubmission] = useState([])
+  const [eventAmounts, setEventAmounts] = useState({})
+  const [storedPassword, setStoredPassword] = useState(readCommentPassword)
+  const [password, setPassword] = useState(undefined)
+  const [staleRuleAmounts, setStaleRuleAmounts] = useState(() => new Set())
   const reading = useRef(0)
   const writing = useRef(false)
   const entryWrite = useRef(0)
@@ -184,26 +210,67 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   }
 
   const snapshot = data?.predicted
-  const valueOf = key => draft.get(key)?.value ?? snapshot?.byAddress.get(key)?.value
-  const jobs = snapshot ? [...new Set([...snapshot.byAddress.keys(), ...draft.keys()])]
-    .filter(key => key.startsWith('job:')).map(valueOf) : []
+  const entryOf = key => snapshot?.byAddress.get(key)
+  const valueOf = key => draft.has(key) ? draft.get(key).value : entryOf(key)?.value
+  const keys = [...new Set([...(snapshot?.byAddress.keys() ?? []), ...draft.keys()])]
+  const jobs = keys.filter(key => key.startsWith('job:')).map(valueOf)
+  function rowsOf(prefix) {
+    return keys.filter(key => key.startsWith(prefix + ':') && valueOf(key)).map(key => ({
+      ...valueOf(key), id: key.slice(prefix.length + 1), incomplete: entryOf(key)?.incomplete,
+      existing: Boolean(entryOf(key)?.value),
+      originalInitialStock: entryOf(key)?.value?.initial_stock,
+    }))
+  }
+  const rules = rowsOf('rule')
+  const products = rowsOf('product')
   const jobDirty = [...draft.keys()].some(key => key.startsWith('job:'))
-  const affected = new Set([...conflicts, ...rejected.map(rejectedAddress)])
+  const affected = new Set([...conflicts, ...rejected.map(({ operation }) => settingsAddress(operation))])
+  const stale = new Set([...staleRuleAmounts, ...rejected.flatMap(({ code, operation }) => {
+    const address = settingsAddress(operation)
+    const current = entryOf(address)?.value
+    return code === 'STALE_STATE' && operation.type === 'rule.save' && current?.kind === 'manual'
+      && operation.payload.amount !== current.amount ? [address] : []
+  })])
 
   function update(key, change) {
-    setDraft(previous => changeDraft(previous, key, snapshot.byAddress.get(key), change))
+    if (!isActive()) return
+    setDraft(previous => changeDraft(previous, key, entryOf(key), change))
+    setStaleRuleAmounts(previous => {
+      if (!previous.has(key)) return previous
+      const next = new Set(previous)
+      next.delete(key)
+      return next
+    })
     setNotice('')
+  }
+
+  function storePassword() {
+    if (password === undefined || password === storedPassword) return
+    try {
+      if (password) localStorage.setItem(passwordKey, password)
+      else localStorage.removeItem(passwordKey)
+      setStoredPassword(password)
+      setPassword(undefined)
+    } catch {
+      setNotice('老師密碼沒有存到這台裝置，請再試一次')
+    }
   }
 
   async function save() {
     if (writing.current || !isActive()) return
     const plan = draftOperations(draft, scope.classId)
     if (plan.problem) return setNotice(plan.problem)
-    if (!plan.items.length) return setDraft(new Map())
+    if (!plan.items.length) {
+      setDraft(new Map())
+      setNotice('')
+      storePassword()
+      return
+    }
     writing.current = true
     setBusy(true)
     setNotice('')
     setConflicts(new Set())
+    setStaleRuleAmounts(new Set())
     try {
       const result = await writeSettings(db, scope, plan, isActive)
       if (!isActive()) return
@@ -212,9 +279,10 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
           ...previous.filter(id => !rejected.some(record => record.operation.op_id === id)),
           ...result.operations.map(operation => operation.op_id),
         ])
+        setDraft(new Map())
+        storePassword()
         await refresh()
         if (!isActive()) return
-        setDraft(new Map())
         appStore.notifyDataChanged()
         getSyncRuntime()?.wake()
       } else if (result.code === 'SETTINGS_STALE' || result.code === 'SETTINGS_ROSTER_STALE') {
@@ -233,10 +301,19 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
             }
           }
         }
+        const remoteAmounts = [...conflicting].filter(key => {
+          const before = draft.get(key)?.base.value
+          const current = latest.predicted.byAddress.get(key)?.value
+          return key.startsWith('rule:') && before?.kind === 'manual' && current && before.amount !== current.amount
+        })
         setDraft(retained)
         setConflicts(conflicting)
+        setStaleRuleAmounts(new Set(remoteAmounts))
         setNotice(conflictMessage)
         getSyncRuntime()?.requestRead(scope)
+      } else if (result.code === 'SETTINGS_STOCK_PENDING') {
+        await refresh()
+        if (isActive()) setNotice('庫存有待送的異動，請等資料更新再儲存')
       } else if (result.code === 'CLASS_NOT_CREATED') {
         await refresh()
       } else setNotice('這項設定沒有存到這台裝置，請再試一次')
@@ -290,7 +367,37 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
       }),
       onExport: exportJobs, onPayroll: openPayroll,
     },
+    rules: {
+      categories: valueOf('ruleCategories'), categoriesLocked: entryOf('ruleCategories')?.incomplete,
+      rules: rules.filter(rule => rule.kind === 'manual'), affected, stale,
+      setCategories: value => update('ruleCategories', () => value),
+      setRule: (id, patch) => update(ruleAddress(id), value => ({ ...value, ...patch })),
+    },
+    shop: {
+      meta: valueOf('shopMeta'), metaLocked: entryOf('shopMeta')?.incomplete, products, currency: valueOf('currency'),
+      affected, pendingStock: data.pendingStock, setMeta: value => update('shopMeta', () => value),
+      setProduct: (id, patch) => update(productAddress(id), value => ({ ...value, ...patch })),
+    },
+    currency: {
+      currency: valueOf('currency'), affected, locked: entryOf('currency')?.incomplete,
+      setCurrency: value => update('currency', () => value),
+    },
+    automation: {
+      rules: rules.filter(rule => rule.kind === 'event'), affected, grace: valueOf('correctionOverdueGraceDays'),
+      graceLocked: entryOf('correctionOverdueGraceDays')?.incomplete, agent: valueOf('agentLimits'),
+      agentLocked: entryOf('agentLimits')?.incomplete, missingAmounts: eventAmounts,
+      setMissingAmount: (event, amount) => setEventAmounts(previous => ({ ...previous, [event]: amount })),
+      setRule: (id, patch) => update(ruleAddress(id), value => ({ ...value, ...patch })),
+      setGrace: value => update('correctionOverdueGraceDays', () => value),
+      setAgent: value => update('agentLimits', () => value),
+    },
+    comments: {
+      password: password ?? storedPassword, setPassword: value => { setPassword(value); setNotice('') },
+      semester: valueOf('currentSemester') ?? '', inferred: inferSemester(),
+      semesterLocked: entryOf('currentSemester')?.incomplete, affected,
+      setSemester: value => update('currentSemester', () => value || null),
+    },
   }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated}
-    busy={busy} canSave={draft.size > 0} pending={data?.pendingSettings}
+    busy={busy} canSave={draft.size > 0 || (password !== undefined && password !== storedPassword)} pending={data?.pendingSettings}
     notice={notice || (rejected.length > 0 ? '有設定變更沒送成' : '')} />
 }

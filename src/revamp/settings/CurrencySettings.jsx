@@ -13,7 +13,7 @@ function preview(amount, levels) {
   return pieces.join(' ') || '0 ' + levels.at(-1).name
 }
 
-export function CurrencySettings({ currency, disabled, affected, setCurrency }) {
+export function CurrencySettings({ currency, disabled, locked, affected, setCurrency }) {
   const { base, tier1, tier2 } = currency
   const fish = { ...tier1, rate: Number(tier1.rate) }
   const cookie = { ...tier2, rate: Number(tier2.rate) }
@@ -26,11 +26,11 @@ export function CurrencySettings({ currency, disabled, affected, setCurrency }) 
       return <section key={key} className="ppt-settings__section" data-affected={affected.has('currency') || undefined}>
         <h3>{label}</h3>
         <div className="ppt-settings__fields">
-          <label>名稱<input value={tier.name ?? ''} disabled={disabled}
+          <label>名稱<input value={tier.name ?? ''} disabled={disabled || locked}
             onChange={event => update({ name: event.target.value })} /></label>
-          {key !== 'base' && <label>1 個等於幾積分<input type="number" value={tier.rate ?? ''} disabled={disabled}
+          {key !== 'base' && <label>1 個等於幾積分<input type="number" value={tier.rate ?? ''} disabled={disabled || locked}
             onChange={event => update({ rate: event.target.value })} /></label>}
-          <SettingsIcon icon={tier.icon} disabled={disabled} onSelect={icon => update({ icon })} />
+          <SettingsIcon icon={tier.icon} disabled={disabled || locked} onSelect={icon => update({ icon })} />
         </div>
       </section>
     })}
