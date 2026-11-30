@@ -51,6 +51,35 @@ function measureArea(page) {
 
 const overlaps = (a, b) => a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom
 
+const HIT_BOXES_1180 = {
+  tasks: [101.265625, 73.203125, 118, 100.046875],
+  history: [278.515625, 34.15625, 118, 111.203125],
+  shop: [455.75, 51.40625, 123.9375, 111.0625],
+  wealth: [616.109375, 87.5625, 118, 119.515625],
+  tools: [126.59375, 194.1875, 118, 124.09375],
+  seating: [607.671875, 248.703125, 118.453125, 103.40625],
+  squads: [151.90625, 356.265625, 118, 107.421875],
+  comments: [337.59375, 381.421875, 118, 104.59375],
+  settings: [523.265625, 363.953125, 118, 110.53125],
+  plaza: [354.46875, 223.125, 132, 84],
+}
+
+test('插畫版 1180 的九棟名牌照核准位置', async ({ page }) => {
+  await openMapPage(page)
+  const { inner, buildings } = await measureArea(page)
+  expect(buildings.map(({ plate }) => plate.y - inner.y)).toEqual([73.203125, 34.15625, 51.40625, 87.5625, 194.1875, 248.703125, 356.265625, 381.421875, 363.953125])
+})
+
+test('插畫版 1180 的十個命中區照核准位置且互不重疊', async ({ page }) => {
+  await openMapPage(page)
+  const { inner, buildings, plaza } = await measureArea(page)
+  const boxes = [...buildings, { code: 'plaza', ...plaza }]
+  for (const [{ code, box }, index] of boxes.map((entry, index) => [entry, index])) {
+    expect([box.x - inner.x, box.y - inner.y, box.width, box.height], code).toEqual(HIT_BOXES_1180[code])
+    for (const other of boxes.slice(index + 1)) expect(overlaps(box, other.box), code + ' / ' + other.code).toBe(false)
+  }
+})
+
 for (const width of [1024, 1180, 1440]) {
   test(`地圖區（寬度 ${width}）：九顆按鈕與廣場照定案稿的比例位置，三級尺寸逐一相等，按鈕兩兩不重疊、名牌兩兩不重疊`, async ({ page }) => {
     await openMapPage(page, { width })

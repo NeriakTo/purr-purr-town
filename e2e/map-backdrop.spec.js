@@ -114,6 +114,40 @@ async function screen(page) {
   }
 }
 
+for (const kind of ['normal', 'motion', 'webgl', 'renderer', 'lost']) {
+  test('預設插畫不啟動 3D ' + kind, async ({ page }, info) => {
+    if (kind === 'motion') await page.emulateMedia({ reducedMotion: 'reduce' })
+    await probe(page, kind)
+    const requests = []
+    page.on('request', request => requests.push(request.url()))
+    await enter(page)
+    await observeFrames(page)
+    await expect(page.locator(CANVAS)).toHaveCount(0, { timeout: 2000 })
+    const state = await page.evaluate(() => window.mapProbe)
+    expect(state.contexts).toBe(0)
+    expect(requests.filter(url => SCENE.test(url))).toEqual([])
+    await decoded(page.locator(BACKDROP), islandUrl(1180))
+    await expect(page.locator(AREA + ' img')).toHaveCount(11)
+    await evidence(info, '預設插畫', { requests, state })
+  })
+}
+
+test('改第一棟按鈕高度不影響容器選圖級距', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await enter(page)
+  await decoded(page.locator(BACKDROP), islandUrl(1180))
+  const building = page.locator(AREA + ' .ppt-map-building').first()
+  const artwork = building.locator('img')
+  await expect(artwork).toBeVisible()
+  const width = await artwork.evaluate(image => image.getBoundingClientRect().width)
+  await building.evaluate(button => { button.style.height = '76px' })
+  await page.setViewportSize({ width: 1180, height: 830 })
+  await observeFrames(page)
+  await expect(page.locator(BACKDROP)).toHaveAttribute('src', islandUrl(1180))
+  await expect(artwork).toBeVisible()
+  expect(await artwork.evaluate(image => image.getBoundingClientRect().width)).toBe(width)
+})
+
 for (const kind of ['motion', 'webgl', 'renderer', 'lost']) {
   test('寬版靜態退路 ' + kind, async ({ page, baseURL }, info) => {
     if (kind === 'motion') await page.emulateMedia({ reducedMotion: 'reduce' })
