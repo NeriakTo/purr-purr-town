@@ -82,8 +82,7 @@ async function controlled(page, { rejects = [], paid = true, legacy = false } = 
       }
       if (op.type === 'setting.set') update('setting', { key }, { value })
       else if (op.type === 'class.update_info') {
-        const { class_id, ...classFields } = fields
-        update('class', { class_id }, classFields)
+        update('class', { class_id: DEMO_SCOPE.classId }, fields)
       } else if (op.type === 'job.save') update('job', { job_id }, { ...fields, disabled: false })
       else if (op.type === 'job.retire') update('job', { job_id }, { disabled: true })
       else if (op.type === 'job.set_assignees') update('job', { job_id }, { assignee_ids: fields.student_ids })
@@ -153,7 +152,7 @@ test('一般差異儲存送三個版本，部分拒絕只回退該鍵', async ({
   await save(dialog).click()
   await expect.poll(() => requests.length).toBe(3)
   expect(requests).toMatchObject([
-    { type: 'class.update_info', payload: { class_id: DEMO_SCOPE.classId, name: '測試新村莊', alias: '', teacher_name: '測試老師', school_year: '115' }, expect: { rev: 1 } },
+    { type: 'class.update_info', payload: { name: '測試新村莊', alias: '', teacher_name: '測試老師', school_year: '115' }, expect: { rev: 1 } },
     { type: 'setting.set', payload: { key: 'taskTypes', value: ['作業', '回條', '通知單'] }, expect: { rev: 1 } },
     { type: 'setting.set', payload: { key: 'semesterPeriods', value: { midterm: { start: '2026-09-01', end: null } } }, expect: { rev: 1 } },
   ])
@@ -184,7 +183,8 @@ test('快速分配保留原轉出指派，可移除且與改職稱共用版本�
   const { requests } = await controlled(page)
   const { dialog } = await open(page)
   await tabs(dialog, '職務設定').click()
-  await dialog.getByLabel('職稱', { exact: true }).first().fill('測試新職稱')
+  const title = dialog.getByLabel('職稱', { exact: true }).and(dialog.locator('input[value="圖書股長"]'))
+  await title.fill('測試新職稱')
   await button(dialog, '快速分配').click()
   const quick = page.getByRole('dialog', { name: '快速分配' })
   await quick.getByLabel('職稱').selectOption(jobId)

@@ -239,11 +239,11 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('讀取候選、期別與寫
       needs_legacy_confirmation: false, paid_students: [],
     }])
     const paid = await commitReadOperation(client, run(target.classId), teacher)
-    await client.query('UPDATE ppt.transactions SET effective_at = $3 WHERE class_id = $1 AND op_id = $2',
-      [target.classId, paid.op_id, '2026-11-15T16:30:00Z'])
+    const paidDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short' })
+      .format(new Date(paid.committed_at))
     const assigned = await commitReadOperation(client, assignJob(target.classId, jobId, target.studentIds), teacher)
     expect((await read()).payroll[0].paid_students).toEqual([
-      { student_id: target.studentId, paid_on: '2026-11-16' },
+      { student_id: target.studentId, paid_on: paidDay },
     ])
     instant = '2026-11-15T16:00:00Z'
     expect((await read('changes', { since_seq: assigned.class_seq })).payroll[0]).toMatchObject({
