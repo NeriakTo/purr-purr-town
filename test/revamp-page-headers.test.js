@@ -1,10 +1,8 @@
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import App from '../src/revamp/App.jsx'
-import { closeDialog, dialogStack } from '../src/revamp/app/dialog-stack.js'
 import { EMPTY_SYNC_SUMMARY } from '../src/revamp/status/sync-summary.js'
-import SyncIndicator from '../src/revamp/ui/SyncIndicator.jsx'
 
 // 頁首拆成兩頁各自的掛載點：小鎮地圖與工作畫面各有一個頁首元件，App.jsx 依目前頁面放對應的那一個。
 // 測試設定沒有 React 外掛，.jsx 以傳統 JSX 轉成 React.createElement，所以先把 React 放到全域。
@@ -53,10 +51,6 @@ function renderApp(app, summary) {
   return renderToStaticMarkup(h(App))
 }
 
-afterEach(() => {
-  for (const entry of dialogStack.getStack()) closeDialog(entry.id)
-})
-
 describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', () => {
   it.each([['map'], ['work']])('目前頁面是 %s 時只畫那一頁的頁首元件，放在 <header class="ppt-header"> 裡', page => {
     const html = renderApp(inClass(page), undefined)
@@ -64,26 +58,27 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
     expect(probe.calls.map(call => call.page)).toEqual([page])
   })
 
-  it('頁首元件拿到班名、同步摘要與開「連線與待送」的函式', () => {
+  it('兩頁頁首拿到班名與同步摘要，沒有開「連線與待送」的入口', () => {
     const summary = { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }
     for (const page of ['map', 'work']) {
       renderApp(inClass(page), summary)
       expect(probe.calls).toHaveLength(1)
-      const { classroomName, summary: received, onOpenConnection } = probe.calls[0].props
+      const props = probe.calls[0].props
+      const { classroomName, summary: received } = props
       expect(classroomName).toBe('測試班')
       expect(received).toBe(summary)
-      const opener = { id: `opener-${page}` }
-      onOpenConnection(opener)
-      const [entry] = dialogStack.getStack()
-      expect(entry).toMatchObject({ key: 'connection', title: '連線與待送', returnFocus: opener })
-      closeDialog(entry.id)
+      expect(props).not.toHaveProperty('onOpenConnection')
     }
   })
 
   it('橫幅區照舊留在頁首外面，由同一份同步摘要算出', () => {
-    const html = renderApp(inClass('work'), { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW })
-    expect(html).toMatch(/^<div class="ppt-app"[^>]*><div class="ppt-shell"><div class="ppt-banners"><div class="ppt-banner" data-banner="offline"/)
-    expect(html).toContain('</div></div><header class="ppt-header"><i data-probe-header="work"></i></header>')
+    const summary = { ...EMPTY_SYNC_SUMMARY, login: true, q: 2, checkedAt: NOW }
+    for (const page of ['map', 'work']) {
+      const html = renderApp(inClass(page), summary)
+      expect(probe.calls[0].props.summary).toBe(summary)
+      expect(html).toContain(`<header class="ppt-header"><i data-probe-header="${page}"></i></header><div class="ppt-banners"><div class="ppt-banner" data-banner="login"`)
+      expect(html).toMatch(/<strong class="ppt-banner__title">登入已到期<\/strong><button type="button" class="ppt-button ppt-banner__action">重新登入<\/button><\/div><\/div><main/)
+    }
   })
 
   it('沒有目前班級時頁首是空的，兩個頁首元件都不畫', () => {
@@ -94,19 +89,21 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
 })
 
 const SUMMARIES = [
-  ['還沒有同步摘要', undefined],
-  ['待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }],
-  ['離線', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }],
+  ['還沒有同步摘要', undefined, null],
+  ['在線待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }, null],
+  ['離線待送 2', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }, '2 筆等連線'],
 ]
 
-// 兩頁的頁首都已依需求改寫成第 4 版深色切面（外觀由 e2e/map-topbar.spec.js 與 e2e/work-header.spec.js 驗），
-// 不再和拆開前逐字相同；這裡驗兩頁照舊帶同一份同步指示：有摘要時畫出和直接畫同步指示相同的那一段，沒有摘要時不畫。
-describe('兩頁的頁首照舊帶同一份同步指示', () => {
-  const cases = ['MapHeader', 'WorkHeader'].flatMap(name => SUMMARIES.map(([label, summary]) => [name, label, summary]))
-  it.each(cases)('%s：%s', async (name, label, summary) => {
+describe('兩頁的頁首僅在離線且有待送時顯示等連線筆數', () => {
+  const cases = ['MapHeader', 'WorkHeader'].flatMap(name => SUMMARIES.map(scenario => [name, ...scenario]))
+  it.each(cases)('%s：%s', async (name, label, summary, waitingText) => {
     const { default: Header } = await vi.importActual(`../src/revamp/app/slots/${name}.jsx`)
-    const html = renderToStaticMarkup(h(Header, { classroomName: '測試班', summary, onOpenConnection: () => {} }))
-    if (summary) expect(html).toContain(renderToStaticMarkup(h(SyncIndicator, { summary, onOpen: () => {} })))
-    else expect(html).not.toContain('data-sync-kind')
+    const html = renderToStaticMarkup(h(Header, { classroomName: '測試班', summary }))
+    expect(html).not.toMatch(/待送|已同步|請登入|登入已到期|同步暫停|卡住|要處理|送出有異常/)
+    if (waitingText) {
+      expect(html).toContain(`<span class="ppt-waiting-connection" data-sync-kind="offline" role="status"><span aria-hidden="true">⊘</span> ${waitingText}</span>`)
+    } else {
+      expect(html).not.toMatch(/data-sync-kind|等連線/)
+    }
   })
 })
