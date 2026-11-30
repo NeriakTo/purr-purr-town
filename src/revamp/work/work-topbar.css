@@ -19,6 +19,8 @@
   flex: 1 1 0;
   align-items: center;
   gap: 10px;
+  /* 同步指示收起時，保留白卡的換列空間。 */
+  min-width: min(100%, 16rem);
   min-height: 60px;
   padding: 0 10px;
 }
