@@ -71,6 +71,16 @@ const accountRows = seats.map(seat => ({
 
 export const DEMO_ROWS = Object.freeze([classRow, ...groupRows, ...studentRows, ...accountRows])
 
+const demoSeating = {
+  entity: 'seating', key: { class_id: DEMO_CLASS_ID }, rev: 1,
+  value: {
+    rows: 6, cols: 8, view: 'teacher',
+    seats: Object.fromEntries(seats.slice(0, 18).map((seat, index) =>
+      [Math.floor(index / 6) + '_' + (index % 6 + 1), studentIdOf(seat)])),
+    objects: { '0_0': 'door', '0_7': 'bookshelf', '5_7': 'teacherdesk' }, custom_objects: [],
+  },
+}
+
 const demoSetting = (key, value) => ({ entity: 'setting', key: { key }, rev: 1, value: { value } })
 const demoRule = (key, name, amount, { category = null, event = null, disabled = false } = {}) => ({
   entity: 'rule', key: { rule_id: id(key) }, rev: 1,
@@ -151,7 +161,7 @@ export async function seedDemoPin(tx, accountId) {
   }
 }
 
-export function seedDemoClass(db, { now, withSettings = false }) {
+export function seedDemoClass(db, { now, withSettings = false, withSeating = false }) {
   const stores = ['localLogin', 'classState', 'confirmedRows', 'accountSettings']
   if (withSettings) stores.push('derivedState')
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
@@ -161,7 +171,9 @@ export function seedDemoClass(db, { now, withSettings = false }) {
     const seenSeq = Math.max(state?.seenSeq ?? 0, 1)
     const appliedSeq = Math.max(state?.appliedSeq ?? 0, 1)
     await saveClassStateInTransaction(tx, DEMO_SCOPE, { notCreated: false, seenSeq, appliedSeq })
-    await applyReadRowsInTransaction(tx, DEMO_SCOPE, withSettings ? [...DEMO_ROWS, ...demoSettingsRows] : DEMO_ROWS)
+    await applyReadRowsInTransaction(tx, DEMO_SCOPE, [
+      ...DEMO_ROWS, ...(withSettings ? demoSettingsRows : []), ...(withSeating ? [demoSeating] : []),
+    ])
     if (withSettings) await seedDemoPayroll(tx, now, Math.max(seenSeq, appliedSeq))
   })
 }
