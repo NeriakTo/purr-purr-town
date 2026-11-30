@@ -1,5 +1,7 @@
 import { createContext, createElement } from 'react'
-import { openDialog } from '../app/dialog-stack.js'
+import { appStore } from '../app/app-store.js'
+import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import RecordCorrection from './RecordCorrection.jsx'
 
 // card 來自 buildTodayTasks，opener 是操作入口。視窗關閉後共用視窗負責還焦點。
 
@@ -13,9 +15,13 @@ export function openCheckin(card, opener, enter) {
   return enter?.(card, opener)
 }
 
-// 「更多」的記訂正：S 級（之後是巢狀小框）。
+// 「更多」的記訂正使用 S 級視窗，關閉時焦點回到原任務卡。
 export function openRecordCorrection(card, opener) {
-  return openDialog({ title: '記訂正', size: 'S', returnFocus: opener })
+  const { db, scope } = appStore.getState()
+  const id = openDialog({ title: '記訂正', size: 'S', returnFocus: opener,
+    content: createElement(RecordCorrection, { card, db, scope, onClose: () => closeDialog(id) }),
+  })
+  return id
 }
 
 // 「更多」的編輯：共用視窗預設寬度。

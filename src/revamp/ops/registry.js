@@ -183,7 +183,7 @@ export function buildCreateOperationBatch(definitions) {
           for (const [index, { definition, queueInput }] of preparedItems.entries()) {
             if (!definition.checkInTransaction) continue
             itemIndex = index
-            const problem = await definition.checkInTransaction(tx, batchScope, queueInput.payload)
+            const problem = await definition.checkInTransaction(tx, batchScope, queueInput.payload, inputs.slice(0, index))
             if (problem) {
               checkProblem = { ...problem, index }
               throw checkProblem

@@ -1,0 +1,224 @@
+.ppt-correction-record,
+.ppt-correction-tracking {
+  color: var(--ppt-text);
+  font-size: 14px;
+}
+
+.ppt-correction-record {
+  display: grid;
+  gap: 12px;
+}
+
+.ppt-dialog:has(.ppt-correction-record) .ppt-dialog__header {
+  color: var(--ppt-ocean-press);
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-correction-seats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(44px, 1fr));
+  gap: 9px;
+}
+
+.ppt-correction-seats .ppt-button {
+  position: relative;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ppt-correction-seats .ppt-button[aria-pressed="true"]::after {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  content: '';
+  transform: rotate(45deg);
+}
+
+.ppt-correction-record label {
+  display: grid;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.ppt-correction-record input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ppt-text);
+  background: var(--ppt-card);
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+}
+
+.ppt-correction-tracking {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 56px;
+  margin-top: 12px;
+  padding: 8px 4px 4px;
+  border-top: 1px solid var(--ppt-v4-line);
+}
+
+.ppt-correction-tracking h3,
+.ppt-correction-empty,
+.ppt-correction-meta,
+.ppt-correction-error {
+  margin: 0;
+}
+
+.ppt-correction-tracking h3 {
+  font-size: 17px;
+}
+
+.ppt-correction-empty,
+.ppt-correction-meta {
+  color: var(--ppt-text-2);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.ppt-correction-group,
+.ppt-correction-result {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+  overflow-wrap: anywhere;
+}
+
+.ppt-correction-result .ppt-correction-actions {
+  justify-content: flex-start;
+}
+
+.ppt-correction-group header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.ppt-correction-group ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ppt-correction-select {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 5px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.ppt-correction-select:has(> .ppt-correction-meta) {
+  row-gap: 2px;
+  padding-block: 5px;
+}
+
+.ppt-correction-select > .ppt-correction-meta {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+
+.ppt-correction-seat {
+  padding: 1px 3px;
+  border-radius: var(--ppt-r-1);
+  background: var(--ppt-ocean-tint);
+  color: var(--ppt-ocean-press);
+  font-variant-numeric: tabular-nums;
+}
+
+.ppt-correction-status {
+  color: var(--ppt-late-fg);
+  white-space: nowrap;
+}
+
+.ppt-correction-select[aria-pressed="true"]:not(:disabled) {
+  --button-face: var(--ppt-ok-bg);
+  --button-edge: var(--ppt-ok-fg);
+  --button-base: var(--ppt-button-selected-base);
+  color: var(--ppt-ok-fg);
+}
+
+.ppt-correction-select[aria-pressed="true"] .ppt-correction-status {
+  color: var(--ppt-ok-fg);
+}
+
+.ppt-correction-select[aria-pressed="true"]::after {
+  content: none;
+}
+
+.ppt-correction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ppt-correction-actions .ppt-button,
+.ppt-correction-conflict {
+  padding-inline: 8px;
+  font-size: 14px;
+}
+
+.ppt-correction-result {
+  border-color: var(--ppt-ocean-press);
+  border-left: 5px solid var(--ppt-ocean);
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-correction-result-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ppt-ocean-press);
+}
+
+.ppt-correction-result-heading strong,
+.ppt-correction-result-heading small {
+  display: block;
+}
+
+.ppt-correction-result-heading strong {
+  font-size: 17px;
+}
+
+.ppt-correction-result-mark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  color: var(--ppt-on-ocean);
+  background: var(--ppt-ocean-press);
+  border-radius: var(--ppt-r-1);
+}
+
+.ppt-correction-error {
+  color: var(--ppt-danger);
+}
+
+@media (max-width: 340px) {
+  .ppt-correction-seats {
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
+  }
+}

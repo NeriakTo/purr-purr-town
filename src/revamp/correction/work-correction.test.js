@@ -1,0 +1,130 @@
+import { randomUUID } from 'node:crypto'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { applyReadRowsInTransaction, applyReceiptInTransaction, observeSubmitSequenceInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { readProjectedRows } from '../data/predicted-data.js'
+import { createOperationBatch, projectors } from '../ops/index.js'
+import { registerSettlementObserver, writeReceipts } from '../sender/sender-storage.js'
+import { listNeedsAttentionInTransaction, listOperations, openQueueDatabase, saveLocalLogin, runStorageTransaction } from '../storage/queue-storage.js'
+
+const scope = { accountId: '測試帳號', classId: '測試班級' }
+const taskId = '測試作業1'
+const options = { randomUUID, now: () => Date.parse('2026-11-29T08:00:00Z') }
+const input = student_id => ({ task_id: taskId, student_id, correction_id: randomUUID(), due_on: null })
+const item = (type, input) => ({ type: 'correction.' + type, input })
+const applier = { stores: RECEIPT_APPLY_STORES, applyReceipt: applyReceiptInTransaction, observeSubmitSequence: observeSubmitSequenceInTransaction }
+let db
+let factory
+beforeEach(async () => {
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  factory = new IDBFactory()
+  db = await openQueueDatabase({ factory })
+  await saveLocalLogin(db, { accountId: scope.accountId })
+})
+afterEach(() => {
+  registerSettlementObserver()
+  db.close()
+  vi.unstubAllGlobals()
+})
+const rows = async () => (await readProjectedRows(db, scope, projectors)).rows
+const round = async id => (await rows()).find(row => row.entity === 'correction' && row.key.correction_id === id)
+const seed = entries => runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx => applyReadRowsInTransaction(tx, scope, entries))
+
+function receipt(operation, status, changes = [], current, seq = 1) {
+  return { op_id: operation.op_id, status, code: current ? 'UNDO_CONFLICT' : status === 'rejected' ? 'INVALID_TRANSITION' : 'OK',
+    class_seq: status === 'committed' ? seq : null, changes, current,
+    result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] }, warnings: [] }
+}
+function settle(...receipts) {
+  return writeReceipts(db, scope, { actions: receipts.map(entry => ({ op_id: entry.op_id, receipt: entry,
+    code: entry.code, type: entry.status === 'rejected' ? 'needs_attention' : 'remove' })) }, applier, options.now)
+}
+function change(fields, status, rev) {
+  return { entity: 'correction', key: { correction_id: fields.correction_id }, prev_rev: rev - 1, rev,
+    prev_value: {}, value: { ...fields, status } }
+}
+
+test('同作業座號格擋住待送與舊交回，已結束可以另開一輪', async () => {
+  const pending = input('測試01')
+  await seed([change(input('測試02'), 'returned', 2), change(input('測試03'), 'confirmed', 2)])
+  const result = await createOperationBatch(db, scope, [item('require', pending)], options)
+  expect(result.kind).toBe('created')
+  expect(result.operations[0].payload).toMatchObject({ ...pending, due_on: null })
+  expect(result.operations[0].payload).not.toHaveProperty('calibrated_occurred_at')
+  const { blockedCorrectionStudents } = await import('./correction-model.js')
+  expect([...blockedCorrectionStudents(await rows(), taskId)].sort()).toEqual(['測試01', '測試02'])
+  expect((await createOperationBatch(db, scope, [item('require', input('測試01'))], options)).kind).toBe('correction_open')
+  const sameStudent = [input('測試04'), input('測試04')]
+  expect((await createOperationBatch(db, scope, sameStudent.map(entry => item('require', entry)), options)).kind).toBe('correction_open')
+  const sameId = [input('測試04'), input('測試05')]
+  sameId[1].correction_id = sameId[0].correction_id
+  expect((await createOperationBatch(db, scope, sameId.map(entry => item('require', entry)), options)).kind).toBe('correction_id_used')
+  expect((await createOperationBatch(db, scope, [item('require', input('測試03'))], options)).kind).toBe('created')
+  expect((await createOperationBatch(db, scope, [item('require', { ...input('測試04'), due_on: '2026-02-30' })], options)).kind).toBe('invalid_input')
+})
+
+test('離線先記再收採 after_op，同一訂正在待送中擋住第二次確認', async () => {
+  const fields = input('測試01')
+  const recorded = await createOperationBatch(db, scope, [item('require', fields)], options)
+  expect(recorded.kind).toBe('created')
+  expect((await round(fields.correction_id)).value.status).toBe('required')
+  const confirmed = await createOperationBatch(db, scope, [item('confirm', fields)], options)
+  expect(confirmed.operations[0]).toMatchObject({
+    payload: { correction_id: fields.correction_id }, expect: { after_op: recorded.operations[0].op_id },
+  })
+  expect((await round(fields.correction_id)).value.status).toBe('confirmed')
+  expect((await createOperationBatch(db, scope, [item('confirm', fields)], options)).kind).toBe('correction_not_open')
+})
+
+test('另一台已收時，拒絕會移除已訂正投影並保留舊交回與失敗紀錄', async () => {
+  const fields = input('測試02')
+  await seed([change(fields, 'returned', 2)])
+  const { operations } = await createOperationBatch(db, scope, [item('confirm', fields)], options)
+  expect(operations[0].expect).toEqual({ rev: 2 })
+  expect((await round(fields.correction_id)).value.status).toBe('confirmed')
+  await settle(receipt(operations[0], 'rejected'))
+  expect((await round(fields.correction_id)).value.status).toBe('returned')
+  const records = await runStorageTransaction(db, 'needsAttention', 'readonly', tx => listNeedsAttentionInTransaction(tx, scope))
+  expect(records).toMatchObject([{ op_id: operations[0].op_id, reason: 'INVALID_TRANSITION' }])
+})
+
+test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不計入已復原', async () => {
+  const fields = ['測試01', '測試02', '測試03'].map(input)
+  const { createCorrectionBatch, readCorrectionResults, restoreCorrectionBatch, queueAutomaticCorrectionUndos } =
+    await import('./correction-results.js')
+  const { schoolworkSettlementObserver } = await import('../sender/schoolwork-settlement.js')
+  registerSettlementObserver(schoolworkSettlementObserver)
+  await seed([change(fields[0], 'returned', 1), change(fields[1], 'required', 1), change(fields[2], 'required', 1)])
+  const { operations: [a, b, c] } = await createCorrectionBatch(db, scope,
+    fields.map(entry => item('confirm', entry)), taskId, options)
+  await settle(receipt(a, 'committed', [change(fields[0], 'confirmed', 2)]),
+    receipt(b, 'committed', [change(fields[1], 'confirmed', 2)], undefined, 2))
+  expect(await restoreCorrectionBatch(db, scope, a.op_id, options)).toBe('updated')
+  expect(await listOperations(db, scope)).toMatchObject([
+    { op_id: c.op_id, status: 'cancelling' },
+    { type: 'op.undo', payload: { target_op_id: a.op_id } },
+    { type: 'op.undo', payload: { target_op_id: b.op_id } },
+  ])
+  db.close()
+  db = await openQueueDatabase({ factory })
+  const late = receipt(c, 'committed', [change(fields[2], 'confirmed', 2)], undefined, 3)
+  await settle(late)
+  await settle(late)
+  expect(await Promise.all([
+    queueAutomaticCorrectionUndos(db, scope.accountId, { operationOptions: options }),
+    queueAutomaticCorrectionUndos(db, scope.accountId, { operationOptions: options }),
+  ])).toContain(true)
+  const undos = await listOperations(db, scope)
+  expect(undos.map(op => op.payload.target_op_id)).toEqual([a.op_id, b.op_id, c.op_id])
+  await settle(receipt(undos[0], 'committed', [change(fields[0], 'returned', 3)], undefined, 4),
+    receipt(undos[1], 'rejected', [], { reason: 'open_round_exists' }))
+  expect((await round(fields[0].correction_id)).value.status).toBe('returned')
+  expect((await round(fields[1].correction_id)).value.status).toBe('confirmed')
+  const [batch] = await readCorrectionResults(db, scope)
+  expect(batch).toMatchObject({ restored: true, rows: [
+    { undo: { kind: 'committed' } }, { undo: { kind: 'rejected', receipt: { code: 'UNDO_CONFLICT' } } },
+    { undo: { kind: 'pending' } },
+  ] })
+  const { summarizeCorrectionBatch } = await import('./correction-model.js')
+  expect(summarizeCorrectionBatch(batch)).toMatchObject({ restored: 1, conflicts: [batch.rows[1]], pending: 1 })
+})
