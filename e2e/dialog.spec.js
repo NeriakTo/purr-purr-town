@@ -1,3 +1,4 @@
+import { deliveryDetails, seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 共用視窗：疊兩層、Esc 只關最上層、焦點歸還、視窗開著時頁面不捲動。
@@ -61,7 +62,8 @@ test('關閉鈕不小於 44 見方，視窗裡的字不小於 12 像素', async 
 async function enterDemoClass(page) {
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
-  await expect(page.locator('[data-sync-kind]')).toHaveCount(1)
+  await expect(page.locator('[data-sync-kind]')).toHaveCount(0)
+  await seedDeliveryIssue(page)
 }
 
 function focusInDialog(page) {
@@ -73,16 +75,16 @@ function focusInDialog(page) {
 }
 
 for (const width of [1180, 390]) {
-  test(`共用視窗（寬度 ${width}）：產品入口開「連線與待送」，Esc 與關閉鈕關掉後焦點都回到同步指示`, async ({ page }) => {
+  test(`共用視窗（寬度 ${width}）：產品入口開「查看詳情」，Esc 與關閉鈕關掉後焦點都回到詳情入口`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     const pageErrors = await openEntry(page)
     await enterDemoClass(page)
-    const indicator = page.locator('[data-sync-kind]')
+    const indicator = deliveryDetails(page)
     const dialogs = page.locator('[role="dialog"]')
 
     await indicator.click()
     await expect(dialogs).toHaveCount(1)
-    await expect(dialogs.locator('h2')).toHaveText('連線與待送')
+    await expect(dialogs.locator('h2')).toHaveText('查看詳情')
     expect((await focusInDialog(page)).inside).toBe(true)
     await page.keyboard.press('Escape')
     await expect(dialogs).toHaveCount(0)
@@ -96,11 +98,11 @@ for (const width of [1180, 390]) {
     expect(pageErrors).toEqual([])
   })
 
-  test(`共用視窗（寬度 ${width}）：測試視窗裡 Tab 與 Shift+Tab 只在視窗內循環，背景停用，關閉後焦點回到同步指示`, async ({ page }) => {
+  test(`共用視窗（寬度 ${width}）：測試視窗裡 Tab 與 Shift+Tab 只在視窗內循環，背景停用，關閉後焦點回到詳情入口`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await openEntry(page)
     await enterDemoClass(page)
-    const indicator = page.locator('[data-sync-kind]')
+    const indicator = deliveryDetails(page)
     const dialogs = page.locator('[role="dialog"]')
     await indicator.focus()
     await expect(indicator).toBeFocused()
@@ -139,7 +141,7 @@ const FUNCTION_CODES = [
 test('九個功能代號各開一次：視窗標題等於功能名稱，關閉後焦點回到原入口', async ({ page }) => {
   const pageErrors = await openEntry(page)
   await enterDemoClass(page)
-  const indicator = page.locator('[data-sync-kind]')
+  const indicator = deliveryDetails(page)
   const dialogs = page.locator('[role="dialog"]')
   for (const [index, [code, name]] of FUNCTION_CODES.entries()) {
     await indicator.focus()
@@ -205,17 +207,16 @@ async function closeWith(page, dialog, how) {
 }
 
 for (const how of ['Esc', '關閉鈕']) {
-  test(`開啟鈕在視窗開著時卸載（橫幅從「需要處理」換成「登入已到期」），按${how}關閉後焦點落到頁面區目前那一頁`, async ({ page }) => {
+  test(`開啟鈕在視窗開著時卸載（橫幅從「送出有異常」換成「登入已到期」），按${how}關閉後焦點落到頁面區目前那一頁`, async ({ page }) => {
     const pageErrors = await openEntry(page)
     await enterDemoClass(page)
     const dialogs = page.locator('[role="dialog"]')
-    await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(1))
     await expect(page.locator('[data-banner]')).toHaveAttribute('data-banner', 'issue')
     // 視窗開著時背景加了 inert，按角色找不到背景的按鈕，所以背景一律用 CSS 選擇器找。
-    const view = page.locator('[data-banner] button', { hasText: '查看' })
+    const view = deliveryDetails(page)
     await view.click()
     await expect(dialogs).toHaveCount(1)
-    await expect(dialogs.locator('h2')).toHaveText('連線與待送')
+    await expect(dialogs.locator('h2')).toHaveText('查看詳情')
 
     await page.evaluate(() => window.__pptTest.demoClass.expireLogin())
     await expect(page.locator('[data-banner="login"]')).toHaveCount(1)
@@ -246,7 +247,7 @@ for (const how of ['Esc', '關閉鈕']) {
 test('開啟鈕還在但已經拿不到焦點（被停用），關閉後焦點落到頁面區目前那一頁', async ({ page }) => {
   const pageErrors = await openEntry(page)
   await enterDemoClass(page)
-  const indicator = page.locator('[data-sync-kind]')
+  const indicator = deliveryDetails(page)
   const dialogs = page.locator('[role="dialog"]')
   await indicator.focus()
   await page.evaluate(() => window.__pptTest.shell.openTestDialog())
@@ -262,7 +263,7 @@ test('開啟鈕還在但已經拿不到焦點（被停用），關閉後焦點�
 test('開啟鈕與頁面區目前那一頁都不在了（視窗開著時離開班級），關閉後焦點落到頁面區本身', async ({ page }) => {
   const pageErrors = await openEntry(page)
   await enterDemoClass(page)
-  const indicator = page.locator('[data-sync-kind]')
+  const indicator = deliveryDetails(page)
   const dialogs = page.locator('[role="dialog"]')
   await indicator.focus()
   await page.evaluate(() => window.__pptTest.shell.openTestDialog())
@@ -410,7 +411,7 @@ function focusRing(locator) {
 test('Esc 關窗後焦點落在頁面區時不畫焦點框，視窗裡按鈕的鍵盤焦點框照常', async ({ page }) => {
   const pageErrors = await openEntry(page)
   await enterDemoClass(page)
-  const indicator = page.locator('[data-sync-kind]')
+  const indicator = deliveryDetails(page)
   const dialogs = page.locator('[role="dialog"]')
 
   // 對照：視窗裡的按鈕用鍵盤拿到焦點時，外框與 box-shadow 焦點框都在。

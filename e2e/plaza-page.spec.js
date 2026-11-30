@@ -1,3 +1,4 @@
+import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 村民廣場放進工作畫面之後的整頁檢查：首屏位置、頭像請求、可點範圍與字、立體小圖與動態、畫面文字。
@@ -168,8 +169,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     expect(text.checked).toBeGreaterThan(100)
     expect(text.small).toEqual([])
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
-    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    await seedDeliveryIssue(page)
+    await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.locator('.ppt-plaza-card').first().click()
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)

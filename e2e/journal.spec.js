@@ -67,7 +67,7 @@ const backName = { name: '回到今天', exact: true }
 const sync = page => page.locator('[data-sync-kind]')
 
 async function readSync(page) {
-  const indicator = await sync(page).evaluate(element => [element.textContent, element.dataset.syncKind])
+  const indicator = await sync(page).evaluateAll(markers => markers.map(marker => [marker.textContent, marker.dataset.syncKind]))
   const queued = await page.evaluate(() => new Promise((resolve, reject) => {
     const opening = indexedDB.open('ppt-revamp')
     opening.onerror = () => reject(opening.error)

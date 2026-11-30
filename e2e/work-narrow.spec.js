@@ -1,3 +1,4 @@
+import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 工作畫面窄的時候不破版：容器 1024 以下三欄由上到下排成一欄；頁首放不下一行時十一顆鈕整列換到下一列靠右，
@@ -120,8 +121,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     const text = await textBelow12(page)
     expect(text.checked).toBeGreaterThan(12)
     expect(text.small).toEqual([])
-    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    await seedDeliveryIssue(page)
+    await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.locator(BUTTONS).first().click()
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)

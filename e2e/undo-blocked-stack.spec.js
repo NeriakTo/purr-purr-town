@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 const READY = '.ppt-app[data-app-status="ready"]'
 const COMPACT = '[role="alertdialog"]'
 const WINDOW = '[role="dialog"]'
-const SYNC = '.ppt-work-topbar [data-sync-kind]'
+const MAP_BUTTON = '.ppt-work-topbar__map'
 // 測試視窗內容裡的第一顆按鈕是「測試按鈕一」（測試入口 shell 畫的，下面會核對字）。
 const FIRST_TEST_BUTTON = '[role="dialog"] .ppt-dialog__body button'
 
@@ -113,7 +113,7 @@ test('鍵盤與焦點（1180）：開啟時焦點在小框本身；Tab 依序走
     return value
   })
   for (const [card, buttons] of CARDS) {
-    await page.evaluate(([key, selector]) => window.__pptTest.nested.openUndoBlocked(key, { returnFocus: selector }), [card, SYNC])
+    await page.evaluate(([key, selector]) => window.__pptTest.nested.openUndoBlocked(key, { returnFocus: selector }), [card, MAP_BUTTON])
     await expect(page.locator(COMPACT)).toHaveCount(1)
     expect((await focusState(page)).label, card).toBe('小框本身')
 
@@ -132,7 +132,7 @@ test('鍵盤與焦點（1180）：開啟時焦點在小框本身；Tab 依序走
     }
     await page.keyboard.press('Escape')
     await expect(page.locator(COMPACT)).toHaveCount(0)
-    await expect(page.locator(SYNC)).toBeFocused()
+    await expect(page.locator(MAP_BUTTON)).toBeFocused()
   }
 
   // 剛開啟時（焦點在小框本身）按 Shift+Tab，落在最後一顆「關掉」。

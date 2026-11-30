@@ -1,3 +1,4 @@
+import { deliveryDetails, seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 新版入口骨架：未登入、四個整包寫入按鈕不出現、對外請求、減少動態。
@@ -67,15 +68,16 @@ async function enterDemoClass(page) {
 
 const navigate = (page, target) => page.evaluate(name => window.__pptTest.shell.navigate(name), target)
 
-test('四個整包寫入按鈕不出現：假資料班級的兩個頁面與「連線與待送」開著時', async ({ page }) => {
+test('四個整包寫入按鈕不出現：假資料班級的兩個頁面與「查看詳情」開著時', async ({ page }) => {
   await openEntry(page)
   await enterDemoClass(page)
   await expectNoBulkWriteButtons(page)
   await navigate(page, 'work')
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
   await expectNoBulkWriteButtons(page)
-  await page.locator('[data-sync-kind]').click()
-  await expect(page.locator('[role="dialog"] h2')).toHaveText('連線與待送')
+  await seedDeliveryIssue(page)
+  await deliveryDetails(page).click()
+  await expect(page.locator('[role="dialog"] h2')).toHaveText('查看詳情')
   await expectNoBulkWriteButtons(page)
 })
 
@@ -87,7 +89,8 @@ test('對外請求 0：帶 ?demo=1 開頁、切換頁面、開關視窗，請求
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
   await navigate(page, 'map')
   await expect(page.locator('[data-page="map"]')).toHaveCount(1)
-  await page.locator('[data-sync-kind]').click()
+  await seedDeliveryIssue(page)
+  await deliveryDetails(page).click()
   await expect(page.locator('[role="dialog"]')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.__pptTest.shell.openTestDialog())
@@ -101,7 +104,7 @@ test('頁面切換：切到工作畫面再切回小鎮地圖，畫面上只有�
   await openEntry(page)
   await enterDemoClass(page)
   await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-  await expect(page.locator('[data-banner]')).toHaveCount(1)
+  await expect(page.locator('[data-banner]')).toHaveCount(0)
   await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'map')
   for (const [target, label] of [['work', '工作畫面'], ['map', '小鎮地圖']]) {
     await navigate(page, target)
@@ -109,8 +112,8 @@ test('頁面切換：切到工作畫面再切回小鎮地圖，畫面上只有�
     await expect(page.locator('[data-page]')).toHaveAttribute('data-page', target)
     await expect(page.getByRole('region', { name: label })).toHaveCount(1)
     await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-    await expect(page.locator('[data-sync-kind]')).toHaveCount(1)
-    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    await expect(page.locator('[data-sync-kind]')).toHaveCount(0)
+    await expect(page.locator('[data-banner]')).toHaveCount(0)
   }
 })
 
@@ -129,9 +132,10 @@ for (const width of [1180, 820, 390]) {
     await expect(page.locator('[data-banner]')).toHaveAttribute('data-banner', 'login')
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-    await expect(page.locator('[data-banner]')).toHaveAttribute('data-banner', 'offline')
+    await expect(page.locator('[data-sync-kind]')).toContainText('128 筆等連線')
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
-    await page.locator('[data-sync-kind]').click()
+    await seedDeliveryIssue(page)
+    await deliveryDetails(page).click()
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
   })

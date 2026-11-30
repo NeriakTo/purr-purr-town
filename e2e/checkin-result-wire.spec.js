@@ -3,6 +3,7 @@ import { expectCheckinReturn } from './checkin-fixture.js'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
+import { readE2eSettings } from '../scripts/e2e/settings.js'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 const origin = process.env.PPT_BACKEND_ORIGIN
@@ -33,8 +34,8 @@ async function work(page, seed = false, reload = false, titles = [title]) {
   }
 }
 
-async function finish(page) {
-  const body = page.locator('.ppt-today-card__body').filter({ hasText: title })
+async function finish(page, taskTitle = title) {
+  const body = page.locator('.ppt-today-card__body').filter({ hasText: taskTitle })
   await body.click()
   await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
@@ -390,7 +391,7 @@ test('復原結案的作業可開始新一輪', async ({ page, context }) => {
 })
 
 test('另一份作業完成後才收到原輪收據，從更多開原輪並只復原原輪操作', async ({ page, context }) => {
-  expect(new URL(origin).origin).toBe('http://127.0.0.1:4410')
+  expect(new URL(origin).origin).toBe(readE2eSettings(process.env).webOrigin)
   const names = ['測試作業1', '測試作業2']
   const card = name => page.locator('.ppt-today-card').filter({ hasText: name })
   const firstArrived = deferred()
@@ -1139,4 +1140,94 @@ test('乙機部分復原遇到繳交衝突，逐筆明細沿用原輪受阻細�
   } finally {
     await peer.context?.close()
   }
+})
+
+const deliveryTaskTitle = '測試作業1'
+
+test('斷線時頁首顯示等連線筆數，重連後以原編號送出並收起指示', async ({ page, context }, info) => {
+  const api = await backend(context, false, { commitAll: true })
+  await work(page, true, false, [deliveryTaskTitle])
+  const marker = page.locator('[data-sync-kind]')
+  await expect(marker).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('01-平常頁首.png') })
+
+  const submit = `${origin}/api/v2/ops`
+  await page.route(submit, route => route.abort('internetdisconnected'))
+  await context.setOffline(true)
+  const handoff = await finish(page, deliveryTaskTitle)
+  await expect(marker).toContainText(`${handoff.operationIds.length} 筆等連線`)
+  await expect(marker.getByRole('button')).toHaveCount(0)
+  await expect(page.locator('.ppt-banners')).toBeHidden()
+  await page.screenshot({ path: info.outputPath('02-斷線等連線.png') })
+  expect(api.submitted).toHaveLength(0)
+
+  await page.unroute(submit)
+  await context.setOffline(false)
+  await expect.poll(() => api.submitted.map(op => op.op_id)).toEqual(handoff.operationIds)
+  await expect(marker).toHaveCount(0)
+  await expect.poll(async () => (await inspect(page)).queue).toEqual([])
+})
+
+test('登入到期只出一行，重新登入沿用原入口', async ({ page, context }, info) => {
+  await backend(context, false, { commitAll: true })
+  const received = []
+  const banner = page.locator('.ppt-banners')
+  await context.route(`${origin}/api/v2/ops`, route => {
+    received.push(...route.request().postDataJSON().ops.map(op => op.op_id))
+    return route.fulfill({ status: 401, json: { error: { code: 'AUTH_EXPIRED' } } })
+  })
+  await work(page, true, false, [deliveryTaskTitle])
+  const handoff = await finish(page, deliveryTaskTitle)
+  await expect(banner).toHaveText('!登入已到期重新登入')
+  await expect(banner.getByRole('button', { name: '重新登入' })).toBeEnabled()
+  expect(received).toEqual(handoff.operationIds)
+  await page.screenshot({ path: info.outputPath('03-登入已到期.png') })
+  expect((await inspect(page)).queue.map(op => op.op_id)).toEqual(handoff.operationIds)
+})
+
+test('來源拒絕留本機證據，異常一行可開啟詳情', async ({ page, context }, info) => {
+  await backend(context, false, { commitAll: true })
+  await context.route(`${origin}/api/v2/ops`, route => route.fulfill({
+    status: 403, json: { error: { code: 'ORIGIN_FORBIDDEN' } },
+  }))
+  await work(page, true, false, [deliveryTaskTitle])
+  const handoff = await finish(page, deliveryTaskTitle)
+  const banner = page.locator('.ppt-banners')
+  const details = banner.getByRole('button', { name: '查看詳情', exact: true })
+  await expect(banner).toHaveText('!送出有異常查看詳情')
+  await expect.poll(async () => (await inspect(page)).queue).toEqual([])
+  expect((await inspect(page)).attention.map(record => record.op_id).sort()).toEqual([...handoff.operationIds].sort())
+  await page.screenshot({ path: info.outputPath('04-送出有異常.png') })
+
+  await details.click()
+  const dialog = page.getByRole('dialog', { name: '查看詳情' })
+  await expect(dialog).toContainText('測試01')
+  await expect(dialog).toContainText('作業點收')
+  await expect(dialog).toContainText('網站設定不允許送出')
+  await expect(dialog).not.toContainText('ORIGIN_FORBIDDEN')
+  await expect(dialog.locator('.ppt-delivery-details')).toHaveCSS('overflow-wrap', 'anywhere')
+  await page.screenshot({ path: info.outputPath('05-查看詳情.png') })
+  await dialog.getByRole('button', { name: '知道了' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(details).toBeFocused()
+  expect((await inspect(page)).attention).toHaveLength(handoff.operationIds.length)
+})
+
+test('班級存取遭拒留住原件，工作畫面和地圖都不要求重新登入', async ({ page, context }) => {
+  await backend(context, false, { commitAll: true })
+  await context.route(`${origin}/api/v2/ops`, route => route.fulfill({
+    status: 403, json: { error: { code: 'CLASS_FORBIDDEN' } },
+  }))
+  await work(page, true)
+  const handoff = await finish(page)
+  const banner = page.locator('.ppt-banners')
+  for (const view of ['work', 'map']) {
+    await page.evaluate(view => window.__pptTest.shell.navigate(view), view)
+    await expect(banner).toHaveText('!送出有異常查看詳情')
+    await expect(banner.getByRole('button', { name: '重新登入' })).toHaveCount(0)
+    const queued = (await inspect(page)).queue
+    expect(queued.map(op => op.op_id)).toEqual(handoff.operationIds)
+  }
+  await banner.getByRole('button', { name: '查看詳情' }).click()
+  await expect(page.getByRole('dialog', { name: '查看詳情' })).toContainText('目前無法存取這個班級')
 })

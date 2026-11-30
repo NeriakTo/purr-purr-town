@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 // 主要按鈕的啟用與停用外觀、content 裡的 close 只關這一個、Esc 關掉後焦點回到 returnFocus。
 const READY = '.ppt-app[data-app-status="ready"]'
 const COMPACT = '[role="alertdialog"]'
-const SYNC = '.ppt-work-topbar [data-sync-kind]'
+const MAP_BUTTON = '.ppt-work-topbar__map'
 
 async function openWorkPage(page, { width = 1180, height = 820 } = {}) {
   await page.setViewportSize({ width, height })
@@ -193,10 +193,10 @@ test('content 裡的 close 只關這一個小框：疊在測試視窗上按「�
 
 test('Esc 關掉小框後焦點回到 returnFocus（頁首同步指示）', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
-  const compact = await openSample(page, { returnFocus: SYNC })
+  const compact = await openSample(page, { returnFocus: MAP_BUTTON })
   expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('alertdialog')
   await page.keyboard.press('Escape')
   await expect(compact).toHaveCount(0)
-  await expect(page.locator(SYNC)).toBeFocused()
+  await expect(page.locator(MAP_BUTTON)).toBeFocused()
   expect(pageErrors).toEqual([])
 })

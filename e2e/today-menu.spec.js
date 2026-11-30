@@ -228,7 +228,7 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
   })
   await expect(page.locator('.ppt-today-card__body .ppt-today-card__name')).toHaveText(['數學習作 p.12'])
   const sync = page.locator('.ppt-work-topbar [data-sync-kind]')
-  const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
+  const syncBefore = await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))
   const dialog = page.locator('[role="dialog"]')
   for (const entry of ENTRIES) {
     for (const how of PRESSES) {
@@ -238,7 +238,7 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
         const mark = page.locator('.ppt-checkin-card__mark').first()
         await mark.click()
         await expect(mark).toHaveAttribute('aria-pressed', 'true')
-        expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()]).toEqual(syncBefore)
+        expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))).toEqual(syncBefore)
         await mark.click()
         await expect(mark).toHaveAttribute('aria-pressed', 'false')
         await expect(dialog).toHaveCount(0)
@@ -258,7 +258,7 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
       await expect(opener, `${entry.name}／${how} 關閉後焦點`).toBeFocused()
     }
   }
-  expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()]).toEqual(syncBefore)
+  expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))).toEqual(syncBefore)
   expect(pageErrors).toEqual([])
 })
 

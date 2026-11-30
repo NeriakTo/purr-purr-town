@@ -1,3 +1,4 @@
+import { seedWaitingConnection } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 工作畫面的頁首：第 4 版深色切面、白卡與十一顆鈕等高、和地圖頁頂列同高同位、長班名、鈴鐺位置、焦點框。
@@ -27,7 +28,7 @@ async function openWorkPage(page, width, height = 900) {
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
-  await expect(page.locator(SYNC)).toHaveCount(1)
+  await expect(page.locator(SYNC)).toHaveCount(0)
   return pageErrors
 }
 
@@ -91,7 +92,9 @@ for (const width of [1180, 1440]) {
     await expectStyles(page, HEADER, frame('var(--ppt-v4-band)', 'var(--ppt-v4-band)', '1px', 'var(--ppt-r-3)', 'var(--ppt-v4-band-shadow)'), { count: 1 })
     await expectStyles(page, CARD, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
     await expectStyles(page, MAP_BUTTON, frame('var(--ppt-card)', 'var(--ppt-box-line)', '1px', 'var(--ppt-r-3)', 'var(--ppt-v4-sh-btn)'), { count: 1 })
-    await expectStyles(page, SYNC, frame('var(--ppt-card)', 'var(--ppt-btn-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-sh-btn)'), { count: 1 })
+    await seedWaitingConnection(page, 1)
+    await expect(page.locator(SYNC)).toHaveText(/1 筆等連線/)
+    await expectStyles(page, SYNC, { display: 'flex', 'font-size': '13px' }, { count: 1 })
     await expectStyles(page, BAR, {
       'background-color': 'var(--ppt-track)', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-width': '1px',
       'border-top-left-radius': 'var(--ppt-r-1)', height: '10px',
@@ -145,6 +148,7 @@ async function expectOneRow(page) {
 for (const [width, buttonWidth] of [[1440, 58], [1180, 54]]) {
   test(`等高與位置（寬度 ${width}）：白卡與十一顆鈕都 60 高、切齊，鈕寬 ${buttonWidth}、鈕距 8，白卡右緣到第一顆鈕 52，進度條在班名正下方`, async ({ page }) => {
     await openWorkPage(page, width)
+    await seedWaitingConnection(page, 1)
     const { card, buttons } = await expectOneRow(page)
     for (const [index, button] of buttons.entries()) expect(button.width, `${BUTTON_NAMES[index]} 寬`).toBeCloseTo(buttonWidth, 0)
     for (let index = 1; index < buttons.length; index++) {
@@ -188,10 +192,10 @@ for (const width of [1440, 1180]) {
 const EIGHT_CHARS = '測試用的八字班名'
 const NINE_CHARS = '測試用的九個字班名'
 
-// 同步指示用測試入口造得出來最寬的那一種：「要處理 128」（規劃量測條件用的最寬同步文字；各種的實寬另寫在回報）。
+// 同步指示用測試入口造得出來最寬的那一種：「128 筆等連線」（規劃量測條件用的最寬同步文字；各種的實寬另寫在回報）。
 async function widestSync(page) {
-  await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(128))
-  await expect(page.locator(SYNC)).toContainText('要處理 128')
+  await seedWaitingConnection(page, 128)
+  await expect(page.locator(SYNC)).toContainText('128 筆等連線')
 }
 
 for (const width of [1440, 1180, 1163]) {
@@ -228,10 +232,12 @@ async function showBell(page) {
 
 test('鈴鐺位置：白卡裡同步指示右邊有一個空的容器，寬 0、沒有字', async ({ page }) => {
   await openWorkPage(page, 1180)
+  await seedWaitingConnection(page, 1)
+  await expect(page.locator(SYNC)).toBeVisible()
   const slot = page.locator(`${CARD} ${BELL_SLOT}`)
   await expect(slot).toHaveCount(1)
   const info = await slot.evaluate(element => ({
-    width: element.getBoundingClientRect().width, text: element.textContent, afterSync: Boolean(element.previousElementSibling?.matches('[data-sync-kind]')),
+    width: element.getBoundingClientRect().width, text: element.textContent, afterSync: Boolean(element.previousElementSibling?.querySelector('[data-sync-kind]')),
   }))
   expect(info).toEqual({ width: 0, text: '', afterSync: true })
 })
@@ -239,6 +245,7 @@ test('鈴鐺位置：白卡裡同步指示右邊有一個空的容器，寬 0、
 for (const width of [1440, 1180, 1163]) {
   test(`鈴鐺位置（寬度 ${width}）：顯示實際 44×44 鈴鐺，頁首仍是一行、白卡 60、頁首 92；關閉清單後位置不變`, async ({ page }) => {
     await openWorkPage(page, width)
+    await seedWaitingConnection(page, 1)
     await showBell(page)
     const bell = await box(page, BELL_BUTTON)
     const sync = await box(page, SYNC)
@@ -291,7 +298,7 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
   const raised = resolved['box-shadow|var(--ppt-v4-raised-shadow)']
   const shButton = resolved['box-shadow|var(--ppt-v4-sh-btn)']
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
-  const expected = ['地圖', '已同步', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
+  const expected = ['地圖', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
   const seen = []
   await page.locator('body').focus()
   for (let press = 0; press < expected.length; press++) {
@@ -302,15 +309,15 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
     expect(ring.outlineWidth, ring.text).toBe('3px')
     expect(ring.outlineColor, ring.text).toBe(bandOuter)
     expect(ring.boxShadow.startsWith(`${bandInner} 0px 0px 0px 2px`), `${ring.text}：${ring.boxShadow}`).toBe(true)
-    const index = press - 3
+    const index = press - 2
     if (index >= 0 && index < 9) {
       const roof = resolved[`color|var(--ppt-roof-${FUNCTION_CODES[index]})`]
       expect(ring.boxShadow, `${ring.text} 的窄條`).toContain(`${roof} 0px -4px 0px 0px inset`)
       expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     }
     if (press === 0) expect(ring.boxShadow.endsWith(shButton), '地圖鈕的硬底陰影').toBe(true)
-    if (press >= 12) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
+    if (press >= 11) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     seen.push(ring.text)
   }
-  expect(seen.map(text => text.replace(/^\S*\s*(?=已同步)/, ''))).toEqual(expected)
+  expect(seen).toEqual(expected)
 })

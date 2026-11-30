@@ -122,7 +122,7 @@ test('按鈕（1180）：八張的每一顆用滑鼠、Enter、空白鍵各按�
   test.setTimeout(120_000)
   const pageErrors = await openWorkPage(page)
   const sync = page.locator(SYNC)
-  const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
+  const syncBefore = await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))
   await page.evaluate(() => window.__pptTest.nested.clearPressed())
 
   for (const card of CARDS) {
@@ -140,7 +140,7 @@ test('按鈕（1180）：八張的每一顆用滑鼠、Enter、空白鍵各按�
     }
     await page.evaluate(() => window.__pptTest.nested.clearPressed())
   }
-  expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()]).toEqual(syncBefore)
+  expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))).toEqual(syncBefore)
   expect(pageErrors).toEqual([])
 })
 

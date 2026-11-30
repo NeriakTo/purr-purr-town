@@ -1,3 +1,4 @@
+import { seedWaitingConnection } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 小鎮地圖頁的頂列：第 4 版深色切面、白卡與兩顆鈕等高、班名日期同步指示同一行、鈴鐺位置、長班名、焦點框。
@@ -21,7 +22,7 @@ async function openMapPage(page, width) {
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.mapPage))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-  await expect(page.locator(SYNC)).toHaveCount(1)
+  await expect(page.locator(SYNC)).toHaveCount(0)
   return pageErrors
 }
 
@@ -63,8 +64,7 @@ const CHECKS = {
     'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'var(--ppt-v4-raised-shadow)',
   },
   [SYNC]: {
-    'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-btn-line)',
-    'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'var(--ppt-v4-sh-btn)',
+    display: 'flex', 'font-size': '13px',
   },
   [ENTER]: {
     'background-color': 'var(--ppt-ocean)', color: 'var(--ppt-on-ocean)', 'border-top-color': 'var(--ppt-v4-on-band-line)',
@@ -83,6 +83,8 @@ for (const width of [1180, 1440]) {
       if (/\/band[^/]*\.svg(?:\?|$)/.test(response.url())) bandResponses.push({ url: response.url(), status: response.status() })
     })
     const pageErrors = await openMapPage(page, width)
+    await seedWaitingConnection(page, 1)
+    await expect(page.locator(SYNC)).toBeVisible()
     for (const [selector, expected] of Object.entries(CHECKS)) {
       const properties = Object.keys(expected)
       const actual = await computed(page, selector, properties)
@@ -126,6 +128,8 @@ async function expectOneRowSameHeight(page, { height } = {}) {
 for (const width of [1440, 1180, 1024, 820]) {
   test(`等高與同一行（寬度 ${width}）：白卡與兩顆鈕同高同位，班名、日期、同步指示排在同一行`, async ({ page }) => {
     await openMapPage(page, width)
+    await seedWaitingConnection(page, 1)
+    await expect(page.locator(SYNC)).toBeVisible()
     await expectOneRowSameHeight(page, { height: 60 })
     if (width === 1180) expect((await box(page, TOPBAR)).height).toBe(92)
     // 日期不放進班名的元素裡，班名元素的字恰好是班名
@@ -161,6 +165,8 @@ test('寬度 390：白卡在第一列、兩顆鈕在第二列且彼此等高，�
   await expectClickablesAtLeast44(page, TOPBAR)
 
   // 很長的班名：用省略號，完整班名放提示文字；日期與同步指示的字不被裁掉，仍在白卡裡
+  await seedWaitingConnection(page, 1)
+  await expect(page.locator(SYNC)).toBeVisible()
   const longName = '測試用的很長很長的班級名稱'
   await page.evaluate(name => window.__pptTest.mapPage.renameClass(name), longName)
   await expect(page.locator(NAME)).toHaveText(longName)
@@ -192,6 +198,8 @@ async function showBell(page) {
 
 test('鈴鐺位置：白卡裡同步指示右邊有一個空的容器，寬 0、沒有字', async ({ page }) => {
   await openMapPage(page, 1180)
+  await seedWaitingConnection(page, 1)
+  await expect(page.locator(SYNC)).toBeVisible()
   const slot = page.locator(`${CARD} ${BELL_SLOT}`)
   await expect(slot).toHaveCount(1)
   const info = await slot.evaluate(element => ({
@@ -203,6 +211,8 @@ test('鈴鐺位置：白卡裡同步指示右邊有一個空的容器，寬 0、
 for (const width of [1180, 1024]) {
   test(`鈴鐺位置（寬度 ${width}）：顯示實際 44×44 鈴鐺，白卡仍是一行、不碰到右邊兩顆鈕、頂列高度不變；關閉清單後位置不變`, async ({ page }) => {
     await openMapPage(page, width)
+    await seedWaitingConnection(page, 1)
+    await expect(page.locator(SYNC)).toBeVisible()
     const before = await box(page, TOPBAR)
     await showBell(page)
     const bell = await box(page, BELL_BUTTON)
@@ -234,6 +244,8 @@ const EIGHT_CHARS = '測試用的八字班名'
 for (const width of [1180, 1024]) {
   test(`長班名（寬度 ${width}）：班名改成八個字，白卡仍是一行，班名可用省略號，日期與同步指示不被擠出白卡`, async ({ page }) => {
     await openMapPage(page, width)
+    await seedWaitingConnection(page, 1)
+    await expect(page.locator(SYNC)).toBeVisible()
     await page.evaluate(name => window.__pptTest.mapPage.renameClass(name), EIGHT_CHARS)
     await expect(page.locator(NAME)).toHaveText(EIGHT_CHARS)
     await expect(page.locator(NAME)).toHaveAttribute('title', EIGHT_CHARS)
@@ -284,7 +296,7 @@ test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
   const seen = []
   await page.locator('body').focus()
-  for (let press = 0; press < 4; press++) {
+  for (let press = 0; press < 3; press++) {
     await page.keyboard.press('Tab')
     const ring = await focusRing(page)
     expect(ring.inTopbar, `第 ${press + 1} 次 Tab 落在 ${ring.text}`).toBe(true)
@@ -294,5 +306,5 @@ test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深
     expect(ring.boxShadow, ring.text).toContain(bandInner)
     seen.push(ring.text)
   }
-  expect(seen).toEqual([expect.stringContaining('已同步'), '通知，目前沒有要處理的事', '進入小鎮', '返回列表'])
+  expect(seen).toEqual(['通知，目前沒有要處理的事', '進入小鎮', '返回列表'])
 })

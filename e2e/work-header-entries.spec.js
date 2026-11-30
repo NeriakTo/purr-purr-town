@@ -1,3 +1,4 @@
+import { deliveryDetails, seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 工作畫面頁首的入口與小圖：九顆功能鈕與返回列表經功能代號接到同一個目的地、地圖鈕切回地圖頁、學生點收先開共用視窗；
@@ -190,7 +191,8 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
     await page.keyboard.press('Escape')
     await expect(dialogs).toHaveCount(0)
   }
-  await page.locator('.ppt-work-topbar [data-sync-kind]').click()
+  await seedDeliveryIssue(page)
+  await deliveryDetails(page).click()
   await expect(dialogs).toHaveCount(1)
   await page.keyboard.press('Escape')
   await page.locator(MAP_BUTTON).click()

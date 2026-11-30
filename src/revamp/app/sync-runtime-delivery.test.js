@@ -63,7 +63,7 @@ it.each([
   const limited = await f.enqueue()
   const retryAt = f.clock.now() + 60_000
   await updateOperation(f.db, scope, lost.op_id, { status, [codeField]: 'RESPONSE_LOST', nextAttemptAt: retryAt })
-  await updateOperation(f.db, scope, limited.op_id, { lastCode: 'RATE_LIMITED', nextAttemptAt: retryAt })
+  await updateOperation(f.db, scope, limited.op_id, { status, [codeField]: 'RATE_LIMITED', nextAttemptAt: retryAt })
   f.setHandler(request => request.path === path
     ? http({ error: { code: 'SERVER_BUSY' } }, 503) : f.respond(request))
   f.store.setCurrentClass(scope)

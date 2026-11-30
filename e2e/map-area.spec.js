@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { seedDeliveryIssue } from './delivery-fixture.js'
 
 // 小鎮地圖頁的地圖區與整頁：九顆有名牌的按鈕與廣場、三級尺寸、入口接到同一個目的地、
 // 尺寸與字、對外請求、減少動態、圖層限制、畫面文字、焦點框。狀態一律經測試入口（window.__pptTest）帶入。
@@ -216,13 +217,13 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await openMapPage(page, { width })
     expect(await smallClickables(page)).toEqual([])
     const text = await textBelow12(page)
-    // 對照組：頂列 6 段、清單 10 段、進班開關 1 段；寬的時候另有地圖上的 10 個名牌
-    expect(text.checked).toBeGreaterThanOrEqual(width >= 1024 ? 27 : 17)
+    // 頂列 4 段、清單 10 段、進班開關 1 段；寬的時候另有地圖上的 10 個名牌。
+    expect(text.checked).toBeGreaterThanOrEqual(width >= 1024 ? 25 : 15)
     expect(text.small).toEqual([])
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     // 有橫幅時也一樣
-    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    await seedDeliveryIssue(page)
+    await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     expect(await smallClickables(page)).toEqual([])
   })
@@ -332,7 +333,7 @@ test('畫面文字：只有操作必需的字，沒有說明句、預留字樣�
   const names = FUNCTIONS.map(([, name]) => name)
   const { texts, attributes } = await screenText(page)
   expect(texts).toEqual([
-    '測試班', '2026/11/15', '✓', '已同步', '進入小鎮', '返回列表',
+    '測試班', '2026/11/15', '進入小鎮', '返回列表',
     ...names, '進入小鎮',
     '功能', ...names,
     '下次直接進工作畫面',

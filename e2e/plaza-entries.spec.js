@@ -103,7 +103,7 @@ const ENTRIES = [
 test('三個入口：卡片、「待確認」、「新增村民」用滑鼠、Enter、空白鍵各按一次，開出護照或共用視窗；頁面仍是工作畫面；關閉後焦點回到按的那一個；沒有產生待送', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   const sync = page.locator('.ppt-work-topbar [data-sync-kind]')
-  const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
+  const syncBefore = await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))
   const dialog = page.locator('[role="dialog"]')
   for (const entry of ENTRIES) {
     for (const how of PRESSES) {
@@ -124,7 +124,7 @@ test('三個入口：卡片、「待確認」、「新增村民」用滑鼠、En
       await expect(opener, `${entry.name}／${how} 關閉後焦點`).toBeFocused()
     }
   }
-  expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()]).toEqual(syncBefore)
+  expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))).toEqual(syncBefore)
   expect(pageErrors).toEqual([])
 })
 

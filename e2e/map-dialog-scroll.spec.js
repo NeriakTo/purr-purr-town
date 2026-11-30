@@ -1,3 +1,4 @@
+import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 const AREA = '.ppt-map-area'
@@ -17,8 +18,8 @@ test.describe('開關地圖功能視窗時保留版面', () => {
       await page.goto('./')
       await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
       await page.evaluate(() => window.__pptTest.demoClass.enter())
-      await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-      await expect(page.locator('[data-banner]')).toBeVisible()
+      await seedDeliveryIssue(page)
+      await expect(page.locator('[data-banner="issue"]')).toBeVisible()
       const canvas = page.locator(ISLAND)
       await expect(canvas).toHaveCount(1)
 

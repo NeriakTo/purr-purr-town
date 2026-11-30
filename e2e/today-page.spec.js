@@ -1,3 +1,4 @@
+import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 今日任務放進工作畫面之後的整頁檢查：可點範圍與字、水平捲動、動態。
@@ -82,8 +83,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
       expect(await horizontalOverflow(page), name).toBeLessThanOrEqual(0)
     }
     await page.keyboard.press('Escape')
-    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    await seedDeliveryIssue(page)
+    await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.locator('.ppt-today__projection').click()
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)

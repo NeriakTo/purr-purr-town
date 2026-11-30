@@ -90,7 +90,7 @@ for (const width of [1180, 1440, 390]) {
   test(`發布新任務與表單（寬度 ${width}）：鈕整欄寬、外觀照指定值；三種按法展開與收起；五個欄位與提示、預設值；「發布」停用；「取消」收起、焦點回到鈕、再展開回到預設值；第三欄不動；不產生待送`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height: 900 })
     const sync = page.locator('.ppt-work-topbar [data-sync-kind]')
-    const syncBefore = [await sync.getAttribute('data-sync-kind'), await sync.textContent()]
+    const syncBefore = await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))
     const publish = page.locator(PUBLISH)
 
     // 鈕：整欄寬、外觀
@@ -222,7 +222,7 @@ for (const width of [1180, 1440, 390]) {
     await publish.click()
     expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', nextDay(today), '全班 24 人'])
 
-    expect([await sync.getAttribute('data-sync-kind'), await sync.textContent()], '頁首同步指示不變（沒有產生待送）').toEqual(syncBefore)
+    expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent])), '頁首同步指示不變（沒有產生待送）').toEqual(syncBefore)
     expect(pageErrors).toEqual([])
   })
 }

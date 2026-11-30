@@ -1,3 +1,4 @@
+import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 
 // 工作畫面的骨架：三欄的寬度與外觀、欄頂切面細帶、四個掛載點、左兩欄固定與欄內捲動區、冰藍外圍。
@@ -189,8 +190,8 @@ const BACKGROUND = ['background-color', 'background-image', 'background-size', '
 for (const width of [1440, 1180, 390]) {
   test(`冰藍外圍（寬度 ${width}）：工作畫面時外殼是冰藍切面（橫幅區與頁首區後面也是），切回地圖頁和基準逐值相同`, async ({ page }) => {
     await openWorkPage(page, width)
-    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
-    await expect(page.locator('[data-banner]')).toHaveCount(1)
+    await seedDeliveryIssue(page)
+    await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     const resolved = await resolveVars(page, [['background-color', 'var(--ppt-v4-ice)'], ['background-image', 'var(--ppt-v4-page-image)']])
     const shell = await computed(page, '.ppt-shell', BACKGROUND)
     expect(shell['background-color']).toBe(resolved['background-color|var(--ppt-v4-ice)'])
