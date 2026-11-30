@@ -1,9 +1,11 @@
 import { useId, useMemo, useState } from 'react'
+import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import Avatar from '../avatar/Avatar.jsx'
 import { digits } from '../passport/passbook-model.js'
 import { usePassportOffline } from '../passport/passport-data.js'
 import { useShopConnection, useShopData } from './shop-data.js'
 import { buildShop, purchaseBlock, shopAvailability, SHOP_NAME } from './shop-model.js'
+import ShopPurchase from './ShopPurchase.jsx'
 import './shop.css'
 
 const cardReasons = {
@@ -33,7 +35,7 @@ function Product({ product, reason, disabled, onClick }) {
   </button>
 }
 
-export default function Shop({ context, onPurchase }) {
+export default function Shop({ context }) {
   const { db, scope } = context
   const data = useShopData(db, scope)
   const connected = useShopConnection()
@@ -48,6 +50,29 @@ export default function Shop({ context, onPurchase }) {
   const { students, products, baseName, meta } = model
   const buyer = students.find(student => student.id === selectedId)
   const unavailable = shopAvailability(data, offline, connected)
+
+  function openPurchase(opener, product) {
+    const panel = opener.closest('[data-ppt-dialog]')
+    const parent = panel.dataset.pptDialog
+    let blocked = false
+    function dismiss(close) {
+      if (blocked) return
+      close()
+      if (!opener.isConnected || opener.disabled) {
+        requestAnimationFrame(() => {
+          if (dialogStack.getStack().at(-1)?.id === parent && document.activeElement === panel) {
+            panel.querySelector('.ppt-dialog__close')?.focus({ preventScroll: true })
+          }
+        })
+      }
+    }
+    openDialog({
+      title: '確認購買', variant: 'compact', parent, returnFocus: opener,
+      initialFocus: '.ppt-shop-purchase__dismiss', onRequestClose: dismiss,
+      content: <ShopPurchase context={context} buyer={buyer} product={product} baseName={baseName}
+        close={() => dialogStack.closeTop({ viaEscape: true })} setBlocked={value => { blocked = value }} />,
+    })
+  }
   return <div className="ppt-shop">
     <div className="ppt-shop__villagers">
       <h3 id={rosterLabel}>選擇村民</h3>
@@ -73,7 +98,7 @@ export default function Shop({ context, onPurchase }) {
           const reason = block === 'sold_out' || !unavailable ? cardReasons[block] : null
           return <Product key={product.id} product={product} reason={reason}
             disabled={Boolean(unavailable || block)}
-            onClick={event => onPurchase?.(event.currentTarget, buyer, product, baseName)} />
+            onClick={event => openPurchase(event.currentTarget, product)} />
         })}
       </div>
     </div>

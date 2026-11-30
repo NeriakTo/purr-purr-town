@@ -111,6 +111,20 @@
   font-size: 13px;
 }
 
+.ppt-shop-purchase {
+  overflow-wrap: anywhere;
+}
+
+.ppt-shop-purchase p {
+  margin: 0 0 7px;
+}
+
+.ppt-shop-purchase__description {
+  max-height: min(38dvh, 16rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .ppt-shop__notice {
   padding: 8px 10px;
   border: 1px solid var(--ppt-line-2);

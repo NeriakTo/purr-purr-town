@@ -52,3 +52,24 @@ export function shopAvailability(data, offline, connected) {
   if (!connected) return '連線確認後才能購買'
   return null
 }
+
+export function purchaseOutcome(data, operation, event, initial) {
+  if (!operation) return 'confirm'
+  const { op_id, payload } = operation
+  const item = data?.confirmed?.find(row => row.entity === 'inventory_item' && row.key.item_id === payload.item_id)
+  if (event?.op_id === op_id && event.outcome === 'committed') return 'committed'
+  if (item && versionReady(item) && item.last_op_id === op_id &&
+      item.value?.student_id === payload.student_id && item.value.product_id === payload.product_id) return 'committed'
+  return initial ? 'processing' : 'confirming'
+}
+
+export function confirmedPurchaseBalance(data, operation) {
+  if (!operation) return null
+  const { op_id, payload } = operation
+  const account = data?.confirmed.find(row => row.entity === 'account' && row.key.student_id === payload.student_id)
+  if (!account || !versionReady(account) || account.last_op_id !== op_id) return null
+  const after = account.value?.balance
+  const price = payload.expect_price_points
+  // 兩個安全整數才能從這筆確認餘額精確還原扣除前的值。
+  return [after, price, after + price].every(Number.isSafeInteger) ? { before: after + price, after } : null
+}

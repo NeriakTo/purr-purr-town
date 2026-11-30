@@ -3,10 +3,13 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
+import { createPurchase } from '../ops/index.js'
+import { writePassport } from '../passport/passport-data.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
+import { buildShop, purchaseBlock } from './shop-model.js'
 
 export function activeShop(db, scope) {
   const current = appStore.getState()
@@ -52,4 +55,34 @@ function connected() {
 
 export function useShopConnection() {
   return useSyncExternalStore(subscribeRuntime, connected)
+}
+
+export async function submitPurchase(db, scope, { studentId, productId, points }) {
+  if (!activeShop(db, scope)) return { kind: 'changed' }
+  const runtime = getSyncRuntime()
+  if (runtime?.getState().status !== 'running') return { kind: 'connection_required' }
+
+  return writePassport({
+    db, scope, studentId, requiresConnection: true,
+    plan({ confirmed }) {
+      if (!activeShop(db, scope)) return { kind: 'changed' }
+      const { students, products } = buildShop(confirmed)
+      const student = students.find(row => row.id === studentId)
+      const product = products.find(row => row.id === productId)
+      if (!student || !product) return { kind: 'changed' }
+      if (product.ready && product.points !== points) return { kind: 'price_changed' }
+      const kind = purchaseBlock(student, product)
+      if (kind) return { kind }
+      return { kind: 'ready', items: [{ type: 'shop.purchase', input: {
+        student_id: studentId, product_id: productId, expect_price_points: points,
+      } }] }
+    },
+    single(database, currentScope, input, options) {
+      return createPurchase(database, currentScope, input, {
+        ...options,
+        isConnectionReady: () => activeShop(db, scope) && runtime.getState().status === 'running' &&
+          options.isConnectionReady(),
+      })
+    },
+  })
 }
