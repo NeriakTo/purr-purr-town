@@ -18,7 +18,7 @@ const job = (id, title, assignee_ids, fields = {}) => ({
 const setting = (key, value) => ({ entity: 'setting', key: { key }, rev: 1, value: { value } })
 const classRows = [
   ...DEMO_ROWS.map(row => row.key.student_id === former
-    ? { ...row, value: { ...row.value, enrollment_status: 'transferred' } } : row),
+    ? { ...row, rev: 2, value: { ...row.value, enrollment_status: 'transferred' } } : row),
   job(jobId, '圖書股長', [first, second, former]),
   job('值日職務', '值日生', [first], { cycle: 'daily' }),
   job('舊職務', '班長', [first]),
@@ -31,7 +31,7 @@ const classRows = [
 async function controlled(page, { rejects = [], paid = true, legacy = false } = {}) {
   const origin = new URL(process.env.PPT_BACKEND_ORIGIN)
   expect(origin.hostname).toBe('127.0.0.1')
-  let seq = 1
+  let seq = 2
   const requests = []
   let offline = false
   const rows = new Map(classRows.map(row => [JSON.stringify([row.entity, row.key]), row]))
@@ -95,7 +95,7 @@ async function controlled(page, { rejects = [], paid = true, legacy = false } = 
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
   await page.evaluate(async rows => {
     await window.__pptTest.demoClass.enter()
-    await window.__pptTest.board.loadConfirmed({ rows, token: 'a'.repeat(64) })
+    await window.__pptTest.board.loadConfirmed({ rows, class_seq: 2, token: 'a'.repeat(64) })
     window.__pptTest.shell.navigate('work')
   }, classRows)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
