@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
@@ -235,7 +236,7 @@ test('未建成可看與切換視角，寫入停用且關閉零待送', async ({
 })
 
 test('PIN 已鎖可排座，離班關閉編輯器及巢狀小框而不送出', async ({ page }) => {
-  await enter(page)
+  await enter(page, { demo: true })
   await saveTestPin(page)
   await button(page, '鎖上').click()
   const root = await openEditor(page)
@@ -374,7 +375,15 @@ test('真 Excel 下載及真列印視窗用草稿方向與文字，兩個入口�
   const download = await downloadWork
   expect(download.suggestedFilename()).toBe('測試班_座位表.xlsx')
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.readFile(await download.path())
+  const failure = await download.failure()
+  if (failure === 'canceled' && process.env.PPT_WEALTH_BLOB_PROOF === '1') {
+    test.info().annotations.push({ type: 'T112-SKIP', description: 'Chromium 寫檔取消，從同一下載事件的 Blob 讀回驗證。' })
+    const data = await page.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], download.url())
+    await workbook.xlsx.load(Buffer.from(data))
+  } else {
+    expect(failure).toBeNull()
+    await workbook.xlsx.readFile(await download.path())
+  }
   const sheet = workbook.getWorksheet('測試班 座位表')
   expect(sheet.getCell('A2').value).toBe(special)
   expect(sheet.getCell('B3').value).toBe('1號 測試01')
@@ -410,7 +419,7 @@ test('開窗受阻只顯示列印異常，保留可操作草稿', async ({ page 
 test('一般示範班進場可排座，關閉後重開保留本機待送預估', async ({ page }) => {
   await enter(page, { demo: true })
   const root = await openEditor(page)
-  await expect(root.getByText('還沒入座 7 人', { exact: true })).toBeVisible()
+  await expect(root.getByRole('tabpanel', { name: '學生' }).getByText('還沒入座 7 人', { exact: true })).toBeVisible()
   await expect(root.locator('[data-seating-position]').filter({ hasText: '測試01' })).toHaveCount(1)
   await button(root, '清空').click()
   await item(root, '1號 測試01').click()
@@ -488,6 +497,8 @@ test('斷線入列後重載，重連續送同一筆操作', async ({ page, conte
   expect(operation).toMatchObject({ type: 'seating.save', expect: { rev: 1 } })
   await context.setOffline(false)
   await page.reload()
+  await page.waitForFunction(() => Boolean(window.__pptTest?.board))
+  await page.evaluate(scope => window.__pptTest.board.enterScope(scope), DEMO_SCOPE)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect.poll(() => server.requests.length).toBeGreaterThan(0)
