@@ -16,10 +16,14 @@ export function create() {
         title: '小隊管理', size: 'L', key: 'preview:squads',
         content: createElement(SquadManagement, {
           snapshot: loading ? undefined : squadSnapshot(rows),
-          close, notCreated, pending, rejected, save: () => ({ kind: 'created' }),
+          close, notCreated, pending, rejectionKey: rejected ? 'fake-rejection' : '', save: () => ({ kind: 'created' }),
         }),
       })
       return id
+    },
+    async openConnected() {
+      const { openSquadManagement } = await import('../../squad-management/open-squad-management.js')
+      return openSquadManagement()
     },
     async setNotCreated(notCreated) {
       const { db, scope } = appStore.getState()

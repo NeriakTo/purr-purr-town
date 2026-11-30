@@ -137,7 +137,8 @@
 .ppt-squad-management__choice input { width: 20px; height: 20px; flex: none; accent-color: var(--ppt-ocean); }
 .ppt-squad-management__choice > .ppt-squad-management__muted { flex: none; margin-inline-start: auto; }
 
-.ppt-squad-management .ppt-button { min-height: 44px; min-width: 44px; }
+.ppt-squad-management .ppt-button { min-width: 44px; }
+.ppt-squad-management .ppt-button:not(.ppt-squad-management__card) { min-height: 44px; }
 .ppt-squad-management__move { width: 100%; margin-top: 10px; white-space: normal; }
 
 .ppt-squad-management__footer {

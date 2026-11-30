@@ -1,11 +1,17 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import SquadFlag from '../plaza/SquadFlag.jsx'
-import { editSquad, moveSquadMembers, squadOf, squadOperations, startSquadDraft, SQUAD_CODES, unassignedMembers, visibleUnassigned } from './squad-model.js'
+import { useSquadData } from './squad-data.js'
+import { editSquad, moveSquadMembers, rebaseSquadDraft, squadOf, squadOperations, startSquadDraft, SQUAD_CODES, unassignedMembers, visibleUnassigned } from './squad-model.js'
 import './squad-management.css'
 
 const UNASSIGNED = 'unassigned'
+
+export function ConnectedSquadManagement({ db, scope, close, isActive }) {
+  const data = useSquadData({ db, scope, isActive })
+  return <SquadManagement {...data} close={close} />
+}
 
 function VillagerName({ student }) {
   return <span className="ppt-squad-management__villager">
@@ -108,7 +114,7 @@ function SquadEditor({ squad, unassigned, search, setSearch, selected, toggle, w
   )
 }
 
-export default function SquadManagement({ snapshot, close, save, notCreated = false, pending = false, rejected = false, settling = false }) {
+export default function SquadManagement({ snapshot, close, save, notCreated = false, pending = false, rejectionKey = '', readFailed = false }) {
   const [draft, setDraft] = useState(null)
   const [code, setCode] = useState(null)
   const [search, setSearch] = useState('')
@@ -119,10 +125,17 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
   const nameInput = useRef(null)
   const buttons = useRef({})
   const focus = useRef(null)
+  const seenRejection = useRef('')
   const scroll = useRef(null)
   const current = draft ?? (snapshot && startSquadDraft(snapshot))
   const squad = code && current ? squadOf(current, code) : null
   const unassigned = current ? unassignedMembers(current) : []
+
+  useEffect(() => {
+    if (!rejectionKey || !snapshot || seenRejection.current === rejectionKey) return
+    seenRejection.current = rejectionKey
+    setDraft(previous => previous && rebaseSquadDraft(previous, snapshot))
+  }, [rejectionKey, snapshot])
 
   useLayoutEffect(() => {
     const target = focus.current
@@ -186,7 +199,7 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
   }
 
   async function submit() {
-    if (busy.current || notCreated || settling || !current) return
+    if (busy.current || notCreated || readFailed || !current) return
     const { items, problem: invalid } = squadOperations(current)
     if (invalid) {
       setProblem(invalid)
@@ -217,29 +230,32 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
       } else {
         setProblem('小隊變更沒有存到這台裝置，請再試一次。')
       }
+    } catch {
+      setProblem('小隊變更沒有存到這台裝置，請再試一次。')
     } finally {
       busy.current = false
       setSaving(false)
     }
   }
 
-  const notice = problem || (rejected ? '有小隊變更沒送成。' : notCreated ? '這個班沒有建成，不能再記' : pending ? '待送' : '')
+  const notice = problem || (rejectionKey ? '有小隊變更沒送成。' :
+    notCreated ? '這個班沒有建成，不能再記' : readFailed ? '小隊資料有更新，請確認後再儲存。' : pending ? '待送' : '')
 
   return (
     <div className="ppt-squad-management">
       <div className="ppt-squad-management__scroll" ref={scroll}>
-        {!current ? <p role="status">載入中</p> : squad ?
+        {!current ? !readFailed && <p role="status">載入中</p> : squad ?
           <SquadEditor squad={squad} unassigned={unassigned} search={search} setSearch={setSearch}
             selected={selected} toggle={toggle} write={patch => change(previous => editSquad(previous, code, patch))}
             move={move} clear={clear} nameInput={nameInput} busy={saving} /> :
           <SquadList draft={current} unassigned={unassigned} openEdit={openEdit} buttons={buttons} />}
       </div>
-      {notice && <p className="ppt-squad-management__notice" role={problem || rejected || notCreated ? 'alert' : 'status'}>{notice}</p>}
+      {notice && <p className="ppt-squad-management__notice" role={problem || rejectionKey || notCreated || readFailed ? 'alert' : 'status'}>{notice}</p>}
       <footer className="ppt-squad-management__footer">
         {code && <button type="button" className="ppt-button" disabled={saving} onClick={returnToList}>返回列表</button>}
         <button type="button" className="ppt-button" disabled={saving} onClick={close}>取消</button>
         <button type="button" className="ppt-button ppt-button--primary" onClick={submit}
-          disabled={!current || saving || notCreated || settling}>儲存變更</button>
+          disabled={!current || saving || notCreated || readFailed}>儲存變更</button>
       </footer>
     </div>
   )

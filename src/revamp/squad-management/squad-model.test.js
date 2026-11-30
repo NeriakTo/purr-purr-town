@@ -64,3 +64,11 @@ it('確認時顯示異動同列的新值，保留未衝突編輯', () => {
     type: 'group.save', input: { group_key: 'A', name: '測試新名', expect: { rev: 4 } },
   }] })
 })
+
+it('組長移出草稿因同列版本改變而撤回時保留實際組長', () => {
+  const draft = moveSquadMembers(draftOf(), 'A', 'unassigned', new Set(['s1']))
+  const latest = squadSnapshot([group, student('s1', 1, 'A', 'enrolled', { rev: 3 })])
+  const reviewed = rebaseSquadDraft(draft, latest)
+  expect(squadOf(reviewed, 'A').leader?.id).toBe('s1')
+  expect(squadOperations(reviewed)).toEqual({ items: [] })
+})

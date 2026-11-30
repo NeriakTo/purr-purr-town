@@ -54,11 +54,12 @@ export function visibleUnassigned(members, search) {
   return members.filter(({ seat, name }) => String(seat ?? '').includes(term) || name.toLocaleLowerCase().includes(term))
 }
 
-export function editSquad(draft, code, patch) {
+export function editSquad(draft, code, patch, clearedByMove = false) {
   const details = new Map(draft.details)
   const base = draft.base.groups.get(code)
   const current = details.get(code) ?? { name: base.name, leader: base.leader }
   const next = { ...current, ...patch }
+  if (Object.hasOwn(patch, 'leader')) next.clearedByMove = clearedByMove
   if (next.name === base.name && next.leader === base.leader) details.delete(code)
   else details.set(code, next)
   return { ...draft, details }
@@ -75,7 +76,7 @@ export function moveSquadMembers(draft, from, to, ids) {
   const next = { ...draft, assignments }
   if (from === unassigned) return next
   const leader = (draft.details.get(from) ?? draft.base.groups.get(from)).leader
-  return moving.some(student => student.id === leader) ? editSquad(next, from, { leader: null }) : next
+  return moving.some(student => student.id === leader) ? editSquad(next, from, { leader: null }, true) : next
 }
 
 export function squadOperations(draft) {
@@ -119,8 +120,10 @@ export function rebaseSquadDraft(draft, base) {
     const current = base.groups.get(code)
     if (!sameBasis(previous, current)) continue
     const members = membersOf(next, code)
-    const leader = detail.leader !== previous.leader && detail.leader !== null && !members.some(student => student.id === detail.leader)
-      ? current.leader : detail.leader
+    const invalidLeader = detail.leader !== previous.leader && detail.leader !== null
+      && !members.some(student => student.id === detail.leader)
+    const moveDropped = detail.clearedByMove && members.some(student => student.id === current.leader)
+    const leader = invalidLeader || moveDropped ? current.leader : detail.leader
     if (detail.name !== current.name || leader !== current.leader) next.details.set(code, { ...detail, leader })
   }
   return next
