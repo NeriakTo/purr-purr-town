@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { applyReadRowsInTransaction, applyReceiptInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { projectRows, readProjectedRows } from '../data/predicted-data.js'
-import { listOperations, openQueueDatabase, resolveExpect, runStorageTransaction, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
+import { listOperations, openQueueDatabase, removeOperationInTransaction, resolveExpect, runStorageTransaction, saveClassState, saveLocalLogin } from '../storage/queue-storage.js'
 import { createOperationBatch, describeTargets, projectors } from './index.js'
 
 const scope = { accountId: '測試帳號', classId: '測試班級' }
@@ -94,4 +94,31 @@ it('班級未建成時不入列', async () => {
   await saveClassState(db, scope, { notCreated: true })
   expect(await enqueue()).toMatchObject({ kind: 'storage_error', code: 'CLASS_NOT_CREATED' })
   expect(await listOperations(db, scope)).toEqual([])
+})
+
+it('前筆已成立且確認列仍是該收據版本時使用原本的 after_op', async () => {
+  const first = await enqueue([assign])
+  expect(first.kind).toBe('created')
+  const { op_id } = first.operations[0]
+  await runStorageTransaction(db, [...RECEIPT_APPLY_STORES, 'queuedOps', 'queuedTargets'], 'readwrite', async tx => {
+    await applyReceiptInTransaction(tx, scope, {
+      status: 'committed', class_seq: 1,
+      changes: [{ ...student('測試01'), prev_rev: 3, rev: 4, value: { group_key: null }, last_op_id: op_id }],
+    })
+    await removeOperationInTransaction(tx, scope, op_id)
+  })
+  const input = { items: [{ student_id: '測試01', group_key: 'A', expect: { after_op: op_id } }] }
+  expect(await enqueue([{ ...assign, input }])).toMatchObject({ kind: 'created', operations: [{ payload: input }] })
+})
+
+it('只改組名保留組長，同一小隊列過期時不借新版本重套', async () => {
+  await seed({ ...group, rev: 2, value: { name: '測試原隊名', leader_student_id: '測試01' } })
+  const input = { group_key: 'A', name: '測試新隊名', expect: { rev: 2 } }
+  expect(await enqueue([{ ...save, input: { ...input, expect: { rev: 1 } } }])).toMatchObject({ kind: 'stale_state' })
+  expect(await listOperations(db, scope)).toEqual([])
+  const result = await enqueue([{ ...save, input }])
+  expect(result).toMatchObject({ kind: 'created' })
+  expect(describeTargets(result.operations[0])).not.toHaveProperty('expectTarget')
+  expect((await readProjectedRows(db, scope, projectors)).rows.find(row => row.entity === 'group').value)
+    .toEqual({ name: '測試新隊名', leader_student_id: '測試01' })
 })

@@ -59,7 +59,8 @@ function describeAssignment({ payload }) {
 
 function describeSave({ payload }) {
   const target = groupTarget(payload.group_key)
-  return { expectTarget: target, targets: [target], subject: target }
+  // 版本只有草稿能給，避免通用異常重套流程用新版本重送原內容。
+  return { targets: [target], subject: target }
 }
 
 function projectAssignment({ payload }, readValue) {
