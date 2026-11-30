@@ -80,6 +80,7 @@ export async function shopServer(context, origin, { empty = false, seed = [] } =
     function addTransaction(student_id, kind, amount, reason, ancestry = {}) {
       const transaction_id = 'test-transaction-' + sequence
       ledger.push({ transaction_id, student_id, kind, amount, reason, op_id: op.op_id,
+        origin: 'op', status: 'active', earned_delta: 0,
         class_seq: sequence, occurred_at: NOW, effective_at: NOW, ...ancestry })
       transactions.push(transaction_id)
       return transaction_id
@@ -105,7 +106,7 @@ export async function shopServer(context, origin, { empty = false, seed = [] } =
       const account = current('account', { student_id }).value
       const product = current('product', { product_id }).value
       const source = ledger.find(entry => entry.op_id === original.op_id)
-      addTransaction(student_id, 'reversal', expect_price_points, '退貨', { reverses_transaction_id: source.transaction_id })
+      addTransaction(student_id, 'reversal', expect_price_points, '退貨', { root_transaction_id: source.transaction_id })
       edits = [
         replace(op, 'account', { student_id }, { balance: account.balance + expect_price_points }),
         replace(op, 'product', { product_id }, { stock: product.stock + 1 }),
@@ -133,6 +134,10 @@ export async function shopServer(context, origin, { empty = false, seed = [] } =
     const body = route.request().postDataJSON()
     requests.push(path)
     const send = json => route.fulfill({ json: { server_time: NOW, ...json } })
+    if (path === '/api/v2/auth/pin') {
+      const { salt, hash, iterations } = body
+      return send({ pin: { status: 'set', salt, hash, iterations } })
+    }
     if (path.endsWith('/read/classes')) return send({ classes: [
       { class_id: DEMO_SCOPE.classId, class_seq: sequence, rev: 1, value: DEMO_ROWS[0].value, last_export_at: null },
     ] })

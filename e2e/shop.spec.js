@@ -4,8 +4,8 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { deliveryDetails } from './delivery-fixture.js'
 import { button, compact, DEMO_SCOPE, enter, FIRST, itemButton, NOW, openCard, passport, queue, revealBackpack,
-  SECOND, SIZE, student, tab } from './passport-fixture.js'
-import { saveTestPin } from './pin-fixture.js'
+  row, SECOND, SIZE, student, tab } from './passport-fixture.js'
+import { saveTestPin, typeTestPin } from './pin-fixture.js'
 import { funds, good, LONG, NAME, PRODUCT, shopServer } from './shop-fixture.js'
 
 const title = '橘喵商店'
@@ -46,8 +46,8 @@ async function choose(page, studentName = '測試01') {
   await expect(buyer(page, studentName)).toHaveAttribute('aria-pressed', 'true')
 }
 
-async function ask(page) {
-  await card(page).click()
+async function ask(page, name) {
+  await card(page, name).click()
   await expect(purchaseButton(page)).toBeEnabled()
 }
 
@@ -99,7 +99,15 @@ async function afterNetwork(page, server) {
 for (const [width, height] of SIZE.slice(0, 3)) {
   test('B1 ' + width + ' 三入口、固定視窗、選人、在售目錄、頭像及捲動', async ({ page, context }) => {
     await page.setViewportSize({ width, height })
-    await start(page, context)
+    const icons = ['🎟️', '🧸', '🎨', '📘', '🎁', '🎈', '🪁', '🧩']
+    const seed = Array.from({ length: 10 }, (_, index) => {
+      const name = '測試商品' + String(index + 3).padStart(2, '0')
+      return row('product', { product_id: 'test-product-' + index }, {
+        ...good.value, name, icon: icons[index % icons.length], description: '',
+        price: index === 0 ? 400 : 10, price_unit: 'point',
+      })
+    })
+    await start(page, context, { seed })
     const dialog = await open(page)
     await expect(dialog).toHaveClass(/ppt-dialog--l/)
     expect(await checkKeys(page)).toEqual(['function:shop'])
@@ -126,6 +134,7 @@ for (const [width, height] of SIZE.slice(0, 3)) {
     await expect(roster(page).last()).toHaveAttribute('aria-pressed', 'true')
     await cards(page).last().scrollIntoViewIfNeeded()
     await expect(cards(page).last()).toBeInViewport()
+    expect(await dialog.locator('.ppt-shop__catalog').evaluate(node => node.scrollTop)).toBeGreaterThan(0)
     await page.keyboard.press('Escape')
     await expect(workEntry(page)).toBeFocused()
     await page.evaluate(() => window.__pptTest.shell.navigate('map'))
@@ -179,6 +188,15 @@ for (const [width, height] of SIZE.slice(0, 3)) {
     await expect(card(page)).toContainText('剩餘 4')
     expect(await queue(page)).toMatchObject({ pending: [{ op_id: op.op_id, status: 'sending' }] })
     expect(server.ledger).toEqual([])
+    const peer = await context.newPage()
+    await peer.clock.setFixedTime(new Date(NOW))
+    await resume(peer)
+    await openCard(peer)
+    await revealBackpack(peer)
+    await expect(itemButton(peer, op.payload.item_id)).toHaveCount(0)
+    await tab(peer, '存摺與操作').click()
+    await expect(passport(peer).locator('[data-transaction-id]')).toHaveCount(0)
+    await peer.close()
     expect(await compact(page).evaluate(node => node.contains(document.activeElement))).toBe(true)
     await page.keyboard.press('Escape')
     await page.locator('.ppt-dialog-backdrop').last().click({ position: { x: 3, y: 3 } })
@@ -458,6 +476,7 @@ test('B9 線上檢查不成立、開框失聯及班級未建成皆保持零入�
   await page.keyboard.press('Escape')
   await expect(card(page)).toBeDisabled()
   server.connect(true)
+  await page.clock.setFixedTime(new Date(Date.parse(NOW) + 30000))
   await afterNetwork(page, server)
   await ask(page)
   await page.evaluate(() => window.__pptTest.passport.lock())
@@ -468,14 +487,36 @@ test('B9 線上檢查不成立、開框失聯及班級未建成皆保持零入�
   await page.evaluate(() => window.__pptTest.board.enterScope(null))
   await expect(shop(page)).toHaveCount(0)
   await expect(compact(page)).toHaveCount(0)
+  await page.evaluate(async () => {
+    history.replaceState(null, '', '?demo=1')
+    await window.__pptTest.demoClass.enter()
+    window.__pptTest.shell.navigate('work')
+  })
+  await open(page)
+  await choose(page)
+  await expect(exact(shop(page), '連線確認後才能購買')).toBeVisible()
+  for (const item of await cards(page).all()) await expect(item).toBeDisabled()
+  expect((await queue(page)).pending).toEqual([])
 })
 
 test('B9 已鎖 PIN 可購買，原班關窗後未送草稿清除', async ({ page, context }) => {
   const server = await start(page, context)
   await saveTestPin(page)
-  await button(page.locator('.ppt-work-topbar'), '鎖上').click()
-  await expect(exact(page.locator('.ppt-work-topbar'), '已鎖上')).toBeVisible()
   await open(page)
+  await page.evaluate(() => window.__pptTest.shell.openFunction('comments'))
+  await expect.poll(() => checkKeys(page)).toEqual(['function:shop', 'function:comments'])
+  const peer = await context.newPage()
+  await peer.clock.setFixedTime(new Date(NOW))
+  await resume(peer)
+  const header = peer.locator('.ppt-work-topbar')
+  await button(header, '評語助手').click()
+  await typeTestPin(peer)
+  await expect(peer.getByRole('dialog', { name: '評語助手' })).toBeVisible()
+  await peer.keyboard.press('Escape')
+  await button(header, '鎖上').click()
+  await expect.poll(() => checkKeys(page)).toEqual(['function:shop'])
+  await expect(exact(page.locator('.ppt-work-topbar'), '已鎖上')).toBeVisible()
+  await peer.close()
   await choose(page)
   await ask(page)
   await purchaseButton(page).click()
@@ -566,7 +607,7 @@ test('B10 正式設定停用重啟、跨頁確認列、原道具與成交價退�
   await choose(page)
   await expect(card(page, '測試商品新版')).toContainText('剩餘 8')
   await expect(shop(page).locator('.ppt-shop__buyer')).toContainText('300測試點')
-  await ask(page)
+  await ask(page, '測試商品新版')
   await purchaseButton(page).click()
   await expect(compact(page)).toContainText('已買到')
   const used = server.submitted.at(-1)
@@ -581,6 +622,7 @@ test('B10 正式設定停用重啟、跨頁確認列、原道具與成交價退�
   await closeBox(page)
   await tab(page, '存摺與操作').click()
   const usedRow = passport(page).locator('[data-transaction-id="' + usedTransaction + '"]')
+  await expect(usedRow).toContainText('道具已使用，要退請先復原使用')
   await expect(button(usedRow, '退貨')).toHaveCount(0)
   noExtraRequests(server)
 })

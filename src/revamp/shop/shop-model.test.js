@@ -73,6 +73,10 @@ it('結清只認同一筆、同一買家與道具鍵，拒絕沿原異常', () =
   expect(purchaseOutcome({ ...data, confirmed: [{ ...usable, last_op_id: '測試他筆' }] }, attempt, undefined, false)).toBe('confirming')
   expect(purchaseOutcome(data, attempt, { op_id: attempt.op_id, outcome: 'committed' }, false)).toBe('committed')
   expect(purchaseOutcome({ ...data, attention: [{ op_id: attempt.op_id }] }, attempt, undefined, false)).toBe('rejected')
+  const original = { ...attempt, type: 'shop.purchase' }
+  expect(purchaseOutcome({ ...data, readOperation: original }, attempt, undefined, false)).toBe('committed')
+  const otherProduct = { ...original, payload: { ...attempt.payload, product_id: '測試他商品' } }
+  expect(purchaseOutcome({ ...data, readOperation: otherProduct }, attempt, undefined, false)).toBe('confirming')
 })
 
 it('拒收四種白話與未知新價僅由確實變更的權威商品補上', () => {
