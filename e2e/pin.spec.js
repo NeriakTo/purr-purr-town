@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
+import { expectCheckinReturn } from './checkin-fixture.js'
 import { DEMO_SCOPE, openCard, tab } from './passport-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
 import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
@@ -119,7 +120,7 @@ test('鎖上時護照鍵盤不會跳過驗證，點收與復原仍可操作', as
   const task = page.locator('.ppt-today-card').filter({ hasText: '測試作業1' }).locator('.ppt-today-card__body')
   await task.click()
   await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
-  await expect(task).toBeVisible()
+  await expectCheckinReturn(page, task)
   await task.click()
   const result = page.locator('.ppt-checkin-result')
   await expect(result).toBeVisible()
