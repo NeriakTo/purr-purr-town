@@ -475,7 +475,7 @@ test('從成果直達較早的一輪，普通入口仍只列最近完成輪', as
   const group = page.locator('.ppt-correction-group').filter({ hasText: '測試作業1' })
   await button(group, '01 測試01 要訂正').click()
   await button(group, '送出 1 人').click()
-  const entry = button(page.locator('.ppt-correction-result'), '01 測試01｜訂正完成')
+  const entry = button(page.getByRole('navigation', { name: '訂正完成' }), '01 測試01｜訂正完成')
   await expect(entry).toBeVisible()
   await openCard(page)
   await expect(section(page, 'round-2')).toBeVisible()

@@ -110,6 +110,14 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
   const heading = batch.type === 'correction.require' ? '已記訂正' : '訂正完成'
+  const headingId = useId()
+  const destinations = batch.type === 'correction.confirm' ? batch.rows.flatMap(row => {
+    const id = row.operation.payload.correction_id
+    const person = peopleByRound.get(id)
+    if (!person || row.original.kind !== 'committed' || row.original.receipt?.result?.noop !== false ||
+        row.undo?.kind === 'committed' || row.undo?.kind === 'pending' || row.abandonRequested) return []
+    return [{ id, person }]
+  }) : []
 
   async function act(close) {
     if (writing.current) return
@@ -130,41 +138,39 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
   }
 
   return (
-    <div className="ppt-correction-result">
-      <div className="ppt-correction-result-heading">
-        <span aria-hidden="true" className="ppt-correction-result-mark"><LineIcon name="ok" /></span>
-        <span><strong>{heading}</strong><small>{batch.title}</small></span>
+    <>
+      <div className="ppt-correction-result">
+        <div className="ppt-correction-result-heading">
+          <span aria-hidden="true" className="ppt-correction-result-mark"><LineIcon name="ok" /></span>
+          <span><strong id={headingId}>{heading}</strong><small>{batch.title}</small></span>
+        </div>
+        <div role="status">
+          {batch.restored && (summary.restored > 0 || !summary.pending)
+            ? `已復原 ${summary.restored} 筆`
+            : `已成立 ${summary.committed} 筆`}
+        </div>
+        {summary.rejected && <p role="alert" className="ppt-correction-error">有訂正未送出。</p>}
+        {summary.undoFailed && <p role="alert" className="ppt-correction-error">有訂正未復原。</p>}
+        {failure && <p role="alert" className="ppt-correction-error">{failure}</p>}
+        {summary.conflicts.map(row => {
+          const person = peopleByRound.get(row.operation.payload.correction_id)
+          return <button type="button" className="ppt-button ppt-correction-conflict" key={row.operation.op_id}
+            onClick={event => correctionConflict(row, batch, peopleByRound, event.currentTarget)}>
+            {person && `${seatOf(person)} ${person.name}｜`}這一筆撤不了
+          </button>
+        })}
+        <div className="ppt-correction-actions">
+          {summary.restorable && <button type="button" className="ppt-button ppt-button--caution" disabled={busy}
+            onClick={() => void act(false)}><LineIcon name="re" />復原</button>}
+          <button type="button" className="ppt-button" disabled={busy} onClick={() => void act(true)}>關掉</button>
+        </div>
       </div>
-      <div role="status">
-        {batch.restored && (summary.restored > 0 || !summary.pending)
-          ? `已復原 ${summary.restored} 筆`
-          : `已成立 ${summary.committed} 筆`}
-      </div>
-      {summary.rejected && <p role="alert" className="ppt-correction-error">有訂正未送出。</p>}
-      {summary.undoFailed && <p role="alert" className="ppt-correction-error">有訂正未復原。</p>}
-      {failure && <p role="alert" className="ppt-correction-error">{failure}</p>}
-      {batch.type === 'correction.confirm' && <div className="ppt-correction-actions">{batch.rows.map(row => {
-        const id = row.operation.payload.correction_id
-        const person = peopleByRound.get(id)
-        if (!person || row.original.kind !== 'committed' || row.original.receipt?.result?.noop !== false ||
-            row.undo?.kind === 'committed' || row.undo?.kind === 'pending' || row.abandonRequested) return null
-        return <button key={id} type="button" className="ppt-button" onClick={event => openVillagerPassport({
-          studentId: person.id, title: `${person.seat} 號 ${person.name}`,
-        }, event.currentTarget, { correctionId: id })}>{seatOf(person)} {person.name}｜訂正完成</button>
-      })}</div>}
-      {summary.conflicts.map(row => {
-        const person = peopleByRound.get(row.operation.payload.correction_id)
-        return <button type="button" className="ppt-button ppt-correction-conflict" key={row.operation.op_id}
-          onClick={event => correctionConflict(row, batch, peopleByRound, event.currentTarget)}>
-          {person && `${seatOf(person)} ${person.name}｜`}這一筆撤不了
-        </button>
-      })}
-      <div className="ppt-correction-actions">
-        {summary.restorable && <button type="button" className="ppt-button ppt-button--caution" disabled={busy}
-          onClick={() => void act(false)}><LineIcon name="re" />復原</button>}
-        <button type="button" className="ppt-button" disabled={busy} onClick={() => void act(true)}>關掉</button>
-      </div>
-    </div>
+      {destinations.length > 0 && <nav className="ppt-correction-actions" aria-labelledby={headingId}>
+        {destinations.map(({ id, person }) => <button key={id} type="button" className="ppt-button"
+          onClick={event => openVillagerPassport({ studentId: person.id, title: `${person.seat} 號 ${person.name}` },
+            event.currentTarget, { correctionId: id })}>{seatOf(person)} {person.name}｜訂正完成</button>)}
+      </nav>}
+    </>
   )
 }
 
