@@ -26,12 +26,13 @@ export function buildShop(confirmed) {
   const products = confirmed.filter(row => row.entity === 'product' && named(row.value?.name) && row.value.disabled !== true)
     .map(row => {
       const { name, icon, description, price, price_unit: denomination } = row.value
-      const stock = row.value.stock === null ? 0 : row.value.stock
+      const inventoryKnown = versionReady(row) && row.value.disabled === false
+      const stock = inventoryKnown ? row.value.stock : undefined
       const points = productPricePoints(row.value, currency.value)
-      const ready = versionReady(row) && (denomination === 'point' || !currency.incomplete) &&
-        Number.isInteger(stock) && stock >= 0 && points !== undefined && row.value.disabled === false
+      const ready = inventoryKnown && (denomination === 'point' || !currency.incomplete) &&
+        (stock === null || (Number.isInteger(stock) && stock >= 0)) && points !== undefined
       return {
-        id: row.key.product_id, name, icon, description, stock, points, price, denomination, ready,
+        id: row.key.product_id, name, icon, description, stock: stock === null ? 0 : stock, points, price, denomination, ready,
         unit: tiers[denomination]?.name,
       }
     })
@@ -40,7 +41,7 @@ export function buildShop(confirmed) {
 }
 
 export function purchaseBlock(student, product) {
-  if (product.ready && product.stock === 0) return 'sold_out'
+  if (product.stock === 0) return 'sold_out'
   if (!student) return 'unselected'
   if (!product.ready || !Number.isFinite(student.balance)) return 'price_unavailable'
   return student.balance < product.points ? 'insufficient' : null
