@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { describe, expect, test, vi } from 'vitest'
-import { applyReceiptInTransaction, observeSubmitSequenceInTransaction, RECEIPT_APPLY_STORES } from '../../src/revamp/data/confirmed-data.js'
-import { readProjectedRows } from '../../src/revamp/data/predicted-data.js'
-import { splitSubmitBatches } from '../../src/revamp/net/batches.js'
-import { projectors } from '../../src/revamp/ops/index.js'
-import { decideReceipts } from '../../src/revamp/queue/receipts.js'
-import { queueDecisionItem, registerSettlementObserver, writeReceipts } from '../../src/revamp/sender/sender-storage.js'
-import { listOperations, openQueueDatabase, saveLocalLogin } from '../../src/revamp/storage/queue-storage.js'
-import { addEventRule, addSubmission, addTask, setStatus, submissionRow } from '../db-v2/test-support/submissions.js'
-import { transactionFrom } from '../db-v2/test-support/transactions.js'
-import { createTestClass } from './test-support/fixtures.js'
-import { envelope, sendOps, useOpsFixtures } from './test-support/ops.js'
+import { applyReceiptInTransaction, observeSubmitSequenceInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { readProjectedRows } from '../data/predicted-data.js'
+import { splitSubmitBatches } from '../net/batches.js'
+import { projectors } from '../ops/index.js'
+import { decideReceipts } from '../queue/receipts.js'
+import { queueDecisionItem, registerSettlementObserver, writeReceipts } from '../sender/sender-storage.js'
+import { listOperations, openQueueDatabase, saveLocalLogin } from '../storage/queue-storage.js'
+import { addEventRule, addSubmission, addTask, setStatus, submissionRow } from '../../../server/db-v2/test-support/submissions.js'
+import { transactionFrom } from '../../../server/db-v2/test-support/transactions.js'
+import { createTestClass } from '../../../server/v2/test-support/fixtures.js'
+import { envelope, sendOps, useOpsFixtures } from '../../../server/v2/test-support/ops.js'
 
 describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('工作畫面的訂正與真實操作路由', () => {
   const getFixture = useOpsFixtures()
@@ -30,9 +30,9 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('工作畫面的訂正與真
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     try {
       const { createCorrectionBatch, readCorrectionResults, restoreCorrectionBatch } =
-        await import('../../src/revamp/correction/correction-results.js')
-      const { summarizeCorrectionBatch } = await import('../../src/revamp/correction/correction-model.js')
-      const { schoolworkSettlementObserver } = await import('../../src/revamp/sender/schoolwork-settlement.js')
+        await import('./correction-results.js')
+      const { summarizeCorrectionBatch } = await import('./correction-model.js')
+      const { schoolworkSettlementObserver } = await import('../sender/schoolwork-settlement.js')
       registerSettlementObserver(schoolworkSettlementObserver)
       await saveLocalLogin(db, { accountId: teacher.id, token: fixture.token })
       const applier = { stores: RECEIPT_APPLY_STORES, applyReceipt: applyReceiptInTransaction,
