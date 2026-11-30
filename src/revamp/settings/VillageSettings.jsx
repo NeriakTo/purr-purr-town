@@ -245,14 +245,15 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     }
   }
 
-  async function exportJobs() {
+  async function exportJobs(event) {
+    const host = event.currentTarget.closest('.ppt-settings')
     if (jobDirty || data.pendingJobs) return setNotice(jobDirty ? '請先儲存職務設定' : '職務設定待送')
     try {
       const current = await readSettings(db, scope)
       if (!current || !isActive()) return
       if (current.pendingJobs) return setNotice('職務設定待送')
       const info = current.confirmed.byAddress.get('class')?.value
-      await exportConfirmedJobs(current.confirmed, info?.alias || info?.name)
+      await exportConfirmedJobs(current.confirmed, info?.alias || info?.name || '班級', host)
     } catch {
       if (isActive()) setNotice('無法匯出職務表')
     }
