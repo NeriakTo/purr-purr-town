@@ -66,19 +66,23 @@ function CategoryEditor({ categories, index, onChange, close, afterDelete }) {
   </div>
 }
 
-function RuleRow({ rule, categories, disabled, affected, stale, setRule, polarity }) {
+function RuleRow({ rule, categories, disabled, affected, stale, setRule, focusRule, polarity }) {
   const locked = disabled || rule.incomplete
   const invalid = affected.has('rule:' + rule.id)
   const originalCategory = categories.includes(rule.category) ? rule.category : ''
   const update = patch => setRule(rule.id, patch)
-  return <div className="ppt-settings__rule" data-affected={invalid || undefined}>
+  return <div className="ppt-settings__rule" data-rule-id={rule.id} data-affected={invalid || undefined}>
     <div className="ppt-settings__fields">
       <label>規則名稱<input value={rule.name} disabled={locked || rule.disabled} aria-invalid={invalid || undefined}
         onChange={event => update({ name: event.target.value })} /></label>
-      <label>金額<input type="number" value={rule.amount} disabled={locked || rule.disabled} aria-invalid={invalid || undefined}
+      <label>金額<input type="number" min={polarity === 1 ? 0 : -100000} max={polarity === 1 ? 100000 : 0}
+        value={rule.amount} disabled={locked || rule.disabled} aria-invalid={invalid || undefined}
         onChange={event => update({ amount: event.target.value, polarity })} /></label>
       <label>分類<select value={originalCategory} disabled={locked || rule.disabled}
-        onChange={event => update({ category: event.target.value })}>
+        onChange={event => {
+          update({ category: event.target.value })
+          focusRule(rule.id, 'select')
+        }}>
         <option value="">未分類</option>
         {categories.map(name => <option key={name}>{name}</option>)}
       </select></label>
@@ -97,6 +101,7 @@ export function BehaviorSettings({ categories, rules, disabled, categoriesLocked
   const [showDisabled, setShowDisabled] = useState(false)
   const addCategory = useRef(null)
   const chips = useRef(null)
+  const page = useRef(null)
   const names = [...new Set(categories.map(({ name }) => name).filter(name => name && name !== '未分類'))]
   const hasOrphans = rules.some(rule => !names.includes(rule.category))
   const groups = [...names, ...(!names.length || hasOrphans ? [''] : [])]
@@ -110,10 +115,15 @@ export function BehaviorSettings({ categories, rules, disabled, categoriesLocked
           chips.current?.querySelector('button:last-child') ?? addCategory.current)?.focus()} />,
     })
   }
-  function add(category, polarity) {
-    setRule(crypto.randomUUID(), { name: '', icon: null, amount: '', kind: 'manual', category, disabled: false, polarity })
+  function focusRule(id, control) {
+    requestAnimationFrame(() => page.current?.querySelector(`[data-rule-id="${CSS.escape(id)}"] ${control}`)?.focus())
   }
-  return <div className="ppt-settings__v26">
+  function add(category, polarity) {
+    const id = crypto.randomUUID()
+    setRule(id, { name: '', icon: null, amount: '', kind: 'manual', category, disabled: false, polarity })
+    focusRule(id, 'input')
+  }
+  return <div className="ppt-settings__v26" ref={page}>
     <section className="ppt-settings__section" data-affected={affected.has('ruleCategories') || undefined}>
       <div className="ppt-settings__bar">
         <h3>類別管理</h3>
@@ -141,7 +151,7 @@ export function BehaviorSettings({ categories, rules, disabled, categoriesLocked
           {visible.filter(rule => (names.includes(rule.category) ? rule.category : '') === name &&
             (rule.polarity ?? (Number(rule.amount) < 0 ? -1 : 1)) === polarity)
             .map(rule => <RuleRow key={rule.id} rule={rule} categories={names} disabled={disabled} stale={stale}
-              affected={affected} setRule={setRule} polarity={polarity} />)}
+              affected={affected} setRule={setRule} focusRule={focusRule} polarity={polarity} />)}
           <button type="button" className="ppt-button" disabled={disabled} onClick={() => add(name, polarity)}>
             {polarity === 1 ? '＋ 新增加分' : '＋ 新增扣分'}
           </button>

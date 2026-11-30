@@ -1,3 +1,4 @@
+import { DEFAULT_CURRENCY } from '../../utils/constants.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
@@ -17,12 +18,8 @@ export const productAddress = id => 'product:' + id
 const prefixes = { rule: ruleAddress, product: productAddress }
 const defaults = {
   ruleCategories: [],
-  shopMeta: { name: '橘喵商店', icon: '🐱' },
-  currency: {
-    base: { name: '積分', icon: '💎' },
-    tier1: { name: '小魚乾', icon: '🐟', rate: 100 },
-    tier2: { name: '貓餅乾', icon: '🍪', rate: 1000 },
-  },
+  shopMeta: { name: '', icon: null },
+  currency: DEFAULT_CURRENCY,
   agentLimits: AGENT_LIMIT_DEFAULTS,
   correctionOverdueGraceDays: 1,
   currentSemester: null,

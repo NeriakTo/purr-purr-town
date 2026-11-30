@@ -29,7 +29,20 @@ function sameBasis(base, latest = newBasis) {
 }
 
 export function rebaseDraft(draft, snapshot) {
-  return new Map([...draft].filter(([key, { base }]) => sameBasis(base, snapshot.byAddress.get(key))))
+  const retained = new Map([...draft].filter(([key, { base }]) => sameBasis(base, snapshot.byAddress.get(key))))
+  const activeEvents = new Map()
+  for (const [key, { value }] of snapshot.byAddress) {
+    if (key.startsWith('rule:') && value?.kind === 'event' && !value.disabled && !retained.get(key)?.value.disabled) {
+      activeEvents.set(value.event, key)
+    }
+  }
+  for (const [key, { value }] of retained) {
+    if (!key.startsWith('rule:') || value.kind !== 'event' || value.disabled) continue
+    const existing = activeEvents.get(value.event)
+    if (existing && existing !== key) retained.delete(key)
+    else activeEvents.set(value.event, key)
+  }
+  return retained
 }
 
 function classChange(value, classId, previousName) {
