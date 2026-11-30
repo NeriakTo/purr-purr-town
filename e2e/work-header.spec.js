@@ -295,6 +295,8 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
   const expected = ['地圖', '已同步', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
   const seen = []
+  // 設定 PIN 的視窗曾把焦點帶到頁首中段。讓本案能從頁首第一顆鈕重新巡覽。
+  await page.locator('body').evaluate(body => body.setAttribute('tabindex', '-1'))
   await page.locator('body').focus()
   for (let press = 0; press < expected.length; press++) {
     await page.keyboard.press('Tab')
