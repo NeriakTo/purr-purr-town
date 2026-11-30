@@ -178,8 +178,12 @@ for (const status of ['required', 'returned']) {
     test(`取消 ${status} 並${refund ? '退分' : '保留分數'}`, async ({ page, context }) => {
       const server = await setup(page, context, { status })
       const current = section(page)
-      await button(current, '更多').click({ timeout: 4000 })
-      await current.getByRole('menuitem', { name: '取消這一輪' }).click()
+      const more = button(current, '更多')
+      await more.focus({ timeout: 4000 })
+      await page.keyboard.press('ArrowDown')
+      const menu = current.getByRole('menuitem', { name: '取消這一輪' })
+      await expect(menu).toBeFocused()
+      await page.keyboard.press('Enter')
       const dialog = compact(page).filter({ hasText: '退回這一輪已扣的分？' })
       await expect(button(dialog, '取消')).toBeFocused()
       await page.keyboard.press('Shift+Tab')
@@ -187,18 +191,26 @@ for (const status of ['required', 'returned']) {
       await page.keyboard.press('Tab')
       await expect(button(dialog, '取消')).toBeFocused()
       if (status === 'required' && refund) await shot(page, '02-取消這一輪')
+      await page.keyboard.press('Space')
+      await expect(dialog).toHaveCount(0)
+      await expect(more).toBeFocused()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Space')
+      await expect(dialog).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
-      await expect(button(current, '更多')).toBeFocused()
+      await expect(more).toBeFocused()
       expect(server.sent).toEqual([])
-      await button(current, '更多').click()
-      await current.getByRole('menuitem', { name: '取消這一輪' }).click()
+      await more.click()
+      await menu.click()
       await button(dialog, refund ? '退分' : '不退分').click()
       await expect(current.getByRole('status')).toContainText('已取消這一輪。')
       await expect(current).toHaveAttribute('data-correction-status', 'cancelled')
       expect(server.sent.map(({ type, payload, expect: basis }) => ({ type, payload, basis }))).toEqual([{
         type: 'correction.cancel', payload: { correction_id: 'round-1', reverse_effects: refund }, basis: { rev: 2 },
       }])
+      await tab(page, '存摺與操作').click()
+      await expect(passport(page).locator('[data-transaction-id]')).toHaveCount(0)
     })
   }
 }
@@ -210,8 +222,11 @@ test('另有未結束的輪次時只帶路到現有輪', async ({ page, context 
   const dialog = compact(page).filter({ hasText: '另有一輪訂正還沒結束' })
   await expect(dialog).toBeVisible()
   await shot(page, '03-撤不了-另有輪次')
+  const changed = { ...round('round-2', 'returned', 2), rev: 3 }
+  await page.evaluate(row => window.__pptTest.passport.load({ rows: [row], seq: 6 }), changed)
   await button(dialog, '看輪次').click()
   await expect(section(page, 'round-2').getByRole('heading')).toBeFocused()
+  await expect(section(page, 'round-2')).toHaveAttribute('data-correction-status', 'returned')
   await expect(current).toHaveAttribute('data-correction-status', 'confirmed')
   expect(server.sent.map(op => op.type)).toEqual(['op.undo'])
   expect((await queue(page)).pending).toEqual([])
@@ -271,6 +286,25 @@ test('有原收據的待送撤銷預估舊交回，拒絕後退回已訂正', as
   await button(compact(page), '關掉').click()
   await expect(current).toHaveAttribute('data-correction-status', 'confirmed')
   await expect(current.getByRole('status')).toContainText('沒存成')
+})
+
+test('離線撤銷恢復連線後只送一次並依原收據定案', async ({ page, context }) => {
+  const server = await setup(page, context, { before: 'returned', withReceipt: false })
+  server.offline(true)
+  await context.setOffline(true)
+  const current = await choose(page)
+  await button(current, '儲存狀態').click()
+  await expect(current.getByRole('status')).toHaveText('待送')
+  await button(passport(page), '關閉').click()
+  await openCard(page)
+  await expect(current.getByRole('status')).toHaveText('待送')
+  server.offline(false)
+  await context.setOffline(false)
+  await expect(current.getByRole('status')).toHaveText('已改為要訂正。')
+  await expect(current).toHaveAttribute('data-correction-status', 'returned')
+  expect(server.sent.map(({ type, payload }) => ({ type, payload }))).toEqual([
+    { type: 'op.undo', payload: { target_op_id: 'confirm-round-1' } },
+  ])
 })
 
 test('離線取消重開仍待送，恢復連線後取消成立', async ({ page, context }) => {
@@ -410,17 +444,29 @@ test('快照中的完成輪表單與窄版尺寸', async ({ page, context }) => 
   await shot(page, '01-B4-1180-產品')
   await page.setViewportSize({ width: 390, height: 844 })
   await current.scrollIntoViewIfNeeded()
-  const rect = await current.getByLabel('改狀態').evaluate(element => ({
-    height: element.getBoundingClientRect().height,
-    width: element.getBoundingClientRect().width,
-    font: Number.parseFloat(getComputedStyle(element).fontSize),
-    overflow: document.documentElement.scrollWidth > innerWidth,
-  }))
-  expect(rect.overflow).toBe(false)
-  expect(rect.height).toBeGreaterThanOrEqual(44)
-  expect(rect.width).toBeGreaterThanOrEqual(44)
-  expect(rect.font).toBeGreaterThanOrEqual(12)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
+  for (const control of await current.locator('select, button').all()) {
+    const { height, width, font } = await control.evaluate(element => ({
+      height: element.getBoundingClientRect().height,
+      width: element.getBoundingClientRect().width,
+      font: Number.parseFloat(getComputedStyle(element).fontSize),
+    }))
+    expect(height).toBeGreaterThanOrEqual(44)
+    expect(width).toBeGreaterThanOrEqual(44)
+    expect(font).toBeGreaterThanOrEqual(12)
+  }
   await shot(page, '08-390-護照訂正列')
+})
+
+test('訂正版本更新後重設草稿，沒有送出操作', async ({ page, context }) => {
+  const server = await setup(page, context)
+  const current = await choose(page)
+  await expect(button(current, '儲存狀態')).toBeEnabled()
+  const revised = { ...round('round-1', 'confirmed'), rev: 4, basis_rev: 4 }
+  await page.evaluate(row => window.__pptTest.passport.load({ rows: [row], seq: 6 }), revised)
+  await expect(current.getByLabel('改狀態')).toHaveValue('confirmed')
+  await expect(button(current, '儲存狀態')).toBeDisabled()
+  expect(server.sent).toEqual([])
 })
 
 test('從成果直達較早的一輪，普通入口仍只列最近完成輪', async ({ page, context }) => {

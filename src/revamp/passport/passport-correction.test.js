@@ -47,10 +47,12 @@ describe('護照訂正證據', () => {
     const newer = { ...round, id: 'round-2', number: 2 }
     const op = { ...original, op_id: 'confirm-2', class_seq: 6, payload: { correction_id: newer.id } }
     const open = { ...round, id: 'round-3', number: 3, status: 'required' }
-    const rows = focus => passportCorrectionRows(snapshot({ operations: [original, op] }), [round, newer, open], {
+    const rows = (focus, latest = newer) => passportCorrectionRows(snapshot({ operations: [original, op] }),
+      [round, latest, open], {
       focusedId: focus, retained: new Set(),
     }).map(row => row.id)
     expect(rows()).toEqual([newer.id, open.id])
+    expect(rows(undefined, { ...newer, incomplete: true })).toEqual([round.id, open.id])
     expect(rows(round.id)).toEqual([round.id, newer.id, open.id])
   })
 

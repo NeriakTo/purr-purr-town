@@ -57,7 +57,9 @@ export function passportCorrectionRows(data, rounds, { focusedId, retained, look
   const latest = new Map()
   const items = rounds.map(round => {
     const original = originalConfirmation(evidence, round)
-    if (original && (latest.get(round.taskId)?.number ?? -1) < round.number) latest.set(round.taskId, round)
+    if (original && !round.incomplete && (latest.get(round.taskId)?.number ?? -1) < round.number) {
+      latest.set(round.taskId, round)
+    }
     const originalReceipt = original && (lookup.get(original.op_id) ?? evidence.receipts.get(original.op_id))
     const change = confirmationChange(originalReceipt, original, round)
     const undo = undos.get(round.id)

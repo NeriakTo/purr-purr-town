@@ -21,7 +21,7 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
   const current = status === 'confirmed' ? 'confirmed' : 'required'
   const locked = disabled || round.incomplete || Boolean(round.pending) || status === 'cancelled'
   const selected = !locked && draft?.status === round.status && draft.rev === round.rev &&
-    draft.opId === round.original?.op_id ? draft.selected : current
+    draft.basisRev === round.basisRev && draft.opId === round.original?.op_id ? draft.selected : current
 
   useLayoutEffect(() => {
     if (menu) menuItem.current?.focus()
@@ -64,7 +64,8 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
         </p>
         <label htmlFor={field}>改狀態</label>
         <select id={field} value={selected} disabled={locked} onChange={event => setDraft({
-          selected: event.currentTarget.value, status: round.status, rev: round.rev, opId: round.original?.op_id,
+          selected: event.currentTarget.value, status: round.status, rev: round.rev, basisRev: round.basisRev,
+          opId: round.original?.op_id,
         })}>
           <option value="confirmed">訂正完成</option>
           <option value="required">要訂正</option>
