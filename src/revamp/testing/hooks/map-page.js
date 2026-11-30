@@ -3,6 +3,9 @@ import { dialogStack } from '../../app/dialog-stack.js'
 import { enterClass, readEntryPage } from '../../app/entry-page.js'
 import { applyReadRowsInTransaction, listConfirmedRowsByEntity } from '../../data/confirmed-data.js'
 import { runStorageTransaction } from '../../storage/queue-storage.js'
+import { readIslandLayout } from '../../map/island-layout.js'
+import { watchIsland } from '../../map/island-lifecycle.js'
+import { readLiveIslandArtwork } from '../../map/map-artwork.js'
 import { DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
 
 // 測試入口：小鎮地圖頁用。經進班函式重新進假資料班級、把假資料班名改成指定的字、
@@ -44,5 +47,19 @@ async function readDemoEntryPage() {
 const dialogKeys = () => dialogStack.getStack().map(entry => entry.key)
 
 export function create() {
-  return Object.freeze({ reenter, enterCached, renameClass, readEntryPage: readDemoEntryPage, dialogKeys })
+  let liveIsland
+  function selectLiveIsland() {
+    liveIsland = {
+      readArtwork: readLiveIslandArtwork,
+      watch: (area, onFallback) => watchIsland(area, {
+        load: () => import('../../map/island-scene.js'),
+        readLayout: target => readIslandLayout(target, readLiveIslandArtwork(target)),
+        onFallback,
+      }),
+    }
+  }
+  return Object.freeze({
+    reenter, enterCached, renameClass, readEntryPage: readDemoEntryPage, dialogKeys,
+    selectLiveIsland, liveIsland: () => liveIsland,
+  })
 }

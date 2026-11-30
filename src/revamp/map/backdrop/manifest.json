@@ -1,4 +1,9 @@
 {
+  "fingerprintVersion": "illustrated-island-v1",
+  "artworkByteLimits": {
+    "1": 180000,
+    "2": 520000
+  },
   "assets": [
     {
       "file": "band-1x.webp",
@@ -6,11 +11,10 @@
       "density": 1,
       "width": 1024,
       "height": 94,
-      "bytes": 23630,
-      "sha256": "74d0f5a6a08350a2ca390154e5256c806f9dc23bd366d98bb58b3177944879fb",
+      "bytes": 20876,
+      "sha256": "2c6f807b5ad389a8fd825a82b35c5d6ff1d2dcd81ea82838a5d71551e1602146",
       "byteLimit": 23630,
-      "sceneSha256": "50d89d54b0b94bb59724bdef3550f390c275fd43b26c9ea4f4b766a2a0266cc4",
-      "fingerprintExemption": "裝飾帶的背景場景不納入指紋"
+      "sceneSha256": "da4294370737ad83ab0626afd2635d8f05e1cecfccbdc4e98cc698b144f57b7e"
     },
     {
       "file": "band-2x.webp",
@@ -18,11 +22,10 @@
       "density": 2,
       "width": 2048,
       "height": 188,
-      "bytes": 61676,
-      "sha256": "e1f98608c5bd5220d7bfef060142c2af7e4617d2e04a1a83d8f9e328d1d3fde2",
+      "bytes": 55826,
+      "sha256": "650b50f310b700fac70e63acce3ae8692761d3f4eaa064e82dd01faad07dc59e",
       "byteLimit": 61676,
-      "sceneSha256": "50d89d54b0b94bb59724bdef3550f390c275fd43b26c9ea4f4b766a2a0266cc4",
-      "fingerprintExemption": "裝飾帶的背景場景不納入指紋"
+      "sceneSha256": "da4294370737ad83ab0626afd2635d8f05e1cecfccbdc4e98cc698b144f57b7e"
     },
     {
       "file": "island-1024-2x.webp",
@@ -30,10 +33,10 @@
       "density": 2,
       "width": 1376,
       "height": 909,
-      "bytes": 68642,
-      "sha256": "d13c65f976e65161f99a92a13e3edab484918d9a9472aaa6c231f1fdeb13379c",
+      "bytes": 66344,
+      "sha256": "116d47fb4e351f9abd70b4e039b7c88db0138c0b8070829266e05745a6b37249",
       "byteLimit": 68642,
-      "sceneSha256": "469788caf37b1989ec00c3079503fc72750656ad8454e7383528455cb71c2810",
+      "sceneSha256": "b78f73d82022634bdd628d2610e943cd97077bb2ca229d0bdbf4a91b18c135c1",
       "containerWidth": 1024,
       "innerFrame": [
         688,
@@ -46,10 +49,10 @@
       "density": 2,
       "width": 1688,
       "height": 1115,
-      "bytes": 92452,
-      "sha256": "bdfd0e095b956e0ab90432135f26c192ba8962e8da9e22364cf6cb3ff74b0d3e",
+      "bytes": 91794,
+      "sha256": "38114398749c88c262bdd60b34dbb0654ba737adb6b8e51f67226a956fbeaa2a",
       "byteLimit": 92452,
-      "sceneSha256": "e6f426705e69840b8688344dc89dcf6406a8356074ac8d56024eeb28a7438fc5",
+      "sceneSha256": "885b1efc46e0cfb1990fffae398317cf2b90d380bdffc6c62d3accba3f5e29bb",
       "containerWidth": 1180,
       "innerFrame": [
         844,
@@ -62,15 +65,177 @@
       "density": 2,
       "width": 2208,
       "height": 1459,
-      "bytes": 128116,
-      "sha256": "fa6dcce075cd3dceb3c098ac7881d0cbe39c2db6a8584247ad8fe2ac7aae922e",
+      "bytes": 126794,
+      "sha256": "58be7acd25ef0fbba616748107ba10a3c547d81c16c21cab06430bdd9905f89b",
       "byteLimit": 128116,
-      "sceneSha256": "7a33a31cdf3b75e390063a07cb5d118dfc1fd564ac9bd720e21a0aaed810c12a",
+      "sceneSha256": "ba9203d0a60190359bd1bbac33b5e09124dbc68c3915d811adccca3d08ac7de5",
       "containerWidth": 1440,
       "innerFrame": [
         1104,
         729.90625
       ]
+    }
+  ],
+  "artwork": [
+    {
+      "file": "comments-1x.webp",
+      "density": 1,
+      "width": 119,
+      "height": 107,
+      "bytes": 14526,
+      "sha256": "0bff7b3d04a4f77e3664e10c0fb4cff70a8565fd4d624f98d2a10d039c3b01ac"
+    },
+    {
+      "file": "comments-2x.webp",
+      "density": 2,
+      "width": 238,
+      "height": 214,
+      "bytes": 43180,
+      "sha256": "7a0f83179f52276426d5efd3b6813da830f7e93542faab6ce1172b42c3ce56cb"
+    },
+    {
+      "file": "history-1x.webp",
+      "density": 1,
+      "width": 122,
+      "height": 116,
+      "bytes": 17780,
+      "sha256": "ae2d329fcdf1ddcc1097c8b6a79a1a0bf27108e7118aee59dda6c8bd70524893"
+    },
+    {
+      "file": "history-2x.webp",
+      "density": 2,
+      "width": 244,
+      "height": 232,
+      "bytes": 52034,
+      "sha256": "2ade0a6c7e3ecd16b780c7e12ef2defe7ab385302d50a36073b52000ccd0f07f"
+    },
+    {
+      "file": "plaza-1x.webp",
+      "density": 1,
+      "width": 121,
+      "height": 84,
+      "bytes": 11604,
+      "sha256": "1ea56e9c9e515e1b5f3822bfcad359c35af022d56a8f98564cf37a9a109c5616"
+    },
+    {
+      "file": "plaza-2x.webp",
+      "density": 2,
+      "width": 242,
+      "height": 168,
+      "bytes": 35142,
+      "sha256": "48672eab6f17aebb44542abfd452dc17e28b02f9f7fd5157b674588fe56d544c"
+    },
+    {
+      "file": "seating-1x.webp",
+      "density": 1,
+      "width": 145,
+      "height": 105,
+      "bytes": 17924,
+      "sha256": "708962343ebaefb3693deeb48d571359212afe1d4ccfc920f2b7d4833171d4d3"
+    },
+    {
+      "file": "seating-2x.webp",
+      "density": 2,
+      "width": 290,
+      "height": 210,
+      "bytes": 51490,
+      "sha256": "47538497adc969c7c5f0f2cf7b5c0f6d7161cb8348e0168634c3bc46622942ab"
+    },
+    {
+      "file": "settings-1x.webp",
+      "density": 1,
+      "width": 128,
+      "height": 115,
+      "bytes": 16258,
+      "sha256": "58fbcd9a24005c98405eedd98e78b72c6e31360d0051325e0429d41273b754f5"
+    },
+    {
+      "file": "settings-2x.webp",
+      "density": 2,
+      "width": 256,
+      "height": 230,
+      "bytes": 48352,
+      "sha256": "6cf879a34491848f83f8b3793281bf6da874f98d082fe02fe9fb1dcc51ace4f6"
+    },
+    {
+      "file": "shop-1x.webp",
+      "density": 1,
+      "width": 136,
+      "height": 115,
+      "bytes": 18758,
+      "sha256": "5d007ebb2796f795e70d1774a1a82b6234e386462a5f0945c083916f398115bf"
+    },
+    {
+      "file": "shop-2x.webp",
+      "density": 2,
+      "width": 272,
+      "height": 230,
+      "bytes": 53520,
+      "sha256": "986c06ebd69c689563cff3aa9b94247e670f9af95399f09cd27bde073ba77ff8"
+    },
+    {
+      "file": "squads-1x.webp",
+      "density": 1,
+      "width": 151,
+      "height": 110,
+      "bytes": 19180,
+      "sha256": "68332dc69b93c807a1955625bdcd1cfb4012aedefcbd52f77c344f5d23a08b3f"
+    },
+    {
+      "file": "squads-2x.webp",
+      "density": 2,
+      "width": 302,
+      "height": 220,
+      "bytes": 52566,
+      "sha256": "5209a96c02fc3f19fd087cf1a9c70a87faadbe17eb86a32ed5dc3303e6ba2788"
+    },
+    {
+      "file": "tasks-1x.webp",
+      "density": 1,
+      "width": 99,
+      "height": 101,
+      "bytes": 11842,
+      "sha256": "44931b1b0992b0db932ad536a9d8768e5abb4da85b480b35f770d3a2b3003588"
+    },
+    {
+      "file": "tasks-2x.webp",
+      "density": 2,
+      "width": 198,
+      "height": 202,
+      "bytes": 34130,
+      "sha256": "ebc62ca65c645ad97f112f5fbe878ce2f7bf2682487163cc98178da1b506bd73"
+    },
+    {
+      "file": "tools-1x.webp",
+      "density": 1,
+      "width": 58,
+      "height": 136,
+      "bytes": 10104,
+      "sha256": "04ece362ce048862fe59530546d0e4ae0511e3a018cefbb16362c1855efd2a4e"
+    },
+    {
+      "file": "tools-2x.webp",
+      "density": 2,
+      "width": 116,
+      "height": 272,
+      "bytes": 28474,
+      "sha256": "591b4209c7e29daa111a02674cf1decae6c3df12228eba5480c43e6a03eb99d5"
+    },
+    {
+      "file": "wealth-1x.webp",
+      "density": 1,
+      "width": 115,
+      "height": 127,
+      "bytes": 16372,
+      "sha256": "35f6d8de6cbd85b674d1cf2008c2f68a4b09c3e4d4bb70e6918d1c10a73c1608"
+    },
+    {
+      "file": "wealth-2x.webp",
+      "density": 2,
+      "width": 230,
+      "height": 254,
+      "bytes": 47754,
+      "sha256": "716c2b7b4a0e8e9b9a851459c26b6b42ca1ce94b096baef1b8bef74e0ef291f7"
     }
   ]
 }

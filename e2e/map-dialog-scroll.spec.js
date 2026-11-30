@@ -17,6 +17,7 @@ test.describe('開關地圖功能視窗時保留版面', () => {
       }, gutter)
       await page.goto('./')
       await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
+      await page.evaluate(() => window.__pptTest.mapPage.selectLiveIsland())
       await page.evaluate(() => window.__pptTest.demoClass.enter())
       await seedDeliveryIssue(page)
       await expect(page.locator('[data-banner="issue"]')).toBeVisible()

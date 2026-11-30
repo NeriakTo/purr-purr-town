@@ -33,6 +33,7 @@ async function enterMap(page, width = 1180, height = 820) {
   await page.clock.setFixedTime(WHEN)
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.mapPage))
+  await page.evaluate(() => window.__pptTest.mapPage.selectLiveIsland())
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await expect(page.locator('[data-page="map"]')).toBeVisible()
 }
@@ -443,6 +444,7 @@ test('正式選班相同路徑：未進班、直接工作、窄地圖皆不載�
   await page.setViewportSize({ width: 1180, height: 820 })
   await page.reload()
   await page.waitForFunction(() => Boolean(window.__pptTest?.mapPage))
+  await page.evaluate(() => window.__pptTest.mapPage.selectLiveIsland())
   await expect(page.locator('.ppt-app')).toHaveAttribute('data-app-status', 'ready')
   await expect(page.locator('[data-page=map]')).toHaveCount(0)
   expect(requests).toEqual([])

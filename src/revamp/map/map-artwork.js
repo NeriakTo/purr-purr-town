@@ -1,4 +1,6 @@
-// 每個級距的圖盒尺寸（CSS px），同時供地圖按鈕與場景腳印使用。
+import { illustratedLayout, readMapTier } from './map-layout.js'
+
+// 舊 3D 場景的圖盒與腳印尺寸（CSS px），由測試入口選用。
 const ARTWORK_SIZES = {
   76: {
     tasks: [42, 49], history: [41, 52], shop: [43, 51], wealth: [39, 52], tools: [22, 52],
@@ -15,10 +17,13 @@ const ARTWORK_SIZES = {
 }
 
 export function readMapArtwork(area) {
-  const building = area.querySelector('.ppt-map-building')
-  if (!building.getClientRects().length) return undefined
-  // 以容器查詢實際套用的按鈕高度辨認級距，隱藏時無圖可載。
-  return ARTWORK_SIZES[building.getBoundingClientRect().height]
+  const tier = readMapTier(area)
+  return tier && area.getClientRects().length ? illustratedLayout(tier) : undefined
+}
+
+export function readLiveIslandArtwork(area) {
+  const tier = readMapTier(area)
+  return tier && area.getClientRects().length ? ARTWORK_SIZES[tier.height] : undefined
 }
 
 const files = import.meta.glob('./artwork/*.webp', { eager: true, query: '?no-inline', import: 'default' })

@@ -15,7 +15,44 @@ const FUNCTIONS = [
   ['wealth', '財富榜', [73, 22]], ['tools', '課堂法寶', [15, 42]], ['seating', '座位表', [72, 48]],
   ['squads', '小隊管理', [18, 68]], ['comments', '評語助手', [40, 72]], ['settings', '村莊設定', [62, 70]],
 ]
-const TIERS = { 1024: { height: 76, raise: 0 }, 1180: { height: 100, raise: 16 }, 1440: { height: 124, raise: 32 } }
+const ILLUSTRATED_BOXES = {
+  1024: {
+    tasks: [[82.546875,62.375,118,86.359375], [104.546875,62.375,74,20]],
+    history: [[227.03125,30.546875,118,95.453125], [249.03125,30.546875,74,20]],
+    shop: [[371.515625,44.59375,118,95.34375], [393.515625,44.59375,74,20]],
+    wealth: [[502.234375,74.09375,118,102.21875], [531.734375,74.09375,59,20]],
+    tools: [[103.1875,160.984375,118,105.953125], [125.1875,160.984375,74,20]],
+    seating: [[495.359375,205.390625,118,89.109375], [524.859375,205.390625,59,20]],
+    squads: [[123.828125,293.046875,118,92.375], [145.828125,293.046875,74,20]],
+    comments: [[275.1875,313.546875,118,90.0625], [297.1875,313.546875,74,20]],
+    settings: [[426.546875,299.328125,118,94.890625], [448.546875,299.328125,74,20]],
+    plaza: [[288.953125,181.84375,132,84], [315.953125,235.84375,78,22]],
+  },
+  1180: {
+    tasks: [[101.265625,73.203125,118,100.046875], [123.265625,73.203125,74,20]],
+    history: [[278.515625,34.15625,118,111.203125], [300.515625,34.15625,74,20]],
+    shop: [[455.75,51.40625,123.9375,111.0625], [477.75,51.40625,74,20]],
+    wealth: [[616.109375,87.5625,118,119.515625], [645.609375,87.5625,59,20]],
+    tools: [[126.59375,194.1875,118,124.09375], [148.59375,194.1875,74,20]],
+    seating: [[607.671875,248.703125,118.453125,103.40625], [637.171875,248.703125,59,20]],
+    squads: [[151.90625,356.265625,118,107.421875], [173.90625,356.265625,74,20]],
+    comments: [[337.59375,381.421875,118,104.59375], [359.59375,381.421875,74,20]],
+    settings: [[523.265625,363.953125,118,110.53125], [545.265625,363.953125,74,20]],
+    plaza: [[354.46875,223.125,132,84], [381.46875,277.125,78,22]],
+  },
+  1440: {
+    tasks: [[132.46875,84.78125,118,124], [154.46875,85.78125,74,20]],
+    history: [[362.84375,34.84375,119.46875,137.4375], [386.3125,34.84375,74,20]],
+    shop: [[596.15625,57.390625,143.921875,137.25], [618.15625,57.390625,74,20]],
+    wealth: [[805.90625,104.75,118,148.3125], [835.40625,104.75,59,20]],
+    tools: [[165.59375,244.265625,118,154.296875], [187.59375,244.265625,74,20]],
+    seating: [[791.28125,315.546875,140.40625,127.28125], [824.375,315.546875,59,20]],
+    squads: [[188.65625,456.3125,145.96875,132.5], [220.71875,456.3125,74,20]],
+    comments: [[441.59375,489.21875,118,128.796875], [463.59375,489.21875,74,20]],
+    settings: [[682.40625,466.375,124.109375,136.546875], [706.46875,466.375,74,20]],
+    plaza: [[463.671875,291.953125,132,87.03125], [490.671875,345.953125,78,22]],
+  },
+}
 
 async function openMapPage(page, { width = 1180, height = 900 } = {}) {
   await page.setViewportSize({ width, height })
@@ -81,29 +118,18 @@ test('插畫版 1180 的十個命中區照核准位置且互不重疊', async ({
 })
 
 for (const width of [1024, 1180, 1440]) {
-  test(`地圖區（寬度 ${width}）：九顆按鈕與廣場照定案稿的比例位置，三級尺寸逐一相等，按鈕兩兩不重疊、名牌兩兩不重疊`, async ({ page }) => {
+  test(`地圖區（寬度 ${width}）：九顆按鈕與廣場照插畫版面表，按鈕兩兩不重疊、名牌兩兩不重疊`, async ({ page }) => {
     await openMapPage(page, { width })
     const { inner, buildings, plaza } = await measureArea(page)
-    const tier = TIERS[width]
+    const expected = ILLUSTRATED_BOXES[width]
     expect(inner.width / inner.height).toBeCloseTo(816 / 540, 2)
     expect(buildings.map(item => [item.code, item.name])).toEqual(FUNCTIONS.map(([code, name]) => [code, name]))
-    for (const [index, [, name, [left, top]]] of FUNCTIONS.entries()) {
-      const { box, plate } = buildings[index]
-      // 位置：左上角在地圖區內框的百分比位置；加高的三分之二往上（1024 不加高）
-      expect(Math.abs(box.x - (inner.x + (inner.width * left) / 100)), `${name} 左`).toBeLessThanOrEqual(1)
-      expect(Math.abs(box.y - (inner.y + (inner.height * top) / 100 - tier.raise)), `${name} 上`).toBeLessThanOrEqual(1)
-      expect([box.width, box.height], `${name} 大小`).toEqual([118, tier.height])
-      // 名牌在按鈕最上方、左右置中，跟著按鈕往上
-      expect(Math.abs(plate.y - (box.y + 1)), `${name} 名牌上緣`).toBeLessThanOrEqual(1)
-      expect(Math.abs(plate.x + plate.width / 2 - (box.x + box.width / 2)), `${name} 名牌置中`).toBeLessThanOrEqual(1)
-      expect(plate.height, `${name} 名牌高`).toBe(20)
+    const relativeBox = ({ x, y, width, height }) => [x - inner.x, y - inner.y, width, height]
+    for (const { code, box, plate } of [...buildings, { code: 'plaza', ...plaza }]) {
+      const [hitBox, nameplateBox] = expected[code]
+      expect(relativeBox(box), code + ' 命中區').toEqual(hitBox)
+      expect(relativeBox(plate), code + ' 名牌').toEqual(nameplateBox)
     }
-    expect(Math.abs(plaza.box.x - (inner.x + inner.width * 0.42))).toBeLessThanOrEqual(1)
-    expect(Math.abs(plaza.box.y - (inner.y + inner.height * 0.40))).toBeLessThanOrEqual(1)
-    expect([plaza.box.width, plaza.box.height]).toEqual([132, 84])
-    // 廣場名牌在廣場下緣、左右置中
-    expect(Math.abs(plaza.plate.bottom - (plaza.box.bottom - 2 - 6))).toBeLessThanOrEqual(1)
-    expect(Math.abs(plaza.plate.x + plaza.plate.width / 2 - (plaza.box.x + 66))).toBeLessThanOrEqual(1)
 
     const boxes = [...buildings.map(item => item.box), plaza.box]
     const plates = [...buildings.map(item => item.plate), plaza.plate]
@@ -125,7 +151,7 @@ for (const width of [1024, 1180, 1440]) {
 
 test('地圖區的外觀：海色底、岸線色框、圓角，入口各有一張正確的圖且沒有 SVG', async ({ page }) => {
   await openMapPage(page)
-  await expect(page.locator(`${AREA} img`)).toHaveCount(10)
+  await expect(page.locator(`${AREA} img`)).toHaveCount(11)
   const look = await page.locator(AREA).evaluate(area => {
     const probe = document.createElement('div')
     document.body.append(probe)

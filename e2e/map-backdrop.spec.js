@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 
 const BACKDROP = '.ppt-map-backdrop'
@@ -8,11 +8,14 @@ const islandUrl = width => new RegExp('/island-' + width + '-2x-[\\w-]+\\.webp$'
 
 test.use({ timezoneId: 'Asia/Taipei', viewport: { width: 1180, height: 820 } })
 
-async function enter(page) {
+async function enter(page, liveIsland = false) {
   await page.clock.setFixedTime(WHEN)
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
-  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  await page.evaluate(liveIsland => {
+    if (liveIsland) window.__pptTest.mapPage.selectLiveIsland()
+    return window.__pptTest.demoClass.enter()
+  }, liveIsland)
   await expect(page.locator('.ppt-map-page')).toBeVisible()
 }
 
@@ -68,8 +71,39 @@ const ART = /\/(tasks|history|shop|wealth|tools|seating|squads|comments|settings
 const DECORATION = /\/(island-(1024|1180|1440)-2x|band-[12]x)-[\w-]+\.webp$/
 const SCENE = /\/island-scene-[\w-]+\.js$/
 
-async function probe(page, kind) {
-  await page.addInitScript(kind => {
+for (const density of [1, 2]) {
+  test.describe('上站圖檔密度 ' + density, () => {
+    test.use({ deviceScaleFactor: density })
+    test('核准圖檔在實際寬窄路徑可解碼且尺寸正確', async ({ page }) => {
+      const manifest = JSON.parse(await readFile(new URL('../src/revamp/map/backdrop/manifest.json', import.meta.url), 'utf8'))
+      await enter(page)
+      for (const width of [1024, 1180, 1440]) {
+        await shellWidth(page, width)
+        const image = page.locator(BACKDROP)
+        await decoded(image, islandUrl(width))
+        const asset = manifest.assets.find(asset => asset.containerWidth === width)
+        expect(await image.evaluate(node => [node.naturalWidth, node.naturalHeight])).toEqual([asset.width, asset.height])
+      }
+      for (const asset of manifest.artwork.filter(asset => asset.density === density)) {
+        const prefix = asset.file.replace('.webp', '-')
+        const image = page.locator(AREA + ` img[src*="/${prefix}"]`)
+        await expect(image).toBeVisible()
+        expect(await image.evaluate(async node => {
+          await node.decode()
+          return [node.naturalWidth, node.naturalHeight, node.alt, node.getAttribute('aria-hidden'), node.tabIndex]
+        })).toEqual([asset.width, asset.height, '', 'true', -1])
+      }
+      await shellWidth(page, 1023)
+      const band = page.locator(BAND)
+      await decoded(band, new RegExp(`/band-${density}x-[\\w-]+\\.webp$`))
+      const asset = manifest.assets.find(asset => asset.kind === 'band' && asset.density === density)
+      expect(await band.evaluate(node => [node.naturalWidth, node.naturalHeight])).toEqual([asset.width, asset.height])
+    })
+  })
+}
+
+async function probe(page, kind, loseOnCreate = false) {
+  await page.addInitScript(({ kind, loseOnCreate }) => {
     window.mapProbe = { contexts: 0, realContexts: 0, rendererFailures: 0, frames: [], measurements: [] }
     const getContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (type, ...args) {
@@ -79,6 +113,7 @@ async function probe(page, kind) {
       const gl = getContext.call(this, type, ...args)
       if (!gl) return gl
       window.mapProbe.realContexts++
+      if (loseOnCreate) queueMicrotask(() => gl.getExtension('WEBGL_lose_context')?.loseContext())
       if (kind === 'renderer') {
         gl.getContextAttributes = () => {
           window.mapProbe.rendererFailures++
@@ -89,7 +124,7 @@ async function probe(page, kind) {
     }
     document.addEventListener('ppt:island-frame', event => window.mapProbe.frames.push(event.detail))
     document.addEventListener('ppt:island-wave-measurement', event => window.mapProbe.measurements.push(event.detail))
-  }, kind)
+  }, { kind, loseOnCreate })
 }
 
 async function evidence(info, name, value) {
@@ -114,10 +149,54 @@ async function screen(page) {
   }
 }
 
+for (const pending of [0, 1]) {
+  test('預設插畫離線跨寬、重進班及直入工作維持完整佇列 ' + pending, async ({ page, baseURL }, info) => {
+    const requests = []
+    page.on('request', request => requests.push(request.url()))
+    const decorationRequests = () => requests.filter(url => ART.test(url) || DECORATION.test(url))
+    await page.clock.setFixedTime(WHEN)
+    await page.goto('./')
+    await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
+    await expect(page.locator('.ppt-app')).toHaveAttribute('data-app-status', 'ready')
+    expect(decorationRequests()).toEqual([])
+    await page.evaluate(() => window.__pptTest.demoClass.enter())
+    await decoded(page.locator(BACKDROP), islandUrl(1180))
+    if (pending) await page.evaluate(() => window.__pptTest.demoClass.createPending(1))
+    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
+    const snapshot = () => page.evaluate(() => window.__pptTest.bell.snapshot())
+    const initial = await snapshot()
+    expect(initial.records).toHaveLength(pending)
+    expect(initial.summary.q).toBe(pending)
+    const states = []
+    await page.locator(AREA + ' button').first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await shellWidth(page, 1023)
+    await decoded(page.locator(BAND), /\/band-1x-[\w-]+\.webp$/)
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    states.push(await snapshot())
+    await shellWidth(page, 1180)
+    await decoded(page.locator(BACKDROP), islandUrl(1180))
+    await page.locator('.ppt-map-entry input').check()
+    await expect.poll(() => page.evaluate(() => window.__pptTest.mapPage.readEntryPage())).toBe('work')
+    const beforeWork = decorationRequests()
+    await page.evaluate(() => window.__pptTest.mapPage.reenter())
+    await expect(page.locator('[data-page=work]')).toBeVisible()
+    states.push(await snapshot())
+    expect(decorationRequests()).toEqual(beforeWork)
+    await page.evaluate(() => window.__pptTest.shell.navigate('map'))
+    await decoded(page.locator(BACKDROP), islandUrl(1180))
+    states.push(await snapshot())
+    expect(states).toEqual(Array(states.length).fill(initial))
+    expect(requests.filter(url => new URL(url).origin !== new URL(baseURL).origin || SCENE.test(url))).toEqual([])
+    await evidence(info, '預設插畫完整佇列與網路', { initial, states, requests })
+  })
+}
+
 for (const kind of ['normal', 'motion', 'webgl', 'renderer', 'lost']) {
   test('預設插畫不啟動 3D ' + kind, async ({ page }, info) => {
     if (kind === 'motion') await page.emulateMedia({ reducedMotion: 'reduce' })
-    await probe(page, kind)
+    await probe(page, kind, kind === 'lost')
     const requests = []
     page.on('request', request => requests.push(request.url()))
     await enter(page)
@@ -156,7 +235,7 @@ for (const kind of ['motion', 'webgl', 'renderer', 'lost']) {
     const errors = []
     page.on('request', req => requests.push(req.url()))
     page.on('pageerror', error => errors.push(error.message))
-    await enter(page)
+    await enter(page, true)
 
     if (kind === 'lost') {
       await expect(page.locator(CANVAS)).toHaveCount(1)
@@ -212,7 +291,7 @@ test('即時首幀前仍只有十張建築圖', async ({ page }, info) => {
     await route.continue()
   })
   try {
-    await enter(page)
+    await enter(page, true)
     await expect.poll(() => requested).toBe(true)
     await expect(page.locator(AREA + ' img')).toHaveCount(10)
     await expect(page.locator(CANVAS)).toHaveCount(0)
@@ -443,7 +522,7 @@ for (const kind of ['webgl', 'renderer', 'lost']) {
         return gl
       }
     }, kind)
-    await enter(page)
+    await enter(page, true)
     const canvas = page.locator(CANVAS)
     const back = page.locator(BACKDROP)
     const lose = async () => {
@@ -477,7 +556,7 @@ for (const pending of [0, 1]) {
     const requests = []
     page.on('request', request => requests.push(request.url()))
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await enter(page)
+    await enter(page, true)
     const snapshot = () => page.evaluate(() => window.__pptTest.bell.snapshot())
     if (pending) await page.evaluate(() => window.__pptTest.demoClass.createPending(1))
     await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: true }))
@@ -543,7 +622,7 @@ test('有效靜態圖上的真淡影與受控綠底相乘', async ({ page }, inf
   const image = page.locator(BACKDROP)
   await decoded(image, islandUrl(1180))
   await expect(page.locator(SHADOWS)).toHaveCount(18)
-  const point = [235, 267]
+  const point = [151, 297]
   const realShade = await page.screenshot({ path: info.outputPath('1180-靜態真淡影.png') })
   const hide = await page.addStyleTag({ content: '.ppt-town-shadow { visibility: hidden }' })
   const realGround = await page.screenshot({ path: info.outputPath('1180-靜態原色.png') })

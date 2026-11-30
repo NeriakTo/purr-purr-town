@@ -45,6 +45,7 @@ async function enter(page, mode) {
   }, mode)
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
+  await page.evaluate(() => window.__pptTest.mapPage.selectLiveIsland())
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await expect(page.locator(CANVAS)).toBeVisible()
 }
