@@ -35,7 +35,9 @@ function IllustratedArtwork({ src, entry, load }) {
 }
 
 export default function TownMap({ loadDecoration }) {
-  const liveIsland = __PPT_TEST_HOOKS__ ? window.__pptTest.mapPage.liveIsland() : undefined
+  const liveIsland = typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__
+    ? window.__pptTest.mapPage.liveIsland()
+    : undefined
   const [artwork, setArtwork] = useState(null)
   const [showLiveFallback, setShowLiveFallback] = useState(false)
 
