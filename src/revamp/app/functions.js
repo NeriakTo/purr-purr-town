@@ -2,6 +2,7 @@ import { appStore, PAGES } from './app-store.js'
 import { createElement } from 'react'
 import { dialogStack, openDialog } from './dialog-stack.js'
 import { PinSettings } from '../pin/PinDialogs.jsx'
+import { ConnectedVillageSettings } from '../settings/VillageSettings.jsx'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
 import { leavePinClass, pinGate } from '../pin/pin-gate.js'
 
@@ -70,7 +71,10 @@ export function openFunction(code, options) {
     if (existing) return existing.id
     const id = openDialog({
       title: name, size, key, returnFocus: options?.returnFocus,
-      content: code === 'settings' ? createElement(PinSettings, { db, scope: request.scope, parent: () => id }) : null,
+      content: code === 'settings' ? createElement(ConnectedVillageSettings, {
+        db, scope: request.scope, activeScope: scope, parent: () => id,
+        pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
+      }) : null,
     })
     const onLock = pinGate.subscribeLocked(accountId => {
       if (scope.accountId === accountId) dialogStack.closeTree(id)
