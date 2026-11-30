@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 const READY = '.ppt-app[data-app-status="ready"]'
 const COMPACT = '[role="alertdialog"]'
 const SYNC = '.ppt-work-topbar [data-sync-kind]'
+const MAP_BUTTON = '.ppt-work-topbar__map'
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 
 // 線框 1-8 第 35 到 50 行，八張依序：[代號, 小字, 現在, 誰改的, 說明句, [[路的字, 按鈕字, 路的代號, 只關小框], …]]。
@@ -122,6 +123,7 @@ test('按鈕（1180）：八張的每一顆用滑鼠、Enter、空白鍵各按�
   test.setTimeout(120_000)
   const pageErrors = await openWorkPage(page)
   const sync = page.locator(SYNC)
+  const opener = page.locator(MAP_BUTTON)
   const syncBefore = await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))
   await page.evaluate(() => window.__pptTest.nested.clearPressed())
 
@@ -130,10 +132,10 @@ test('按鈕（1180）：八張的每一顆用滑鼠、Enter、空白鍵各按�
     const buttons = [...card[5].map(([, button, pathKey, closesOnly]) => ({ button, pathKey, closesOnly })), { button: '關掉', closesOnly: true }]
     for (const { button, pathKey, closesOnly } of buttons) {
       for (const how of PRESSES) {
-        const compact = await openCard(page, card[0], { returnFocus: SYNC })
+        const compact = await openCard(page, card[0], { returnFocus: MAP_BUTTON })
         await press(page, compact.getByRole('button', { name: button, exact: true }), how)
         await expect(compact, `${card[0]}「${button}」${how}`).toHaveCount(0)
-        await expect(sync, `${card[0]}「${button}」${how} 之後焦點`).toBeFocused()
+        await expect(opener, `${card[0]}「${button}」${how} 之後焦點`).toBeFocused()
         if (!closesOnly) expected.push(pathKey)
         expect(await page.evaluate(() => window.__pptTest.nested.pressedPaths()), `${card[0]}「${button}」${how}`).toEqual(expected)
       }
@@ -291,7 +293,7 @@ for (const [width, height] of VIEWPORTS) {
 for (const [width, height] of [[390, 400], [1180, 360]]) {
   test(`放不下時（${width}×${height}）：最高的一張在小框裡捲，小框高是視窗高減 32，捲得到「關掉」並且按得到`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height })
-    const compact = await openCard(page, 'tx-reversed', { returnFocus: SYNC })
+    const compact = await openCard(page, 'tx-reversed', { returnFocus: MAP_BUTTON })
     const result = await sizeCheck(compact)
     expect(result.scrolls).toBe(true)
     expect(result.inside).toBe(true)
@@ -307,7 +309,7 @@ for (const [width, height] of [[390, 400], [1180, 360]]) {
     expect(hit).toBe(true)
     await close.click()
     await expect(compact).toHaveCount(0)
-    await expect(page.locator(SYNC)).toBeFocused()
+    await expect(page.locator(MAP_BUTTON)).toBeFocused()
     expect(pageErrors).toEqual([])
   })
 }
