@@ -79,7 +79,8 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     const pageErrors = await openWorkPage(page, { width, height })
     await seedTasks(page, 12)
     const children = await page.locator(COL).evaluate(column => [...column.children].map(child => child.className))
-    expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-work-scroll ppt-today__list'])
+    expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-work-scroll ppt-today__list',
+      'ppt-correction-tracking ppt-work-scroll'])
     await page.evaluate(() => window.scrollTo(0, 300))
     await expect.poll(async () => Math.round((await rectOf(page, COL)).y)).toBe(16)
     const column = await rectOf(page, COL)

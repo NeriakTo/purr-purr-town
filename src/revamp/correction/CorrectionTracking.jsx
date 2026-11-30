@@ -173,7 +173,8 @@ function ClassCorrectionTracking({ db, scope }) {
     )
     return () => { active = false }
   }, [db, scope, dataVersion])
-  const rows = projected?.rows ?? []
+  if (!projected) return null
+  const { rows } = projected
   const roster = correctionRoster(rows)
   const people = new Map(roster.map(person => [person.id, person]))
   const peopleByRound = new Map(rows.filter(row => row.entity === 'correction' && row.value)
@@ -190,7 +191,7 @@ function ClassCorrectionTracking({ db, scope }) {
       {readError && <p role="alert" className="ppt-correction-error">讀不到訂正結果。</p>}
       {groups.map(group => <TrackingGroup key={group.taskId} group={group} db={db} scope={scope}
         chosenIds={chosen} setChosenIds={setChosen} />)}
-      {projected && !groups.length && <p className="ppt-correction-empty">目前沒有訂正</p>}
+      {!groups.length && <p className="ppt-correction-empty">目前沒有訂正</p>}
     </section>
   )
 }
