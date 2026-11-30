@@ -22,7 +22,7 @@ function requireCount(count) {
 async function enter() {
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
-  await seedDemoClass(db, { now: Date.now() })
+  await seedDemoClass(db, { now: Date.now(), withSettings: demoEnabled() })
   appStore.notifyDataChanged()
   if (demoEnabled()) {
     enableDemoPin(DEMO_SCOPE.accountId)

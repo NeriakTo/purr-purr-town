@@ -1,6 +1,7 @@
 import { applyReadRowsInTransaction } from '../../data/confirmed-data.js'
+import { taipeiDate } from '../../passport/passbook-model.js'
 import { PIN_SETTING, UNSET_PIN } from '../../pin/pin-data.js'
-import { getAccountSettingInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction, saveLocalLoginInTransaction } from '../../storage/queue-storage.js'
+import { getAccountSettingInTransaction, getClassStateInTransaction, requestResult, runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction, saveLocalLoginInTransaction } from '../../storage/queue-storage.js'
 
 // 全站一致的一套假資料（只有測試建置才有）。之後各畫面包都往這一份加，不另開第二份。
 // 列的形狀照 docs/revamp/frontend-queue/01-收據與讀取格式逐欄對照.md「版本列」與樣本 read-state.json，不自創欄位。
@@ -71,6 +72,61 @@ const accountRows = seats.map(seat => ({
 
 export const DEMO_ROWS = Object.freeze([classRow, ...groupRows, ...studentRows, ...accountRows])
 
+const demoSetting = (key, value) => ({ entity: 'setting', key: { key }, rev: 1, value: { value } })
+const demoRule = (key, name, amount, { category = null, event = null, disabled = false } = {}) => ({
+  entity: 'rule', key: { rule_id: id(key) }, rev: 1,
+  value: { name, amount, kind: event ? 'event' : 'manual', event, category, icon: null, disabled },
+})
+const demoProduct = (key, name, icon, stock, price, description = null, disabled = false) => ({
+  entity: 'product', key: { product_id: id(key) }, rev: 1,
+  value: { name, icon, stock, initial_stock: stock, price, price_unit: 'point', description, disabled },
+})
+const demoJob = (key, title, icon, salary, assignee_ids, category = '幹部') => ({
+  entity: 'job', key: { job_id: id(key) }, rev: 1,
+  value: { title, cycle: 'monthly', icon, salary, assignee_ids, category, disabled: false },
+})
+const demoJobs = [
+  demoJob('e061', '班長', '👑', 100, [studentIdOf(1), studentIdOf(2)]),
+  demoJob('e062', '整潔股長', '🧹', 50, [studentIdOf(5), studentIdOf(9)], '打掃'),
+  demoJob('e063', '學藝股長', '📖', 80, [studentIdOf(13)]),
+]
+const demoSettingsRows = [
+  demoSetting('ruleCategories', [{ id: id('ca01'), name: '上課', icon: '📖' }, { id: id('ca02'), name: '生活', icon: '🧹' }]),
+  demoSetting('shopMeta', { name: '橘喵商店', icon: '🐱' }),
+  demoSetting('currency', {
+    base: { name: '積分', icon: '💎' }, tier1: { name: '小魚乾', rate: 100, icon: '🐟' },
+    tier2: { name: '貓餅乾', rate: 1000, icon: '🍪' },
+  }),
+  demoRule('e021', '認真發言', 10, { category: '上課' }),
+  demoRule('e022', '幫忙同學', 10, { category: '上課' }),
+  demoRule('e023', '上課講話', -10, { category: '上課' }),
+  demoRule('e024', '忘記帶課本', -10, { category: '上課' }),
+  demoRule('e025', '吃零食', -5, { category: '上課', disabled: true }),
+  demoRule('e026', '每日任務完成獎勵', 50, { event: 'daily_quest.complete' }),
+  demoRule('e027', '遲交扣分', -10, { event: 'submission.late' }),
+  demoRule('e028', '缺交扣分', -20, { event: 'submission.missing' }),
+  demoRule('e029', '訂正確認', 10, { event: 'correction.confirmed' }),
+  demoProduct('e041', '鉛筆', '✏️', 20, 50),
+  demoProduct('e042', '換座位券', '🎫', 5, 300, '僅限午休時間使用'),
+  demoProduct('e043', '貼紙', '🌟', 0, 30, null, true),
+  ...demoJobs,
+]
+
+async function seedDemoPayroll(tx, now, seq) {
+  const store = tx.objectStore('derivedState')
+  const previous = await requestResult(store.get([DEMO_SCOPE.accountId, DEMO_SCOPE.classId]))
+  const today = taipeiDate(now)
+  if (previous?.payroll?.length && previous.payroll[0].pay_date === today) return
+  const period = today.slice(0, 7)
+  const payroll = demoJobs.map(({ key: { job_id }, value }, index) => ({
+    job_id, pay_date: today, period, first_day: period + '-01', needs_legacy_confirmation: false,
+    paid_students: index === 1 ? value.assignee_ids.map(student_id => ({ student_id, paid_on: today })) : [],
+  }))
+  await requestResult(store.put({
+    ...DEMO_SCOPE, legacy_effects: [], agent_batches: [], ...previous, class_seq: Math.max(seq, previous?.class_seq ?? 0), payroll,
+  }))
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 // 本機登入紀錄照登入那一包寫進去的八個欄位；權杖用一看就是假的字串。
@@ -94,11 +150,17 @@ export async function seedDemoPin(tx, accountId) {
   }
 }
 
-export function seedDemoClass(db, { now }) {
-  return runStorageTransaction(db, ['localLogin', 'classState', 'confirmedRows', 'accountSettings'], 'readwrite', async tx => {
+export function seedDemoClass(db, { now, withSettings = false }) {
+  const stores = ['localLogin', 'classState', 'confirmedRows', 'accountSettings']
+  if (withSettings) stores.push('derivedState')
+  return runStorageTransaction(db, stores, 'readwrite', async tx => {
     await saveLocalLoginInTransaction(tx, buildDemoLogin(now))
     await seedDemoPin(tx, DEMO_ACCOUNT_ID)
-    await saveClassStateInTransaction(tx, DEMO_SCOPE, { notCreated: false, seenSeq: 1, appliedSeq: 1 })
-    await applyReadRowsInTransaction(tx, DEMO_SCOPE, DEMO_ROWS)
+    const state = withSettings ? await getClassStateInTransaction(tx, DEMO_SCOPE) : null
+    const seenSeq = Math.max(state?.seenSeq ?? 0, 1)
+    const appliedSeq = Math.max(state?.appliedSeq ?? 0, 1)
+    await saveClassStateInTransaction(tx, DEMO_SCOPE, { notCreated: false, seenSeq, appliedSeq })
+    await applyReadRowsInTransaction(tx, DEMO_SCOPE, withSettings ? [...DEMO_ROWS, ...demoSettingsRows] : DEMO_ROWS)
+    if (withSettings) await seedDemoPayroll(tx, now, Math.max(seenSeq, appliedSeq))
   })
 }
