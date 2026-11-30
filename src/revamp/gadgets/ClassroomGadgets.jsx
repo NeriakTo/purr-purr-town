@@ -86,7 +86,6 @@ function GadgetPanels({ registerDismiss }) {
   return (
     <>
       <div className="ppt-gadgets__content" ref={content}>
-        <p className="ppt-gadgets__subtitle">上課小工具，讓課堂更順暢</p>
         <div className="ppt-gadgets__tabs" role="tablist">
           {TABS.map(([key, label]) => (
             <div

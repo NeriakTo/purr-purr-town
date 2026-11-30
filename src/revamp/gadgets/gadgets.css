@@ -18,12 +18,6 @@
   min-height: 0;
 }
 
-.ppt-gadgets__subtitle {
-  margin: 10px 20px 8px;
-  color: var(--ppt-text-2);
-  font-size: 14px;
-}
-
 .ppt-gadgets__tabs {
   display: flex;
   gap: 8px;
@@ -93,6 +87,10 @@
   line-height: 1.1;
   overflow-wrap: anywhere;
   text-align: center;
+}
+
+.ppt-gadgets__clock-status {
+  min-block-size: 1lh;
 }
 
 .ppt-gadgets__presets {

@@ -87,16 +87,12 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
           <div aria-live="polite">
             {restoreResults.length > 0 && (
               <ul className="ppt-passport-results">
-                {restoreResults.map(row => {
-                  const canReturn = book.groups.some(group => group.item?.key.item_id === row.itemId && group.returnTarget)
-                  return (
-                    <li key={row.id}>
-                      {row.outcome === '已存好' ? '已復原：' + row.itemName :
-                        row.outcome === '待送' ? row.itemName + ' · 復原待送' : row.itemName + ' · 沒存成'}
-                      {row.outcome === '已存好' && canReturn && <small>回到背包，購買那一筆可以退貨</small>}
-                    </li>
-                  )
-                })}
+                {restoreResults.map(row => (
+                  <li key={row.id}>
+                    {row.outcome === '已存好' ? '已復原：' + row.itemName :
+                      row.outcome === '待送' ? row.itemName + ' · 復原待送' : row.itemName + ' · 沒存成'}
+                  </li>
+                ))}
               </ul>
             )}
           </div>

@@ -9,9 +9,9 @@ const shots = process.env.PPT_GADGETS_SCREENSHOTS
 const startTime = new Date('2026-11-15T01:00:00Z')
 const roster = DEMO_ROWS.filter(row => row.entity === 'student')
 const SCREEN_TEXT = new Set([
-  '課堂法寶', '上課小工具，讓課堂更順暢', '×', '關閉', '專注時鐘', '幸運抽籤',
-  '準備開始', '專注中...', '暫停中', '自訂', '分', '秒', '設定', '開始', '暫停', '重設',
-  '時間到！', '好的', '等待抽籤', '抽籤中...', '幸運兒', '抽取人數', '−', '＋', '少抽一位', '多抽一位',
+  '課堂法寶', '×', '關閉', '專注時鐘', '幸運抽籤',
+  '專注中...', '暫停中', '自訂', '分', '秒', '設定', '開始', '暫停', '重設',
+  '時間到！', '好的', '抽籤中...', '幸運兒', '抽取人數', '−', '＋', '少抽一位', '多抽一位',
   '開始抽籤', '目前沒有可抽籤的村民。',
   ...[1, 3, 5, 10].flatMap(minute => [`${minute} 分鐘`, `設成 ${minute} 分鐘並開始`]),
 ])
@@ -205,7 +205,7 @@ test('1180 六態：實際操作取得平常、倒數中、時間到、等待、
   await shot(page, '3-3-課堂法寶-1180-時間到')
   await alert(page).getByRole('button', { name: '好的' }).click()
   await openDraw(page, 25)
-  await expect(reel(page)).toContainText('等待抽籤')
+  await expect(reel(page)).not.toContainText('等待抽籤')
   measures.draw = await measure(page)
   await shot(page, '3-3-課堂法寶-1180-抽籤')
   await field(page, '抽取人數').fill('3')
@@ -570,7 +570,7 @@ test('關窗、切班、離班會清空計時、音訊與抽籤，另一班只�
   await openWork(page)
   await openDraw(page, 25)
   await expect(announcement(page)).toHaveText('')
-  await expect(reel(page)).toContainText('等待抽籤')
+  await expect(reel(page)).not.toContainText('等待抽籤')
   await tab(page, '專注時鐘').click()
   await button(page, '1 分鐘').click()
   await openDraw(page, 25)
@@ -743,3 +743,45 @@ for (const pending of [0, 1]) {
     await record(testInfo, `readonly-${pending}`, { at: now, baseline: before, steps })
   })
 }
+
+test('常駐說明：專注時鐘未開始時省略副標與狀態，計時及控制位置穩定', async ({ page }) => {
+  await enter(page)
+  await openWork(page)
+  const dialog = dialogOf(page)
+  await expect.soft(dialog.getByText('上課小工具，讓課堂更順暢', { exact: true })).toHaveCount(0)
+  await expect.soft(dialog.getByText('準備開始', { exact: true })).toHaveCount(0)
+  await shot(page, '課堂法寶-專注時鐘未開始')
+  const positions = () => dialog.getByRole('tabpanel', { name: '專注時鐘' }).evaluate(panel =>
+    [...panel.querySelectorAll('.ppt-gadgets__time, button, input')].map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return { x, y, width, height }
+    }))
+  await dialog.evaluate(async panel => {
+    await document.fonts.ready
+    await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  })
+  const idle = await positions()
+  await button(page, '開始').click()
+  await expect(dialog.getByText('專注中...', { exact: true })).toBeVisible()
+  await button(page, '暫停').click()
+  await expect(dialog.getByText('暫停中', { exact: true })).toBeVisible()
+  expect(await positions()).toEqual(idle)
+  await button(page, '重設').click()
+  await expect(time(page)).toHaveText('00:00')
+  expect(await positions()).toEqual(idle)
+})
+
+test('常駐說明：抽籤輪播省略狀態，原有按鈕與得主照常顯示', async ({ page }) => {
+  await enter(page)
+  await randomOrder(page)
+  await openWork(page)
+  await openDraw(page, 25)
+  await expect.soft(reel(page).getByText('等待抽籤', { exact: true })).toHaveCount(0)
+  await shot(page, '課堂法寶-幸運抽籤未開始')
+  await button(page, '開始抽籤').click()
+  await expect(button(page, '抽籤中...')).toBeDisabled()
+  await expect.soft(reel(page).getByText('抽籤中...', { exact: true })).toHaveCount(0)
+  await page.clock.runFor(3000)
+  await expect(winnerList(page)).toHaveText([roster[0].value.name])
+  await expect(button(page, '開始抽籤')).toBeEnabled()
+})

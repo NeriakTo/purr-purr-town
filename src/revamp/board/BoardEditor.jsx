@@ -109,7 +109,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
       <form className="ppt-board-editor__add" onSubmit={add}>
         <label htmlFor={newId}>新增公告</label>
         <div>
-          <textarea id={newId} rows={1} maxLength={500} placeholder="輸入公告內容..." value={newText}
+          <textarea id={newId} rows={1} maxLength={500} value={newText}
             onChange={event => setNewText(event.target.value)} />
           <button className="ppt-button ppt-board-btn ppt-button--primary" type="submit" disabled={!newText.trim()}>新增</button>
         </div>

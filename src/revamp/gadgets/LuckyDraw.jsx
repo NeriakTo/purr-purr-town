@@ -87,15 +87,10 @@ export default function LuckyDraw({ students, announce, focusTab }) {
               ))}
             </ul>
           </>
-        ) : (
-          <>
-            {pool?.[index] ? <DrawAvatar value={pool[index].avatar} /> : (
-              <span className="ppt-gadgets__avatar" aria-hidden="true">
-                {empty && <Gift size={40} />}
-              </span>
-            )}
-            <strong>{round ? '抽籤中...' : '等待抽籤'}</strong>
-          </>
+        ) : pool?.[index] ? <DrawAvatar value={pool[index].avatar} /> : (
+          <span className="ppt-gadgets__avatar" aria-hidden="true">
+            {empty && <Gift size={40} />}
+          </span>
         )}
       </div>
       <div className="ppt-gadgets__count">
