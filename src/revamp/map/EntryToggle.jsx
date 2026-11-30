@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { PAGES } from '../app/app-store.js'
+import { appStore, PAGES } from '../app/app-store.js'
 import { readEntryPage, saveEntryPage } from '../app/entry-page.js'
 import { useAppState } from '../app/use-app.js'
 
 // 地圖頁最下方的進班開關：勾起來＝下次選完班直接進工作畫面。存在這台裝置、依目前班級的帳號記。
 // 讀到之前先照預設（不勾）；存不進去時勾選狀態退回原本的樣子。
 export default function EntryToggle() {
-  const { db, scope } = useAppState()
+  const { db, scope, dataVersion } = useAppState()
   const accountId = scope?.accountId ?? null
   const [saved, setSaved] = useState({ accountId: null, page: PAGES.map })
 
@@ -18,7 +18,7 @@ export default function EntryToggle() {
       error => console.error('讀取進班開關失敗', error),
     )
     return () => { active = false }
-  }, [db, accountId])
+  }, [db, accountId, dataVersion])
 
   const checked = saved.accountId === accountId && saved.page === PAGES.work
 
@@ -26,7 +26,7 @@ export default function EntryToggle() {
     const previous = saved
     const page = event.target.checked ? PAGES.work : PAGES.map
     setSaved({ accountId, page })
-    saveEntryPage(db, accountId, page).catch(error => {
+    saveEntryPage(db, accountId, page).then(() => appStore.notifyDataChanged()).catch(error => {
       console.error('儲存進班開關失敗', error)
       setSaved(previous)
     })

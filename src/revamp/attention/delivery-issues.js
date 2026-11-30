@@ -31,14 +31,28 @@ const operations = {
   'group.save': '小隊名稱與組長',
 }
 
+const villageSettings = {
+  'class.update_info': '村莊基本資訊',
+  'job.save': '職務設定',
+  'job.retire': '停用職務',
+  'job.set_assignees': '指派村民',
+  'payroll.run': '發放薪資',
+}
+const villageSettingKeys = { taskTypes: '任務類型', semesterPeriods: '學期區間' }
+
 function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
   const { student_id, task_id, title } = operation.payload ?? {}
   const staleSquad = code === 'STALE_STATE' && (operation.type === 'group.assign_students' || operation.type === 'group.save')
+  const names = operation.type === 'setting.set' ? villageSettingKeys : villageSettings
+  const nameKey = operation.type === 'setting.set' ? operation.payload?.key : operation.type
+  const settingName = Object.hasOwn(names, nameKey) ? names[nameKey] : null
+  const staleSetting = code === 'STALE_STATE' && settingName
   return {
     opId: operation.op_id, studentId: student_id, taskId: task_id,
-    operation: Object.hasOwn(operations, operation.type) ? operations[operation.type] :
-      (typeof title === 'string' ? title : '班級操作'),
-    reason: staleSquad ? '小隊資料有更新，請回小隊管理確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,
+    operation: settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
+      (typeof title === 'string' ? title : '班級操作')),
+    reason: staleSquad ? '小隊資料有更新，請回小隊管理確認' :
+      staleSetting ? '設定資料有更新，請回村莊設定確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,
   }
 }
 
