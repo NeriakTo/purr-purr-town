@@ -1,9 +1,7 @@
-import CorrectionTracking from '../../correction/CorrectionTracking.jsx'
+import { useAppState } from '../../app/use-app.js'
 import TodayTasks from '../../today/TodayTasks.jsx'
 
 export default function TodayTasksSlot({ checkin, taskCheckin }) {
-  return <>
-    <TodayTasks checkin={checkin} taskCheckin={taskCheckin} />
-    <CorrectionTracking />
-  </>
+  const { scope } = useAppState()
+  return <TodayTasks key={JSON.stringify([scope?.accountId, scope?.classId])} checkin={checkin} taskCheckin={taskCheckin} />
 }

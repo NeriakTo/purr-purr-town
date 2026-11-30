@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import LineIcon from '../plaza/LineIcon.jsx'
 import { MORE_ITEMS } from './today-entries.js'
 
 // 任務卡的「更多」選單：寬 220，右緣對齊「更多」右緣，從鈕下方往下開，視窗下方放不下時改往上開。
@@ -7,8 +8,9 @@ import { MORE_ITEMS } from './today-entries.js'
 // Tab 關閉後從「更多」接著往下走；點選單外、視窗改變大小時關閉（捲動卡片清單由使用的畫面關）。
 // 選了一項：先關選單，再開那一項的視窗，視窗關閉後焦點回到「更多」。
 const GAP = 4
+const MENU_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"]:not(:disabled)'
 
-export default function MoreMenu({ card, opener, onClose }) {
+export default function MoreMenu({ card, opener, onClose, trackingOpen, trackingAvailable, onToggleTracking }) {
   const menuRef = useRef(null)
 
   // 畫出來之後、上色之前定位：量選單的高與「更多」的位置，換算成欄框裡的座標。
@@ -24,7 +26,7 @@ export default function MoreMenu({ card, opener, onClose }) {
     const top = below + height > document.documentElement.clientHeight && above >= 0 ? above : below
     menu.style.top = `${top - box.top - area.clientTop}px`
     menu.style.right = `${box.left + area.clientLeft + area.clientWidth - button.right}px`
-    menu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true })
+    menu.querySelector(MENU_ITEMS)?.focus({ preventScroll: true })
   }, [opener])
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export default function MoreMenu({ card, opener, onClose }) {
       onClose()
       return
     }
-    const items = [...menuRef.current.querySelectorAll('[role="menuitem"]')]
+    const items = [...menuRef.current.querySelectorAll(MENU_ITEMS)]
     const index = items.indexOf(document.activeElement)
     const last = items.length - 1
     const next = { ArrowDown: index >= last ? 0 : index + 1, ArrowUp: index <= 0 ? last : index - 1, Home: 0, End: last }[event.key]
@@ -79,6 +81,16 @@ export default function MoreMenu({ card, opener, onClose }) {
           {item.label}
         </button>
       ))}
+      <button type="button" role="menuitemcheckbox" aria-checked={trackingOpen} tabIndex={-1}
+        disabled={!trackingAvailable && !trackingOpen}
+        className="ppt-button ppt-button--flat ppt-today-menu__item ppt-today-menu__tracking"
+        onClick={() => {
+          onToggleTracking()
+          opener.focus({ preventScroll: true })
+          onClose()
+        }}>
+        訂正追蹤{trackingOpen && <LineIcon name="ok" />}
+      </button>
     </div>
   )
 }

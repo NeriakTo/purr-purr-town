@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { useAppState, useProjectedRows } from '../app/use-app.js'
-import { projectors } from '../ops/index.js'
+import { useAppState } from '../app/use-app.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
@@ -109,8 +108,13 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
+  const resultRef = useRef(null)
   const heading = batch.type === 'correction.require' ? '已記訂正' : '訂正完成'
   const headingId = useId()
+  useEffect(() => {
+    const result = resultRef.current
+    if (result?.getClientRects().length) result.scrollIntoView({ block: 'nearest' })
+  }, [])
   const destinations = batch.type === 'correction.confirm' ? batch.rows.flatMap(row => {
     const id = row.operation.payload.correction_id
     const person = peopleByRound.get(id)
@@ -139,7 +143,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
 
   return (
     <>
-      <div className="ppt-correction-result">
+      <div ref={resultRef} className="ppt-correction-result">
         <div className="ppt-correction-result-heading">
           <span aria-hidden="true" className="ppt-correction-result-mark"><LineIcon name="ok" /></span>
           <span><strong id={headingId}>{heading}</strong><small>{batch.title}</small></span>
@@ -174,19 +178,13 @@ function CorrectionResult({ batch, db, scope, peopleByRound }) {
   )
 }
 
-export default function CorrectionTracking() {
-  const { db, scope } = useAppState()
-  if (!db || !scope) return null
-  return <ClassCorrectionTracking key={JSON.stringify([scope.accountId, scope.classId])} db={db} scope={scope} />
-}
-
-function ClassCorrectionTracking({ db, scope }) {
-  const { dataVersion } = useAppState()
-  const projected = useProjectedRows(projectors)
+export default function CorrectionTracking({ taskId, rows }) {
+  const { db, scope, dataVersion } = useAppState()
   const [batches, setBatches] = useState([])
   const [chosen, setChosen] = useState(new Set())
   const [readError, setReadError] = useState(false)
   useEffect(() => {
+    if (!db || !scope) return
     let active = true
     readCorrectionResults(db, scope).then(
       result => { if (active) { setBatches(result); setReadError(false) } },
@@ -194,25 +192,25 @@ function ClassCorrectionTracking({ db, scope }) {
     )
     return () => { active = false }
   }, [db, scope, dataVersion])
-  if (!projected) return null
-  const { rows } = projected
+  if (!db || !scope || !rows) return null
   const roster = correctionRoster(rows)
   const people = new Map(roster.map(person => [person.id, person]))
-  const peopleByRound = new Map(rows.filter(row => row.entity === 'correction' && row.value)
+  const rounds = rows.filter(row => row.entity === 'correction' && row.value?.task_id === taskId)
+  const peopleByRound = new Map(rounds
     .map(row => [row.key.correction_id, people.get(row.value.student_id)]))
-  const groups = trackedCorrections(rows, roster)
-  const batch = batches.find(entry => !entry.hidden)
-  const drafting = groups.some(group => group.entries.some(entry => !entry.disabled && chosen.has(entry.id)))
+  const group = trackedCorrections(rows, roster).find(entry => entry.taskId === taskId)
+  const batch = batches.find(entry => !entry.hidden && entry.rows.some(({ operation }) =>
+    operation.payload.task_id === taskId || peopleByRound.has(operation.payload.correction_id)))
+  const drafting = group?.entries.some(entry => !entry.disabled && chosen.has(entry.id))
 
   return (
-    <section className="ppt-correction-tracking ppt-work-scroll">
+    <section className="ppt-correction-tracking">
       <h3>訂正追蹤</h3>
       {batch && (!drafting || batch.restored) &&
         <CorrectionResult key={batch.id} batch={batch} db={db} scope={scope} peopleByRound={peopleByRound} />}
       {readError && <p role="alert" className="ppt-correction-error">讀不到訂正結果。</p>}
-      {groups.map(group => <TrackingGroup key={group.taskId} group={group} db={db} scope={scope}
-        chosenIds={chosen} setChosenIds={setChosen} />)}
-      {!groups.length && <p className="ppt-correction-empty">目前沒有訂正</p>}
+      {group ? <TrackingGroup group={group} db={db} scope={scope} chosenIds={chosen} setChosenIds={setChosen} /> :
+        <p className="ppt-correction-empty">目前沒有訂正</p>}
     </section>
   )
 }

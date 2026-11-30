@@ -472,6 +472,8 @@ test('訂正版本更新後重設草稿，沒有送出操作', async ({ page, co
 test('從成果直達較早的一輪，普通入口仍只列最近完成輪', async ({ page, context }) => {
   const server = await setup(page, context, { status: 'required', open: false, withSubmission: false,
     extra: [round('round-2', 'confirmed', 2)] })
+  await button(page.locator('.ppt-today-card').filter({ hasText: '測試作業1' }), '更多').click()
+  await page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true }).click()
   const group = page.locator('.ppt-correction-group').filter({ hasText: '測試作業1' })
   await button(group, '01 測試01 要訂正').click()
   await button(group, '送出 1 人').click()

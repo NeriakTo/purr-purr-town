@@ -52,8 +52,10 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
     } }))
     try {
       const result = await sendCorrectionBatch(db, scope, items, card.title)
-      if (result.kind === 'created') onClose()
-      else setFailure(correctionSendError(result))
+      if (result.kind === 'created') {
+        if (isCurrentCorrectionClass(db, scope)) card.onCorrectionRecorded?.()
+        onClose()
+      } else setFailure(correctionSendError(result))
     } finally {
       setBusy(false)
       writing.current = false

@@ -63,7 +63,7 @@
   align-content: start;
   gap: 8px;
   min-height: 56px;
-  margin-top: 12px;
+  margin-top: 6px;
   padding: 8px 4px 4px;
   border-top: 1px solid var(--ppt-v4-line);
 }

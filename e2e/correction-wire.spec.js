@@ -130,6 +130,7 @@ async function start(page, server, existingSeat, otherTasks = []) {
   for (const row of rows) server.seed(row)
   await page.evaluate(rows => window.__pptTest.board.loadConfirmed({ rows, token: 'a'.repeat(64) }), rows)
   await expect(task(page)).toBeVisible()
+  return taskIds[0]
 }
 
 async function record(page) {
@@ -138,6 +139,11 @@ async function record(page) {
   const dialog = page.getByRole('dialog', { name: '記訂正', exact: true })
   await expect(dialog).toBeVisible()
   return dialog
+}
+
+async function openTracking(page) {
+  await button(task(page), '更多').click()
+  await page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true }).click()
 }
 
 const seatButton = (dialog, seat) => dialog.getByRole('button', { name: new RegExp('^' + seat + ' 號 ') })
@@ -152,7 +158,7 @@ async function add(page, seats, { due, note } = {}) {
 }
 
 async function screenshot(page, name) {
-  const directory = process.env.PPT_CORRECTION_SHOTS
+  const directory = name.startsWith('KFB-') ? process.env.PPT_KFB_SHOTS : process.env.PPT_CORRECTION_SHOTS
   if (!directory) return
   await mkdir(directory, { recursive: true })
   await page.screenshot({ path: join(directory, name + '.png'), animations: 'disabled' })
@@ -196,7 +202,9 @@ test.describe('訂正受控接線', () => {
 
   test('預設收起訂正清單，更多可逐份展開及收起，收訂正後保留結果與復原', async ({ page, context }) => {
     const server = await wire(context)
-    await start(page, server, 16, [{ title: '另一份有訂正作業', seat: 7 }, { title: '尚未訂正的作業' }])
+    const taskId = await start(page, server, 16, [{ title: '另一份有訂正作業', seat: 7 }, { title: '尚未訂正的作業' }])
+    await page.evaluate(taskId => window.__pptTest.today.setTaskFields({ taskId, changes: { published_on: '2026-10-01' } }), taskId)
+    await expect(page.locator('.ppt-today-card__name').first()).toHaveText(title)
     await expect(tracking(page)).toHaveCount(0, { timeout: 2000 })
     await screenshot(page, 'KFB-03-工作畫面預設')
     const trackingItem = page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true })
@@ -220,18 +228,23 @@ test.describe('訂正受控接線', () => {
     await more.click()
     await expect(trackingItem).toHaveAttribute('aria-checked', 'true')
     await trackingItem.click()
-    await expect(tracking(page)).toHaveCount(0)
+    await expect(tracking(page)).toBeHidden()
     await more.click()
     await trackingItem.click()
+    const addedRounds = Array.from({ length: 20 }, (_, index) => index + 1)
+      .filter(seat => seat !== 16).map(seat => sampleRound(taskId, seat))
+    for (const row of addedRounds) server.seed(row)
+    await page.evaluate(rows => window.__pptTest.board.loadConfirmed({ rows, token: 'a'.repeat(64) }), addedRounds)
+    await expect(tracking(page).locator('li')).toHaveCount(20)
     await toggle(page, 16).click()
     await button(tracking(page), '送出 1 人').click()
     await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
-    await expect(button(result(page), '復原')).toBeVisible()
+    await expect(button(result(page), '復原')).toBeInViewport({ ratio: 1 })
     await screenshot(page, 'KFB-05-送出後結果列')
     await more.click()
     await expect(trackingItem).toHaveAttribute('aria-checked', 'true')
     await trackingItem.click()
-    await expect(tracking(page)).toHaveCount(0)
+    await expect(tracking(page)).toBeHidden()
     await more.click()
     await trackingItem.click()
     await expect(button(result(page), '復原')).toBeVisible()
@@ -397,6 +410,7 @@ test.describe('訂正受控接線', () => {
       window.__pptTest.shell.navigate('work')
       dispatchEvent(new Event('online'))
     }, DEMO_SCOPE)
+    await openTracking(page)
     await expect(result(page).getByText('已復原 1 筆')).toBeVisible({ timeout: 12_000 })
     expect(server.cancellations).toEqual([original.op_id, original.op_id])
     expect(server.operations.map(op => op.type)).toEqual(['correction.require', 'op.undo'])

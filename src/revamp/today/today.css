@@ -247,3 +247,7 @@
 .ppt-today-menu__item:last-child {
   border-radius: 0 0 calc(var(--ppt-r-2) - 1px) calc(var(--ppt-r-2) - 1px);
 }
+
+.ppt-today-menu__tracking {
+  justify-content: space-between;
+}

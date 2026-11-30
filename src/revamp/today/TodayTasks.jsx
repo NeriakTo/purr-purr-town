@@ -1,7 +1,10 @@
-import { useCallback, useId, useRef, useState } from 'react'
+import { Fragment, useCallback, useId, useRef, useState } from 'react'
+import { useProjectedRows } from '../app/use-app.js'
 import { describeResultRow } from '../checkin-result/result-model.js'
 import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
 import { meaningfulCheckinDraft } from '../checkin/checkin-model.js'
+import CorrectionTracking from '../correction/CorrectionTracking.jsx'
+import { projectors } from '../ops/index.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import MoreMenu from './MoreMenu.jsx'
@@ -21,8 +24,10 @@ import './today.css'
 // 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
 export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const today = useTodayTasks()
+  const projected = useProjectedRows(projectors)
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
+  const [trackingByTask, setTrackingByTask] = useState(new Map())
   const publishRef = useRef(null)
   const formId = useId()
   const loaded = today !== undefined
@@ -31,6 +36,9 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
   const hasResult = Boolean(menuCard && !checkin?.active && !meaningfulCheckinDraft(menuDraft) && canReopen(menuCard, true))
   const canDiscard = Boolean(menuDraft?.generation && !checkin.busy && !(menuActive && checkin.active.stale))
+  const menuTrackingOpen = trackingByTask.get(menuCard?.taskId) === true
+  const menuTrackingAvailable = Boolean(menuCard && projected?.rows.some(row =>
+    row.entity === 'correction' && row.value?.task_id === menuCard.taskId))
 
   // 選單那張卡不見了（例如作廢）就把選單關掉。
   if (menu !== null && loaded && menuCard === undefined) setMenu(null)
@@ -39,6 +47,10 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
 
   function toggleMenu(card, opener) {
     setMenu(current => (current?.taskId === card.taskId ? null : { taskId: card.taskId, opener }))
+  }
+
+  function setTracking(taskId, open) {
+    setTrackingByTask(previous => new Map(previous).set(taskId, open))
   }
 
   // 捲動卡片清單時關選單；焦點在選單裡時還給「更多」（不捲動畫面）。
@@ -120,8 +132,13 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
           {today.cards.map(card => {
             const Card = checkin?.blocked || checkin?.readError ? CheckinTaskRow : TaskCard
-            return <Card key={card.taskId} card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
-              busy={taskCheckin?.loadingTask === card.taskId} onOpen={openTask} onToggleMenu={toggleMenu} />
+            return <Fragment key={card.taskId}>
+              <Card card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
+                busy={taskCheckin?.loadingTask === card.taskId} onOpen={openTask} onToggleMenu={toggleMenu} />
+              {trackingByTask.has(card.taskId) && <li hidden={!trackingByTask.get(card.taskId)}>
+                <CorrectionTracking taskId={card.taskId} rows={projected?.rows} />
+              </li>}
+            </Fragment>
           })}
           {checkin?.voided.map(row => {
             const card = { taskId: row.key.task_id, title: taskName(row.value), voided: true }
@@ -136,7 +153,10 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
       )}
       {menuCard && <LastCheckinResultMenuContext.Provider value={hasResult ? reopenResult : null}>
         <DiscardCheckinDraftMenuContext.Provider value={canDiscard ? checkin.discardFromMenu : null}>
-          <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])} card={menuCard} opener={menu.opener} onClose={closeMenu} />
+          <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])}
+            card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true) }}
+            opener={menu.opener} onClose={closeMenu} trackingOpen={menuTrackingOpen}
+            trackingAvailable={menuTrackingAvailable} onToggleTracking={() => setTracking(menuCard.taskId, !menuTrackingOpen)} />
         </DiscardCheckinDraftMenuContext.Provider>
       </LastCheckinResultMenuContext.Provider>}
     </>
