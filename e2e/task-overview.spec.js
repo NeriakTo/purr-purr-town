@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { Buffer } from 'node:buffer'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
@@ -269,7 +270,7 @@ test('已鎖班仍可操作且離班關巢狀框', async ({ page }) => {
   await saveTestPin(page)
   await button(page.locator('.ppt-work-topbar'), '鎖上').click()
   const root = await open(page)
-  const card = root.locator('[data-task-overview-card]').filter({ has: button(root, '作廢') }).first()
+  const card = root.locator('[data-task-overview-card]').filter({ has: button(page, '作廢') }).first()
   await voidDialog(root, card)
   await page.evaluate(() => window.__pptTest.studentMode.selectClass(null))
   await expect(root).toHaveCount(0)
@@ -300,7 +301,15 @@ test('Excel 保持文字型別與確認狀態，待送只在畫面', async ({ pa
   expect(download.suggestedFilename()).toContain('測試班')
   expect(download.suggestedFilename()).toContain(date)
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.readFile(await download.path())
+  const failure = await download.failure()
+  if (failure === 'canceled' && process.env.PPT_WEALTH_BLOB_PROOF === '1') {
+    test.info().annotations.push({ type: 'T112-SKIP', description: 'Chromium 寫檔取消，讀同一下載事件的 Blob。' })
+    const bytes = await page.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], download.url())
+    await workbook.xlsx.load(Buffer.from(bytes))
+  } else {
+    expect(failure).toBeNull()
+    await workbook.xlsx.readFile(await download.path())
+  }
   const sheet = workbook.worksheets[0]
   expect(sheet.getRow(3).values.slice(1)).toEqual(['座號', '姓名', '繳交狀態', '訂正'])
   expect(sheet.getRow(4).values.slice(1)).toEqual([1, '測試01', '待收', '第 2 輪 要訂正'])
