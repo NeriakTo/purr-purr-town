@@ -48,16 +48,32 @@ export function useShopData(db, scope, opId) {
 }
 
 function subscribeRuntime(notify) {
-  return getSyncRuntime()?.subscribe(notify) ?? (() => {})
-}
-
-function connected() {
   const runtime = getSyncRuntime()
-  return runtime?.getState().status === 'running' && runtime.isConnectionReady()
+  const stopRuntime = runtime?.subscribe(notify)
+  const stopRead = runtime?.subscribeReadState(notify)
+  return () => { stopRuntime?.(); stopRead?.() }
 }
 
-export function useShopConnection() {
-  return useSyncExternalStore(subscribeRuntime, connected)
+export function useShopConnection(scope) {
+  return useSyncExternalStore(subscribeRuntime, () => {
+    const runtime = getSyncRuntime()
+    return runtime?.getState().status === 'running' && runtime.isConnectionReady() &&
+      runtime.getReadState(scope)?.result?.kind === 'success'
+  })
+}
+
+function subscribeNetwork(notify) {
+  window.addEventListener('online', notify)
+  window.addEventListener('offline', notify)
+  return () => {
+    window.removeEventListener('online', notify)
+    window.removeEventListener('offline', notify)
+  }
+}
+
+const deviceOffline = () => navigator.onLine === false
+export function useShopOffline() {
+  return useSyncExternalStore(subscribeNetwork, deviceOffline)
 }
 
 export async function submitPurchase(db, scope, { studentId, productId, points }) {

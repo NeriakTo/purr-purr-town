@@ -2,8 +2,7 @@ import { useId, useMemo, useState } from 'react'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import Avatar from '../avatar/Avatar.jsx'
 import { digits } from '../passport/passbook-model.js'
-import { usePassportOffline } from '../passport/passport-data.js'
-import { useShopConnection, useShopData } from './shop-data.js'
+import { useShopConnection, useShopData, useShopOffline } from './shop-data.js'
 import { buildShop, purchaseBlock, purchaseOutcome, shopAvailability, SHOP_NAME } from './shop-model.js'
 import ShopPurchase from './ShopPurchase.jsx'
 import './shop.css'
@@ -38,8 +37,8 @@ function Product({ product, reason, disabled, onClick }) {
 export default function Shop({ context }) {
   const { db, scope } = context
   const data = useShopData(db, scope)
-  const connected = useShopConnection()
-  const offline = usePassportOffline()
+  const connected = useShopConnection(scope)
+  const offline = useShopOffline()
   const [selectedId, select] = useState(null)
   const [waitingId, setWaitingId] = useState(null)
   const rosterLabel = useId()

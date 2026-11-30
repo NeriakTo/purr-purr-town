@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { digits } from '../passport/passbook-model.js'
-import { usePassportOffline, usePassportSettlements } from '../passport/passport-data.js'
-import { submitPurchase, useShopConnection, useShopData } from './shop-data.js'
+import { usePassportSettlements } from '../passport/passport-data.js'
+import { submitPurchase, useShopConnection, useShopData, useShopOffline } from './shop-data.js'
 import { buildShop, confirmedPurchaseBalance, purchaseOutcome, rejectionMessage, shopAvailability } from './shop-model.js'
 
 const localFailures = {
@@ -21,8 +21,8 @@ export default function ShopPurchase({ context, buyer, product, baseName, close,
   const { db, scope } = context
   const [attempt, setAttempt] = useState(null)
   const data = useShopData(db, scope, attempt?.op_id)
-  const offline = usePassportOffline()
-  const connected = useShopConnection()
+  const offline = useShopOffline()
+  const connected = useShopConnection(scope)
   const events = usePassportSettlements(scope)
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
