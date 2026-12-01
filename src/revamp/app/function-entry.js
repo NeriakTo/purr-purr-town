@@ -4,6 +4,7 @@ import { openSeating } from '../seating/open-seating.js'
 import { openShop } from '../shop/open-shop.js'
 import { openSquadManagement } from '../squad-management/open-squad-management.js'
 import { openTaskOverview } from '../task-overview/open-task-overview.js'
+import { openVillageHistory } from '../village-history/open-village-history.js'
 import { openWealth } from '../wealth/open-wealth.js'
 import { appStore } from './app-store.js'
 import { closeDialog, openDialog } from './dialog-stack.js'
@@ -15,6 +16,7 @@ function inClass(state, scope) {
 }
 
 export function openFunction(code, options) {
+  if (code === 'history') return openVillageHistory(findFunction(code), options)
   if (code === 'tasks') return openTaskOverview(findFunction(code), options)
   if (code === 'shop') return openShop(findFunction(code), options)
   if (code === 'seating') return openSeating(findFunction(code), options)
