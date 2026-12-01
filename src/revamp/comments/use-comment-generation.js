@@ -101,14 +101,15 @@ export function useCommentGeneration({ db, scope, model, data, active, refresh, 
     }
   }
 
-  function stop() {
+  async function stop() {
     const run = running.current
     if (!active() || !run || run.stopped) return
     run.stopped = true
-    if (!run.request) run.controller.abort()
     setProgress(null)
-    openStopped({ finished: run.finished, remaining: run.remaining.length + (run.current && !run.request ? 1 : 0),
-      person: run.request ? run.current : null, sent: run.sent })
+    const request = run.request ?? await run.inserting?.catch(() => null)
+    if (!request) run.controller.abort()
+    if (active()) openStopped({ finished: run.finished, remaining: run.remaining.length + (run.current && !request ? 1 : 0),
+      person: request ? run.current : null, sent: run.sent })
   }
 
   async function launch(person, observation) {
@@ -153,7 +154,9 @@ export function useCommentGeneration({ db, scope, model, data, active, refresh, 
         if (!sendable()) break
         if (checked.kind === 'ineligible' && batch) continue
         if (checked.kind !== 'ready') break
-        run.request = await requestGeneration({ db, scope, person: checked.current, term: semester, active: sendable })
+        run.inserting = requestGeneration({ db, scope, person: checked.current, term: semester, active: sendable })
+        run.request = await run.inserting
+        run.inserting = null
         if (!alive() || !run.request) break
         const request = run.request
         const outcome = await awaitData(refresh, alive, signal, snapshot => {
