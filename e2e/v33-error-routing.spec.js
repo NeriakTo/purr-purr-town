@@ -10,7 +10,6 @@ test('明確標記的區域拒絕保留局部提示與還焦，相同文字的�
   const entry = page.locator('.ppt-work-topbar').getByRole('button', { name: '課堂法寶' })
   await entry.click()
   const gadget = page.getByRole('dialog', { name: '課堂法寶' })
-  await gadget.getByRole('tab', { name: '幸運抽籤' }).click()
   await expect(gadget.getByRole('alert')).toHaveText(LOCAL_ERROR)
   await expect(page.locator(READY)).toBeVisible()
   await expect(page.locator(SITE_ERROR)).toHaveCount(0)

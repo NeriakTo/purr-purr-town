@@ -77,7 +77,9 @@ export async function boot(page, { work = true, path = BASE } = {}) {
   expect(new URL(page.url()).hostname).toBe('127.0.0.1')
   await page.locator(READY).waitFor({ state: 'attached' })
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
-  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  if (new URL(page.url()).searchParams.get('demo') !== '1') {
+    await page.evaluate(() => window.__pptTest.demoClass.enter())
+  }
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   if (work) {
     await page.evaluate(() => window.__pptTest.shell.navigate('work'))

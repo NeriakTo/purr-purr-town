@@ -140,11 +140,11 @@ for (const width of [1180, 390]) {
   test(`投影 ${width} PIN 已鎖與未建班仍可操作投影`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 })
     await page.clock.setFixedTime(DEMO_DAY)
-    await boot(page)
+    await boot(page, { path: './?demo=1' })
     await seed(page, [{ title: '測試01', due_on: '2027-01-01' }])
     const other = await page.context().newPage()
     await other.clock.setFixedTime(DEMO_DAY)
-    await boot(other)
+    await boot(other, { path: './?demo=1' })
     await saveTestPin(page)
     const writes = await trackWrites(page)
     const before = await snapshot(page)

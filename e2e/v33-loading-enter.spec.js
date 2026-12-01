@@ -8,7 +8,7 @@ for (const width of [1180, 390]) {
   test(`入班 ${width} 等本機設定，PIN 顯示前解除載入，換頁與背景刷新不重現`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 })
     await page.clock.setFixedTime(DEMO_DAY)
-    await boot(page)
+    await boot(page, { path: './?demo=1' })
     await saveTestPin(page)
     await pinButton(pinHeader(page), '鎖上').click()
     const writes = await trackWrites(page)

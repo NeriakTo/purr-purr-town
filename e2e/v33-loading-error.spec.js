@@ -71,7 +71,12 @@ for (const width of [1180, 390, 1440]) {
     const projection = page.getByRole('dialog', { name: '投影模式' })
     expect(await projection.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
     const diagnostics = []
-    page.on('console', message => { if (message.type() === 'error') diagnostics.push(message.text()) })
+    page.on('console', message => {
+      const args = message.args()
+      if (message.type() === 'error' && message.text().startsWith('呼嚕嚕小鎮遇到了問題') && args.length === 3) {
+        diagnostics.push(args[2].jsonValue())
+      }
+    })
     await page.evaluate(text => window.__pptTest.v33.renderFault(text), longError)
     const siteError = page.locator(SITE_ERROR)
     const details = siteError.locator('pre')
@@ -90,9 +95,9 @@ for (const width of [1180, 390, 1440]) {
     const full = await details.textContent()
     const [error, stack] = full.split('\n\n')
     expect(error).toBe('Error: ' + longError)
-    expect(stack).toContain('V33RenderFault')
+    expect(stack).toMatch(/at .*TestRoot-.*\.js/)
+    expect((await Promise.all(diagnostics))).toContain(stack)
     await expect(details.locator('img')).toHaveCount(0)
-    expect(diagnostics.some(line => line.includes('尾端') && line.includes('V33RenderFault'))).toBe(true)
     await page.keyboard.press('Tab')
     await expect(details).toBeFocused()
     await page.keyboard.press('End')
@@ -139,6 +144,7 @@ for (const width of [1180, 390, 1440]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 820 })
     await page.clock.install({ time: DEMO_DAY })
     await page.clock.pauseAt(new Date(+DEMO_DAY + 1000))
+    await page.clock.setFixedTime(DEMO_DAY)
     const writes = await trackWrites(page)
     await page.goto('./?demo=1&scenario=v33-projection')
     await expect(openProjection(page)).toBeVisible()
