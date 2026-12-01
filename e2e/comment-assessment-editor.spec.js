@@ -112,9 +112,8 @@ for (const width of [1180, 390]) {
     for (const name of ['行為', '多元表現']) {
       await selectTab(root, name)
       await expect(field(root, '觀察紀錄')).toHaveCount(0)
-      const tabId = await tab(root, name).getAttribute('id')
       await expect(panel(root)).toHaveAttribute('id', await tab(root, name).getAttribute('aria-controls'))
-      expect((await panel(root).getAttribute('aria-labelledby')).split(' ')).toContain(tabId)
+      await expect(panel(root)).toHaveAccessibleName(name + ' 測試01')
       await expect(panel(root).locator('[placeholder]')).toHaveCount(0)
       if (width === 1180 && name === '行為') {
         expect(await panel(root).getByRole('combobox').evaluateAll(nodes => nodes.every(node => {
@@ -144,6 +143,17 @@ for (const width of [1180, 390]) {
   })
 }
 
+async function typeRating(page, key) {
+  // 無頭 Chromium 的系統下拉彈窗由瀏覽器管理，透過原生搜尋鍵操作同一個 select。
+  const keyboard = await page.context().newCDPSession(page)
+  try {
+    await keyboard.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key, unmodifiedText: key })
+    await keyboard.send('Input.dispatchKeyEvent', { type: 'keyUp', key })
+  } finally {
+    await keyboard.detach()
+  }
+}
+
 test('390 手機上下排列、首尾觸控與鍵盤、切頁焦點', async ({ page }) => {
   await enterAssessment(page, { width: 390 })
   const root = await open(page)
@@ -168,7 +178,7 @@ test('390 手機上下排列、首尾觸控與鍵盤、切頁焦點', async ({ p
   await expect(preset(root)).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(select(root, firstQuestion)).toBeFocused()
-  await page.keyboard.press('ArrowDown')
+  await typeRating(page, '完')
   await expect(select(root, firstQuestion)).toHaveValue('完全符合')
   const widths = await root.getByRole('tablist').getByRole('tab').evaluateAll(tabs => tabs.map(node => node.getBoundingClientRect().width))
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1)
@@ -191,7 +201,7 @@ test('390 手機上下排列、首尾觸控與鍵盤、切頁焦點', async ({ p
   await field(root, '【做環保】具體建議').focus()
   await page.keyboard.press('Shift+Tab')
   await expect(select(root, lastQuestion)).toBeFocused()
-  await page.keyboard.press('ArrowDown')
+  await typeRating(page, '部')
   await expect(select(root, lastQuestion)).toHaveValue('部分符合')
   await page.keyboard.press('Tab')
   await expect(field(root, '【做環保】具體建議')).toBeFocused()
@@ -263,7 +273,8 @@ test('35 欄逐字、欄序與清空，離線重開、重載及成功收據', as
   await selectTab(root, '多元表現')
   await expect(field(root, records[0][0])).toHaveValue('測試多元0\n測試第二行')
   await page.reload()
-  await page.waitForFunction(() => Boolean(window.__pptTest?.shell))
+  await button(page, '進入村莊').click()
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   root = await open(page)
   await enterBehavior(root)
@@ -403,6 +414,12 @@ test('捕捉的基線遇他機更新，交易保留草稿與焦點', async ({ pa
   await selectTab(root, '多元表現')
   await selectTab(root, '行為')
   await expect(draft).toHaveValue('測試新版本')
+  const [row] = (await inspect(page)).rows.filter(item => item.entity === 'comment_assessment')
+  await patchAssessmentStorage(page, 'confirmedRows', [DEMO_SCOPE.accountId, DEMO_SCOPE.classId, row.entity, row.entityKey],
+    { rev: 3 }, { notify: false })
+  await preset(root).click()
+  await expect(panel(root).getByRole('alert')).toHaveText('沒有存進這台裝置')
+  await size(page, 0)
 })
 
 test('未建班、未知缺列、破損、不完整、無版號及取消中停用', async ({ page }) => {
@@ -472,6 +489,13 @@ test('評量拒收回退、跨面板比較、版本重送與單筆放棄', async
   await takeAssessmentShot(page, '評量拒收')
   await page.keyboard.press('Escape')
   await expect(opener).toBeFocused()
+  await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: true }))
+  await expect(root.getByText('這個班沒有建成，不能再記')).toBeVisible()
+  await opener.click()
+  await expect(button(issue(page), '仍要改')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: false }))
+  await expect(root.getByText('這個班沒有建成，不能再記')).toHaveCount(0)
   await opener.click()
   await api.update(assessmentRow(1, { respect_1: '完全符合', group_activity: '測試再更新' }, semester, 5))
   await button(issue(page), '仍要改').click()
@@ -516,11 +540,19 @@ test('評量拒收回退、跨面板比較、版本重送與單筆放棄', async
   const issues = panel(root).getByRole('button', exact('要處理 2'))
   await expect(issues).toHaveCount(2)
   await issues.first().click()
+  if (await issue(page).getByText('測試另一筆', { exact: true }).isVisible()) {
+    await expect(issue(page).getByRole('status')).toHaveText('這筆修改沒有存')
+    await page.keyboard.press('Escape')
+    await issues.last().click()
+  }
   await expect(issue(page)).toContainText('測試跨欄修改')
   await button(issue(page), '不改了').click()
   await expect(issue(page)).toHaveCount(0)
   await expect.poll(async () => (await inspect(page)).attention.length).toBe(1)
-  await expect(button(panel(root), '要處理 1')).toBeVisible()
+  await button(panel(root), '要處理 1').click()
+  await expect(issue(page)).toContainText('測試另一筆')
+  await expect(issue(page).getByRole('status')).toHaveText('這筆修改沒有存')
+  await page.keyboard.press('Escape')
   await selectTab(root, '行為')
   await expect(opener).toHaveCount(0)
 })

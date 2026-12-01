@@ -90,6 +90,13 @@ export async function enterAssessment(page, { width, rows = [] } = {}) {
 }
 
 export async function openWithPin(page) {
+  await page.evaluate(async () => {
+    const url = new URL(location.href)
+    url.searchParams.set('demo', '1')
+    history.replaceState(null, '', url)
+    await window.__pptTest.demoClass.enter()
+    window.__pptTest.shell.navigate('work')
+  })
   await saveTestPin(page)
   await button(page.locator('.ppt-work-topbar'), '鎖上').click()
   await entryOf(page).click()
@@ -97,7 +104,7 @@ export async function openWithPin(page) {
   await expect(dialogOf(page)).toHaveCount(0)
   await typeTestPin(page)
   const dialog = dialogOf(page)
-  await expect(dialog.getByLabel('學期', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: '學期', exact: true })).toBeVisible()
   return dialog
 }
 
@@ -115,8 +122,8 @@ export async function holdAssessmentStorage(page) {
 
 export const blockAssessmentStorage = (page, blocked) => page.evaluate(value => { window.assessmentTestBlocked = value }, blocked)
 
-export async function patchAssessmentStorage(page, store, key, patch) {
-  await page.evaluate(async ({ store, key, patch }) => {
+export async function patchAssessmentStorage(page, store, key, patch, { notify = true } = {}) {
+  await page.evaluate(async ({ store, key, patch, notify }) => {
     await new Promise((resolve, reject) => {
       const tx = window.assessmentTestDb.transaction(store, 'readwrite')
       const table = tx.objectStore(store)
@@ -124,12 +131,12 @@ export async function patchAssessmentStorage(page, store, key, patch) {
       tx.onerror = reject
       table.get(key).onsuccess = event => table.put({ ...event.target.result, ...patch })
     })
-    await window.__pptTest.studentMode.setClassState({})
-  }, { store, key, patch })
+    if (notify) await window.__pptTest.studentMode.setClassState({})
+  }, { store, key, patch, notify })
 }
 
 export async function takeAssessmentShot(page, name) {
-  if (process.env.PPT_ASSESSMENT_SHOT_DIR) {
-    await page.screenshot({ path: process.env.PPT_ASSESSMENT_SHOT_DIR + '/' + name + '.png', animations: 'disabled' })
+  if (process.env.PPT_ASSESSMENT_EDITOR_SHOT_DIR) {
+    await page.screenshot({ path: process.env.PPT_ASSESSMENT_EDITOR_SHOT_DIR + '/' + name + '.png', animations: 'disabled' })
   }
 }
