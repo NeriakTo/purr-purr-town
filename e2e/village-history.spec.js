@@ -126,17 +126,23 @@ async function checkMeasure(panel) {
   expect(result.height).toBeGreaterThanOrEqual(44)
   expect(result.font).toBeGreaterThanOrEqual(12)
   expect(result.overflow.every(value => value === 0)).toBe(true)
+  return result
 }
 
 const shot = async (page, panel, width, name) => {
-  await checkMeasure(panel)
+  const measurements = await checkMeasure(panel)
   if (process.env.PPT_HISTORY_SHOT_DIR) {
+    console.info('歷史截圖量測', JSON.stringify({ name, ...measurements, viewportWidth: width }))
     await page.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '.png', animations: 'disabled' })
     if (width !== 390 && ['平常', '補登之後'].includes(name)) {
       const viewport = page.viewportSize()
-      const height = await panel.evaluate(element => element.clientHeight + element.querySelector('.ppt-history__scroll').scrollHeight)
-      const full = await page.addStyleTag({ content: '.ppt-dialog:has(.ppt-history) { height: auto; max-height: none; } .ppt-dialog:has(.ppt-history) > .ppt-dialog__body, .ppt-history__scroll { overflow: visible; } .ppt-dialog-backdrop:has(.ppt-history) { align-items: flex-start; }' })
+      const full = await page.addStyleTag({ content: `
+        .ppt-dialog:has(> .ppt-dialog__body > .ppt-history) { height: auto; max-height: none; margin-inline: auto; }
+        .ppt-dialog:has(> .ppt-dialog__body > .ppt-history) > .ppt-dialog__body, .ppt-history__scroll { overflow: visible; }
+        .ppt-dialog-backdrop:has(.ppt-history) { position: absolute; bottom: auto; display: block; }
+      ` })
       try {
+        const height = await panel.evaluate(element => element.scrollHeight)
         await page.setViewportSize({ width, height: Math.max(height + 48, viewport.height) })
         await panel.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '-視窗.png', animations: 'disabled' })
       } finally {
