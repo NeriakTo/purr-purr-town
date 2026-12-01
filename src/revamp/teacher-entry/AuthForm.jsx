@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { BUCKET_BUSY_MESSAGE, RATE_LIMITED_MESSAGE, login } from '../session/session.js'
+import { useOnline } from './use-online.js'
 
 const STORAGE_ERROR = '打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理'
 
@@ -19,18 +20,6 @@ function message(kind, fixed) {
   if (kind === 'login_failed') return fixed ? '密碼不正確' : '老師名稱或密碼不正確'
   return errorText[kind] ?? '目前無法登入，請再試一次'
 }
-
-function subscribeOnline(listener) {
-  window.addEventListener('online', listener)
-  window.addEventListener('offline', listener)
-  return () => {
-    window.removeEventListener('online', listener)
-    window.removeEventListener('offline', listener)
-  }
-}
-
-const isOnline = () => navigator.onLine !== false
-export const useOnline = () => useSyncExternalStore(subscribeOnline, isOnline, () => true)
 
 export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, onCancel }) {
   const [pending, setPending] = useState(false)

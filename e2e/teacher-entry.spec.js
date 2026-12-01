@@ -18,6 +18,9 @@ for (const width of [1180, 390]) {
     await expect(page.locator('[data-page]')).toHaveCount(0)
     await expect(button(page, '進入村莊')).toHaveCount(0)
     expect(calls).toEqual([])
+    await storage(page, 'classState', 'put', undefined, {
+      accountId: teacher.id, classId: archived.class_id, notCreated: true, seenSeq: 0, appliedSeq: 0,
+    })
     await signIn(page)
     const cards = page.getByRole('article')
     await expect(cards.getByRole('heading')).toHaveText([active.value.alias, archived.value.name])
@@ -294,6 +297,29 @@ test('讀不到本機登入紀錄時走原儲存錯誤出口', async ({ page }) 
   await page.goto('./')
   await expect(page.getByRole('alert')).toHaveText('打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理')
   await expect(loginButton(page)).toHaveCount(0)
+})
+
+test('寫入登入失敗時保留表單與原儲存提示，復原後可重試', async ({ page }) => {
+  const calls = await intercept(page.context())
+  await boot(page)
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction
+    let failLogin = true
+    IDBDatabase.prototype.transaction = function (stores, mode, ...options) {
+      if (failLogin && mode === 'readwrite' && Array.isArray(stores) && stores.includes('deviceSettings') &&
+        stores.includes('localLogin') && stores.includes('accountSettings')) {
+        failLogin = false
+        throw new DOMException('測試01', 'InvalidStateError')
+      }
+      return transaction.call(this, stores, mode, ...options)
+    }
+  })
+  await signIn(page)
+  await expect(page.getByRole('alert')).toHaveText('打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理')
+  expect(await readLogin(page)).toBeUndefined()
+  expect(calls.map(call => call.path)).toEqual(['/api/v2/auth/login'])
+  await loginButton(page).click()
+  await expect(cardButton(page, active.value.alias)).toBeVisible()
 })
 
 test('選班沿裝置偏好與 PIN，取消留在清單，驗證後進工作畫面', async ({ page }) => {

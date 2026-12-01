@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { enterClass } from '../app/entry-page.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsByEntity } from '../data/confirmed-data.js'
@@ -6,8 +6,9 @@ import { listLocalClasses } from '../read/read-queries.js'
 import { createReadSync } from '../read/read-sync.js'
 import { getLocalSessionState } from '../session/session.js'
 import { getClassState } from '../storage/queue-storage.js'
-import AuthForm, { useOnline } from './AuthForm.jsx'
-import { openTeacherRelogin } from './Relogin.jsx'
+import AuthForm from './AuthForm.jsx'
+import { openTeacherRelogin } from './open-relogin.js'
+import { useOnline } from './use-online.js'
 import './teacher-entry.css'
 
 const LIST_ERROR = '無法取得村莊清單，請再試一次'
@@ -15,11 +16,11 @@ const archived = item => item.value.status === 'archived'
 
 async function selectableClasses(db, accountId, localOnly, localClassId) {
   const states = await listLocalClasses(db, accountId)
-  const candidates = states.filter(item => item.listedOnServer !== false && !item.notCreated
-    && (!localClassId || item.classId === localClassId))
-  if (!localOnly) return candidates.filter(item => item.listedOnServer === true && item.classSummary)
+  if (!localOnly) return states.filter(item => item.listedOnServer === true && item.classSummary)
     .map(({ classId, classSummary: value }) => ({ classId, value }))
 
+  const candidates = states.filter(item => item.listedOnServer !== false && !item.notCreated
+    && (!localClassId || item.classId === localClassId))
   const cached = await Promise.all(candidates.map(async item => {
     const scope = { accountId, classId: item.classId }
     const [classRow] = await listConfirmedRowsByEntity(db, scope, 'class')
@@ -68,40 +69,42 @@ function ClassCard({ item, onEnter }) {
 }
 
 function ClassPicker({ db, login, localClassId }) {
-  const { accountId, token, loggedInAt } = login
-  const expired = getLocalSessionState(login, Date.now()) === 'expired'
+  const { accountId, token, loggedInAt, requiresLogin, expiresAt, firstRelayedAt } = login
   const online = useOnline()
   const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState(null)
-  const [enterError, setEnterError] = useState(false)
+  const [loaded, setLoaded] = useState(null)
+  const [failedEntry, setFailedEntry] = useState(null)
   const latestEntry = useRef(null)
   useLayoutEffect(() => () => { latestEntry.current = null }, [accountId, token, loggedInAt])
 
+  const request = useMemo(() => ({
+    db, accountId, token, loggedInAt, requiresLogin, expiresAt, firstRelayedAt, online, localClassId, attempt,
+  }), [db, accountId, token, loggedInAt, requiresLogin, expiresAt, firstRelayedAt, online, localClassId, attempt])
+  const result = loaded?.request === request ? loaded.result : null
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    setResult(null)
-    setEnterError(false)
-    const apply = next => { if (!signal.aborted) setResult(next) }
-    loadClasses({ db, accountId, expired, online, localClassId, signal }).then(apply, () => apply({ kind: 'error' }))
+    const apply = result => { if (!signal.aborted) setLoaded({ request, result }) }
+    const expired = getLocalSessionState(request, Date.now()) === 'expired'
+    loadClasses({ ...request, expired, signal }).then(apply, () => apply({ kind: 'error' }))
     return () => controller.abort()
-  }, [db, accountId, token, loggedInAt, expired, online, localClassId, attempt])
+  }, [request])
 
   async function openClass(classId, classroomName) {
     const entry = {}
     latestEntry.current = entry
-    setEnterError(false)
+    setFailedEntry(null)
     try {
       const scope = { accountId, classId }
       const { listedOnServer, notCreated } = await getClassState(db, scope)
       if (latestEntry.current !== entry) return
-      if (listedOnServer === false || notCreated) {
+      if (listedOnServer === false || (notCreated && (localClassId || result?.kind === 'offline'))) {
         setAttempt(value => value + 1)
         return
       }
       await enterClass({ ...scope, classroomName })
     } catch {
-      if (latestEntry.current === entry) setEnterError(true)
+      if (latestEntry.current === entry) setFailedEntry(request)
     }
   }
 
@@ -118,7 +121,7 @@ function ClassPicker({ db, login, localClassId }) {
       <span>{items.length ? '這台裝置存過的班' : '這台裝置沒有存過的班，請連線後再試'}</span>
       {online && <button type="button" className="ppt-button" onClick={retry}>重試</button>}
     </div>}
-    {(result?.kind === 'error' || enterError) && <div className="ppt-entry-message" role="alert">
+    {(result?.kind === 'error' || failedEntry === request) && <div className="ppt-entry-message" role="alert">
       <p>{LIST_ERROR}</p>
       <button type="button" className="ppt-button" onClick={retry}>重試</button>
     </div>}
