@@ -35,6 +35,31 @@ for (const width of [1180, 390]) {
     await page.clock.runFor(5200)
     expect(requestsOf(api)).toHaveLength(2)
     expect((await inspect(page)).queue).toHaveLength(0)
+    await button(stopped, '關掉').click()
+    await expect(button(root, '全班一鍵生成')).toBeEnabled()
+    await page.evaluate(() => {
+      const add = IDBObjectStore.prototype.add
+      IDBObjectStore.prototype.add = function (value, key) {
+        const request = add.call(this, value, key)
+        if (this.name === 'queuedOps' && value.type === 'comment.request_generation') {
+          IDBObjectStore.prototype.add = add
+          request.addEventListener('success', () => {
+            const controls = [...document.querySelectorAll('.ppt-comments button')]
+            controls.find(control => control.textContent === '停止生成')?.click()
+          }, { once: true })
+        }
+        return request
+      }
+    })
+    await button(root, '全班一鍵生成').click()
+    await expect(stopped).toContainText('測試03 待送')
+    await expect(stopped).toContainText('還沒輪到的 0 位沒有送出')
+    await expect.poll(() => requestsOf(api).length).toBe(3)
+    expect(requestsOf(api)[2].payload).toEqual(roster[2].key)
+    api.finish(requestsOf(api)[2], { comment: '測試評語03', motto: '測試箴言03' })
+    await page.clock.runFor(5200)
+    expect(requestsOf(api)).toHaveLength(3)
+    expect((await inspect(page)).queue).toHaveLength(0)
   })
 
   test(`${width} 生成停用本窗停止，重開才可確認，錯誤只顯示核定字句`, async ({ page }) => {
