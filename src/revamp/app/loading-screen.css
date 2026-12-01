@@ -18,9 +18,15 @@
   z-index: -1;
   inset: auto 0 0;
   height: clamp(110px, 22vh, 230px);
+  background-image: var(--ppt-loading-band-standard);
   background-position: center bottom;
   background-size: cover;
   background-repeat: no-repeat;
+}
+
+/* 與地圖的窄版邊帶使用同一密度切點，切換畫面可沿用已載入的圖。 */
+@media (min-resolution: 1.5dppx) {
+  .ppt-loading-screen__band { background-image: var(--ppt-loading-band-dense); }
 }
 
 .ppt-loading-screen__tracks {

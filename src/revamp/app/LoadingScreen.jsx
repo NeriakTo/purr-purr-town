@@ -4,12 +4,15 @@ import { useAppState } from './use-app.js'
 import './loading-screen.css'
 
 const tracks = [0, 1, 2, 3, 4, 5]
-const band = `image-set(url("${bandBackdrop(false)}") 1x, url("${bandBackdrop(true)}") 2x)`
+const band = {
+  '--ppt-loading-band-standard': `url("${bandBackdrop(false)}")`,
+  '--ppt-loading-band-dense': `url("${bandBackdrop(true)}")`,
+}
 
 function LoadingScreen() {
   return (
     <div className="ppt-loading-screen">
-      <div className="ppt-loading-screen__band" aria-hidden="true" style={{ backgroundImage: band }} />
+      <div className="ppt-loading-screen__band" aria-hidden="true" style={band} />
       <div className="ppt-loading-screen__tracks" aria-hidden="true">
         {tracks.map(step => <PawPrint key={step} />)}
       </div>
