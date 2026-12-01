@@ -23,7 +23,7 @@ function subscribeTo(listeners, listener) {
 
 export function createSyncRuntime({
   store, backendOrigin, gasUrl, fetch, locks, clock, randomUUID, report = defaultReport,
-  openChannel, onlineEvents, visibility, foregroundPollMs = 30_000,
+  openChannel, dataChangeFallback, onlineEvents, visibility, foregroundPollMs = 30_000,
 }) {
   const listeners = new Set()
   const settledListeners = new Set()
@@ -32,6 +32,7 @@ export function createSyncRuntime({
   const canSend = typeof locks?.request === 'function'
   let state = Object.freeze({ status: backendOrigin ? 'waiting_for_database' : 'not_configured', sender: null })
   let started = false
+  let publishDataChange
   let parts
   let status = state.status
   let active = false
@@ -258,11 +259,11 @@ export function createSyncRuntime({
   function start() {
     if (started) return
     started = true
+    publishDataChange = connectDataChanges(store, openChannel, dataChangeFallback)
     if (!backendOrigin) {
       report('未設定新版同步的後端位址')
       return
     }
-    connectDataChanges(store, openChannel)
     connectOnlineEvents(onlineEvents, {
       onOnline() {
         store.setSyncInputs({ offline: false })
@@ -317,6 +318,7 @@ export function createSyncRuntime({
 
   return Object.freeze({
     start, stopAndWait, resume, wake, requestRead, saveRelayPass, isConnectionReady,
+    signalDataChange: () => publishDataChange?.() ?? false,
     getState: () => state,
     subscribe: listener => subscribeTo(listeners, listener),
     subscribeSettled: listener => subscribeTo(settledListeners, listener),

@@ -1,15 +1,20 @@
 import { appStore } from '../../app/app-store.js'
 import { enterClass } from '../../app/entry-page.js'
 import { enableDemoPin } from '../../pin/pin-gate.js'
+import { applyReadRowsInTransaction, listConfirmedRowsByEntityInTransaction } from '../../data/confirmed-data.js'
 import {
-  createOperations, getLocalLogin, listOperations, saveLocalLogin, saveNeedsAttention, updateOperation,
+  createOperations, getLocalLogin, getLocalLoginInTransaction, listOperations, runStorageTransaction,
+  saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
-import { DEMO_REVIEW_SCOPE, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+import { sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
+import { readMode } from '../../student-mode/student-mode-session.js'
+import { DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
 import { seedDemoComments } from '../demo/demo-comments.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
 import { seedDemoVillageHistory } from '../demo/demo-village-history.js'
 import { enterLoadingDemo, seedDemoProjection } from '../demo/demo-v33.js'
+import { buildTaskRows } from './work-page.js'
 
 // 測試入口：寫入假資料班級並進入該班，建立待送、需要處理，把待送標成暫停，把登入紀錄改成到期。
 // 寫進真的本機資料庫，畫面走真的讀取路徑；每次寫完發一次資料變更通知。
@@ -129,6 +134,33 @@ function reportDemoError(error) {
   console.error('寫入假資料班級失敗', error)
 }
 
+export function observeDemoStudentMode() {
+  if (!demoEnabled()) return undefined
+  async function seedToday() {
+    const db = await appStore.whenDatabaseReady()
+    const { usable, record } = await readMode(db)
+    if (!usable || record.status !== 'active' || !sameScope(record, DEMO_SCOPE)) return
+    const date = reviewDeviceDay(Date.now())
+    const saved = await runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', async tx => {
+      if ((await getLocalLoginInTransaction(tx))?.accountId !== DEMO_SCOPE.accountId) return false
+      const tasks = await listConfirmedRowsByEntityInTransaction(tx, DEMO_SCOPE, 'task')
+      if (todayTasks(tasks, date).length) return false
+      const rows = buildTaskRows({
+        date,
+        students: DEMO_ROWS.filter(row => row.entity === 'student' && row.value.enrollment_status === 'enrolled'),
+        tasks: [{ title: '數學習作 p.12' }, { title: '國語習作 第 3 課' }],
+        newId: () => globalThis.crypto.randomUUID(),
+      })
+      await applyReadRowsInTransaction(tx, DEMO_SCOPE, rows)
+      return true
+    })
+    if (saved) appStore.notifyDataChanged()
+  }
+  const refresh = () => { void seedToday().catch(reportDemoError) }
+  refresh()
+  return appStore.subscribeDataChanged(refresh)
+}
+
 export function create() {
   const api = Object.freeze({ enter, createPending, createNeedsAttention, pauseOnePending, expireLogin })
   const params = new URLSearchParams(globalThis.location?.search)
@@ -136,8 +168,12 @@ export function create() {
   const scenario = params.get('scenario')
   if (demo === '1' && scenario !== 'v33-error') {
     const open = scenario === 'review' ? enterReview : scenario === 'v33-loading' ? () => enterLoadingDemo(enter) : enter
-    initialDemoEntry = open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
-      comments: scenario === 'comments', projection: scenario === 'v33-projection' }).catch(reportDemoError)
+    initialDemoEntry = appStore.whenDatabaseReady().then(async db => {
+      const { usable, record } = await readMode(db)
+      if (usable && record.status === 'active') return
+      await open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
+        comments: scenario === 'comments', projection: scenario === 'v33-projection' })
+    }).catch(reportDemoError)
   }
   return api
 }

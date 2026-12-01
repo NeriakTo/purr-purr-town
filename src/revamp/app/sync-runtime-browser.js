@@ -2,6 +2,23 @@ import { appStore } from './app-store.js'
 import { createSyncRuntime } from './sync-runtime.js'
 
 let runtime
+const dataChangeKey = 'ppt-revamp-data-changed'
+
+const dataChangeFallback = {
+  subscribe(receive) {
+    globalThis.window?.addEventListener('storage', event => {
+      if (event.key === dataChangeKey && event.newValue) receive()
+    })
+  },
+  publish() {
+    try {
+      globalThis.localStorage.setItem(dataChangeKey, globalThis.crypto.randomUUID())
+      return true
+    } catch {
+      return false
+    }
+  },
+}
 
 export function getSyncRuntime() {
   return runtime ?? null
@@ -14,6 +31,7 @@ export function startSyncRuntime({ backendOrigin, gasUrl }) {
     locks: globalThis.navigator?.locks,
     openChannel: typeof globalThis.BroadcastChannel === 'function'
       ? name => new globalThis.BroadcastChannel(name) : undefined,
+    dataChangeFallback,
     onlineEvents: globalThis.window,
     visibility: globalThis.document,
     clock: {

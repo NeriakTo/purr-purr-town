@@ -148,10 +148,11 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     start,
     whenDatabaseReady: start,
     entryWait,
-    setCurrentClass(scope) {
+    setCurrentClass(scope, page = DEFAULT_PAGE) {
+      if (!PAGE_VALUES.has(page)) throw new TypeError(`沒有這個頁面：${page}`)
       const nextScope = validateScope(scope)
       entryToken = null
-      setState({ scope: nextScope, page: DEFAULT_PAGE, enteringClass: false })
+      setState({ scope: nextScope, page, enteringClass: false })
     },
     getCurrentClass: () => state.scope,
     navigateTo,

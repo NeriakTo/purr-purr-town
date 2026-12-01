@@ -76,6 +76,10 @@ export function createDialogStack() {
     open,
     close,
     closeTree,
+    clear() {
+      pendingFocus = null
+      if (stack.length) setStack([])
+    },
     requestClose,
     closeTop,
     getStack: () => stack,
