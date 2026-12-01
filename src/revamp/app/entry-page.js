@@ -29,11 +29,24 @@ export async function saveEntryPage(db, accountId, page) {
 
 // 先讀這個帳號的設定，再換班（換班時頁面回到地圖），設定是工作畫面就接著切過去。回傳進到哪一頁。
 // 讀設定失敗時往外丟，不換班；呼叫端決定怎麼告訴使用者。
-export function createEnterClass({ whenDatabaseReady, setCurrentClass, navigateTo, authorize = () => true }) {
+export function createEnterClass({
+  whenDatabaseReady, setCurrentClass, navigateTo, authorize = () => true, readPage = readEntryPage, entryWait,
+}) {
   return async function enterClass(scope) {
-    const db = await whenDatabaseReady()
-    const page = await readEntryPage(db, scope?.accountId)
+    const token = entryWait?.start(scope?.accountId)
+    const isCurrent = () => !entryWait || entryWait.isCurrent(token)
+    let db
+    let page
+    try {
+      db = await whenDatabaseReady()
+      if (!isCurrent()) return null
+      page = await readPage(db, scope?.accountId)
+    } finally {
+      entryWait?.end(token)
+    }
+    if (!isCurrent()) return null
     if (!await authorize(db, scope, page)) return null
+    if (!isCurrent()) return null
     setCurrentClass(scope)
     if (page === PAGES.work) navigateTo(PAGES.work)
     return page
@@ -44,6 +57,7 @@ export const enterClass = createEnterClass({
   whenDatabaseReady: () => appStore.whenDatabaseReady(),
   setCurrentClass: scope => appStore.setCurrentClass(scope),
   navigateTo: page => appStore.navigateTo(page),
+  entryWait: appStore.entryWait,
   authorize(db, scope, page) {
     const { login, scope: activeScope } = appStore.getState()
     if (activeScope?.classId !== scope.classId || activeScope.accountId !== scope.accountId) leavePinClass(activeScope)

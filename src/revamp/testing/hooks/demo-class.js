@@ -9,6 +9,7 @@ import { seedDemoComments } from '../demo/demo-comments.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
 import { seedDemoVillageHistory } from '../demo/demo-village-history.js'
+import { enterLoadingDemo, seedDemoProjection } from '../demo/demo-v33.js'
 
 // 測試入口：寫入假資料班級並進入該班，建立待送、需要處理，把待送標成暫停，把登入紀錄改成到期。
 // 寫進真的本機資料庫，畫面走真的讀取路徑；每次寫完發一次資料變更通知。
@@ -22,7 +23,7 @@ function requireCount(count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
 }
 
-async function enter({ taskOverview = false, villageHistory = false, comments = false } = {}) {
+async function enter({ taskOverview = false, villageHistory = false, comments = false, projection = false } = {}) {
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
@@ -30,6 +31,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
+  if (demo && projection) await seedDemoProjection(db, Date.now())
   appStore.notifyDataChanged()
   if (demoEnabled()) {
     enableDemoPin(DEMO_SCOPE.accountId)
@@ -38,6 +40,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
         current?.classId !== DEMO_SCOPE.classId || current.accountId !== DEMO_SCOPE.accountId) {
       await enterClass({ ...DEMO_SCOPE, classroomName: '測試班' })
     }
+    if (projection) appStore.navigateTo('work')
   } else {
     appStore.setCurrentClass(DEMO_SCOPE)
   }
@@ -130,10 +133,10 @@ export function create() {
   const params = new URLSearchParams(globalThis.location?.search)
   const demo = params.get('demo')
   const scenario = params.get('scenario')
-  if (demo === '1') {
-    const open = scenario === 'review' ? enterReview : enter
+  if (demo === '1' && scenario !== 'v33-error') {
+    const open = scenario === 'review' ? enterReview : scenario === 'v33-loading' ? () => enterLoadingDemo(enter) : enter
     open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
-      comments: scenario === 'comments' }).catch(reportDemoError)
+      comments: scenario === 'comments', projection: scenario === 'v33-projection' }).catch(reportDemoError)
   }
   return api
 }

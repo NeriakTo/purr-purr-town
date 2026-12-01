@@ -3,6 +3,7 @@ import { appStore } from './app-store.js'
 import { readCurrentSyncSummary } from './current-sync-summary.js'
 import { dataAccess, NO_PROJECTORS } from './data-access.js'
 import { dialogStack } from './dialog-stack.js'
+import { markScopedReadError } from './scoped-read-error.js'
 
 // React 端讀入口狀態、視窗堆疊與資料。狀態變了才重畫，不另外包一層。
 
@@ -34,7 +35,7 @@ function useScopedRead(scopeKey, refreshKey, read) {
     let active = true
     read().then(
       value => { if (active) setResult({ key: scopeKey, value, error: null }) },
-      error => { if (active) setResult({ key: scopeKey, value: undefined, error }) },
+      error => { if (active) setResult({ key: scopeKey, value: undefined, error: markScopedReadError(error) }) },
     )
     return () => { active = false }
   }, [scopeKey, refreshKey, read])

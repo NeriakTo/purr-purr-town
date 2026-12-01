@@ -195,7 +195,7 @@ test('捲動卡片清單時選單關閉（1180×820，12 份作業，欄固定�
 })
 
 const ENTRIES = [
-  { name: '投影模式鈕', opener: page => page.locator('.ppt-today__projection'), title: '投影模式', size: 'm' },
+  { name: '投影模式鈕', opener: page => page.locator('.ppt-today__projection'), title: '投影模式', size: 'fullscreen' },
   { name: '任務卡主體', opener: page => page.locator('.ppt-today-card__body').first(), title: '數學習作 p.12', size: 'm' },
   ...ITEMS.map((item, index) => ({ name: `更多的${item}`, item, index, title: item, size: item === '記訂正' || item === '作廢' ? 's' : 'm' })),
 ]
@@ -251,7 +251,10 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
       await expect(page.locator(MENU), '開視窗前選單已關').toHaveCount(0)
       await expect(dialog.locator('.ppt-dialog__title')).toHaveText(entry.title)
       await expect(dialog).toHaveClass(new RegExp(`ppt-dialog--${entry.size}\\b`))
-      if (entry.item === '記訂正') {
+      if (entry.name === '投影模式鈕') {
+        await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
+        await expect(dialog.getByText('今日無作業，放學囉！')).toBeVisible()
+      } else if (entry.item === '記訂正') {
         await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
         await expect(dialog.getByLabel('期限（選填）')).toBeVisible()
         await expect(dialog.getByLabel('備註（選填）')).toBeVisible()

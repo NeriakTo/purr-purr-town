@@ -4,10 +4,12 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { chromium } from '@playwright/test'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_HOOK_GLOBAL } from '../../src/revamp/testing/constants.js'
 import { PROBE_DB_NAME } from '../../src/revamp/testing/hooks/idb-probe.js'
 import revampConfig from '../../vite.revamp.config.js'
+import { readE2eSettings } from '../../scripts/e2e/settings.js'
 
 // 以子程序跑真正的建置（run-revamp-build.js，用 vite.revamp.config.js），不在 vitest 程序裡建置：
 // vitest 會設 NODE_ENV=test，同一程序內建置可能不是正式建置。
@@ -126,6 +128,55 @@ describe('新版網頁的建置產物', () => {
       expect(testBuild.files.some(({ content }) => content.includes(marker)), marker).toBe(true)
     }
   })
+
+  const scenarios = ['v33-projection', 'v33-loading', 'v33-error']
+  const v33Markers = [...scenarios, 'V33RenderFault']
+  const v33Modules = ['demo/demo-v33.js', 'hooks/v33.js'].map(name => join(testingDir, name))
+
+  it('正式建置：排除投影、載入、故障示範的字串與注入模組', () => {
+    for (const marker of v33Markers) {
+      for (const { file, content } of production.files) expect(content.includes(marker), file).toBe(false)
+    }
+    for (const module of v33Modules) expect(production.modules).not.toContain(module)
+  })
+
+  it('測試建置：包含三個情境字串及故障注入來源', () => {
+    for (const marker of v33Markers) {
+      expect(testBuild.files.some(({ content }) => content.includes(marker)), marker).toBe(true)
+    }
+    for (const module of v33Modules) expect(testBuild.modules).toContain(module)
+  })
+
+  it('正式產物實際載入相同查詢網址，三個示範與測試入口都保持停用', async () => {
+    const { webOrigin } = readE2eSettings(process.env)
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage()
+      const base = '/purr-purr-town/'
+      const files = new Map(production.files.map(({ file, content }) => [relative(production.dir, file), content]))
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url())
+        if (url.origin !== webOrigin || !url.pathname.startsWith(base)) return route.abort()
+        const name = url.pathname.slice(base.length) || 'index.html'
+        const body = files.get(name)
+        if (!body) return route.abort()
+        const contentType = name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html'
+        return route.fulfill({ body, contentType })
+      })
+      for (const scenario of scenarios) {
+        const search = '?demo=1&scenario=' + scenario
+        await page.goto(webOrigin + base + search)
+        const url = new URL(page.url())
+        expect(url.hostname).toBe('127.0.0.1')
+        expect(url.search).toBe(search)
+        await page.locator('.ppt-app[data-app-status="ready"]').waitFor({ state: 'attached', timeout: 5000 })
+        expect(await page.locator('[data-page], .ppt-site-error, .ppt-student-mode__card').count()).toBe(0)
+        expect(await page.evaluate(key => Object.hasOwn(window, key), TEST_HOOK_GLOBAL)).toBe(false)
+      }
+    } finally {
+      await browser.close()
+    }
+  }, 30_000)
 })
 
 describe('新版網頁的建置設定', () => {

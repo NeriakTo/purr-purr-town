@@ -1,14 +1,33 @@
 import { createContext, createElement } from 'react'
-import { appStore } from '../app/app-store.js'
-import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { appStore, PAGES } from '../app/app-store.js'
+import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
+import Projection from '../projection/Projection.jsx'
 import { openTaskVoid } from '../task-overview/open-task-void.js'
 import RecordCorrection from './RecordCorrection.jsx'
 
 // card 來自 buildTodayTasks，opener 是操作入口。視窗關閉後共用視窗負責還焦點。
 
-// 標題列的投影模式鈕：共用視窗預設寬度。
 export function openProjection(opener) {
-  return openDialog({ title: '投影模式', returnFocus: opener })
+  const key = 'today:projection'
+  const existing = dialogStack.getStack().find(entry => entry.key === key)
+  if (existing) return existing.id
+
+  const { scope } = appStore.getState()
+  const id = openDialog({
+    title: '投影模式', variant: 'fullscreen', key, returnFocus: opener, content: createElement(Projection),
+  })
+  const stopApp = appStore.subscribe(() => {
+    const state = appStore.getState()
+    if (state.page !== PAGES.work || state.scope !== scope || state.login?.accountId !== scope?.accountId) {
+      dialogStack.closeTree(id)
+    }
+  })
+  const stopDialogs = dialogStack.subscribe(() => {
+    if (dialogStack.getStack().some(entry => entry.id === id)) return
+    stopApp()
+    stopDialogs()
+  })
+  return id
 }
 
 // 任務主體在目前的工作畫面就地點收。

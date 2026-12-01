@@ -46,6 +46,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     error: null,
     login: null,
     scope: null,
+    enteringClass: false,
     page: DEFAULT_PAGE,
     syncInputs: DEFAULT_SYNC_INPUTS,
     dataVersion: 0,
@@ -55,6 +56,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
   const dataListeners = new Set()
   let opening = null
   let loginReads = 0
+  let entryToken = null
 
   function setState(patch) {
     const changed = Object.entries(patch).some(([key, value]) => !Object.is(state[key], value))
@@ -63,12 +65,32 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     for (const listener of [...listeners]) listener()
   }
 
+  const entryWait = {
+    start(accountId) {
+      const token = { accountId }
+      entryToken = token
+      setState({ enteringClass: true })
+      return token
+    },
+    end(token) {
+      if (entryToken === token) setState({ enteringClass: false })
+    },
+    isCurrent: token => entryToken === token,
+  }
+
   // 登入紀錄會被其他動作改掉（到期、重新登入），每次資料變更都重讀；只採用最後一次讀到的。
   async function refreshLogin(db) {
     const read = ++loginReads
     try {
       const login = (await readLogin(db)) ?? null
-      if (read === loginReads) setState({ login })
+      if (read !== loginReads) return
+      if (state.status === 'ready' && state.login?.accountId !== login?.accountId &&
+        entryToken && entryToken.accountId !== login?.accountId) {
+        entryToken = null
+        setState({ login, enteringClass: false })
+      } else {
+        setState({ login })
+      }
     } catch (error) {
       report('讀取本機登入紀錄失敗', error)
     }
@@ -113,8 +135,11 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     },
     start,
     whenDatabaseReady: start,
+    entryWait,
     setCurrentClass(scope) {
-      setState({ scope: validateScope(scope), page: DEFAULT_PAGE })
+      const nextScope = validateScope(scope)
+      entryToken = null
+      setState({ scope: nextScope, page: DEFAULT_PAGE, enteringClass: false })
     },
     getCurrentClass: () => state.scope,
     navigateTo,
