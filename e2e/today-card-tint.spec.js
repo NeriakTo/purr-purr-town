@@ -98,7 +98,7 @@ test('今日任務卡依類型上淡底，保留白色更多鈕、窄條與可�
 })
 
 test('已點收與待送仍可讀，作廢卡保留白底', async ({ page, context }) => {
-  const [firstId, secondId, thirdId] = await enter(page, 1180, ['作業', '攜帶物品', '通知單'])
+  const [firstId, , thirdId] = await enter(page, 1180, ['作業', '攜帶物品', '通知單'])
   await context.setOffline(true)
   await body(page, 0).click()
   await page.locator('[data-checkin-student] .ppt-checkin-card__mark').first().click()
