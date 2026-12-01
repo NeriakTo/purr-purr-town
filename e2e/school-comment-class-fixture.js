@@ -65,8 +65,10 @@ export async function enterSettingsClass(page, width) {
 }
 
 export async function openSettings(page) {
+  await revealWorkFunctions(page)
   await button(page, '村莊設定').first().click()
   const dialog = settings(page)
   await expect(dialog.getByRole('heading', { name: '村莊基本資訊' })).toBeVisible()
   return dialog
 }
+import { revealWorkFunctions } from './work-menu-fixture.js'

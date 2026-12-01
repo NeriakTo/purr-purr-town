@@ -90,6 +90,7 @@ async function setup(page, { reject = () => false, empty = false } = {}) {
 }
 
 async function open(page) {
+  await revealWorkFunctions(page)
   const entry = button(page, '村莊設定').first()
   await entry.click()
   const dialog = page.getByRole('dialog', { name: '村莊設定', exact: true })
@@ -325,3 +326,4 @@ test('未建班可查五頁但不可存，切班關視窗', async ({ page }) => 
   await page.evaluate(scope => window.__pptTest.studentMode.selectClass({ ...scope, classId: '另一測試班' }), DEMO_SCOPE)
   await expect(dialog).toHaveCount(0)
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'

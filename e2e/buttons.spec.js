@@ -208,6 +208,7 @@ for (const width of [1180, 390]) {
       expect(date).toMatchObject({ width: 44, height: 44, radius: '9px', shadow: 'none' })
       await snapshot(page, '村莊日誌')
       await button(page, '收起月曆').click()
+      if (width === 390) await button(page, '功能選單').click()
       await button(page, '課堂法寶').click()
       const gadgets = page.getByRole('dialog', { name: '課堂法寶' })
       await expect(button(gadgets, '開始')).toBeVisible()

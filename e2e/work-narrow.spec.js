@@ -66,7 +66,7 @@ for (const width of [1024, 820]) {
     const card = await box(page, CARD)
     const buttons = await boxes(page, BUTTONS)
     const inner = await headerInner(page)
-    expect(buttons).toHaveLength(11)
+    expect(buttons).toHaveLength(12)
     for (const button of buttons) {
       expect(button.y).toBeGreaterThanOrEqual(card.bottom)
       expect(button.y).toBeCloseTo(buttons[0].y, 1)
@@ -82,9 +82,18 @@ test('頁首換行（寬度 390）：十一顆鈕排在白卡下面，自己換�
   await openWorkPage(page, 390)
   const card = await box(page, CARD)
   const header = await box(page, HEADER)
-  const buttons = await boxes(page, BUTTONS)
-  const rows = new Set(buttons.map(button => Math.round(button.y)))
-  expect(rows.size).toBeGreaterThan(1)
+  const menu = page.getByRole('button', { name: '功能選單' })
+  const direct = page.locator(BUTTONS).filter({ visible: true })
+  await expect(direct).toHaveText(['鎖上', '返回列表'])
+  const buttons = await boxes(page, BUTTONS + ':visible')
+  await menu.click()
+  const choices = page.locator('.ppt-work-topbar__menu button')
+  await expect(choices).toHaveText(['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '學生點收'])
+  for (const choice of await choices.all()) {
+    expect((await choice.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    await choice.click({ trial: true })
+  }
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
   for (const button of buttons) {
     expect(button.y).toBeGreaterThanOrEqual(card.bottom)
     expect(button.x).toBeGreaterThanOrEqual(header.x)
@@ -126,7 +135,10 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await seedDeliveryIssue(page)
     await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
-    await page.locator(BUTTONS).first().click()
+    if (width === 390) {
+      await page.getByRole('button', { name: '功能選單' }).click()
+      await page.locator('.ppt-work-topbar__menu button').first().click()
+    } else await page.locator(BUTTONS).first().click()
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.keyboard.press('Escape')

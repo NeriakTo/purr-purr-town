@@ -40,6 +40,7 @@ const transactions = values.flatMap(({ key, all, balance, midterm, final }) => [
 ])
 
 async function open(page) {
+  await revealWorkFunctions(page)
   const opener = button(page.locator('.ppt-work-topbar'), '財富榜')
   await opener.focus()
   await page.keyboard.press('Enter')
@@ -229,3 +230,4 @@ test('受控讀取回應供應財富榜，切換及匯出不送操作', async ({
   expect(reads.some(path => ['/api/v2/read/state', '/api/v2/read/changes'].includes(path))).toBe(true)
   expect(writes).toEqual([])
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'

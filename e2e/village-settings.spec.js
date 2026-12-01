@@ -103,6 +103,7 @@ async function controlled(page, { rejects = [], paid = true, legacy = false } = 
 }
 
 async function open(page) {
+  await revealWorkFunctions(page)
   const entry = button(page, '村莊設定').first()
   await entry.focus()
   await page.keyboard.press('Enter')
@@ -247,3 +248,4 @@ test('未建班停用儲存，換班關閉小框和設定', async ({ page }) => 
   await expect(returned.getByText('這個班沒有建成，不能再記', { exact: true })).toBeVisible()
   await expect(save(returned)).toBeDisabled()
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'

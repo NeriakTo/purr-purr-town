@@ -54,7 +54,18 @@ for (const name of ['work', 'map']) {
         expect(button.y + button.height / 2).toBeCloseTo(sync.y + sync.height / 2, 0)
         const date = name === 'map' ? page.locator('.ppt-map-topbar time') : page.locator('.ppt-journal time')
         await expect(date).toBeVisible()
-        if (name === 'work') await expect(page.locator('.ppt-work-topbar__nav > button')).toHaveCount(11)
+        if (name === 'work') {
+          const direct = page.locator('.ppt-work-topbar__nav > button').filter({ visible: true })
+          await expect(direct).toHaveCount(width === 390 ? 2 : 12)
+          if (width === 390) {
+            const menu = page.getByRole('button', { name: '功能選單' })
+            await menu.click()
+            await expect(page.locator('.ppt-work-topbar__menu button')).toHaveText([
+              '任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '學生點收',
+            ])
+            await menu.click()
+          }
+        }
         await openBell(page)
         await expect(panel(page)).toHaveAttribute('id', await trigger(page).getAttribute('aria-controls'))
         await expect(panel(page)).toHaveText(student ? `學生點收 ${student} 則等你確認去確認` : '目前沒有要處理的事')
