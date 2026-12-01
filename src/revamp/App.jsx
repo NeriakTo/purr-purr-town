@@ -30,7 +30,8 @@ function ClassChrome() {
   const className = classRows?.find(row => row.key.class_id === scope.classId)?.value?.name ?? ''
   const { Header } = PAGE_MOUNTS[page]
 
-  const app = (
+  return (
+    <>
       <header className="ppt-header">
         {typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__
           ? <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} />
@@ -63,8 +64,7 @@ export default function App() {
   const inClass = isInClass(state)
   const classKey = inClass ? `${state.scope.accountId}:${state.scope.classId}` : 'none'
 
-  return (
-    <>
+  const app = (
     <div className="ppt-app" data-app-status={state.status} inert={loading}>
       <div className="ppt-shell" inert={hasDialogs}>
         {inClass ? (
