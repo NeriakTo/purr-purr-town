@@ -120,7 +120,8 @@
   border-radius: var(--ppt-r-2);
 }
 
-.ppt-projection__column button[aria-pressed='true'] {
+.ppt-projection .ppt-projection__column button[aria-pressed='true'] {
+  background: var(--ppt-text);
   color: var(--ppt-grass);
 }
 
