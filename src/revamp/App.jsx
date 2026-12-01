@@ -1,4 +1,6 @@
 import { PAGES } from './app/app-store.js'
+import { openConnectionFrom } from './app/connection-dialog.js'
+import { ConnectionSnapshot } from './attention/connection-context.js'
 import ReadErrorBoundary from './app/ReadErrorBoundary.jsx'
 import MapHeader from './app/slots/MapHeader.jsx'
 import MapSlot from './app/slots/MapSlot.jsx'
@@ -22,9 +24,8 @@ function isInClass({ status, login, scope }) {
   return status === 'ready' && login !== null && scope !== null && login.accountId === scope.accountId
 }
 
-function ClassChrome() {
+function ClassChrome({ summary }) {
   const { scope, page } = useAppState()
-  const summary = useSyncSummary()
   const classRows = useConfirmedRows('class')
   const className = classRows?.find(row => row.key.class_id === scope.classId)?.value?.name ?? ''
   const { Header } = PAGE_MOUNTS[page]
@@ -33,11 +34,11 @@ function ClassChrome() {
     <>
       <header className="ppt-header">
         {typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__
-          ? <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} />
-          : <Header classroomName={className} summary={summary} />}
+          ? <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />
+          : <Header classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />}
       </header>
       <div className="ppt-banners">
-        <SyncNotices summary={summary} />
+        <SyncNotices summary={summary} onOpenConnection={openConnectionFrom} />
       </div>
     </>
   )
@@ -60,6 +61,7 @@ export default function App() {
   const state = useAppState()
   const hasDialogs = useDialogStack().length > 0
   const inClass = isInClass(state)
+  const summary = useSyncSummary()
   const classKey = inClass ? `${state.scope.accountId}:${state.scope.classId}` : 'none'
 
   return (
@@ -67,7 +69,7 @@ export default function App() {
       <div className="ppt-shell" inert={hasDialogs}>
         {inClass ? (
           <ReadErrorBoundary key={classKey}>
-            <ClassChrome />
+            <ClassChrome summary={summary} />
           </ReadErrorBoundary>
         ) : (
           <>
@@ -82,7 +84,9 @@ export default function App() {
           {inClass && <PageMount page={state.page} />}
         </main>
       </div>
-      <DialogLayer />
+      <ConnectionSnapshot.Provider value={inClass ? summary : undefined}>
+        <DialogLayer />
+      </ConnectionSnapshot.Provider>
     </div>
   )
 }

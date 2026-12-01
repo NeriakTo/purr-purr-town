@@ -62,12 +62,22 @@ export function useConfirmedRows(entity) {
 // 目前班級的同步摘要：資料變更、注入值改變時重算，另外每分鐘重算一次（登入到期與 7 天的判斷跟著時間走）。
 export function useSyncSummary() {
   const state = useAppState()
-  const { db, scope, syncInputs, dataVersion } = state
-  const [tick, setTick] = useState(0)
+  const { db, scope, syncInputs, dataVersion, login } = state
+  const currentScope = login?.accountId === scope?.accountId ? scope : null
+  const [result, setResult] = useState(null)
   useEffect(() => {
-    const timer = setInterval(() => setTick(value => value + 1), SUMMARY_REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [])
-  const read = useCallback(() => readCurrentSyncSummary(db, scope, { now: Date.now(), ...syncInputs }), [db, scope, syncInputs])
-  return useScopedRead(scopeKeyOf(state, ['summary']), `${dataVersion}:${tick}`, read)
+    if (!db || !currentScope) return undefined
+    let active = true
+    function read() {
+      readCurrentSyncSummary(db, currentScope, { now: Date.now(), ...syncInputs, includeConnection: true }).then(
+        value => { if (active) setResult({ db, scope: currentScope, value }) },
+        () => { if (active) setResult({ db, scope: currentScope, value: null }) },
+      )
+    }
+    read()
+    const timer = setInterval(read, SUMMARY_REFRESH_MS)
+    return () => { active = false; clearInterval(timer) }
+  }, [db, currentScope, syncInputs, dataVersion])
+  if (!currentScope || result?.db !== db || result?.scope !== currentScope) return undefined
+  return result.value
 }

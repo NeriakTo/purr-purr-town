@@ -16,6 +16,13 @@
 .ppt-waiting-connection {
   display: inline-flex;
   gap: 4px;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   align-items: center;
   color: var(--ppt-text);
   font-size: 13px;
