@@ -23,3 +23,23 @@ export function historyPeriod(count, { start, end }) {
   if (end) return `截至${end}的作業，共${count}份`
   return `共${count}份作業`
 }
+
+export function historyPlan(people, status) {
+  const allowed = []
+  const restricted = []
+  const unavailable = []
+  for (const person of people) {
+    if (person.status === status) continue
+    if (!person.version || person.blocked) unavailable.push(person)
+    else if (person.restricted && status !== 'makeup') restricted.push(person)
+    else allowed.push(person)
+  }
+  return { allowed, restricted, unavailable }
+}
+
+export function sameHistoryBasis(current, before) {
+  return Boolean(current?.version && before.version && current.version.rev === before.version.rev &&
+    current.version.after_op === before.version.after_op && current.status === before.status &&
+    current.proposal === before.proposal && current.proposalVersion === before.proposalVersion &&
+    current.restricted === before.restricted)
+}

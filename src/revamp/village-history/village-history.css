@@ -172,3 +172,57 @@
     flex: 0 1 auto;
   }
 }
+
+.ppt-history__marks, .ppt-history__batch {
+  flex-shrink: 1;
+}
+
+.ppt-history__marks button {
+  padding-inline: 6px;
+}
+
+.ppt-history__batch {
+  padding-block: 8px 12px;
+  border-bottom: 1px solid var(--ppt-line-2);
+}
+
+.ppt-history__check {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ppt-history__check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--ppt-ocean);
+}
+
+.ppt-history__check .ppt-history__who {
+  flex: 0 1 auto;
+}
+
+.ppt-history__result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-ocean-tint);
+  overflow-wrap: anywhere;
+}
+
+.ppt-history__result-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
