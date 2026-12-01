@@ -13,7 +13,7 @@ const white = [255, 255, 255]
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
 
-async function enter(page, width, types) {
+async function enter(page, width, types, titles = types.map((_, index) => title(index))) {
   const web = new URL(`http://127.0.0.1:${process.env.PPT_E2E_WEB_PORT}`)
   const backend = new URL(process.env.PPT_BACKEND_ORIGIN)
   expect(web.hostname).toBe('127.0.0.1')
@@ -31,7 +31,7 @@ async function enter(page, width, types) {
     })) })
     shell.navigate('work')
     return tasks.map(task => task.key.task_id)
-  }, { types, titles: types.map((_, index) => title(index)) })
+  }, { types, titles })
   await expect(page.locator('.ppt-today-card')).toHaveCount(types.length)
   return taskIds
 }
@@ -63,24 +63,54 @@ async function colors(card) {
   })
 }
 
-function contrast(a, b) {
-  const luminance = rgb => rgb.reduce((sum, channel, index) => {
+function linearRgb(rgb) {
+  return rgb.map(channel => {
     const srgb = channel / 255
-    const linear = srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
-    return sum + linear * [0.2126, 0.7152, 0.0722][index]
-  }, 0)
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+  })
+}
+
+function luminance(rgb) {
+  const [r, g, b] = linearRgb(rgb)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function lab(rgb) {
+  const [r, g, b] = linearRgb(rgb)
+  // sRGB → XYZ，以 D65 參考白正規化，再轉成 CIE Lab。
+  const xyz = [
+    (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047,
+    0.2126729 * r + 0.7151522 * g + 0.0721750 * b,
+    (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883,
+  ]
+  const delta = 6 / 29
+  const [x, y, z] = xyz.map(value => value > delta ** 3
+    ? Math.cbrt(value)
+    : value / (3 * delta ** 2) + 4 / 29)
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)]
+}
+
+function cie76(a, b) {
+  const [l1, a1, b1] = lab(a)
+  const [l2, a2, b2] = lab(b)
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2)
+}
+
+function contrast(a, b) {
   const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y)
   return (light + 0.05) / (dark + 0.05)
 }
 
 test('今日任務卡依類型上淡底，保留白色更多鈕、窄條與可讀文字', async ({ page }, testInfo) => {
   await enter(page, 1180, palette.map(([type]) => type))
-  const backgrounds = new Set()
   const measurements = []
   for (const [index, [type, tone]] of palette.entries()) {
     const task = card(page, index)
     const value = await colors(task)
-    expect(value.card, type).not.toEqual(white)
+    const fromWhite = cie76(value.card, white)
+    const light = luminance(value.card)
+    expect.soft(fromWhite, `${type} 與白色的 CIE76 色差`).toBeGreaterThanOrEqual(8)
+    expect.soft(light, `${type} 相對亮度`).toBeGreaterThanOrEqual(0.72)
     expect(value.body, type).toEqual(value.card)
     expect(value.more, type).toEqual(white)
     await expect(task).toHaveCSS('box-shadow', new RegExp(`^rgb\\(${tone.join(', ')}\\) 4px 0px 0px 0px inset,`))
@@ -88,11 +118,52 @@ test('今日任務卡依類型上淡底，保留白色更多鈕、窄條與可�
     const detail = contrast(value.detail, value.body)
     expect(name, `${type} 作業名`).toBeGreaterThanOrEqual(4.5)
     expect(detail, `${type} 第二行`).toBeGreaterThanOrEqual(4.5)
-    backgrounds.add(value.card.join(','))
-    measurements.push({ type, rgb: value.card, name, detail })
+    measurements.push({ type, rgb: value.card, fromWhite, light, name, detail })
   }
-  expect(backgrounds.size).toBe(palette.length)
+  const pairs = []
+  for (const [index, first] of measurements.entries()) {
+    for (const second of measurements.slice(index + 1)) {
+      const distance = cie76(first.rgb, second.rgb)
+      expect.soft(distance, `${first.type}與${second.type}的 CIE76 色差`).toBeGreaterThanOrEqual(5)
+      pairs.push({ types: [first.type, second.type], distance })
+    }
+  }
   await testInfo.attach('淡底色與文字對比', {
+    body: JSON.stringify({ measurements, pairs }), contentType: 'application/json',
+  })
+})
+
+test('八種淡底卡的已點收綠字與待送標記皆可讀', async ({ page, context }, testInfo) => {
+  const ids = await enter(page, 1180, palette.map(([type]) => type))
+  await context.setOffline(true)
+  const measurements = []
+  for (const [index, taskId] of ids.entries()) {
+    const [type] = palette[index]
+    const task = page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`)
+    const taskBody = task.locator('.ppt-today-card__body')
+    const { card: background } = await colors(task)
+    await taskBody.click()
+    await page.getByRole('button', { name: '完成點收', exact: true }).click()
+    await expect(taskBody).toContainText('已點收')
+    await page.mouse.move(0, 0)
+    const checked = await colors(task)
+    const green = contrast(checked.detail, checked.body)
+    expect(checked.body, type).toEqual(background)
+    expect(green, `${type} 已點收綠字`).toBeGreaterThanOrEqual(4.5)
+
+    await page.evaluate(id => window.__pptTest.today.pendTaskUpdate({
+      taskId: id, changes: { page_text: '第 1 頁' },
+    }), taskId)
+    await expect(task.getByTitle('待送')).toBeVisible()
+    const pending = await colors(task)
+    const queued = contrast(pending.queued.ink, pending.queued.face)
+    const queuedAgainstBody = contrast(pending.queued.ink, pending.body)
+    expect(pending.body, type).toEqual(background)
+    expect(queued, `${type} 待送標記對白底`).toBeGreaterThanOrEqual(4.5)
+    expect(queuedAgainstBody, `${type} 待送標記對淡底`).toBeGreaterThanOrEqual(4.5)
+    measurements.push({ type, green, queued, queuedAgainstBody })
+  }
+  await testInfo.attach('已點收與待送文字對比', {
     body: JSON.stringify(measurements), contentType: 'application/json',
   })
 })
@@ -176,3 +247,16 @@ for (const width of [1180, 390]) {
     }
   })
 }
+
+test('1180 寬的今日任務同時顯示六種預設類型', async ({ page }) => {
+  const types = palette.slice(0, 6).map(([type]) => type)
+  await enter(page, 1180, types, types)
+  for (const type of types) {
+    const heading = page.getByText(type, { exact: true }).and(page.locator('.ppt-today-card__name'))
+    await expect(heading).toBeInViewport({ ratio: 1 })
+  }
+  const directory = process.env.PPT_TODAY_TINT_SHOT_DIR
+  if (directory) {
+    await page.screenshot({ path: `${directory}/today-1180-six-types.png`, animations: 'disabled' })
+  }
+})
