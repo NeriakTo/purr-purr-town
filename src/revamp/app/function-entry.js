@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import ClassroomGadgets from '../gadgets/ClassroomGadgets.jsx'
 import { openSeating } from '../seating/open-seating.js'
+import { openShop } from '../shop/open-shop.js'
 import { openSquadManagement } from '../squad-management/open-squad-management.js'
 import { openTaskOverview } from '../task-overview/open-task-overview.js'
 import { openWealth } from '../wealth/open-wealth.js'
@@ -15,6 +16,7 @@ function inClass(state, scope) {
 
 export function openFunction(code, options) {
   if (code === 'tasks') return openTaskOverview(findFunction(code), options)
+  if (code === 'shop') return openShop(findFunction(code), options)
   if (code === 'seating') return openSeating(findFunction(code), options)
   if (code === 'squads') return openSquadManagement(options)
   if (code === 'wealth') return openWealth(options)

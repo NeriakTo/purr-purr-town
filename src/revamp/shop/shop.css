@@ -1,0 +1,230 @@
+.ppt-dialog--l:has(.ppt-shop) {
+  height: min(44rem, calc(100dvh - 32px));
+}
+
+.ppt-dialog__body:has(.ppt-shop) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.ppt-shop {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+  height: 100%;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.ppt-shop--loading {
+  display: block;
+  padding: 16px;
+}
+
+.ppt-shop__villagers,
+.ppt-shop__goods {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ppt-shop__villagers {
+  background: var(--ppt-dis-bg);
+  border-inline-end: 1px solid var(--ppt-line-2);
+}
+
+.ppt-shop__villagers h3 {
+  margin: 10px 12px 2px;
+  font-size: 14px;
+}
+
+.ppt-shop__roster,
+.ppt-shop__catalog {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.ppt-shop__roster {
+  padding: 6px 10px 10px;
+}
+
+.ppt-shop__roster button,
+.ppt-shop__buyer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 5px 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-paper);
+  color: var(--ppt-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.ppt-shop__roster button {
+  width: 100%;
+  margin-block-end: 5px;
+  cursor: pointer;
+}
+
+.ppt-shop__roster button[aria-pressed="true"] {
+  background: var(--ppt-ocean-tint);
+  border-color: var(--ppt-ocean-press);
+  box-shadow: inset 0 0 0 1px var(--ppt-ocean-press);
+}
+
+.ppt-shop__villager-info {
+  display: grid;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.ppt-shop__villager-info > span {
+  font-size: 13px;
+}
+
+.ppt-shop__roster-entry {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.ppt-shop__roster-person {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ppt-shop__pending {
+  font-size: 12px;
+  color: var(--ppt-ocean-press);
+}
+
+.ppt-shop__meta,
+.ppt-shop__buyer,
+.ppt-shop__notice {
+  margin: 10px 14px 0;
+}
+
+.ppt-shop__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-shop__meta > span {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.ppt-shop__notice,
+.ppt-shop__reason {
+  color: var(--ppt-text);
+  font-size: 13px;
+}
+
+.ppt-shop-purchase {
+  overflow-wrap: anywhere;
+}
+
+.ppt-shop-purchase p {
+  margin: 0 0 7px;
+}
+
+.ppt-shop-purchase__description {
+  max-height: min(38dvh, 16rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.ppt-shop__notice {
+  padding: 8px 10px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+}
+
+.ppt-shop__catalog {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 10px;
+  padding: 10px 14px 14px;
+}
+
+.ppt-shop__empty {
+  grid-column: 1 / -1;
+  margin: 16px 0;
+  text-align: center;
+}
+
+.ppt-shop__product {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  min-height: 168px;
+  padding: 12px 9px;
+  border: 2px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-paper);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ppt-shop__product:enabled:hover {
+  border-color: var(--ppt-ocean-press);
+}
+
+.ppt-shop__product:disabled {
+  border-style: dashed;
+  background: var(--ppt-dis-bg);
+  cursor: default;
+}
+
+.ppt-shop__product-icon {
+  font-size: 28px;
+}
+
+.ppt-shop__product-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+}
+
+.ppt-shop__reason {
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+  padding: 1px 6px;
+}
+
+@media (max-width: 700px) {
+  .ppt-shop {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(0, 1fr);
+  }
+
+  .ppt-shop__villagers {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--ppt-line-2);
+  }
+
+  .ppt-shop__roster {
+    max-height: min(24dvh, 142px);
+  }
+
+  .ppt-shop__catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
