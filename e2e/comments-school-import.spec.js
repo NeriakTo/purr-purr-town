@@ -243,7 +243,9 @@ test('PIN 閘門與解析中離班、跨頁鎖定均關閉匯入且沒有入列'
 
 test('另一裝置在核對後更新，重建核對並取消舊姓名勾選', async ({ page }) => {
   await enter(page)
-  const root = await start(page, await open(page), await workbook([sampleRow(1, { D: '測試09', AN: '測試評語' })]))
+  const root = await start(page, await open(page), await workbook([
+    sampleRow(1, { D: '測試09', AN: '測試評語', AO: '測試箴言' }),
+  ]))
   const check = root.getByRole('checkbox', { name: '確認是同一人' })
   await check.check()
   await page.evaluate(row => window.__pptTest.board.loadConfirmed({ class_seq: 3, rows: [row] }),
