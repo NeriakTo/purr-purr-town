@@ -41,7 +41,7 @@ for (const width of [1180, 390, 1440]) {
 
 for (const width of [1180, 390]) {
   test(`${width} PIN 錯誤與解鎖，鎖上後關閉且未離焦草稿不入列`, async ({ page }) => {
-    await enter(page, { width, comments: [commentRow(1, {})] })
+    await enter(page, { width, demo: true })
     await saveTestPin(page)
     await button(page.locator('.ppt-work-topbar'), '鎖上').click()
     await entryOf(page).click()
@@ -55,9 +55,15 @@ for (const width of [1180, 390]) {
     const root = dialogOf(page)
     await expand(root)
     await root.getByLabel('觀察紀錄', { exact: true }).fill('測試不應送出')
-    await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
+    const other = await page.context().newPage()
+    await other.goto(page.url())
+    await expect(pinPrompt(other)).toBeVisible()
+    await typeTestPin(other)
+    await other.evaluate(() => window.__pptTest.shell.navigate('work'))
+    await button(other.locator('.ppt-work-topbar'), '鎖上').click()
     await expect(root).toHaveCount(0)
     expect((await inspect(page)).queue).toHaveLength(0)
+    await other.close()
   })
 
   test(`${width} 同列鎖定與清空只送差異，匯出確認版與公式形狀文字`, async ({ page }) => {
@@ -80,7 +86,15 @@ for (const width of [1180, 390]) {
     const file = await downloaded
     expect(file.suggestedFilename()).toBe('測試班_114-2_評語.xlsx')
     const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.readFile(await file.path())
+    const failure = await file.failure()
+    if (failure === 'canceled' && process.env.PPT_WEALTH_BLOB_PROOF === '1') {
+      test.info().annotations.push({ type: 'T112-SKIP', description: 'Chromium 寫檔取消，從同一下載事件的 Blob 驗證。' })
+      const bytes = await page.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], file.url())
+      await workbook.xlsx.load(Buffer.from(bytes))
+    } else {
+      expect(failure).toBeNull()
+      await workbook.xlsx.readFile(await file.path())
+    }
     const sheet = workbook.getWorksheet('學期評語')
     expect(sheet.getRow(3).values.slice(1)).toEqual(['座號', '姓名', '觀察紀錄', '評語', '八字箴言'])
     expect(sheet.getRow(4).values.slice(1)).toEqual([1, '測試01', '=1+1', '測試評語', '測試箴言'])
