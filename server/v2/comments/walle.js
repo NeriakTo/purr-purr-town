@@ -1,8 +1,11 @@
 import { maskObservation, restoreStudentName, studentLabel } from './mask.js'
 
+export class WalleBusyError extends Error {}
+
 const errors = Object.freeze({
   GENERATION_TIMEOUT: '評語產生逾時，請重按產生',
   WALLE_FAILED: '評語產生失敗，請重按產生',
+  WALLE_BUSY: '評語產生忙碌中，請稍後重按產生',
   WALLE_DISABLED: '評語產生功能尚未啟用',
   INVALID_GENERATED_RESULT: '產生結果不符格式，請重按產生',
 })
@@ -70,8 +73,9 @@ async function callWalle({ walle, timers, config }, input, shutdown) {
     }, signal)
     if (timeout.signal.aborted) return generationFailure('GENERATION_TIMEOUT')
     return { output }
-  } catch {
-    return generationFailure(timeout.signal.aborted ? 'GENERATION_TIMEOUT' : 'WALLE_FAILED')
+  } catch (error) {
+    if (timeout.signal.aborted) return generationFailure('GENERATION_TIMEOUT')
+    return generationFailure(error instanceof WalleBusyError ? 'WALLE_BUSY' : 'WALLE_FAILED')
   } finally {
     timers.clearTimeout(timer)
   }
