@@ -13,9 +13,10 @@ import './teacher-entry.css'
 const LIST_ERROR = '無法取得村莊清單，請再試一次'
 const archived = item => item.value.status === 'archived'
 
-async function selectableClasses(db, accountId, localOnly) {
+async function selectableClasses(db, accountId, localOnly, localClassId) {
   const states = await listLocalClasses(db, accountId)
-  const candidates = states.filter(item => item.listedOnServer !== false && !item.notCreated)
+  const candidates = states.filter(item => item.listedOnServer !== false && !item.notCreated
+    && (!localClassId || item.classId === localClassId))
   if (!localOnly) return candidates.filter(item => item.listedOnServer === true && item.classSummary)
     .map(({ classId, classSummary: value }) => ({ classId, value }))
 
@@ -27,9 +28,12 @@ async function selectableClasses(db, accountId, localOnly) {
   return cached.filter(Boolean)
 }
 
-async function loadClasses({ db, accountId, expired, online, localOnly, signal }) {
-  if (localOnly || !online) {
-    return { kind: localOnly ? 'success' : 'offline', classes: await selectableClasses(db, accountId, true) }
+async function loadClasses({ db, accountId, expired, online, localClassId, signal }) {
+  if (localClassId || !online) {
+    return {
+      kind: localClassId ? 'success' : 'offline',
+      classes: await selectableClasses(db, accountId, true, localClassId),
+    }
   }
   if (expired) return { kind: 'expired' }
   const context = getSyncRuntime()?.getRequestContext()
@@ -63,7 +67,7 @@ function ClassCard({ item, onEnter }) {
   </article>
 }
 
-function ClassPicker({ db, login, localOnly }) {
+function ClassPicker({ db, login, localClassId }) {
   const { accountId, token, loggedInAt } = login
   const expired = getLocalSessionState(login, Date.now()) === 'expired'
   const online = useOnline()
@@ -79,9 +83,9 @@ function ClassPicker({ db, login, localOnly }) {
     setResult(null)
     setEnterError(false)
     const apply = next => { if (!signal.aborted) setResult(next) }
-    loadClasses({ db, accountId, expired, online, localOnly, signal }).then(apply, () => apply({ kind: 'error' }))
+    loadClasses({ db, accountId, expired, online, localClassId, signal }).then(apply, () => apply({ kind: 'error' }))
     return () => controller.abort()
-  }, [db, accountId, token, loggedInAt, expired, online, localOnly, attempt])
+  }, [db, accountId, token, loggedInAt, expired, online, localClassId, attempt])
 
   async function openClass(classId, classroomName) {
     const entry = {}
@@ -124,13 +128,13 @@ function ClassPicker({ db, login, localOnly }) {
   </section>
 }
 
-export default function TeacherEntry({ db, login, localOnly }) {
+export default function TeacherEntry({ db, login, localClassId }) {
   return <div className="ppt-entry">
     <header className="ppt-entry-heading">
       <h1>呼嚕嚕小鎮</h1>
       {login && <p>已登入：{login.teacherName}</p>}
     </header>
-    {login ? <ClassPicker key={login.accountId} db={db} login={login} localOnly={localOnly} />
+    {login ? <ClassPicker key={login.accountId} db={db} login={login} localClassId={localClassId} />
       : <section className="ppt-entry-login"><h2>登入</h2><AuthForm /></section>}
   </div>
 }

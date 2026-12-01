@@ -58,7 +58,7 @@ function PageMount({ page }) {
   )
 }
 
-export default function App({ localOnly = false, preparingEntry = false }) {
+export default function App({ localClassId, preparingEntry = false }) {
   const state = useAppState()
   const hasDialogs = useDialogStack().length > 0
   const inClass = isInClass(state)
@@ -82,7 +82,7 @@ export default function App({ localOnly = false, preparingEntry = false }) {
             <p className="ppt-app-error" role="alert">{STORAGE_ERROR}</p>
           )}
           {state.status === 'ready' && !inClass && !preparingEntry && (
-            <TeacherEntry db={state.db} login={state.login} localOnly={localOnly} />
+            <TeacherEntry db={state.db} login={state.login} localClassId={localClassId} />
           )}
           {inClass && <PageMount key={classKey} page={state.page} />}
         </main>

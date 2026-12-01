@@ -14,6 +14,12 @@ export const DEMO_ACCOUNT_ID = id('a001')
 export const DEMO_CLASS_ID = id('c001')
 export const DEMO_SCOPE = Object.freeze({ accountId: DEMO_ACCOUNT_ID, classId: DEMO_CLASS_ID })
 export const DEMO_REVIEW_SCOPE = Object.freeze({ accountId: id('a002'), classId: id('c002') })
+const DEMO_TOKEN = 'fake-token-for-local-tests-only'
+
+export function demoClassId(login) {
+  if (login?.token !== DEMO_TOKEN) return undefined
+  return [DEMO_SCOPE, DEMO_REVIEW_SCOPE].find(scope => scope.accountId === login.accountId)?.classId
+}
 
 const STUDENT_COUNT = 25
 const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F']
@@ -145,7 +151,7 @@ export function buildDemoLogin(now, { expiresAt = new Date(now + 30 * DAY_MS).to
   return {
     accountId: DEMO_ACCOUNT_ID,
     teacherName: '測試老師',
-    token: 'fake-token-for-local-tests-only',
+    token: DEMO_TOKEN,
     expiresAt,
     loginVia: 'direct',
     firstRelayedAt: null,
