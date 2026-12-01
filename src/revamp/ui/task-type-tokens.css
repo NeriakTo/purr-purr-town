@@ -1,0 +1,12 @@
+/* 任務類型色票。全站 tokens.css 是地圖底圖的指紋輸入，任務專用值在這裡宣告。 */
+:root {
+  --ppt-task-type-blue: var(--ppt-sea-deep-2);
+  --ppt-task-type-green: var(--ppt-map-3d-grass3);
+  --ppt-task-type-yellow: var(--ppt-prop-bg);
+  --ppt-task-type-purple: var(--ppt-re-bg);
+  --ppt-task-type-pink: var(--ppt-pink);
+  --ppt-task-type-teal: var(--ppt-map-3d-sand-shallow);
+  --ppt-task-type-orange: var(--ppt-flag-d);
+  --ppt-task-type-slate: var(--ppt-v4-hard-btn);
+  --ppt-task-type-ink: var(--ppt-button-ink);
+}

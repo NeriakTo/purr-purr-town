@@ -298,11 +298,11 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
     ['outline-color', 'var(--ppt-button-focus)'],
     ['box-shadow', '0 4px 0 var(--ppt-button-base)'],
     ['box-shadow', '0 4px 0 var(--ppt-button-primary-edge)'],
-    ['box-shadow', 'inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)'],
+    ['box-shadow', 'inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)'],
   ])
   const ring = { outlineColor: want['outline-color|var(--ppt-button-focus)'], outlineStyle: 'solid', outlineWidth: '2px', visible: true }
   const buttonRing = { ...ring, shadow: want['box-shadow|0 4px 0 var(--ppt-button-base)'] }
-  const strip = want['box-shadow|inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)']
+  const strip = want['box-shadow|inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)']
 
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await tabTo(page, '.ppt-today__projection')

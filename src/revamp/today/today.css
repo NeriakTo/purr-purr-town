@@ -119,7 +119,7 @@
   list-style: none;
 }
 
-/* 任務卡：左側 4 像素任務總覽屋頂色窄條畫在框線裡面（主體從卡內 7 像素開始，碰不到），後面接卡片的硬底陰影。
+/* 任務卡：左側 4 像素類型色窄條畫在框線裡面（主體從卡內 7 像素開始，碰不到），後面接卡片的硬底陰影。
  * 窄條在卡片本身，裡面的鈕拿到焦點時照留。屋頂色只用在窄條，上面不壓字。 */
 .ppt-today-card {
   display: flex;
@@ -129,7 +129,7 @@
   border: 1px solid var(--ppt-v4-line);
   border-radius: var(--ppt-r-2);
   background: var(--ppt-card);
-  box-shadow: inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card);
+  box-shadow: inset 4px 0 0 var(--task-type-tone), var(--ppt-v4-sh-card);
 }
 
 /* 主體：佔滿剩下寬度，兩行直排靠左，行距 2 */

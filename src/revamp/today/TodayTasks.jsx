@@ -8,6 +8,7 @@ import { projectors } from '../ops/index.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { TodayTaskLifecycleResult } from '../task-overview/TaskLifecycle.jsx'
 import Icon from '../ui/Icon.jsx'
+import { taskTypeTone } from '../ui/task-type-tone.js'
 import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
 import PublishResult from './PublishResult.jsx'
@@ -148,7 +149,8 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           })}
           {checkin?.voided.map(row => {
             const card = { taskId: row.key.task_id, title: taskName(row.value), voided: true }
-            return <li key={card.taskId} className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId}>
+            return <li key={card.taskId} className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId}
+              style={{ '--task-type-tone': taskTypeTone(row.value.task_type) }}>
               <button type="button" className="ppt-today-btn ppt-today-card__body" onClick={event => openTask(card, event.currentTarget)}>
                 <span className="ppt-today-card__name">{card.title}</span>
                 <span className="ppt-today-card__detail">已作廢｜草稿只能捨棄</span>

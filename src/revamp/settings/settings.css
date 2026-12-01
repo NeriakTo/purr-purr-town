@@ -107,8 +107,34 @@
 .ppt-settings__check { min-width: 44px; min-height: 44px; cursor: pointer; }
 .ppt-settings__check:focus-within { outline: 2px solid var(--ppt-ocean-press); outline-offset: 1px; }
 .ppt-settings__check input { width: 20px; height: 20px; flex: none; accent-color: var(--ppt-ocean); }
-.ppt-settings__chip { padding-inline-start: 8px; border: 1px solid var(--ppt-line-2); border-radius: var(--ppt-r-2); }
-.ppt-settings__chip button { border: 0; }
+.ppt-settings__chip {
+  max-width: 100%;
+  padding-inline-start: 12px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--task-type-tone);
+  color: var(--ppt-task-type-ink);
+}
+.ppt-settings__chip > span { overflow-wrap: anywhere; }
+.ppt-settings__chip > button {
+  flex: 0 0 44px;
+  align-self: stretch;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+.ppt-settings__chip > button:disabled { cursor: not-allowed; }
+.ppt-settings__chip > button:focus-visible {
+  outline: 2px solid var(--ppt-button-focus);
+  outline-offset: -3px;
+  box-shadow: none;
+}
 .ppt-settings__actions { flex-wrap: wrap; margin-block: 4px 8px; }
 .ppt-settings__add input { flex: 1 1 12em; }
 .ppt-settings__job {

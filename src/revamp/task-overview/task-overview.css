@@ -75,6 +75,11 @@
   color: var(--ppt-paper);
 }
 
+.ppt-task-overview .ppt-task-overview__type-filter[aria-pressed="true"] {
+  background: var(--task-type-tone);
+  color: var(--ppt-task-type-ink);
+}
+
 .ppt-task-overview__scroll {
   flex: 1 1 auto;
   min-height: 0;

@@ -2,11 +2,13 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ClipboardList, ClipboardCheck, FileText } from 'lucide-react'
 import { STATUS, monthDay } from '../passport/passport-model.js'
 import LineIcon from '../plaza/LineIcon.jsx'
+import { taskTypeTone } from '../ui/task-type-tone.js'
 import TaskOverviewCorrections from './TaskOverviewCorrections.jsx'
 import { filterTasks, peopleGroups } from './task-overview-model.js'
 
 const tabs = [['work', '作業'], ['correction', '訂正']]
 const baseFilters = [['all', '全部'], ['unfinished', '未完成'], ['completed', '已完成']]
+const TYPE_FILTER_PREFIX = 'type:'
 const icons = { pending: 'pend', on_time: 'ok', late: 'late', missing: 'miss', leave: 'leave', exempt: 'ex', makeup: 're', proposals: 'prop' }
 
 export function OverviewButton({ children, className = '', ...props }) {
@@ -15,7 +17,9 @@ export function OverviewButton({ children, className = '', ...props }) {
 
 function Filters({ filters, select, current }) {
   return <div className="ppt-task-overview__filters" role="group" aria-label="篩選">
-    {filters.map(([id, label, count]) => <OverviewButton key={id} aria-pressed={id === current}
+    {filters.map(([id, label, count, tone]) => <OverviewButton key={id} aria-pressed={id === current}
+      className={tone ? 'ppt-task-overview__type-filter' : undefined}
+      style={tone ? { '--task-type-tone': tone } : undefined}
       onClick={() => select(id)}>{label} {count}</OverviewButton>)}
   </div>
 }
@@ -133,7 +137,10 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
   const displayedView = focusSelection ? 'tasks' : view
   const filters = overview ? [
     ...baseFilters.map(([key, label]) => [key, label, filterTasks(overview, key).length]),
-    ...overview.types.map(type => [type, type, filterTasks(overview, type).length]),
+    ...overview.types.map(type => {
+      const key = TYPE_FILTER_PREFIX + type
+      return [key, type, filterTasks(overview, key, type).length, taskTypeTone(type)]
+    }),
     ['voided', '已作廢', overview.voided.length],
   ] : []
 
@@ -170,7 +177,8 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
     })
   }
 
-  const cards = overview && filterTasks(overview, displayedFilter)
+  const selectedType = displayedFilter.startsWith(TYPE_FILTER_PREFIX) ? displayedFilter.slice(TYPE_FILTER_PREFIX.length) : undefined
+  const cards = overview && filterTasks(overview, displayedFilter, selectedType)
   useLayoutEffect(() => {
     if (!focusSelection) return
     const panel = scrollRef.current

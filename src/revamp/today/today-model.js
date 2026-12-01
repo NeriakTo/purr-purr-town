@@ -71,6 +71,7 @@ function cardOf(task, enrolled, submissions, date, today) {
   return {
     taskId,
     title,
+    type: task.value.task_type,
     publishedOn: typeof task.value.published_on === 'string' ? task.value.published_on : '',
     pending,
     done,
