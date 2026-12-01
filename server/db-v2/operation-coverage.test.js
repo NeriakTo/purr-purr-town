@@ -6,7 +6,7 @@ const contract = new URL('../../docs/revamp/operation-contract/02-操作規格-v
 
 function readOperations(document) {
   const rows = document.split('\n').filter(line => /^\| OP-\d{2} \| `/.test(line))
-  expect(rows).toHaveLength(53)
+  expect(rows).toHaveLength(54)
   const operations = rows.map(line => {
     const columns = line.split('|').slice(1, -1).map(column => column.trim())
     expect(columns).toHaveLength(9)
@@ -46,26 +46,73 @@ function caseTypes(sql, expression) {
     .flatMap(([, values]) => quotedValues(values))
 }
 
-test('51 種操作與規格的角色、版本條件、分派及撤銷白名單逐項一致', async () => {
-  const [document, definitions, submit, undo] = await Promise.all([
+function assessmentFunctionBody(sql, name) {
+  const declaration = sql.split('CREATE OR REPLACE FUNCTION ppt.' + name + '(')[1]
+  const body = declaration?.match(/AS \$fn\$([\s\S]*?)\$fn\$;/)?.[1]
+  expect(body, `998 SQL 缺少 ${name} 的函式本體`).toBeDefined()
+  return body.trim().replace(/\s+/g, ' ')
+}
+
+test('52 種操作與規格的角色、版本條件、分派及撤銷白名單逐項一致', async () => {
+  const [document, definitions, submit, undo, assessmentSql] = await Promise.all([
     readFile(contract, 'utf8'),
     readFile(new URL('sql/045-operation-input.sql', root), 'utf8'),
     readFile(new URL('sql/090-submit.sql', root), 'utf8'),
     readFile(new URL('sql/340-undo-operation.sql', root), 'utf8'),
+    readFile(new URL('sql/998-comment-assessments.sql', root), 'utf8'),
   ])
   const operations = readOperations(document)
-  expect(operations).toHaveLength(51)
+  expect(operations).toHaveLength(52)
+  const assessment = operations.find(({ id }) => id === 'OP-54')
+  expect(assessment).toMatchObject({ type: 'comment_assessment.save', undo: '否（再改一次）' })
+  const originalOperations = operations.filter(({ id }) => id !== 'OP-54')
+  expect(originalOperations).toHaveLength(51)
   const byType = (left, right) => left.type.localeCompare(right.type)
-  expect(parseDefinitions(definitions).sort(byType)).toEqual(operations.map(expectedDefinition).sort(byType))
+  const originalDefinitions = parseDefinitions(definitions).sort(byType)
+  expect(originalDefinitions).toEqual(originalOperations.map(expectedDefinition).sort(byType))
+
+  const definition = assessmentFunctionBody(assessmentSql, 'operation_definition')
+  const ownDefinition = definition.match(new RegExp([
+    String.raw`^SELECT ARRAY\[([^\]]+)\], '([^']+)'::text WHERE p_type = '"([a-z_.]+)"'::jsonb`,
+    String.raw`UNION ALL SELECT \* FROM operation_definition_before_assessment\(p_type\)`,
+    String.raw`WHERE p_type IS DISTINCT FROM '"([a-z_.]+)"'::jsonb;$`,
+  ].join(' ')))
+  expect(ownDefinition, '998 的 operation_definition 須自行定義一種操作，並將其餘類型交給原函式').not.toBeNull()
+  const [, roleList, expectMode, type, delegatedExcept] = ownDefinition
+  expect(delegatedExcept).toBe(type)
+  const assessmentDefinition = { type, roles: quotedValues(roleList).sort(), expectMode }
+  expect(assessmentDefinition).toEqual(expectedDefinition(assessment))
+  expect([...originalDefinitions, assessmentDefinition].sort(byType)).toEqual(operations.map(expectedDefinition).sort(byType))
+
+  const originalTypes = originalOperations.map(({ type }) => type).sort()
   const types = operations.map(({ type }) => type).sort()
-  const expressions = ['check_operation_input_and_target', 'apply_operation']
-  for (const name of expressions) {
+  const assessmentDispatch = {
+    check_operation_input_and_target: [
+      String.raw`^BEGIN IF p_op->>'type' = '([a-z_.]+)' THEN`,
+      String.raw`IF EXISTS \([^;]+\) THEN PERFORM reject_operation\('[^']+'\); END IF;`,
+      String.raw`PERFORM validate_operation_expect\(p_op\); PERFORM check_comment_assessment\(p_op\);`,
+      String.raw`ELSE PERFORM check_operation_before_assessment\(p_op, p_actor\); END IF; END;$`,
+    ],
+    apply_operation: [
+      String.raw`^BEGIN IF p_op->>'type' = '([a-z_.]+)' THEN RETURN apply_comment_assessment\(p_op\); END IF;`,
+      String.raw`RETURN apply_operation_before_assessment\(p_op, p_actor, p_time\); END;$`,
+    ],
+  }
+  for (const [name, patternParts] of Object.entries(assessmentDispatch)) {
     const body = submit.split('CREATE FUNCTION ppt.' + name + '(')[1]
-    expect(caseTypes(body, "CASE p_op->>'type'").sort()).toEqual(types)
+    const cases = caseTypes(body, "CASE p_op->>'type'").sort()
+    expect(cases).toEqual(originalTypes)
+
+    const wrapper = assessmentFunctionBody(assessmentSql, name)
+    const ownDispatch = wrapper.match(new RegExp(patternParts.join(' ')))
+    expect(ownDispatch, `998 的 ${name} 須自行分派一種操作，並將其餘類型交給原函式`).not.toBeNull()
+    expect(ownDispatch[1]).toBe(assessment.type)
+    expect([...cases, ownDispatch[1]].sort()).toEqual(types)
   }
   const undoable = operations.filter(({ id, undo: cell }) => id === 'OP-16' || cell.startsWith('可'))
     .map(({ type }) => type).sort()
   expect(undoable).toHaveLength(14)
+  expect(undoable).not.toContain(assessment.type)
   expect(caseTypes(undo, 'CASE p_target.type').sort()).toEqual(undoable)
 })
 
