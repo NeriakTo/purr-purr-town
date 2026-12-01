@@ -159,7 +159,7 @@ for (const width of [1180, 390]) {
     await expect(dialog(page)).toBeVisible()
     await expect(task).toHaveAttribute('aria-pressed', 'true')
     await close(page).click()
-    await expect(pinButton(pinHeader(page), '解鎖')).toBeVisible()
+    await expect(pinHeader(page).getByRole('status').filter({ hasText: /^已鎖上$/ })).toBeVisible()
     await open(page)
     await expect(task).toHaveAttribute('aria-pressed', 'false')
     await shot(page, 'p3-已鎖', dialog(page))
