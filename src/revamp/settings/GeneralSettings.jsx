@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import { schoolCommentClassFields, schoolCommentClassKey } from '../ops/settings.definitions.js'
 import { taskTypeTone } from '../ui/task-type-tone.js'
 
 const classFields = {
@@ -13,7 +14,7 @@ const dateFields = [
   ['final', 'start', '期末 起'], ['final', 'end', '期末 迄'],
 ]
 
-export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onTypes, onPeriods,
+export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onPeriods,
   entryPage, onEntry, entryFailed, disabled, affected }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
@@ -50,12 +51,18 @@ export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onT
 
   return <>
     {info && <>
-      <section className="ppt-settings__section" data-affected={affected.has('class') || undefined}>
+      <section className="ppt-settings__section"
+        data-affected={affected.has('class') || affected.has(schoolCommentClassKey) || undefined}>
         <h3>村莊基本資訊</h3>
         <div className="ppt-settings__fields">
           {Object.entries(classFields).map(([key, label]) => <label key={key}>{label}
             <input value={info[key]} disabled={disabled} aria-invalid={affected.has('class') || undefined}
               onChange={event => onInfo({ ...info, [key]: event.target.value })} />
+          </label>)}
+          {Object.entries(schoolCommentClassFields).map(([key, { label }]) => <label key={key}>{label}
+            <input inputMode="numeric" value={schoolClass[key] ?? ''} disabled={disabled || schoolClassLocked}
+              aria-invalid={affected.has(schoolCommentClassKey) || undefined}
+              onChange={event => onSchoolClass({ ...schoolClass, [key]: event.target.value })} />
           </label>)}
         </div>
         <p className="ppt-settings__pair"><span>班級代號</span><span>{classId}</span></p>

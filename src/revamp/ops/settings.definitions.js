@@ -11,10 +11,19 @@ export const AGENT_LIMIT_DEFAULTS = Object.freeze({
   max_pending_held: 5,
 })
 
+export const schoolCommentClassKey = 'schoolCommentClass'
+export const schoolCommentClassFields = Object.freeze({
+  grade: { label: '年級', max: 6 },
+  classNum: { label: '班序', max: 30 },
+})
+
 export const newSettingKeys = [
   'ruleCategories', 'shopMeta', 'currency', 'agentLimits', 'correctionOverdueGraceDays', 'currentSemester',
+  schoolCommentClassKey,
 ]
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
+export const validSchoolCommentNumber = (key, value) =>
+  value === null || integer(value, 1, schoolCommentClassFields[key].max)
 
 export function validNewSetting(key, value) {
   switch (key) {
@@ -32,6 +41,9 @@ export function validNewSetting(key, value) {
       return integer(value, 0, 365)
     case 'currentSemester':
       return value === null || (typeof value === 'string' && /^[0-9]{2,3}-[12]$/.test(value))
+    case schoolCommentClassKey:
+      return isObject(value) && Object.keys(value).length === 2 &&
+        Object.keys(schoolCommentClassFields).every(key => Object.hasOwn(value, key) && validSchoolCommentNumber(key, value[key]))
     default:
       return false
   }
