@@ -28,7 +28,7 @@ export function cleanSpreadsheetFilename(filename) {
   return head.join('') + '-' + end.reverse().join('')
 }
 
-function downloadBuffer(buffer, filename, host) {
+export function downloadBuffer(buffer, filename, host) {
   if (!host.isConnected) return
   const link = document.createElement('a')
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })

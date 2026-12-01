@@ -53,7 +53,19 @@
 }
 
 .ppt-comments__toolbar {
+  align-items: flex-start;
   justify-content: space-between;
+}
+
+.ppt-comments__exports {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px;
+}
+
+.ppt-comments__export-option {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 
 .ppt-comments__stats > span,
@@ -185,8 +197,12 @@
 
 @container (max-width: 500px) {
   .ppt-comments__toolbar label,
-  .ppt-comments__toolbar > button {
+  .ppt-comments__exports {
     width: 100%;
+  }
+
+  .ppt-comments__exports {
+    grid-template-columns: 1fr auto;
   }
 
   .ppt-comments__toolbar select {
