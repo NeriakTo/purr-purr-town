@@ -1,4 +1,5 @@
 import { PAGES } from './app/app-store.js'
+import LoadingScreen from './app/LoadingScreen.jsx'
 import ReadErrorBoundary from './app/ReadErrorBoundary.jsx'
 import MapHeader from './app/slots/MapHeader.jsx'
 import MapSlot from './app/slots/MapSlot.jsx'
@@ -29,8 +30,7 @@ function ClassChrome() {
   const className = classRows?.find(row => row.key.class_id === scope.classId)?.value?.name ?? ''
   const { Header } = PAGE_MOUNTS[page]
 
-  return (
-    <>
+  const app = (
       <header className="ppt-header">
         {typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__
           ? <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} />
@@ -59,11 +59,13 @@ function PageMount({ page }) {
 export default function App() {
   const state = useAppState()
   const hasDialogs = useDialogStack().length > 0
+  const loading = state.status === 'idle' || state.status === 'loading' || state.enteringClass
   const inClass = isInClass(state)
   const classKey = inClass ? `${state.scope.accountId}:${state.scope.classId}` : 'none'
 
   return (
-    <div className="ppt-app" data-app-status={state.status}>
+    <>
+    <div className="ppt-app" data-app-status={state.status} inert={loading}>
       <div className="ppt-shell" inert={hasDialogs}>
         {inClass ? (
           <ReadErrorBoundary key={classKey}>
@@ -85,4 +87,5 @@ export default function App() {
       <DialogLayer />
     </div>
   )
+  return <>{app}{loading && <LoadingScreen />}</>
 }
