@@ -1,5 +1,5 @@
 import pg from 'pg'
-import { buildV2App } from './app.js'
+import { buildConfiguredV2App, registerV2Shutdown } from './configured-app.js'
 import { createBackgroundJobList, startBackgroundJobs } from './jobs/background-jobs.js'
 
 const {
@@ -20,7 +20,7 @@ if (!PPT_V2_DATABASE_URL || !PPT_V2_HOST || !Number.isInteger(port) || port < 1 
 }
 
 const pool = new pg.Pool({ connectionString: PPT_V2_DATABASE_URL, connectionTimeoutMillis: 5000 })
-const app = buildV2App({
+const app = buildConfiguredV2App({
   pool,
   logger: true,
   config: {
@@ -38,9 +38,11 @@ app.addHook('onClose', async () => {
   await backgroundJobs?.stop()
   await pool.end()
 })
+
 try {
   await app.listen({ host: PPT_V2_HOST, port })
   backgroundJobs = startBackgroundJobs(app, { jobs: createBackgroundJobList() })
+  registerV2Shutdown(app)
 } catch {
   app.log.error({ code: 'STARTUP_FAILED' })
   await app.close()
