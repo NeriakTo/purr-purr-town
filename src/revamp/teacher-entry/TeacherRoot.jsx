@@ -1,22 +1,19 @@
+import { useCallback, useState } from 'react'
+import { createPortal } from 'react-dom'
 import App from '../App.jsx'
-import { useAppState, useDialogStack } from '../app/use-app.js'
-import DialogLayer from '../ui/DialogLayer.jsx'
+import { useAppState } from '../app/use-app.js'
 import TeacherEntry from './TeacherEntry.jsx'
 
 export default function TeacherRoot({ localClassId, preparingEntry = false }) {
   const { status, db, login, scope } = useAppState()
-  const hasDialogs = useDialogStack().length > 0
-  if (status !== 'ready' || preparingEntry) return <App />
-  if (login && scope?.accountId === login.accountId) {
-    return <App key={`${scope.accountId}:${scope.classId}`} />
-  }
+  const [pageHost, setPageHost] = useState(null)
+  // 沿用班務頁面區和視窗層，離班關窗時焦點仍有同一個落點。
+  const attach = useCallback(node => setPageHost(node?.querySelector('main.ppt-pages') ?? null), [])
+  const inClass = login && scope?.accountId === login.accountId
+  const showEntry = status === 'ready' && !preparingEntry && !inClass
 
-  return <div className="ppt-app" data-app-status={status}>
-    <div className="ppt-shell" inert={hasDialogs}>
-      <main className="ppt-pages" tabIndex={-1}>
-        <TeacherEntry db={db} login={login} localClassId={localClassId} />
-      </main>
-    </div>
-    <DialogLayer />
+  return <div ref={attach} className="ppt-teacher-root">
+    <App />
+    {pageHost && showEntry && createPortal(<TeacherEntry db={db} login={login} localClassId={localClassId} />, pageHost)}
   </div>
 }

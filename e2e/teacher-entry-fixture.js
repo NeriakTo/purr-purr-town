@@ -44,11 +44,12 @@ export const response = (who = teacher, key = token) => ({
 export const denied = (route, status, code, fields) => route.fulfill({ status, json: { error: { code, ...fields } } })
 
 export async function intercept(context, handler) {
-  const { api } = origins()
+  const { api, web } = origins()
   const requests = []
   await context.route(api.origin + '/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
+    if (api.origin === web.origin && !path.startsWith('/api/v2/')) return route.fallback()
     const auth = request.headers().authorization?.slice('Bearer '.length)
     const body = request.postDataJSON()
     requests.push({ path, auth, body })

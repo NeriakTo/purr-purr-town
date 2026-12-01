@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { LoadingScreen } from '../app/LoadingScreen.jsx'
-import { useAppState } from '../app/use-app.js'
+import { useAppState, useDialogStack } from '../app/use-app.js'
 import StudentMode from '../student-mode/StudentMode.jsx'
 import { demoClassId } from './demo/demo-class.js'
 import { initialDemoEntry } from './hooks/demo-class.js'
@@ -15,6 +15,7 @@ const demoFault = consumeDemoFault(window.location, window.history)
 export default function TestRoot({ renderTeacher }) {
   const open = useSyncExternalStore(studentModeMount.subscribe, studentModeMount.isOpen)
   const { status, scope, login, enteringClass } = useAppState()
+  const hasDialogs = useDialogStack().length > 0
   const [preparingEntry, setPreparingEntry] = useState(Boolean(initialDemoEntry))
   useEffect(() => {
     if (!initialDemoEntry) return undefined
@@ -26,6 +27,6 @@ export default function TestRoot({ renderTeacher }) {
   if (open) return <StudentMode scope={scope} onExit={studentModeMount.onExit} />
   return <>
     {renderTeacher({ preparingEntry, localClassId: demoClassId(login) })}
-    {preparingEntry && status === 'ready' && !scope && !enteringClass && <LoadingScreen />}
+    {preparingEntry && status === 'ready' && !scope && !enteringClass && !hasDialogs && <LoadingScreen />}
   </>
 }

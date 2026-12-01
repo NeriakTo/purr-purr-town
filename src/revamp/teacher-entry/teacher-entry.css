@@ -1,3 +1,5 @@
+.ppt-teacher-root { display: contents; }
+
 .ppt-entry {
   width: min(100%, 960px);
   margin: 0 auto;
