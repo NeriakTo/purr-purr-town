@@ -4,6 +4,7 @@ import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { readEntryPage, saveEntryPage } from '../app/entry-page.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
+import { schoolCommentClassKey } from '../ops/settings.definitions.js'
 import { ConnectedPayroll } from './PayrollPreview.jsx'
 import { canAssign } from './payroll-preview.js'
 import { jobAddress, productAddress, readSettings, ruleAddress, settingsAddress } from './settings-data.js'
@@ -325,6 +326,8 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   return <VillageSettings pin={pin} panels={snapshot && {
     general: {
       info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
+      schoolClass: valueOf(schoolCommentClassKey), schoolClassLocked: entryOf(schoolCommentClassKey)?.incomplete,
+      onSchoolClass: value => update(schoolCommentClassKey, () => value),
       onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
       onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
     },

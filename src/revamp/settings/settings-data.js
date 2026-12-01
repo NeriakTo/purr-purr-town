@@ -1,7 +1,7 @@
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
-import { AGENT_LIMIT_DEFAULTS, newSettingKeys } from '../ops/settings.definitions.js'
+import { AGENT_LIMIT_DEFAULTS, newSettingKeys, schoolCommentClassKey, validNewSetting } from '../ops/settings.definitions.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
@@ -31,6 +31,10 @@ const defaults = {
 
 function settingValue(key, value) {
   if (key === 'currentSemester') return value ?? null
+  if (key === schoolCommentClassKey) {
+    const valid = validNewSetting(key, value)
+    return { grade: valid ? value.grade : null, classNum: valid ? value.classNum : null }
+  }
   if (key === 'ruleCategories') return Array.isArray(value) ? value : defaults.ruleCategories
   if (key === 'currency') return {
     ...value,
@@ -103,6 +107,12 @@ export function settingsSnapshot(rows) {
 
 export const settingsJobs = snapshot => [...snapshot.byAddress]
   .filter(([key]) => key.startsWith('job:')).map(([, entry]) => entry.value)
+
+export function confirmedSchoolCommentClass(snapshot) {
+  const entry = snapshot?.byAddress.get(schoolCommentClassKey)
+  if (!entry || entry.incomplete || !entry.expect.rev || entry.value.grade === null || entry.value.classNum === null) return null
+  return entry.value
+}
 
 export async function readSettingsInTransaction(tx, scope, omit = []) {
   const productPrefix = [scope.accountId, scope.classId, 'product']

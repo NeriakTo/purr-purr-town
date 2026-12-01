@@ -5,14 +5,18 @@ import { dialogStack } from '../app/dialog-stack.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
+import { assessmentEntity, saveAssessmentType } from '../ops/comment-assessment.definitions.js'
+import { commentKey } from '../ops/comment.definitions.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
   deleteNeedsAttentionInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
   listNeedsAttentionInTransaction, listOperationsInTransaction, requestResult,
   runStorageTransaction, saveDraftInTransaction, serializeEntityKey, StorageError,
 } from '../storage/queue-storage.js'
+import { assessmentVersion } from './comment-model.js'
 
 const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'needsAttention', 'readOperations', 'checkInDrafts']
+const knownMissingAt = state => Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
 
 export const activeCommentClass = (db, scope) => {
   const current = appStore.getState()
@@ -32,9 +36,10 @@ export function readCommentData(db, scope) {
     if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
     return {
       state, confirmed, queued, attention: attention.filter(({ operation }) => operation.type.startsWith('comment.')),
+      assessmentAttention: attention.filter(({ operation }) => operation.type === saveAssessmentType),
       stream, drafts,
       rows: projectRows(confirmed, queued, projectors).rows,
-      knownMissing: Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq,
+      knownMissing: knownMissingAt(state),
       classroomName: confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)?.value?.name ??
         state.classSummary?.name ?? '',
     }
@@ -88,6 +93,22 @@ async function adoptSuggestionInTransaction(tx, scope, operation, requestId) {
   })
 }
 
+async function requireAssessmentBasis(tx, scope, { payload, op_id, expect }) {
+  const entityKey = serializeEntityKey(commentKey(payload))
+  const [state, row, operations] = await Promise.all([
+    getClassStateInTransaction(tx, scope),
+    requestResult(tx.objectStore('confirmedRows').get([scope.accountId, scope.classId, assessmentEntity, entityKey])),
+    listOperationsInTransaction(tx, scope),
+  ])
+  const queued = operations.filter(op => op.type === saveAssessmentType && op.op_id !== op_id &&
+    op.payload.student_id === payload.student_id && op.payload.semester === payload.semester)
+  const [projected] = projectRows(row ? [row] : [], queued, projectors).rows
+  const current = assessmentVersion(row, projected, knownMissingAt(state))
+  const sameBasis = current && (Object.hasOwn(expect, 'rev') ? expect.rev === current.rev :
+    expect.after_op === (current.after_op ?? row?.last_op_id))
+  if (!sameBasis) throw new StorageError('ASSESSMENT_STALE', '評量資料已有更新')
+}
+
 export async function queueComment(db, scope, type, input, active, { replacement, suggestion } = {}) {
   if (!active()) return null
   const result = await createOperationBatch(db, scope, [{ type, input }], {
@@ -98,6 +119,7 @@ export async function queueComment(db, scope, type, input, active, { replacement
     now: Date.now,
     extraStores: [...(replacement ? ['needsAttention'] : []), ...(suggestion ? ['checkInDrafts', 'readOperations'] : [])],
     async afterCreateInTransaction(tx, _scope, [operation]) {
+      if (type === saveAssessmentType) await requireAssessmentBasis(tx, scope, operation)
       const login = await getLocalLoginInTransaction(tx)
       if (!active() || login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') {
         throw new StorageError('LOGIN_REQUIRED', '操作已停止')

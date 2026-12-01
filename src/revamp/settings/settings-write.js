@@ -1,6 +1,8 @@
 import { createOperationBatch } from '../ops/index.js'
 import { PRODUCT_UNITS } from '../ops/product-settings.definitions.js'
-import { newSettingKeys, validNewSetting } from '../ops/settings.definitions.js'
+import {
+  newSettingKeys, schoolCommentClassFields, schoolCommentClassKey, validNewSetting, validSchoolCommentNumber,
+} from '../ops/settings.definitions.js'
 import { requireText } from '../ops/validation.js'
 import { taipeiDate } from '../passport/passbook-model.js'
 import { StorageError } from '../storage/queue-storage.js'
@@ -105,6 +107,15 @@ function hasText(value) {
 
 function settingChange(key, raw) {
   let value = raw
+  if (key === schoolCommentClassKey) {
+    value = {}
+    for (const [field, { label, max }] of Object.entries(schoolCommentClassFields)) {
+      const input = raw[field]
+      const amount = input === '' ? null : typeof input === 'string' && !/[^0-9]/.test(input) ? Number(input) : input
+      if (!validSchoolCommentNumber(field, amount)) return label + '須為 1 到 ' + max + ' 的整數'
+      value[field] = amount
+    }
+  }
   if (key === 'shopMeta' && !hasText(raw.name)) return '請輸入名稱'
   if (key === 'currency') {
     if ([raw.base, raw.tier1, raw.tier2].some(tier => !hasText(tier.name))) return '請輸入名稱'

@@ -156,6 +156,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     const affected = ['comment', 'motto'].filter(field => draft[field]?.person.id === student.id &&
       draft[field].semester === term && hasCommentText(result.payload[field]))
     if (!affected.length || snapshot.stream.some(op => op.class_seq > result.class_seq &&
+      ['comment.save', 'comment.set_lock', 'comment.request_generation', 'comment.apply_generated'].includes(op.type) &&
       sameCommentTarget(op.payload, key))) return
     if (current.confirmedRow.rev === startedAt.rev + 2) {
       for (const field of affected) {

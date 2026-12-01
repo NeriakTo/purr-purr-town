@@ -1,5 +1,7 @@
 import { validCommentSemester } from '../ops/comment.definitions.js'
+import { assessmentEntity } from '../ops/comment-assessment.definitions.js'
 import { overviewVersion, rosterOf } from '../task-overview/task-overview-model.js'
+import { assessmentFieldOrder, validAssessmentField } from './comment-assessment-fields.js'
 
 export function commentVersion(row, knownMissing) {
   return overviewVersion(row, knownMissing)
@@ -8,6 +10,23 @@ export function commentVersion(row, knownMissing) {
 export const hasCommentText = value => typeof value === 'string' && value.trim().length > 0
 const commentRows = rows => rows.filter(row => row.entity === 'comment' && validCommentSemester(row.key?.semester))
 const indexFor = (rows, semester) => new Map(rows.filter(row => row.key.semester === semester).map(row => [row.key.student_id, row]))
+const assessmentRows = rows => rows.filter(row => row.entity === assessmentEntity && validCommentSemester(row.key?.semester))
+
+function validAssessmentRow(row) {
+  const fields = row.value
+  return !row.incomplete && fields !== null && typeof fields === 'object' && !Array.isArray(fields)
+    && Object.entries(fields).every(([key, value]) => validAssessmentField(key, value))
+}
+
+export function assessmentVersion(confirmed, projected, knownMissing) {
+  if ((confirmed && !validAssessmentRow(confirmed)) || (projected && !validAssessmentRow(projected))) return null
+  return overviewVersion(projected, knownMissing)
+}
+
+function visibleAssessment(row) {
+  const fields = row && validAssessmentRow(row) ? row.value : {}
+  return Object.fromEntries(assessmentFieldOrder.map(key => [key, fields[key] ?? '']))
+}
 
 function currentSemester(date = new Date()) {
   const month = date.getMonth() + 1
@@ -21,20 +40,30 @@ export function buildComments({ confirmed, rows, knownMissing, semester: selecte
   const defaultSemester = validCommentSemester(preferred) ? preferred : currentSemester()
   const actual = commentRows(confirmed)
   const predicted = commentRows(rows)
-  const semesters = [...new Set([defaultSemester, ...actual.map(row => row.key.semester)])]
+  const savedAssessments = assessmentRows(confirmed)
+  const semesters = [...new Set([defaultSemester, ...actual.map(row => row.key.semester),
+    ...savedAssessments.filter(validAssessmentRow).map(row => row.key.semester)])]
     .sort((a, b) => Number(b.replace('-', '.')) - Number(a.replace('-', '.')))
   const semester = semesters.includes(selected) ? selected : defaultSemester
   const verified = indexFor(actual, semester)
   const pending = indexFor(predicted, semester)
+  const verifiedAssessments = indexFor(savedAssessments, semester)
+  const pendingAssessments = indexFor(assessmentRows(rows), semester)
   const avatars = new Map(rows.filter(row => row.entity === 'student').map(row => [row.key.student_id, row.value?.avatar]))
   const students = rosterOf(rows).filter(person => !person.incomplete && hasCommentText(person.name)).map(person => {
     const confirmedRow = verified.get(person.id)
     const projectedRow = pending.get(person.id)
     const visible = confirmedRow?.incomplete ? {} : confirmedRow?.value ?? {}
     const projected = projectedRow?.value ?? {}
+    const confirmedAssessment = verifiedAssessments.get(person.id)
+    const projectedAssessment = pendingAssessments.get(person.id)
     return {
       ...person, avatar: avatars.get(person.id), confirmed: visible, projected, confirmedRow, projectedRow,
       expect: commentVersion(projectedRow, knownMissing),
+      assessment: {
+        confirmed: visibleAssessment(confirmedAssessment), projected: visibleAssessment(projectedAssessment),
+        expect: assessmentVersion(confirmedAssessment, projectedAssessment, knownMissing),
+      },
       completed: hasCommentText(visible.comment) && hasCommentText(visible.motto),
     }
   })

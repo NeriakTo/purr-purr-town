@@ -1,5 +1,5 @@
 import {
-  queryAnnouncementRows, queryClassRows, queryCommentRows, queryGroupRows,
+  queryAnnouncementRows, queryClassRows, queryCommentAssessmentRows, queryCommentRows, queryGroupRows,
   querySeatingRows, querySettingRows, queryStudentRows,
 } from './classroom-rows.js'
 import {
@@ -12,6 +12,7 @@ const queries = [
   queryClassRows, queryStudentRows, queryAccountRows, querySubmissionRows, queryTaskRows, queryRuleRows,
   queryConfirmationRows, queryCorrectionRows, queryProductRows, queryInventoryItemRows, querySettingRows,
   queryJobRows, queryDutyRows, queryGroupRows, queryAnnouncementRows, querySeatingRows, queryCommentRows,
+  queryCommentAssessmentRows,
 ]
 
 function compareText(left, right) {
