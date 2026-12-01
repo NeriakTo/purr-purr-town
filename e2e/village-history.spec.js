@@ -133,14 +133,28 @@ const shot = async (page, panel, width, name) => {
   if (process.env.PPT_HISTORY_SHOT_DIR) {
     await page.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '.png', animations: 'disabled' })
     if (width !== 390 && ['平常', '補登之後'].includes(name)) {
-      const full = await page.addStyleTag({ content: '.ppt-dialog:has(.ppt-history) { height: auto; max-height: none; } .ppt-dialog:has(.ppt-history) > .ppt-dialog__body, .ppt-history__scroll { overflow: visible; } .ppt-dialog-layer:has(.ppt-history) { align-items: start; overflow: visible; }' })
+      const viewport = page.viewportSize()
+      const height = await panel.evaluate(element => element.clientHeight + element.querySelector('.ppt-history__scroll').scrollHeight)
+      const full = await page.addStyleTag({ content: '.ppt-dialog:has(.ppt-history) { height: auto; max-height: none; } .ppt-dialog:has(.ppt-history) > .ppt-dialog__body, .ppt-history__scroll { overflow: visible; } .ppt-dialog-backdrop:has(.ppt-history) { align-items: flex-start; }' })
       try {
+        await page.setViewportSize({ width, height: Math.max(height + 48, viewport.height) })
         await panel.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '-視窗.png', animations: 'disabled' })
       } finally {
         await full.evaluate(element => element.remove())
+        await page.setViewportSize(viewport)
       }
     }
   }
+}
+
+async function shotAtWidths(page, panel, name) {
+  if (!process.env.PPT_HISTORY_SHOT_DIR) return
+  const viewport = page.viewportSize()
+  for (const [width, height] of [[1180, 820], [1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await shot(page, panel, width, name)
+  }
+  await page.setViewportSize(viewport)
 }
 
 for (const [name, width, section, selector] of [
@@ -208,14 +222,20 @@ test('匯出的工作簿只用確認資料與最高輪訂正，待送不入檔',
   await button(card, '匯出').click()
   const download = await downloadEvent
   expect(download.suggestedFilename()).toBe('測試班-' + title + '-' + day + '.xlsx')
-  const chunks = []
-  for await (const chunk of await download.createReadStream()) chunks.push(chunk)
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(Buffer.concat(chunks))
+  const failure = await download.failure()
+  if (failure === 'canceled' && process.env.PPT_WEALTH_BLOB_PROOF === '1') {
+    test.info().annotations.push({ type: 'T112-SKIP', description: 'Chromium 寫檔取消，讀同一下載事件的 Blob。' })
+    const bytes = await page.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], download.url())
+    await workbook.xlsx.load(Buffer.from(bytes))
+  } else {
+    expect(failure).toBeNull()
+    await workbook.xlsx.readFile(await download.path())
+  }
   const sheet = workbook.worksheets[0]
-  expect(sheet.getRow(1).getCell(1).value).toContain(day)
-  expect(sheet.getRow(2).values.slice(1)).toEqual(['座號', '姓名', '繳交狀態', '訂正'])
-  expect(sheet.getRow(3).values.slice(1)).toEqual([1, '測試01', '缺交', '第 2 輪 要訂正'])
+  expect(sheet.getRow(1).getCell(1).value).toBe(['測試班', title, day].join(' · '))
+  expect(sheet.getRow(3).values.slice(1)).toEqual(['座號', '姓名', '繳交狀態', '訂正'])
+  expect(sheet.getRow(4).values.slice(1)).toEqual([1, '測試01', '缺交', '第 2 輪 要訂正'])
 })
 
 for (const [label, status] of [['準時', 'on_time'], ['遲交', 'late'], ['缺交', 'missing'], ['請假', 'leave'],
@@ -545,6 +565,7 @@ for (const [mode, decision] of [['link', 'link'], ['none', 'none'], ['partial', 
       await expect.poll(async () => (await snapshot(page)).attention.map(item => item.code).sort())
         .toEqual(['STALE_STATE', 'TX_NOT_REVERSIBLE'])
       await expect(mark(card, '缺交')).toHaveAttribute('aria-pressed', 'true')
+      await shotAtWidths(page, root, '拒收')
       await ask(page, card)
       await expect(question.getByRole('radio', { name: /作業缺交/ })).toHaveCount(0)
       return
@@ -553,10 +574,12 @@ for (const [mode, decision] of [['link', 'link'], ['none', 'none'], ['partial', 
     await expect(mark(card, '準時')).toHaveAttribute('aria-pressed', 'true')
     await expect(root.getByText('退回 7 分')).toHaveCount(mode === 'link' ? 1 : 0)
     await expect(root.getByText('這一天的每日獎勵不會自動補發')).toHaveCount(mode === 'link' ? 1 : 0)
+    if (mode === 'link') await shotAtWidths(page, root, '補登成立')
     await button(root, '復原').click()
     await expect.poll(() => server.sent.length).toBe(2)
     expect(server.sent[1].ops).toMatchObject([{ type: 'op.undo', payload: { target_op_id: status.op_id } }])
     await expect(root.getByText('已復原 1 筆')).toBeVisible()
+    if (mode === 'link') await shotAtWidths(page, root, '復原')
   })
 }
 
