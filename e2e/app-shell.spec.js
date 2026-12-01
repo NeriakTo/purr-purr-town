@@ -33,11 +33,16 @@ function foreignRequests(urls, origin) {
   return urls.filter(url => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin)
 }
 
-test('未登入：頁面上沒有同步指示、沒有橫幅，頁面區是空的', async ({ page }) => {
+test('未登入：顯示登入表單，沒有同步指示、橫幅或班務畫面', async ({ page }) => {
   const pageErrors = await openEntry(page)
   await expect(page.locator('[data-sync-kind]')).toHaveCount(0)
   await expect(page.locator('[data-banner]')).toHaveCount(0)
   await expect(page.locator('[data-page]')).toHaveCount(0)
+  await expect(page.getByLabel('老師名稱', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('密碼', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '登入', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '進入村莊' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /建立村莊|建班/ })).toHaveCount(0)
   expect(pageErrors).toEqual([])
 })
 

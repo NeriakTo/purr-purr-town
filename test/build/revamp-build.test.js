@@ -23,7 +23,7 @@ const studentModeDir = join(revampRoot, 'student-mode')
 const distDir = join(root, 'dist')
 // 建置輸出寫在倉庫內、已被 git 忽略的 node_modules/.cache/ 底下，不寫系統暫存目錄：
 // 之後的施工會在只准寫倉庫目錄的沙箱裡跑 npm test。eslint 與 vitest 都不掃 node_modules。
-const buildWorkRoot = join(root, 'node_modules', '.cache', 'revamp-build-test')
+const buildWorkRoot = process.env.PPT_BUILD_TEST_OUTPUT ?? join(root, 'node_modules', '.cache', 'revamp-build-test')
 const markers = [TEST_HOOK_GLOBAL, PROBE_DB_NAME, 'ppt-student-mode__card']
 const outDirs = []
 
@@ -100,6 +100,16 @@ describe('新版網頁的建置產物', () => {
         expect(content.includes(marker), `${file} 含有 ${marker}`).toBe(false)
       }
     }
+  })
+
+  it('示範帳號權杖與網址判斷只出現在測試建置', () => {
+    for (const marker of ['fake-token-for-local-tests-only', 'v33-loading']) {
+      expect(production.files.some(({ content }) => content.includes(marker)), marker).toBe(false)
+      expect(testBuild.files.some(({ content }) => content.includes(marker)), marker).toBe(true)
+    }
+    const hook = join(testingDir, 'hooks', 'demo-class.js')
+    expect(production.modules).not.toContain(hook)
+    expect(testBuild.modules).toContain(hook)
   })
 
   it('正式建置：src/revamp/testing/ 底下的檔案一個都沒有進到產物（依建置的模組清單）', () => {
