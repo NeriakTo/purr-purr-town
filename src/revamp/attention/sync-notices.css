@@ -34,12 +34,65 @@
   color: var(--ppt-miss-fg);
 }
 
-.ppt-delivery-details {
-  display: grid;
-  gap: 8px;
-  max-height: min(58vh, 28rem);
-  margin-block: 0 16px;
-  overflow-y: auto;
+.ppt-connection {
+  min-width: 0;
+  font-size: max(12px, 0.875rem);
+  line-height: 1.5;
+}
+
+.ppt-connection :is(p, h3, h4) {
+  margin-block: 0 8px;
+}
+
+.ppt-connection__queue {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-block: 12px 16px;
+}
+
+.ppt-connection__queue :is(th, td) {
+  text-align: start;
+  vertical-align: top;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--ppt-border);
   overflow-wrap: anywhere;
-  padding-inline-start: 20px;
+}
+
+.ppt-connection__queue :is(th, td):last-child {
+  width: 34%;
+}
+
+.ppt-connection .ppt-button,
+.ppt-connection__diagnostic summary {
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  font-size: inherit;
+  white-space: normal;
+}
+
+.ppt-connection__queue .ppt-button {
+  display: block;
+  margin-block: 4px;
+  padding-inline: 6px;
+}
+
+.ppt-connection__diagnostic summary {
+  align-content: center;
+  cursor: pointer;
+}
+
+.ppt-delivery-details {
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+  padding: 8px;
+  border: 1px solid var(--ppt-border);
+  border-radius: 8px;
+}
+
+.ppt-connection__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

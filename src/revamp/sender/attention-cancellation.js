@@ -49,7 +49,7 @@ export async function retryAttentionCancellation({
         const code = action.code ?? action.reason
         if (!settled) return { result: { kind: 'kept', code } }
         if (settled.attention) {
-          await saveNeedsAttentionInTransaction(tx, scope, record.operation, settled.attention)
+          await saveNeedsAttentionInTransaction(tx, scope, record.operation, { ...settled.attention, retriedCancellation: true })
         } else {
           await deleteNeedsAttentionInTransaction(tx, scope, opId)
         }

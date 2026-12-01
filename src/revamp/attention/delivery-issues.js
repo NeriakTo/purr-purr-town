@@ -57,7 +57,7 @@ const villageSettingKeys = {
   correctionOverdueGraceDays: '逾期寬限天數', currentSemester: '當前學期',
 }
 
-function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
+export function deliveryIssue(operation, code, fallback = '系統無法處理這筆紀錄') {
   const { student_id, task_id, title } = operation.payload ?? {}
   const staleSquad = code === 'STALE_STATE' && (operation.type === 'group.assign_students' || operation.type === 'group.save')
   const names = operation.type === 'setting.set' ? villageSettingKeys : villageSettings
@@ -86,9 +86,9 @@ export function readDeliveryIssues(db, scope) {
     const head = pending[0]
     const code = head?.status === 'cancelling' ? head.cancelCode : head?.lastCode
     return [
-      ...(blocked.has(code) ? [issue(head, code, '系統無法確認是否已復原')] : []),
+      ...(blocked.has(code) ? [deliveryIssue(head, code, '系統無法確認是否已復原')] : []),
       ...history.filter(record => record.reason !== CANCEL_ALREADY_SETTLED).sort(compareAttentionOrder)
-        .map(record => issue(record.operation, record.code)),
+        .map(record => deliveryIssue(record.operation, record.code)),
     ]
   })
 }

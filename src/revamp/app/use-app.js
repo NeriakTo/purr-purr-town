@@ -68,10 +68,12 @@ export function useSyncSummary() {
   useEffect(() => {
     if (!db || !currentScope) return undefined
     let active = true
+    let latest = 0
     function read() {
+      const request = ++latest
       readCurrentSyncSummary(db, currentScope, { now: Date.now(), ...syncInputs, includeConnection: true }).then(
-        value => { if (active) setResult({ db, scope: currentScope, value }) },
-        () => { if (active) setResult({ db, scope: currentScope, value: null }) },
+        value => { if (active && request === latest) setResult({ db, scope: currentScope, value }) },
+        () => { if (active && request === latest) setResult({ db, scope: currentScope, value: null }) },
       )
     }
     read()
