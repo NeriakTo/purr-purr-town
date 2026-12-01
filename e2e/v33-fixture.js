@@ -100,18 +100,36 @@ export async function unchanged(page, before, writes) {
 }
 
 export async function shot(page, name, surface) {
-  const dir = process.env.PPT_V33_SCREENSHOTS
-  if (!dir) return
-  await mkdir(dir, { recursive: true })
   const metrics = await surface.evaluate(root => {
-    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
+    const visible = el => el.checkVisibility({ checkVisibilityCSS: true }) &&
+      !el.matches('details:not([open]) > :not(summary)') &&
+      getComputedStyle(el).clipPath === 'none'
+    const background = el => {
+      for (let node = el; node; node = node.parentElement) {
+        const color = getComputedStyle(node).backgroundColor
+        if (color !== 'rgba(0, 0, 0, 0)') return color
+      }
+      return 'rgb(255, 255, 255)'
+    }
+    const luminance = color => {
+      const channels = color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(channel => {
+        const srgb = Number(channel) / 255
+        return srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4
+      })
+      return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2]
+    }
     const controls = [...root.querySelectorAll('button, summary')].filter(visible)
     const text = [...root.querySelectorAll('*')].filter(el => visible(el) && !el.closest('[aria-hidden="true"]') &&
       [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()))
     return {
       controls: controls.map(el => [el.getBoundingClientRect().width, el.getBoundingClientRect().height]),
-      fonts: text.map(el => [el.textContent.trim().slice(0, 32), parseFloat(getComputedStyle(el).fontSize),
-        getComputedStyle(el).color, getComputedStyle(el).textDecorationLine]),
+      fonts: text.map(el => {
+        const style = getComputedStyle(el)
+        const foreground = luminance(style.color)
+        const behind = luminance(background(el))
+        const ratio = (Math.max(foreground, behind) + .05) / (Math.min(foreground, behind) + .05)
+        return [el.textContent.trim().slice(0, 32), parseFloat(style.fontSize), ratio]
+      }),
       overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth, root.scrollWidth - root.clientWidth),
     }
   })
@@ -120,7 +138,13 @@ export async function shot(page, name, surface) {
     expect(width).toBeGreaterThanOrEqual(44)
     expect(height).toBeGreaterThanOrEqual(44)
   }
-  for (const [, size] of metrics.fonts) expect(size).toBeGreaterThanOrEqual(12)
+  for (const [label, size, contrast] of metrics.fonts) {
+    expect(size).toBeGreaterThanOrEqual(12)
+    expect(contrast, label).toBeGreaterThanOrEqual(4.5)
+  }
+  const dir = process.env.PPT_V33_SCREENSHOTS
+  if (!dir) return
+  await mkdir(dir, { recursive: true })
   const width = page.viewportSize().width
   console.log('V33_SHOT ' + JSON.stringify({ name, width, ...metrics }))
   await page.evaluate(() => document.fonts.ready)
