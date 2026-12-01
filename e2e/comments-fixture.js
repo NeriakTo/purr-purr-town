@@ -128,6 +128,23 @@ export async function shot(page, root, name) {
   expect(sizes.overflow).toBe(0)
   if (process.env.PPT_COMMENTS_SHOT_DIR) {
     console.info('評語截圖量測', JSON.stringify({ width, name, ...sizes, viewport: width }))
-    await page.screenshot({ path: process.env.PPT_COMMENTS_SHOT_DIR + '/' + width + '-' + name + '.png', animations: 'disabled' })
+    const path = process.env.PPT_COMMENTS_SHOT_DIR + '/' + width + '-' + name
+    await page.screenshot({ path: path + '.png', animations: 'disabled' })
+    if ((width === 1180 && ['展開', '編輯中', '建議稿'].includes(name)) || (width === 390 && name === '建議稿')) {
+      const viewport = page.viewportSize()
+      const style = await page.addStyleTag({ content: `
+        .ppt-dialog:has(> .ppt-dialog__body > .ppt-comments) { height: auto; max-height: none; margin-inline: auto; }
+        .ppt-dialog__body:has(> .ppt-comments), .ppt-comments__scroll { overflow: visible; }
+        .ppt-dialog-backdrop:has(.ppt-comments) { position: absolute; bottom: auto; display: block; }
+      ` })
+      try {
+        const height = await root.evaluate(element => element.scrollHeight)
+        await page.setViewportSize({ width, height: Math.max(height + 48, viewport.height) })
+        await root.screenshot({ path: path + '-視窗全部內容.png', animations: 'disabled' })
+      } finally {
+        await style.evaluate(element => element.remove())
+        await page.setViewportSize(viewport)
+      }
+    }
   }
 }

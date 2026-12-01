@@ -17,7 +17,9 @@ for (const width of [1180, 390]) {
     expect(first).toMatchObject({ expect: { rev: 1 }, payload: roster[0].key })
     await expect(root.getByText('還沒輪到 2')).toBeVisible()
     await shot(page, root, '全班生成中')
+    const readCount = api.reads.length
     await page.clock.runFor(5100)
+    await expect.poll(() => api.reads.length).toBe(readCount + 1)
     expect(requestsOf(api)).toHaveLength(1)
     api.finish(first, { comment: '測試評語01', motto: '測試箴言01' })
     await page.clock.runFor(5200)
@@ -74,7 +76,7 @@ for (const width of [1180, 390]) {
   })
 }
 
-test('單人生成功課先確認觀察，晚到結果保留草稿與游標，採用只送一次', async ({ page }) => {
+test('單人生成先確認觀察，晚到結果保留草稿與游標，採用只送一次', async ({ page }) => {
   const api = await enter(page, { connected: true, comments: roster })
   const root = await open(page)
   await expand(root)
@@ -93,5 +95,12 @@ test('單人生成功課先確認觀察，晚到結果保留草稿與游標，�
   await expect(comment).toHaveValue('測試原字')
   expect(await comment.evaluate(node => node.selectionStart)).toBe(2)
   expect(api.requests).toHaveLength(2)
+  expect((await inspect(page)).queue).toHaveLength(0)
+  await button(root, '用建議稿').click()
+  await expect(comment).toHaveValue('測試晚到評語')
+  await expect(button(root, '用建議稿')).toHaveCount(0)
+  const adoption = api.requests.filter(op => op.type === 'comment.save' && op.payload.motto === '測試晚到箴言')
+  expect(adoption).toHaveLength(1)
+  expect(adoption[0].payload.comment).toBe('測試晚到評語')
   expect((await inspect(page)).queue).toHaveLength(0)
 })

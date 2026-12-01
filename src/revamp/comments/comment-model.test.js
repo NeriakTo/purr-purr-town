@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { buildComments, commentVersion, exportCommentRows } from './comment-model.js'
 
 const student = (id, seat, status = 'enrolled', extra = {}) => ({
@@ -26,6 +26,15 @@ test('學期及座號排序、在籍口徑、鎖定和確認兩欄完成分開',
     [1, '測試01', '測試觀察', '測試評語', '測試箴言'],
     [2, '測試02', '', '只有評語', ''], ['', '測試03', '', '', ''],
   ])
+  vi.useFakeTimers()
+  try {
+    for (const [date, semester] of [[new Date(2026, 0, 1), '114-1'], [new Date(2026, 1, 1), '114-2'], [new Date(2026, 7, 1), '115-1']]) {
+      vi.setSystemTime(date)
+      expect(buildComments({ confirmed: [], rows: [], knownMissing: true }).semester).toBe(semester)
+    }
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('缺版本只讀，已知空列為零，同列待送與取消分別處理', () => {
