@@ -178,6 +178,7 @@ export function createSyncRuntime({
     const requestContext = Object.freeze({ db, transport, clock, receiptApplier, markRequiresLogin, onReadNeeded, onSettled, onReceipt })
     const sender = createSender({
       ...requestContext, relayPassStore, locks,
+      isOnline: () => onlineEvents?.navigator?.onLine !== false,
       onStateChange() {
         publish()
         store.notifyDataChanged()

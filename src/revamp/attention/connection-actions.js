@@ -24,7 +24,7 @@ async function restoreResult(db, scope, record, runtime) {
   const result = await createUndoOperations(db, scope, [{ originalOperation: record.operation, originalReceipt: record.receipt }], {
     randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now, ...runtime?.operationOptions,
     extraStores: ['needsAttention'],
-    async afterCreateInTransaction(tx, scope, [undo]) {
+    async afterCreateInTransaction(tx, _batchScope, [undo]) {
       const fresh = await requestResult(tx.objectStore('needsAttention').get([scope.accountId, scope.classId, record.op_id]))
       if (!activeConnection(db, scope) || !fresh || !canRestore(fresh) || JSON.stringify(record.receipt) !== JSON.stringify(fresh.receipt)) {
         throw new StorageError('ATTENTION_CHANGED', '原放棄紀錄已變更')

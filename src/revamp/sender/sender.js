@@ -69,6 +69,7 @@ function classState(head, now, accountStatus, wait) {
 export function createSender({
   db, transport, relayPassStore, locks, receiptApplier, clock = defaultClock,
   idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, onReceipt, markRequiresLogin,
+  isOnline = () => true,
 }) {
   let state = { hasLock: false, status: 'stopped', accountId: null, classes: [] }
   let active
@@ -148,7 +149,7 @@ export function createSender({
 
   async function processClass({ scope, head, items, view, relayPass, waits, signal, epoch }) {
     if (view.status === 'waiting_cancel') {
-      if (head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
+      if (!isOnline() || head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
       const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, epoch)
       const { read, retryAt, outcome, receiptEvent } = await sendCancellation(
         { db, transport, receiptApplier, clock, markRequiresLogin, rememberWait }, scope, head.op_id, signal,
