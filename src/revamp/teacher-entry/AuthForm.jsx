@@ -26,6 +26,7 @@ export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, on
   const [error, setError] = useState(null)
   const request = useRef(null)
   const online = useOnline()
+  const submitLabel = expectedLogin ? '重新登入' : '登入'
   useLayoutEffect(() => () => request.current?.abort(), [])
 
   async function submit(event) {
@@ -64,7 +65,7 @@ export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, on
     <div className="ppt-entry-form-actions">
       {onCancel && <button type="button" className="ppt-button" onClick={onCancel}>取消</button>}
       <button type="submit" className="ppt-button ppt-entry-primary" disabled={pending || (Boolean(expectedLogin) && !online)}>
-        {pending ? '登入中' : '登入'}
+        {pending ? '登入中' : submitLabel}
       </button>
     </div>
   </form>

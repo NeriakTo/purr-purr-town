@@ -190,14 +190,14 @@ test('到期的同帳號小框可取消、驗錯密碼、接回原頁及回焦',
   await relogin(page).click()
   await password(root).fill('測試01')
   reply = 'wrong'
-  await loginButton(root).click()
+  await relogin(root).click()
   await expect(root.getByRole('alert')).toHaveText('密碼不正確')
   reply = 'other'
-  await loginButton(root).click()
+  await relogin(root).click()
   await expect(root.getByRole('alert')).toHaveText('請用原老師帳號重新登入')
   expect((await readLogin(page)).token).toBe(entered.token)
   reply = 'success'
-  await loginButton(root).click()
+  await relogin(root).click()
   const submissions = () => calls.filter(call => call.path.endsWith('/ops'))
   try {
     await expect(root).toHaveCount(0)
@@ -235,7 +235,7 @@ test('另一分頁先登出時，延遲的重新登入不能把會話寫回', as
   await relogin(page).click()
   renew = true
   await password(dialog(page)).fill('測試01')
-  await loginButton(dialog(page)).click()
+  await relogin(dialog(page)).click()
   try {
     await expect.poll(() => calls.filter(call => call.path.endsWith('/login')).length).toBe(2)
     await changeLogin(second, null, false)
@@ -281,7 +281,7 @@ test('讀取拒絕驗證時保留帳號，要求原老師重新登入', async ({
   await expect(dialog(page).getByText(teacher.name, { exact: true })).toBeVisible()
   expired = false
   await password(dialog(page)).fill('測試01')
-  await loginButton(dialog(page)).click()
+  await relogin(dialog(page)).click()
   await expect(cardButton(page, active.value.alias)).toBeVisible()
 })
 
