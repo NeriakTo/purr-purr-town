@@ -50,7 +50,7 @@ export default function WorkTopBar({ classroomName, summary, onOpenConnection, b
         </div>
         <div className="ppt-work-topbar__status">
           {summary && <div className="ppt-work-topbar__waiting">
-            <time dateTime={machineDate(today)}>{today}</time>
+            {summary.offline && summary.q > 0 && <time dateTime={machineDate(today)}>{today}</time>}
             <ConnectionIndicator summary={summary} onOpenConnection={onOpenConnection} />
           </div>}
           <div className="ppt-work-topbar__bell" data-ppt-bell-slot="">{bell}</div>
