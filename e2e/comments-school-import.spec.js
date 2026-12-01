@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
-import { button, commentRow, dialogOf, enter, entryOf, inspect, open } from './comments-fixture.js'
+import { button, commentRow, dialogOf, enter, entryOf, expand, inspect, open } from './comments-fixture.js'
 import { originalExport, originalWorkbook, readHeaders, schoolRows, schoolSetting } from './comment-school-fixture.js'
 import { artifact, choose, importDialog, importName, sampleRow, schoolWorkbook, sheetName, upload } from './comment-import-fixture.js'
 import { pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
@@ -57,8 +57,12 @@ test('正本檔從正式入口逐欄入列；歷史畫面仍寫當前班級學�
   await enter(page, { comments })
   const parent = await open(page)
   await parent.getByRole('combobox', { name: '學期', exact: true }).selectOption('114-2')
+  const toolbar = parent.locator('.ppt-comments__exports')
+  const tops = await toolbar.getByRole('button').evaluateAll(controls => controls.map(control => control.getBoundingClientRect().top))
+  expect(new Set(tops).size).toBe(1)
   const before = await persisted(page)
   const root = await start(page, parent, upload(bytes, original.filename))
+  await expect(root.getByRole('columnheader')).toHaveText(['座號', '檔案裡的姓名', '班上的姓名', '會更新的內容', '狀態'])
   await expect(root.getByText('寫進：測試班　114學年 第1學期')).toBeVisible()
   await expect(root.getByText('檔案的年級或班序與這個班不同')).toBeVisible()
   await expect(root.getByText('有問題 1 列')).toBeVisible()
@@ -199,6 +203,15 @@ test('390 手機卡片、長檔名與姓名、觸控尺寸、鍵盤循環及焦�
 test('未完成同步或班級未建成時停用；確認有名冊才能選檔', async ({ page }) => {
   await enter(page)
   const parent = await open(page)
+  await expand(parent)
+  const observation = parent.getByLabel('觀察紀錄', { exact: true })
+  await observation.fill('測試開窗前草稿')
+  await expect(observation).toBeFocused()
+  await parent.locator('input[type=file]').setInputFiles(await workbook([sampleRow(1, { AN: '測試匯入' })]))
+  const root = importDialog(page)
+  await expect(write(root)).toBeEnabled()
+  expect((await inspect(page)).queue).toMatchObject([{ payload: { observation: '測試開窗前草稿' } }])
+  await button(root, '取消').click()
   await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: true }))
   await expect(button(parent, importName)).toBeDisabled()
   await expect(parent.getByText('這個班沒有建成，不能再記')).toBeVisible()
