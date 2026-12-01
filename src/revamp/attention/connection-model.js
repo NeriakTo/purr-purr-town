@@ -25,7 +25,8 @@ export function lineOf(connection, operation, code) {
   const dueText = /^\d{4}-\d{2}-\d{2}$/.test(due)
     ? formatMonthDay(new Date(due + 'T00:00:00').valueOf()) : null
   const proposal = operation.type === 'submission.propose'
-  const mark = operation.type === 'submission.set_status' && statusText(operation.payload?.status)
+  const mark = operation.type === 'submission.set_status' && connection.operations.includes(operation)
+    ? statusText(operation.payload?.status) : null
   return {
     ...base, student, task, subject: description, created: timeText(operation.createdAt),
     action: proposal && title ? `學生點收：${title}${dueText ? `（截止 ${dueText}）` : ''}`
