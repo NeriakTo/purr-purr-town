@@ -44,7 +44,7 @@ export async function enterSettingsClass(page, width) {
       const value = isSetting ? { value: op.payload.value } : { ...previous.value, ...op.payload }
       const row = { entity, key, value, rev: (previous?.rev ?? 0) + 1, last_op_id: op.op_id }
       data.rows.set(address(row), row)
-      return { op_id: op.op_id, status: 'committed', code: 'OK', warnings: [], class_seq: ++data.seq, committed_at: now,
+      return { op_id: op.op_id, status: 'committed', code: 'OK', replayed: false, warnings: [], class_seq: ++data.seq, committed_at: now,
         result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
         changes: [{ ...row, prev_rev: previous?.rev ?? 0, prev_value: previous?.value ?? null }] }
     })

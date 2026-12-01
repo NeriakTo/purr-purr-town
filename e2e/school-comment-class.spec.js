@@ -19,7 +19,7 @@ for (const width of [1180, 390]) {
   test(width + ' 村莊基本資訊只新增兩個標籤，兩欄可操作、無水平溢出、單鍵存檔後重開取回', async ({ page }) => {
     const requests = await enterSettingsClass(page, width)
     const root = await openSettings(page)
-    const section = root.locator('section').filter({ has: root.getByRole('heading', { name: '村莊基本資訊' }) })
+    const section = root.locator('section').filter({ has: page.getByRole('heading', { name: '村莊基本資訊' }) })
     await expect(section.locator('label')).toHaveText(['村莊名稱', '村莊別名（選填）', '村長姓名', '年級', '班序'])
     await expect(section.locator('p')).toHaveCount(1)
     await expect(section.locator('p')).toHaveText('班級代號' + DEMO_SCOPE.classId)

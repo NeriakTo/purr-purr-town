@@ -4,7 +4,8 @@ import { expect, test } from 'vitest'
 import { expectedFields, expectedKeys } from '../../src/revamp/comments/comment-assessment.test-helper.js'
 import { openTestDatabase } from './test-support/database.js'
 import { authorizeAgent } from './test-support/agent.js'
-import { applyComment, commentRow, generatedComment, lockComment, requestComment, saveComment, system } from './test-support/comments.js'
+import { setClassStatus } from './test-support/class-student-group.js'
+import { applyComment, commentApplyId, commentRow, generatedComment, lockComment, requestComment, saveComment, system } from './test-support/comments.js'
 import { addClass, submit } from './test-support/operations.js'
 import { commitOperation, operation } from './test-support/schoolwork.js'
 import { setSetting } from './test-support/settings.js'
@@ -55,6 +56,10 @@ describeDatabase('評量與學校班級設定 SQL', () => {
       expect(await rowOf(client, target)).toEqual({ rev: index + 2, last_op_id: patch.op_id, fields: expected })
       version = { rev: index + 2 }
     }
+    const before = await rowOf(client, target)
+    const noop = await commitOperation(client, save(target, { respect_1: '' }, version))
+    expect(noop).toMatchObject({ result: { noop: true }, changes: [{ prev_rev: before.rev, rev: before.rev, prev_value: {}, value: {} }] })
+    expect(await rowOf(client, target)).toEqual(before)
   })
 
   test('跨學生、班級、學期的版本不能互用，非教師和他班身分拒收', async () => {
@@ -71,8 +76,11 @@ describeDatabase('評量與學校班級設定 SQL', () => {
     }
     expect(await submit(client, save(neighbor))).toMatchObject({ code: 'CLASS_FORBIDDEN' })
     expect(await submit(client, save({ ...first, studentId: neighbor.studentId }))).toMatchObject({ code: 'NOT_FOUND' })
-    expect(await submit(client, save(first), system)).toMatchObject({ code: 'FORBIDDEN_ROLE' })
+    const invalidActor = { ...save(first), op_id: commentApplyId(randomUUID()) }
+    expect(await submit(client, invalidActor, system)).toMatchObject({ code: 'FORBIDDEN_ROLE' })
     expect(await rowOf(client, neighbor)).toBeUndefined()
+    await commitOperation(client, setClassStatus(first.classId, 'archived'))
+    expect(await submit(client, save(first, { respect_1: '' }, { rev: 1 }))).toMatchObject({ code: 'CLASS_ARCHIVED' })
   })
 
   test.each([
