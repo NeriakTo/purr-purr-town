@@ -195,7 +195,7 @@
   }
 
   .ppt-comments__person {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+    grid-template-columns: auto minmax(4.5em, 1fr) minmax(0, auto) auto;
   }
 
   .ppt-comments__preview {
