@@ -58,6 +58,7 @@ export async function intercept(context, handler) {
       classes: auth === secondToken ? [otherClass] : [archived, active],
     } })
     if (path === '/api/v2/auth/session') return denied(route, 401, 'AUTH_EXPIRED')
+    if (path === '/api/v2/auth/pin') return route.fulfill({ json: { pin: { status: 'set', ...body } } })
     if (/\/read\/(state|changes)$/.test(path)) {
       const item = [active, archived, otherClass].find(row => row.class_id === body.class_id)
       const full = path.endsWith('/state')

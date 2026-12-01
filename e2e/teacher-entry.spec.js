@@ -82,9 +82,11 @@ test('登入只送一筆，等待不顯示排隊，錯誤分類後可重試', as
 test('空清單、讀取失敗、離線快取與復線失權各自呈現', async ({ page }) => {
   let classes = [active, archived]
   let failed = true
+  let reachable = true
   await intercept(page.context(), async ({ route, path }) => {
     if (!path.endsWith('/classes')) return false
-    if (failed) await denied(route, 503, 'SERVER_BUSY')
+    if (!reachable) await route.abort()
+    else if (failed) await denied(route, 503, 'SERVER_BUSY')
     else await route.fulfill({ json: { classes } })
     return true
   })
@@ -98,15 +100,17 @@ test('空清單、讀取失敗、離線快取與復線失權各自呈現', async
   await expect(page.locator('.ppt-class-name')).toHaveText(active.value.name)
   await back(page).click()
   await expect(cardButton(page, active.value.alias)).toBeVisible()
-  await page.context().setOffline(true)
+  reachable = false
   await page.reload()
   await expect(page.getByText('這台裝置存過的班')).toBeVisible()
   await expect(cardButton(page, active.value.alias)).toBeVisible()
   await expect(cardButton(page, archived.value.name)).toHaveCount(0)
   classes = []
+  reachable = true
+  await page.context().setOffline(true)
   await page.context().setOffline(false)
   await expect(page.getByText('還沒有村莊')).toBeVisible()
-  await page.context().setOffline(true)
+  reachable = false
   await page.reload()
   await expect(page.getByText('這台裝置沒有存過的班，請連線後再試')).toBeVisible()
   await expect(button(page, '進入村莊')).toHaveCount(0)
@@ -158,7 +162,7 @@ test('到期的同帳號小框可取消、驗錯密碼、接回原頁及回焦',
   await boot(page)
   await signIn(page)
   await cardButton(page, active.value.alias).click()
-  await button(page, '進入小鎮').click()
+  await button(page.getByRole('banner'), '進入小鎮').click()
   const entered = await readLogin(page)
   await changeLogin(page, { ...entered, requiresLogin: true })
   await storage(page, 'queuedOps', 'put', undefined, {
@@ -174,7 +178,8 @@ test('到期的同帳號小框可取消、驗錯密碼、接回原頁及回焦',
   const root = dialog(page)
   await expect(password(root)).toBeFocused()
   await expect(root.getByText(teacher.name, { exact: true })).toBeVisible()
-  await expect(root.getByRole('textbox')).toHaveCount(0)
+  await expect(root.locator('input')).toHaveCount(1)
+  await expect(password(root)).toHaveAttribute('type', 'password')
   await photo(page, '到期重新登入')
   await button(root, '取消').click()
   await expect(root).toHaveCount(0)
@@ -298,7 +303,7 @@ test('選班沿裝置偏好與 PIN，取消留在清單，驗證後進工作畫�
   await cardButton(page, active.value.alias).click()
   await expect(page.locator('.ppt-class-name')).toHaveText(active.value.name)
   await page.getByRole('checkbox').check()
-  await button(page, '進入小鎮').click()
+  await button(page.getByRole('banner'), '進入小鎮').click()
   await saveTestPin(page)
   await back(page).click()
   await cardButton(page, archived.value.name).click()

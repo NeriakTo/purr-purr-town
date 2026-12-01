@@ -54,7 +54,7 @@ export default function SyncNotices({ summary }) {
 
   function handleAction(action, opener) {
     if (action === 'relogin') {
-      reloginAction()
+      reloginAction(opener)
       return
     }
     const close = () => closeDialog(id)

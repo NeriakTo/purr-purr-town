@@ -47,7 +47,9 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       }
       if (signal?.aborted) return { kind: 'stopped' }
       if ((!login && sent) || (login && login.accountId !== scope.accountId)) return { kind: 'account_changed' }
-      if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) return { kind: 'login_required' }
+      if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) {
+        return { kind: 'login_required', ...(route === 'classes' && { token: login?.token }) }
+      }
 
       let response
       sent = true
@@ -63,7 +65,9 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         return { kind: 'account_changed' }
       }
       const decoded = decodeReadResponse(response)
-      return decoded.kind === 'body' ? { ...decoded, route, login } : decoded
+      if (decoded.kind === 'body') return { ...decoded, route, login }
+      if (route === 'classes' && decoded.kind === 'login_required') return { ...decoded, token: login.token }
+      return decoded
     }
 
     return work(send).catch(error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'

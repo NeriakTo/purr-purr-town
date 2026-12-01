@@ -79,20 +79,26 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
   }
 
   // 登入紀錄會被其他動作改掉（到期、重新登入），每次資料變更都重讀；只採用最後一次讀到的。
-  async function refreshLogin(db) {
+  async function refreshLogin(db, startup = false) {
     const read = ++loginReads
     try {
       const login = (await readLogin(db)) ?? null
       if (read !== loginReads) return
-      if (state.status === 'ready' && state.login?.accountId !== login?.accountId &&
-        entryToken && entryToken.accountId !== login?.accountId) {
-        entryToken = null
-        setState({ login, enteringClass: false })
-      } else {
-        setState({ login })
+      const patch = { login }
+      if (state.status === 'ready' && state.login?.accountId !== login?.accountId) {
+        if (entryToken && entryToken.accountId !== login?.accountId) {
+          entryToken = null
+          patch.enteringClass = false
+        }
+        if (state.scope && state.scope.accountId !== login?.accountId) {
+          patch.scope = null
+          patch.page = DEFAULT_PAGE
+        }
       }
+      setState(patch)
     } catch (error) {
       report('讀取本機登入紀錄失敗', error)
+      if (startup) throw error
     }
   }
 
@@ -106,7 +112,13 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
       setState({ status: 'error', error })
       throw error
     }
-    await refreshLogin(db)
+    try {
+      await refreshLogin(db, true)
+    } catch (error) {
+      db.close()
+      setState({ status: 'error', error })
+      throw error
+    }
     setState({ status: 'ready', db })
     return db
   }
