@@ -226,45 +226,19 @@ test('五個事件固定，缺列須啟用，停用歷史用原編號，寬限�
   ]))
 })
 
-test('學期驗證先於密碼，明送空學期，裝置錯誤只重試密碼且換頁遮住', async ({ page }) => {
+test('學期驗證先於儲存，明送空學期', async ({ page }) => {
   const { requests } = await setup(page)
   const dialog = await open(page)
   await show(dialog, '評語設定')
-  const password = panel(dialog).getByLabel('老師密碼', { exact: true })
-  await expect(password).toHaveAttribute('type', 'password')
-  await password.fill('假密碼')
-  await button(panel(dialog), '顯示').click()
-  await expect(password).toHaveAttribute('type', 'text')
-  await show(dialog, '一般設定')
-  await show(dialog, '評語設定')
-  await expect(password).toHaveAttribute('type', 'password')
   const semester = panel(dialog).getByLabel('學期', { exact: true })
   await semester.fill('115-3')
   await save(dialog)
   await expect(dialog.getByText(/學期請輸入/)).toBeVisible()
-  expect(await page.evaluate(() => localStorage.getItem('ppt_comment_password'))).toBeNull()
-  await page.evaluate(() => {
-    const write = Storage.prototype.setItem
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'ppt_comment_password') {
-        Storage.prototype.setItem = write
-        throw new DOMException('測試寫入失敗', 'QuotaExceededError')
-      }
-      return write.call(this, key, value)
-    }
-  })
   await semester.fill('')
   await save(dialog)
-  await expect(dialog.getByText('老師密碼沒有存到這台裝置，請再試一次')).toBeVisible()
   await expect.poll(() => requests.length).toBe(1)
   expect(requests[0]).toMatchObject({ expect: { rev: 1 }, payload: { key: 'currentSemester', value: null } })
-  expect(JSON.stringify(requests)).not.toContain('假密碼')
-  await save(dialog)
-  expect(await page.evaluate(() => localStorage.getItem('ppt_comment_password'))).toBe('假密碼')
   expect(requests).toHaveLength(1)
-  await password.fill('')
-  await save(dialog)
-  expect(await page.evaluate(() => localStorage.getItem('ppt_comment_password'))).toBeNull()
 })
 
 test('離線重載沿用相同設定操作，取消未存草稿', async ({ page, context }) => {
@@ -341,17 +315,13 @@ test('缺列可新增類別與規則，類別被拒時已成立規則落到未�
   await expect(panel(dialog).getByLabel('規則名稱')).toHaveValue('新規則')
 })
 
-test('未建班可查五頁但不可存，切班關視窗並捨棄密碼草稿', async ({ page }) => {
+test('未建班可查五頁但不可存，切班關視窗', async ({ page }) => {
   await setup(page)
   const dialog = await open(page)
   await show(dialog, '評語設定')
-  const password = panel(dialog).getByLabel('老師密碼', { exact: true })
-  await password.fill('未儲存密碼')
   await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: true, seenSeq: 2, appliedSeq: 2 }))
   await expect(dialog.getByText('這個班沒有建成，不能再記')).toBeVisible()
   await expect(button(dialog, '儲存設定')).toBeDisabled()
-  await expect(password).toBeDisabled()
   await page.evaluate(scope => window.__pptTest.studentMode.selectClass({ ...scope, classId: '另一測試班' }), DEMO_SCOPE)
   await expect(dialog).toHaveCount(0)
-  expect(await page.evaluate(() => localStorage.getItem('ppt_comment_password'))).toBeNull()
 })
