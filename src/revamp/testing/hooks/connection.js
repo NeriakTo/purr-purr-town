@@ -1,7 +1,7 @@
 import { appStore } from '../../app/app-store.js'
 import { applyReadRowsInTransaction } from '../../data/confirmed-data.js'
 import {
-  createOperations, listNeedsAttention, listOperations, runStorageTransaction, saveNeedsAttention, updateOperation,
+  createOperations, listNeedsAttention, listOperations, removeOperation, runStorageTransaction, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
 
 export const name = 'connection'
@@ -52,6 +52,13 @@ async function inspect() {
   return { queue: await listOperations(db, scope), attention: await listNeedsAttention(db, scope) }
 }
 
+async function discardPending(opId) {
+  const { db, scope } = context()
+  const removed = await removeOperation(db, scope, opId)
+  if (!removed) throw new Error('找不到指定的測試待送')
+  appStore.notifyDataChanged()
+}
+
 
 async function replaceRecord(id, changes) {
   const { db, scope } = context()
@@ -97,4 +104,5 @@ async function undoConflict({ type, current, legacy, payload = {}, targetId }) {
     receipt: { status: 'rejected', code: 'UNDO_CONFLICT', current } }])
 }
 
-export const create = () => ({ records, pending, patch, inspect, replaceCurrent, replaceRecord, confirmed, transactions, undoConflict })
+export const create = () => ({ records, pending, patch, inspect, discardPending, replaceCurrent, replaceRecord, confirmed,
+  transactions, undoConflict })
