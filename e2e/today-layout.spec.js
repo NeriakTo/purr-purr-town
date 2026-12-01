@@ -140,7 +140,7 @@ for (const [width, cardHeight, lines] of [[1180, 72, 2], [1163, 72, 2], [1440, 5
 
     await expectStyle(page, CARD, {
       'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-v4-line)', 'border-top-width': '1px', 'border-top-style': 'solid',
-      'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'inset 4px 0 0 var(--ppt-roof-tasks), var(--ppt-v4-sh-card)',
+      'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)',
       'padding-top': '6px', 'padding-left': '6px', 'margin-top': '8px', 'column-gap': '6px',
     }, '卡片')
     const button = { 'border-top-color': 'var(--ppt-button-edge)', 'border-top-width': '1px', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-base)', 'background-color': 'var(--ppt-card)' }

@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { useDeviceDate, machineDate } from '../map/today.js'
 import { LOCKED, STATUS } from '../passport/passport-model.js'
 import { downloadTaskWorkbook } from '../task-overview/task-overview-export.js'
+import { taskTypeTone } from '../ui/task-type-tone.js'
 import { filterHistory, historyCards, historyPeriod } from './history-model.js'
 import { useHistoryData } from './history-data.js'
 import HistoryResult from './HistoryResult.jsx'
@@ -23,7 +24,9 @@ function Filters({ filters, types, onChange }) {
       <input type="date" value={filters.end} onChange={event => onChange('end', event.target.value)} />
     </label>
     <label>任務類型
-      <select value={filters.type} onChange={event => onChange('type', event.target.value)}>
+      <select value={filters.type} onChange={event => onChange('type', event.target.value)}
+        className={filters.type ? 'ppt-history__type-selected' : undefined}
+        style={filters.type ? { '--task-type-tone': taskTypeTone(filters.type) } : undefined}>
         <option value="">全部</option>
         {types.map(type => <option key={type}>{type}</option>)}
       </select>

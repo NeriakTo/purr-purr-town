@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import { taskTypeTone } from '../ui/task-type-tone.js'
 
 const classFields = {
   name: '村莊名稱',
@@ -62,8 +63,8 @@ export function GeneralSettings({ info, taskTypes, periods, classId, onInfo, onT
       <section className="ppt-settings__section" data-affected={affected.has('taskTypes') || undefined}>
         <h3>任務類型</h3>
         <div className="ppt-settings__actions">
-          {taskTypes.map(name => <span className="ppt-settings__chip" key={name}><span>{name}</span>
-            <button className="ppt-button" type="button" disabled={disabled} aria-label={`刪除任務類型：${name}`}
+          {taskTypes.map(name => <span className="ppt-settings__chip" key={name} style={{ '--task-type-tone': taskTypeTone(name) }}><span>{name}</span>
+            <button type="button" disabled={disabled} aria-label={`刪除任務類型：${name}`}
               onClick={event => deleteType(name, event.currentTarget)}>×</button>
           </span>)}
         </div>

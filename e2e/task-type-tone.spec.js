@@ -2,8 +2,8 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 
 const palette = [
-  ['作業', 'rgb(122, 184, 211)'], ['訂正', 'rgb(168, 216, 185)'], ['攜帶物品', 'rgb(255, 246, 204)'],
-  ['考試', 'rgb(240, 233, 248)'], ['通知單', 'rgb(255, 173, 173)'], ['回條', 'rgb(94, 159, 156)'],
+  ['作業', 'rgb(122, 184, 211)'], ['訂正', 'rgb(180, 222, 195)'], ['攜帶物品', 'rgb(255, 246, 204)'],
+  ['考試', 'rgb(240, 233, 248)'], ['通知單', 'rgb(255, 173, 173)'], ['回條', 'rgb(203, 230, 224)'],
 ]
 const title = index => `測試${String(index + 1).padStart(2, '0')}`
 const button = (root, name) => root.getByRole('button', { name, exact: true })
@@ -54,7 +54,7 @@ for (const width of [1180, 390]) {
       const chip = chips.nth(index)
       await expect(chip.getByText(name, { exact: true })).toBeVisible()
       await expect(chip).toHaveCSS('background-color', color)
-      await expect(chip).toHaveCSS('color', 'rgb(23, 38, 51)')
+      await expect(chip).toHaveCSS('color', 'rgb(48, 62, 72)')
       const remove = button(chip, `刪除任務類型：${name}`)
       await expect(chip.getByRole('button')).toHaveCount(1)
       await expect(remove).toHaveText('×')
@@ -79,6 +79,7 @@ for (const width of [1180, 390]) {
     await expect(page.getByRole('alertdialog', { name: '刪除任務類型「作業」？' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(remove).toBeFocused()
+    if (process.env.PPT_TASK_TYPE_SHOT_DIR) await remove.blur()
     await section.scrollIntoViewIfNeeded()
     await shot(page, `settings-${width}`)
     if (width === 1180 && process.env.PPT_TASK_TYPE_SHOT_DIR) {

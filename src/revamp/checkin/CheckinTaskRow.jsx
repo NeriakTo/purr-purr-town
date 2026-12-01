@@ -1,10 +1,11 @@
 import { useId } from 'react'
 import LineIcon from '../plaza/LineIcon.jsx'
+import { taskTypeTone } from '../ui/task-type-tone.js'
 
 export default function CheckinTaskRow({ card, menuOpen, onToggleMenu }) {
   const id = useId()
   return (
-    <li className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId}>
+    <li className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId} style={{ '--task-type-tone': taskTypeTone(card.type) }}>
       <button type="button" disabled className="ppt-today-btn ppt-today-card__body" aria-label={card.label}>
         <span className="ppt-today-card__head">
           <span className="ppt-today-card__name">{card.title}</span>

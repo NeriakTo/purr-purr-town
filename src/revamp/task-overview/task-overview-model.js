@@ -148,13 +148,13 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   }
 }
 
-export function filterTasks(overview, filter) {
+export function filterTasks(overview, filter, taskType = filter) {
   switch (filter) {
     case 'all': return overview.active
     case 'unfinished': return overview.active.filter(card => card.remaining > 0)
     case 'completed': return overview.active.filter(card => card.remaining === 0)
     case 'voided': return overview.voided
-    default: return overview.active.filter(card => card.type === filter)
+    default: return overview.active.filter(card => card.type === taskType)
   }
 }
 

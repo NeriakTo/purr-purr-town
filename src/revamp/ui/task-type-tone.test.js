@@ -3,10 +3,11 @@ import { expect, test } from 'vitest'
 import { taskTypeTone } from './task-type-tone.js'
 
 const defaults = [
-  ['作業', 'blue', '#7AB8D3'], ['訂正', 'green', '#A8D8B9'], ['攜帶物品', 'yellow', '#FFF6CC'],
-  ['考試', 'purple', '#F0E9F8'], ['通知單', 'pink', '#FFADAD'], ['回條', 'teal', '#5E9F9C'],
+  ['作業', 'blue', '#7AB8D3'], ['訂正', 'green', '#B4DEC3'], ['攜帶物品', 'yellow', '#FFF6CC'],
+  ['考試', 'purple', '#F0E9F8'], ['通知單', 'pink', '#FFADAD'], ['回條', 'teal', '#CBE6E0'],
 ]
-const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
+const css = ['./tokens.css', './task-type-tokens.css']
+  .map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const tokens = new Map(Array.from(css.matchAll(/(--ppt-[\w-]+):\s*([^;]+);/g), ([, name, value]) => [name, value.trim()]))
 
 function resolve(value) {

@@ -5,6 +5,7 @@ import SiteErrorBoundary from './app/SiteErrorBoundary.jsx'
 import { startApp } from './app/app-store.js'
 import { startSyncRuntime } from './app/sync-runtime-browser.js'
 import './ui/tokens.css'
+import './ui/task-type-tokens.css'
 
 startApp()
 startSyncRuntime({ backendOrigin: __PPT_BACKEND_ORIGIN__, gasUrl: __PPT_GAS_URL__ })

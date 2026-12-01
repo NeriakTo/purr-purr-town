@@ -47,6 +47,11 @@
   font-weight: 400;
 }
 
+.ppt-history__filters .ppt-history__type-selected {
+  background: var(--task-type-tone);
+  color: var(--ppt-task-type-ink);
+}
+
 .ppt-history__scroll {
   min-height: 0;
   flex: 1;
