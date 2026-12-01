@@ -1,10 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App.jsx'
 import SiteErrorBoundary from './app/SiteErrorBoundary.jsx'
 import { setReloginAction, startApp } from './app/app-store.js'
 import { startSyncRuntime } from './app/sync-runtime-browser.js'
 import { openTeacherRelogin } from './teacher-entry/Relogin.jsx'
+import TeacherRoot from './teacher-entry/TeacherRoot.jsx'
 import './ui/tokens.css'
 import './ui/task-type-tokens.css'
 
@@ -19,7 +19,7 @@ if (__PPT_TEST_HOOKS__) {
   import('./testing/TestRoot.jsx')
     .then(module => {
       const TestRoot = module.default
-      root.render(<StrictMode><SiteErrorBoundary><TestRoot renderTeacher={options => <App {...options} />} /></SiteErrorBoundary></StrictMode>)
+      root.render(<StrictMode><SiteErrorBoundary><TestRoot renderTeacher={options => <TeacherRoot {...options} />} /></SiteErrorBoundary></StrictMode>)
     })
     .catch(error => {
       console.error('測試入口載入失敗', error)
@@ -27,7 +27,7 @@ if (__PPT_TEST_HOOKS__) {
 } else {
   createRoot(document.getElementById('root')).render(
     <StrictMode>
-      <SiteErrorBoundary><App /></SiteErrorBoundary>
+      <SiteErrorBoundary><TeacherRoot /></SiteErrorBoundary>
     </StrictMode>,
   )
 }

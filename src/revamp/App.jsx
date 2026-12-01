@@ -8,12 +8,10 @@ import { useAppState, useConfirmedRows, useDialogStack, useSyncSummary } from '.
 import SyncNotices from './attention/SyncNotices.jsx'
 import ClassBellHeader from './bell/ClassBellHeader.jsx'
 import DialogLayer from './ui/DialogLayer.jsx'
-import TeacherEntry from './teacher-entry/TeacherEntry.jsx'
-import { STORAGE_ERROR } from './teacher-entry/AuthForm.jsx'
 import './app/app.css'
 
 // 新版入口骨架：進班後由上到下是頁首區、橫幅區、頁面區，另有一個視窗層。
-// 沒有目前班級時，頁面區顯示登入或選班。
+// 沒有本機登入紀錄或沒有目前班級時，不顯示頁首指示與橫幅，頁面區是空的。
 // 每一頁有自己的頁面元件（Slot）與頁首元件（Header），兩頁各改各的檔。
 const PAGE_MOUNTS = Object.freeze({
   [PAGES.map]: { label: '小鎮地圖', Slot: MapSlot, Header: MapHeader },
@@ -58,7 +56,7 @@ function PageMount({ page }) {
   )
 }
 
-export default function App({ localClassId, preparingEntry = false }) {
+export default function App() {
   const state = useAppState()
   const hasDialogs = useDialogStack().length > 0
   const inClass = isInClass(state)
@@ -79,12 +77,9 @@ export default function App({ localClassId, preparingEntry = false }) {
         )}
         <main className="ppt-pages" tabIndex={-1}>
           {state.status === 'error' && (
-            <p className="ppt-app-error" role="alert">{STORAGE_ERROR}</p>
+            <p className="ppt-app-error" role="alert">打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理</p>
           )}
-          {state.status === 'ready' && !inClass && !preparingEntry && (
-            <TeacherEntry db={state.db} login={state.login} localClassId={localClassId} />
-          )}
-          {inClass && <PageMount key={classKey} page={state.page} />}
+          {inClass && <PageMount page={state.page} />}
         </main>
       </div>
       <DialogLayer />

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { BUCKET_BUSY_MESSAGE, RATE_LIMITED_MESSAGE, login } from '../session/session.js'
 
-export const STORAGE_ERROR = '打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理'
+const STORAGE_ERROR = '打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理'
 
 const errorText = {
   bucket_busy: BUCKET_BUSY_MESSAGE,
@@ -30,7 +30,7 @@ function subscribeOnline(listener) {
 }
 
 const isOnline = () => navigator.onLine !== false
-export const useOnline = () => useSyncExternalStore(subscribeOnline, isOnline)
+export const useOnline = () => useSyncExternalStore(subscribeOnline, isOnline, () => true)
 
 export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, onCancel }) {
   const [pending, setPending] = useState(false)

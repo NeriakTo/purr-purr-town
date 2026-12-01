@@ -146,7 +146,7 @@ test('到期的同帳號小框可取消、驗錯密碼、接回原頁及回焦',
   const calls = await intercept(page.context(), async ({ route, path }) => {
     if (path.endsWith('/ops')) {
       await receipt.promise
-      await route.fulfill({ json: { class_seq: 2, receipts: [{
+      await route.fulfill({ json: { class_seq: 2, server_time: new Date(now).toISOString(), receipts: [{
         op_id: opId, replayed: false, status: 'committed', code: 'OK', warnings: [], changes: [],
         result: { noop: true, transactions: [], effects_added: [], effects_reversed: [] },
         class_seq: 2, committed_at: new Date(now).toISOString(),
