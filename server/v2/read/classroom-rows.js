@@ -62,6 +62,14 @@ export function queryCommentRows(client, classId, sinceSeq) {
   })
 }
 
+export function queryCommentAssessmentRows(client, classId, sinceSeq) {
+  return queryVersionRows(client, classId, 'comment_assessment', sinceSeq, {
+    from: 'ppt.comment_assessments AS e',
+    key: "'student_id', e.student_id, 'semester', e.semester",
+    value: 'e.fields',
+  })
+}
+
 export function querySettingRows(client, classId, sinceSeq) {
   return queryVersionRows(client, classId, 'setting', sinceSeq, {
     from: 'ppt.settings_entries AS e',
