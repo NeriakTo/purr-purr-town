@@ -4,10 +4,11 @@ import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { notifyDataChanged } from '../app/data-access.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
+import { confirmedSchoolCommentClass, settingsSnapshot } from '../settings/settings-data.js'
 import { deleteNeedsAttention } from '../storage/queue-storage.js'
 import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
 import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
-import { exportComments } from './comment-export.js'
+import { exportComments, exportSchoolComments } from './comment-export.js'
 import { openCommentConflict } from './open-comment-conflict.js'
 import CommentFields from './CommentFields.jsx'
 import CommentStopped from './CommentStopped.jsx'
@@ -42,6 +43,7 @@ const locks = ({ comment_locked, motto_locked }) => ({ comment_locked: Boolean(c
 export default function Comments({ db, scope, parent, registerSave }) {
   const [data, setData] = useState()
   const [selected, setSelected] = useState()
+  const [showExportOptions, setShowExportOptions] = useState(false)
   const [expanded, setExpanded] = useState(null)
   const [drafts, setDrafts] = useState({})
   const [errors, setErrors] = useState({})
@@ -239,10 +241,18 @@ export default function Comments({ db, scope, parent, registerSave }) {
       { replacement: operation.op_id, suggestion }).catch(() => null))
   }
 
-  async function download() {
+  async function download(school) {
     if (!model) return
     try {
-      await exportComments({ classroomName: data.classroomName, semester, students: model.students, downloadHost: host.current })
+      const options = { students: model.students, downloadHost: host.current }
+      if (school) {
+        const schoolClass = confirmedSchoolCommentClass(settingsSnapshot(data.confirmed))
+        setNotice(schoolClass ? '' : '請先到村莊設定填寫年級和班序')
+        if (!schoolClass) return
+        await exportSchoolComments({ ...options, schoolClass })
+      } else {
+        await exportComments({ ...options, classroomName: data.classroomName, semester })
+      }
     } catch {
       if (active()) setNotice('匯出失敗，請再試')
     }
@@ -265,7 +275,13 @@ export default function Comments({ db, scope, parent, registerSave }) {
       }}>
         {model.semesters.map(term => <option key={term} value={term}>{termLabel(term)}</option>)}
       </select></label>
-      <button type="button" className="ppt-button" onClick={() => void download()}>匯出</button>
+      <div className="ppt-comments__exports">
+        <button type="button" className="ppt-button ppt-button--primary" onClick={() => void download(true)}>匯出</button>
+        <button type="button" className="ppt-button" aria-expanded={showExportOptions}
+          onClick={() => setShowExportOptions(open => !open)}>更多匯出選項</button>
+        {showExportOptions && <button type="button" className="ppt-button ppt-comments__export-option"
+          onClick={() => void download(false)}>匯出五欄評語</button>}
+      </div>
     </div>
     <div className="ppt-comments__stats">
       <span>已完成 {model.completed}/{model.students.length}</span><span>已填紀錄 {model.noted}</span><span>已鎖定 {model.locked}</span>
