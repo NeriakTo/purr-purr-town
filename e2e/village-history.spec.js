@@ -33,7 +33,7 @@ const rows = [
   task('today', { title: '測試今日01', due_on: '2026-11-30' }),
   task('future', { title: '測試未來01', due_on: '2026-12-01' }),
   task('voided', { title: '測試作廢01', voided: true }),
-  submission(1, 'missing'), submission(2, 'on_time'), submission(9, 'pending', { assignment_active: false }),
+  submission(1, 'missing'), submission(2, 'on_time'), submission(3, 'missing'), submission(9, 'pending', { assignment_active: false }),
   { entity: 'correction', key: { correction_id: 'test-round-2' }, rev: 1,
     value: { task_id: taskId, student_id: studentIdOf(1), status: 'required', round: 2 } },
   ...[7, 8].map((seat, index) => {
@@ -133,7 +133,12 @@ const shot = async (page, panel, width, name) => {
   if (process.env.PPT_HISTORY_SHOT_DIR) {
     await page.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '.png', animations: 'disabled' })
     if (width !== 390 && ['平常', '補登之後'].includes(name)) {
-      await panel.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '-視窗.png', animations: 'disabled' })
+      const full = await page.addStyleTag({ content: '.ppt-dialog:has(.ppt-history) { height: auto; max-height: none; } .ppt-dialog:has(.ppt-history) > .ppt-dialog__body, .ppt-history__scroll { overflow: visible; } .ppt-dialog-layer:has(.ppt-history) { align-items: start; overflow: visible; }' })
+      try {
+        await panel.screenshot({ path: process.env.PPT_HISTORY_SHOT_DIR + '/' + width + '-' + name + '-視窗.png', animations: 'disabled' })
+      } finally {
+        await full.evaluate(element => element.remove())
+      }
     }
   }
 }
@@ -189,6 +194,7 @@ test('篩選、姓名、完成口徑、展開觸底、空結果與缺版操作',
   await root.getByLabel('任務類型').selectOption('')
   const incomplete = cardOf(root, 'unknown')
   await expect(button(incomplete, '匯出')).toBeDisabled()
+  await button(incomplete, '展開').click()
   await expect(button(incomplete, '批次操作')).toBeDisabled()
 })
 
@@ -385,9 +391,9 @@ for (const width of [1180, 1440, 390]) {
   test(width + ' 寬的畫面文字、可點大小、字級及零水平溢出', async ({ page }) => {
     await enter(page, { width, section: width === 390 ? 'map' : 'work' })
     const root = await open(page, width === 390 ? listEntry : entry)
-    await shot(page, root, width, '平常')
+    if (width === 390) await shot(page, root, width, '平常')
     const card = await expand(root)
-    await shot(page, root, width, '展開一張卡')
+    await shot(page, root, width, width === 390 ? '展開一張卡' : '平常')
     const question = await ask(page, card)
     await expect(question).not.toContainText(/只列這份作業|先選一筆|寫座號/)
     await shot(page, question, width, '舊資料提問')
@@ -434,7 +440,9 @@ async function controlled(context, mode) {
       effects_reversed: linkedStatus ? [{ event: 'submission.missing', subject_key: taskId, effective_amount: -7 }] : [] }
     const receipt = { op_id: op.op_id, status, code, replayed: false, changes: change ? [change] : [],
       class_seq: code === 'OK' ? ++classSeq : null, committed_at: code === 'OK' ? serverTime : null,
-      warning: null, warnings: linkedStatus ? [{ code: 'LEGACY_DAY_NO_DAILY_QUEST' }] : [], result }
+      warning: null, warnings: linkedStatus ? [{ code: 'LEGACY_DAY_NO_DAILY_QUEST' }] : [], result,
+      ...(code === 'UNDO_CONFLICT' ? { current: { reason: 'basis_changed', last_op_id: 'other-resolve',
+        rev: 3, value: { status: 'makeup' } } } : {}) }
     receipts.set(op.op_id, receipt)
     return receipt
   }
@@ -576,6 +584,7 @@ test('雙筆第一次斷線，重載後原編號與次序重送', async ({ page,
   await question.getByRole('radio', { name: '沒有扣分' }).check()
   await button(question, '確定並改狀態').click()
   await expect.poll(() => server.sent.length).toBeGreaterThanOrEqual(1)
+  await page.clock.setFixedTime(new Date(date.getTime() + 60_000))
   await page.reload()
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
   await expect.poll(() => server.sent.length).toBeGreaterThanOrEqual(2)
