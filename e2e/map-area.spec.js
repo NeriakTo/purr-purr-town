@@ -386,9 +386,10 @@ test('畫面文字：只有操作必需的字，沒有說明句、預留字樣�
   await page.clock.setFixedTime(new Date('2026-11-15T09:00:00+08:00'))
   await openMapPage(page)
   const names = FUNCTIONS.map(([, name]) => name)
+  await expect(page.locator('[data-sync-kind]')).toHaveAccessibleName('已同步')
   const { texts, attributes } = await screenText(page)
   expect(texts).toEqual([
-    '測試班', '2026/11/15', '進入小鎮', '返回列表',
+    '測試班', '2026/11/15', '✓', '已同步', '進入小鎮', '返回列表',
     ...names, '進入小鎮',
     '功能', ...names,
     '下次直接進工作畫面',

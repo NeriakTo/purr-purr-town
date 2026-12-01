@@ -306,7 +306,7 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
   const raised = resolved['box-shadow|var(--ppt-v4-raised-shadow)']
   const shButton = resolved['box-shadow|var(--ppt-v4-sh-btn)']
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
-  const expected = ['地圖', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
+  const expected = ['地圖', '✓ 已同步', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
   const seen = []
   // 設定 PIN 的視窗曾把焦點帶到頁首中段。讓本案能從頁首第一顆鈕重新巡覽。
   await page.locator('body').evaluate(body => body.setAttribute('tabindex', '-1'))
@@ -319,14 +319,14 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
     expect(ring.outlineWidth, ring.text).toBe('3px')
     expect(ring.outlineColor, ring.text).toBe(bandOuter)
     expect(ring.boxShadow.startsWith(`${bandInner} 0px 0px 0px 2px`), `${ring.text}：${ring.boxShadow}`).toBe(true)
-    const index = press - 2
+    const index = press - 3
     if (index >= 0 && index < 9) {
       const roof = resolved[`color|var(--ppt-roof-${FUNCTION_CODES[index]})`]
       expect(ring.boxShadow, `${ring.text} 的窄條`).toContain(`${roof} 0px -4px 0px 0px inset`)
       expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     }
     if (press === 0) expect(ring.boxShadow.endsWith(shButton), '地圖鈕的硬底陰影').toBe(true)
-    if (press >= 11) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
+    if (press >= 12) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     seen.push(ring.text)
   }
   expect(seen).toEqual(expected)

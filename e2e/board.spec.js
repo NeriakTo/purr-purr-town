@@ -280,6 +280,7 @@ for (const existing of [false, true]) {
       const card = document.querySelector('.ppt-today-card')
       return window.__pptTest.workPage.setSubmissionStatus({ taskId: card.dataset.pptTask, studentId, status: 'on_time' })
     }, roster[0])
+    await expect(page.locator('[data-sync-kind]')).toHaveAccessibleName(existing ? '待送 1' : '已同步')
     const before = await queueSnapshot(page)
     expect(before.records).toHaveLength(Number(existing))
     await seed(page, { notes })
@@ -349,6 +350,7 @@ for (const existing of [false, true]) {
     if (existing) await shot(editor(page), 'W13-已移除')
     await editor(page).getByRole('button', { name: '關掉', exact: true }).click()
     await expect(editor(page).getByText('已移除', { exact: true })).toHaveCount(0)
+    await expect(page.locator('[data-sync-kind]')).toHaveAccessibleName(existing ? '待送 1' : '已同步')
     expect(await queueSnapshot(page)).toEqual(before)
   })
 }
