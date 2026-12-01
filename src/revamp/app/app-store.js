@@ -66,8 +66,8 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
   }
 
   const entryWait = {
-    start() {
-      const token = {}
+    start(accountId) {
+      const token = { accountId }
       entryToken = token
       setState({ enteringClass: true })
       return token
@@ -84,7 +84,8 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     try {
       const login = (await readLogin(db)) ?? null
       if (read !== loginReads) return
-      if (state.status === 'ready' && state.login?.accountId !== login?.accountId) {
+      if (state.status === 'ready' && state.login?.accountId !== login?.accountId &&
+        entryToken && entryToken.accountId !== login?.accountId) {
         entryToken = null
         setState({ login, enteringClass: false })
       } else {

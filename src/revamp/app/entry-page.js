@@ -33,7 +33,7 @@ export function createEnterClass({
   whenDatabaseReady, setCurrentClass, navigateTo, authorize = () => true, readPage = readEntryPage, entryWait,
 }) {
   return async function enterClass(scope) {
-    const token = entryWait?.start()
+    const token = entryWait?.start(scope?.accountId)
     const isCurrent = () => !entryWait || entryWait.isCurrent(token)
     let db
     let page

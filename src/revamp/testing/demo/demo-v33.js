@@ -28,7 +28,7 @@ export async function seedDemoProjection(db, now) {
 
 export async function enterLoadingDemo(enter) {
   const { entryWait } = appStore
-  const token = entryWait.start()
+  const token = entryWait.start(DEMO_SCOPE.accountId)
   try {
     // 只在示範裡留出可觀察的時間。
     await new Promise(resolve => setTimeout(resolve, 1800))
