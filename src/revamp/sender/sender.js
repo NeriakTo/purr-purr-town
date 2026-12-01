@@ -1,5 +1,6 @@
 import { splitSubmitBatches } from '../net/batches.js'
 import { decideReceipts } from '../queue/receipts.js'
+import { getLocalSessionState } from '../session/session.js'
 import {
   getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
@@ -19,6 +20,11 @@ const defaultClock = {
   now: Date.now,
   setTimeout: (callback, delay) => globalThis.setTimeout(callback, delay),
   clearTimeout: timer => globalThis.clearTimeout(timer),
+}
+
+function waitingForLogin(login, now) {
+  return !login.token || login.requiresLogin ||
+    (login.expiresAt !== undefined && getLocalSessionState(login, now) === 'expired')
 }
 
 function groupByClass(operations) {
@@ -187,7 +193,7 @@ export function createSender({
     try {
       const login = await getLocalLogin(db)
       requireAccount(login, scope.accountId)
-      if (!login.token || signal.aborted) return true
+      if (waitingForLogin(login, clock.now()) || signal.aborted) return true
       publishClass({ classId: scope.classId, status: 'sending', opId: head.op_id })
       if (signal.aborted) return false
       const result = await transport.send({ path: SUBMIT_PATH, token: login.token, bodyText })
@@ -271,8 +277,10 @@ export function createSender({
             (wait.cancelling && wait.retryAt === undefined && operation.nextAttemptAt !== null))
           if (stale || (login?.token && !waitStatus(wait, login, relayPass))) waits.delete(id)
         }
-        const status = !login ? 'signed_out' : !login.token ? 'waiting_login' : waits.get(null)?.status ?? 'running'
-        const views = [...classes.values()].map(([head]) => classState(head, clock.now(), status, waits.get(head.op_id)))
+        const currentTime = clock.now()
+        const status = !login ? 'signed_out'
+          : waitingForLogin(login, currentTime) ? 'waiting_login' : waits.get(null)?.status ?? 'running'
+        const views = [...classes.values()].map(([head]) => classState(head, currentTime, status, waits.get(head.op_id)))
         publish({ hasLock: true, status, accountId, classes: views })
         if (status === 'running') {
           let changed = false
