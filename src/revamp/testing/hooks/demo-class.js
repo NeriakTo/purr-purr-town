@@ -5,6 +5,7 @@ import {
   createOperations, getLocalLogin, listOperations, saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
 import { DEMO_REVIEW_SCOPE, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+import { seedDemoComments } from '../demo/demo-comments.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
 import { seedDemoVillageHistory } from '../demo/demo-village-history.js'
@@ -21,13 +22,14 @@ function requireCount(count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
 }
 
-async function enter({ taskOverview = false, villageHistory = false } = {}) {
+async function enter({ taskOverview = false, villageHistory = false, comments = false } = {}) {
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
   await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo })
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
+  if (demo && comments) await seedDemoComments(db, Date.now())
   appStore.notifyDataChanged()
   if (demoEnabled()) {
     enableDemoPin(DEMO_SCOPE.accountId)
@@ -130,7 +132,8 @@ export function create() {
   const scenario = params.get('scenario')
   if (demo === '1') {
     const open = scenario === 'review' ? enterReview : enter
-    open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history' }).catch(reportDemoError)
+    open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
+      comments: scenario === 'comments' }).catch(reportDemoError)
   }
   return api
 }
