@@ -11,7 +11,7 @@ import { leavePinClass, pinGate } from '../pin/pin-gate.js'
 // 名稱照線框圖 1-共用.js 的 WF.FUNCS（已統一的叫法）。
 export const FUNCTIONS = Object.freeze([
   { code: 'tasks', name: '任務總覽', kind: 'dialog', size: 'M' },
-  { code: 'history', name: '村莊歷史', kind: 'dialog', size: 'L' },
+  { code: 'history', name: '村莊歷史', kind: 'dialog', size: 'M' },
   { code: 'shop', name: '橘喵商店', kind: 'dialog', size: 'L' },
   { code: 'wealth', name: '財富榜', kind: 'dialog', size: 'L' },
   { code: 'tools', name: '課堂法寶', kind: 'dialog', size: 'M' },

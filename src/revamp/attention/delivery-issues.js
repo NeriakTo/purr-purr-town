@@ -18,10 +18,13 @@ const reasons = {
   ITEM_ALREADY_USED: '道具已使用',
   UNDO_CONFLICT: '原紀錄已變更，無法復原',
   TX_ALREADY_REVERSED: '原交易已沖回',
+  TX_NOT_REVERSIBLE: '這一筆扣分現在不能連結，請重新選擇。',
+  LEGACY_EFFECT_UNRESOLVED: '這筆作業有尚未處理的舊扣分。',
 }
 
 const operations = {
   'submission.set_status': '作業點收',
+  'legacy_effect.resolve': '這是舊版留下的紀錄',
   'submission.propose': '繳交提議',
   'op.undo': '復原操作',
   'points.adjust': '調整點數',
