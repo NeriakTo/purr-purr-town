@@ -188,10 +188,10 @@ test.describe('小隊管理受控接線', () => {
       expect(server.requests).toHaveLength(2)
       await page.keyboard.press('Escape')
       if (rejects.length) {
-        await page.locator('[data-banner="issue"]').getByRole('button', { name: '查看詳情' }).click()
-        const detail = page.getByRole('dialog', { name: '查看詳情' })
-        await expect(detail.getByRole('listitem')).toHaveText(rejects.map(type =>
-          (type === assignment.type ? '小隊分配' : '小隊名稱與組長') + ' · 小隊資料有更新，請回小隊管理確認'), { useInnerText: true })
+        await page.locator('[data-banner="issue"]').getByRole('button', { name: '查看' }).click()
+        const detail = page.getByRole('dialog', { name: '連線與待送' })
+        await expect(detail.locator('.ppt-delivery-details')).toHaveText(rejects.map(type =>
+          new RegExp((type === assignment.type ? '小隊分配' : '小隊名稱與組長') + '[\\s\\S]*小隊資料有更新，請回小隊管理確認')), { useInnerText: true })
       }
     })
   }

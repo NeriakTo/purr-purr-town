@@ -112,11 +112,11 @@ test('讀的是預估結果：改作業名的待送讓那張卡換名字並帶�
     else expect(snapshot.cards, '任務卡一出現就是 3 張').toBe(3)
   }
   const sync = page.locator('[data-sync-kind]')
-  await expect(sync).toHaveCount(0)
+  await expect(sync).toHaveAccessibleName('已同步')
 
   await page.evaluate(taskId => window.__pptTest.today.pendTaskUpdate({ taskId, changes: { title: '改過的作業' } }), second)
   await expect(page.locator(`${CARD}[data-ppt-task="${second}"] .ppt-today-card__name`)).toHaveText('改過的作業')
-  await expect(sync).toHaveCount(0)
+  await expect(sync).toHaveAccessibleName('待送 1')
   const queuedOf = async () => Object.fromEntries((await shownCards(page)).map(card => [card.taskId, [card.title, card.queued]]))
   expect(await queuedOf()).toEqual({ [first]: ['數學習作', false], [second]: ['改過的作業', true], [third]: ['社會習作', false] })
   await expect(page.locator(`${CARD}[data-ppt-task="${second}"] .ppt-today-card__queued`)).toHaveAttribute('title', '待送')

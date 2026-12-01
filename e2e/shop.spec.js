@@ -319,7 +319,10 @@ for (const [index, [id, code, message, detail, patch]] of refusals.entries()) {
       await expect(info).toContainText('購買商品')
       await expect(info).toContainText(detail)
       await button(info, '知道了').click()
-      expect(await attention()).toMatchObject([{ op_id: op.op_id, code }])
+      await expect(info.getByText(detail, { exact: true })).toHaveCount(0)
+      expect(await attention()).toEqual([])
+      expect(server.submitted).toHaveLength(1)
+      await button(info, '關閉').click()
       if (index === 1) {
         await open(page)
         await choose(page)

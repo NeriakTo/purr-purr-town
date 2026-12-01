@@ -29,7 +29,7 @@ async function openWorkPage(page, width, height = 900) {
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
-  await expect(page.locator(SYNC)).toHaveCount(0)
+  await expect(page.locator(SYNC)).toHaveAccessibleName('已同步')
   await saveTestPin(page)
   return pageErrors
 }
@@ -95,7 +95,8 @@ for (const width of [1180, 1440]) {
     await expectStyles(page, CARD, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
     await expectStyles(page, MAP_BUTTON, frame('var(--ppt-card)', 'var(--ppt-box-line)', '1px', 'var(--ppt-r-3)', 'var(--ppt-v4-sh-btn)'), { count: 1 })
     await seedWaitingConnection(page, 1)
-    await expect(page.locator(SYNC)).toHaveText(/1 筆等連線/)
+    await expect(page.locator(SYNC)).toHaveAccessibleName('離線')
+    await expect(page.locator('[data-banner=offline]')).toContainText('待送 1 筆')
     await expectStyles(page, SYNC, { display: 'flex', 'font-size': '13px' }, { count: 1 })
     await expectStyles(page, BAR, {
       'background-color': 'var(--ppt-track)', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-width': '1px',
@@ -194,10 +195,15 @@ for (const width of [1440, 1180]) {
 const EIGHT_CHARS = '測試用的八字班名'
 const NINE_CHARS = '測試用的九個字班名'
 
-// 同步指示用測試入口造得出來最寬的那一種：「128 筆等連線」（規劃量測條件用的最寬同步文字；各種的實寬另寫在回報）。
+// 以大佇列驗離線橫幅，再量測三位數中最寬的「要處理」狀態。
 async function widestSync(page) {
   await seedWaitingConnection(page, 128)
-  await expect(page.locator(SYNC)).toContainText('128 筆等連線')
+  await expect(page.locator(SYNC)).toHaveAccessibleName('離線')
+  await expect(page.locator('[data-banner=offline]')).toContainText('待送 128 筆')
+  await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: false }))
+  await expect(page.locator(SYNC)).toHaveAccessibleName('待送 128')
+  await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(128))
+  await expect(page.locator(SYNC)).toHaveAccessibleName('要處理 128')
 }
 
 for (const width of [1440, 1180, 1163]) {

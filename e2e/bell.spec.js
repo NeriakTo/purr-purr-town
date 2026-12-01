@@ -24,7 +24,7 @@ async function open(page, name, width = 1180, height = 820, scrollbar = 0) {
   const overflow = scrollbar ? 'overflow-y: scroll; scrollbar-gutter: stable' : ''
   await page.addStyleTag({ content: `html { ${overflow} } html::-webkit-scrollbar { width: ${scrollbar}px }` })
   await expect(ready(page)).toHaveText('測試班')
-  await expect(status(page)).toHaveCount(0)
+  await expect(status(page)).toHaveAccessibleName('已同步')
   await navigate(page, name)
 }
 
@@ -104,7 +104,7 @@ for (const name of ['work', 'map']) {
     await seedDeliveryIssue(page)
     await deliveryDetails(page).click()
     await expect(panel(page)).toBeHidden()
-    await expect(page.getByRole('dialog', { name: '查看詳情' })).toBeFocused()
+    await expect(page.getByRole('dialog', { name: '連線與待送' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(deliveryDetails(page)).toBeFocused()
     await openBell(page)
@@ -333,14 +333,20 @@ for (const [width, height, columns, scrollbar = 0] of [[1180, 820, 4], [1180, 82
 }
 
 for (const [name, width] of [['work', 1180], ['work', 1163], ['map', 1180], ['map', 1024]]) {
-  test(`${name} ${width}：長班名與「128 筆等連線」保留日期規則、換列及控制項可達性`, async ({ page }, info) => {
+  test(`${name} ${width}：長班名與「待送 128」保留日期規則、換列及控制項可達性`, async ({ page }, info) => {
     await open(page, name, width)
     if (name === 'work') await saveTestPin(page)
     await page.evaluate(async () => {
       await window.__pptTest.mapPage.renameClass('測試用的八字班名')
     })
     await seedWaitingConnection(page, 128)
-    await expect(status(page)).toContainText('128 筆等連線')
+    await expect(status(page)).toHaveAccessibleName('離線')
+    await expect(page.locator('[data-banner=offline]')).toContainText('待送 128 筆')
+    await expect(page.locator('.ppt-band time')).toBeVisible()
+    await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: false }))
+    await expect(status(page)).toHaveAccessibleName('待送 128')
+    await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(128))
+    await expect(status(page)).toHaveAccessibleName('要處理 128')
     await seed(page, { issues: 128 })
     await expect(trigger(page)).toHaveAccessibleName('通知，128 件要處理')
     await expect(ready(page)).toHaveAttribute('title', '測試用的八字班名')
@@ -356,7 +362,7 @@ for (const [name, width] of [['work', 1180], ['work', 1163], ['map', 1180], ['ma
     expect(geometry.scrollWidth).toBe(width)
     expect([geometry.bell.width, geometry.bell.height]).toEqual([44, 44])
     expect(geometry.bell.left - geometry.sync.right).toBe(6)
-    expect(Boolean(geometry.date)).toBe(true)
+    expect(Boolean(geometry.date)).toBe(name === 'map')
     expect(geometry.nav.y).toBe(geometry.card.y)
     await trigger(page).focus()
     await page.keyboard.press('Enter')
@@ -379,7 +385,7 @@ test('受控換頁、切班、離班與登出會清除開啟狀態，PIN 視窗�
   await page.evaluate(() => window.__pptTest.bell.switchClass())
   await expect(trigger(page)).toHaveCount(0)
   await page.evaluate(() => window.__pptTest.demoClass.enter())
-  await expect(status(page)).toHaveCount(0)
+  await expect(status(page)).toHaveAccessibleName('已同步')
   await expect(trigger(page)).toHaveCount(0)
   await navigate(page, 'work')
   await seed(page, { student: 2 })
@@ -398,7 +404,7 @@ test('受控換頁、切班、離班與登出會清除開啟狀態，PIN 視窗�
   await expect(pinPrompt(page)).toBeVisible()
   await typeTestPin(page)
   await entering
-  await expect(status(page)).toHaveCount(0)
+  await expect(status(page)).toHaveAccessibleName('已同步')
   await seed(page, { student: 2 })
   await openBell(page)
   await page.evaluate(() => window.__pptTest.bell.signOut())
@@ -409,7 +415,7 @@ test('受控換頁、切班、離班與登出會清除開啟狀態，PIN 視窗�
   await expect(pinPrompt(page)).toBeVisible()
   await typeTestPin(page)
   await reentering
-  await expect(status(page)).toHaveCount(0)
+  await expect(status(page)).toHaveAccessibleName('已同步')
   await expect(trigger(page)).toHaveCount(0)
   await expect(page.locator('.ppt-bell__live')).toBeEmpty()
 })
@@ -537,7 +543,7 @@ for (const pending of [0, 1]) {
     await page.clock.setFixedTime(fixedTime)
     await open(page, 'work')
     if (pending) await page.evaluate(() => window.__pptTest.demoClass.createPending(1))
-    await expect(status(page)).toHaveCount(0)
+    await expect(status(page)).toHaveAccessibleName(pending ? '待送 1' : '已同步')
     const initial = await queueSnapshot(page)
     expect(initial.records).toHaveLength(pending)
     expect(initial.summary.q).toBe(pending)

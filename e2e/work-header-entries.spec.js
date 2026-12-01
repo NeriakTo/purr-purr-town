@@ -206,7 +206,7 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   await expect(pinPrompt(page)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(pinPrompt(page)).toHaveCount(0)
-  await expect(page.locator('.ppt-work-topbar [data-sync-kind]')).toHaveCount(0)
+  await expect(page.locator('.ppt-work-topbar [data-sync-kind]')).toHaveAccessibleName('已同步')
   await seedDeliveryIssue(page)
   await deliveryDetails(page).click()
   await expect(dialogs).toHaveCount(1)

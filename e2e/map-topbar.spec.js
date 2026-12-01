@@ -22,7 +22,7 @@ async function openMapPage(page, width) {
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.mapPage))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-  await expect(page.locator(SYNC)).toHaveCount(0)
+  await expect(page.locator(SYNC)).toHaveAccessibleName('已同步')
   return pageErrors
 }
 
