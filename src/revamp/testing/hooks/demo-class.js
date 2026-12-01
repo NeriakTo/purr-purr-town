@@ -28,7 +28,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
-  await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo })
+  await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo, withSchoolCommentClass: demo })
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
