@@ -15,6 +15,7 @@ import { enterLoadingDemo, seedDemoProjection } from '../demo/demo-v33.js'
 // 寫進真的本機資料庫，畫面走真的讀取路徑；每次寫完發一次資料變更通知。
 // 測試建置開頁時網址帶 ?demo=1，就自動寫入假資料班級並進入該班。
 export const name = 'demoClass'
+export let initialDemoEntry
 
 const TEST_OPERATION_TYPE = '測試用操作'
 const demoEnabled = () => new URLSearchParams(globalThis.location?.search).get('demo') === '1'
@@ -27,7 +28,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
-  await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo })
+  await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo, withSchoolCommentClass: demo })
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
@@ -135,7 +136,7 @@ export function create() {
   const scenario = params.get('scenario')
   if (demo === '1' && scenario !== 'v33-error') {
     const open = scenario === 'review' ? enterReview : scenario === 'v33-loading' ? () => enterLoadingDemo(enter) : enter
-    open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
+    initialDemoEntry = open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
       comments: scenario === 'comments', projection: scenario === 'v33-projection' }).catch(reportDemoError)
   }
   return api

@@ -1,6 +1,11 @@
 import { applyReadRowsInTransaction } from '../../data/confirmed-data.js'
+import { schoolCommentClassKey } from '../../ops/settings.definitions.js'
 import { PIN_SETTING, UNSET_PIN } from '../../pin/pin-data.js'
-import { getAccountSettingInTransaction, getClassStateInTransaction, requestResult, runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction, saveLocalLoginInTransaction } from '../../storage/queue-storage.js'
+import {
+  getAccountSettingInTransaction, getClassStateInTransaction, listOperationsInTransaction, requestResult,
+  runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction,
+  saveLocalLoginInTransaction, serializeEntityKey,
+} from '../../storage/queue-storage.js'
 
 // 全站一致的一套假資料（只有測試建置才有）。之後各畫面包都往這一份加，不另開第二份。
 // 列的形狀照 docs/revamp/frontend-queue/01-收據與讀取格式逐欄對照.md「版本列」與樣本 read-state.json，不自創欄位。
@@ -14,6 +19,12 @@ export const DEMO_ACCOUNT_ID = id('a001')
 export const DEMO_CLASS_ID = id('c001')
 export const DEMO_SCOPE = Object.freeze({ accountId: DEMO_ACCOUNT_ID, classId: DEMO_CLASS_ID })
 export const DEMO_REVIEW_SCOPE = Object.freeze({ accountId: id('a002'), classId: id('c002') })
+const DEMO_TOKEN = 'fake-token-for-local-tests-only'
+
+export function demoClassId(login) {
+  if (login?.token !== DEMO_TOKEN) return undefined
+  return [DEMO_SCOPE, DEMO_REVIEW_SCOPE].find(scope => scope.accountId === login.accountId)?.classId
+}
 
 const STUDENT_COUNT = 25
 const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F']
@@ -145,7 +156,7 @@ export function buildDemoLogin(now, { expiresAt = new Date(now + 30 * DAY_MS).to
   return {
     accountId: DEMO_ACCOUNT_ID,
     teacherName: '測試老師',
-    token: 'fake-token-for-local-tests-only',
+    token: DEMO_TOKEN,
     expiresAt,
     loginVia: 'direct',
     firstRelayedAt: null,
@@ -161,9 +172,20 @@ export async function seedDemoPin(tx, accountId) {
   }
 }
 
-export function seedDemoClass(db, { now, withSettings = false, withSeating = false }) {
+async function seedSchoolCommentClass(tx) {
+  const { accountId, classId } = DEMO_SCOPE
+  const row = demoSetting(schoolCommentClassKey, { grade: 3, classNum: 12 })
+  const address = [accountId, classId, row.entity, serializeEntityKey(row.key)]
+  if (await requestResult(tx.objectStore('confirmedRows').get(address))) return
+  const pending = await listOperationsInTransaction(tx, DEMO_SCOPE)
+  if (pending.some(op => op.type === 'setting.set' && op.payload.key === schoolCommentClassKey)) return
+  await applyReadRowsInTransaction(tx, DEMO_SCOPE, [row])
+}
+
+export function seedDemoClass(db, { now, withSettings = false, withSeating = false, withSchoolCommentClass = false }) {
   const stores = ['localLogin', 'classState', 'confirmedRows', 'accountSettings']
   if (withSettings) stores.push('derivedState')
+  if (withSchoolCommentClass) stores.push('queuedOps')
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     await saveLocalLoginInTransaction(tx, buildDemoLogin(now))
     await seedDemoPin(tx, DEMO_ACCOUNT_ID)
@@ -174,6 +196,7 @@ export function seedDemoClass(db, { now, withSettings = false, withSeating = fal
     await applyReadRowsInTransaction(tx, DEMO_SCOPE, [
       ...DEMO_ROWS, ...(withSettings ? demoSettingsRows : []), ...(withSeating ? [demoSeating] : []),
     ])
+    if (withSchoolCommentClass) await seedSchoolCommentClass(tx)
     if (withSettings) await seedDemoPayroll(tx, now, Math.max(seenSeq, appliedSeq))
   })
 }

@@ -1,0 +1,75 @@
+.ppt-entry {
+  width: min(100%, 960px);
+  margin: 0 auto;
+  padding-block: 20px;
+  color: var(--ppt-text);
+}
+
+.ppt-entry-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--ppt-box-line);
+}
+
+.ppt-entry h1, .ppt-entry h2, .ppt-entry h3, .ppt-entry p { margin: 0; overflow-wrap: anywhere; }
+.ppt-entry h1 { font-size: 28px; }
+.ppt-entry h2 { font-size: 22px; }
+.ppt-entry h3 { font-size: 18px; }
+
+.ppt-entry-login, .ppt-entry-picker { margin-top: 24px; }
+.ppt-entry-login, .ppt-entry-card {
+  border: 1px solid var(--ppt-box-line);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-card);
+  padding: 16px;
+}
+
+.ppt-entry-login { max-width: 400px; margin-inline: auto; }
+.ppt-entry-login h2 { margin-bottom: 16px; }
+
+.ppt-entry-form, .ppt-entry-form label, .ppt-entry-fixed-name {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ppt-entry-form { gap: 14px; }
+.ppt-entry-form input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.ppt-entry-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ppt-entry-form-actions > button { flex: 1 1 auto; }
+.ppt-entry .ppt-button, .ppt-entry-form .ppt-button { min-height: 44px; }
+
+.ppt-entry-primary.ppt-button {
+  background: var(--ppt-sea-2);
+  color: var(--ppt-text);
+}
+
+.ppt-entry-picker, .ppt-entry-card { display: grid; gap: 12px; min-width: 0; }
+.ppt-entry-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ppt-entry-card { grid-template-rows: auto 1fr; align-items: start; }
+.ppt-entry-card button { justify-self: start; align-self: end; }
+.ppt-entry-meta, .ppt-entry-offline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ppt-entry-archived { border: 1px dashed currentColor; border-radius: var(--ppt-r-2); padding: 2px 8px; justify-self: start; }
+.ppt-entry-message { overflow-wrap: anywhere; color: var(--ppt-text); background: var(--ppt-warn-tint); padding: 8px 12px; }
+.ppt-entry-message button { margin-top: 8px; }
+
+@media (max-width: 600px) {
+  .ppt-entry { padding-block: 12px; }
+  .ppt-entry-cards { grid-template-columns: minmax(0, 1fr); }
+}

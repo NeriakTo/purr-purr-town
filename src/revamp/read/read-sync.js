@@ -4,6 +4,7 @@ import {
 import {
   decodeReadResponse, invalidResponse, streams, validClasses, validClassRead, validCursorRead, validExport,
 } from './read-response.js'
+import { sameLogin } from '../session/session.js'
 import { completeFullRead, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
 
 const READ_PATH = '/api/v2/read/'
@@ -46,7 +47,9 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       }
       if (signal?.aborted) return { kind: 'stopped' }
       if ((!login && sent) || (login && login.accountId !== scope.accountId)) return { kind: 'account_changed' }
-      if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) return { kind: 'login_required' }
+      if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) {
+        return { kind: 'login_required', ...(route === 'classes' && { token: login?.token }) }
+      }
 
       let response
       sent = true
@@ -58,14 +61,18 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       // 錯誤回應也可能在切換帳號後才抵達，不能拿來更新目前帳號的狀態。
       const current = await getLocalLogin(db)
       if (signal?.aborted) return { kind: 'stopped' }
-      if (current?.accountId !== scope.accountId) return { kind: 'account_changed' }
+      if (current?.accountId !== scope.accountId || (route === 'classes' && !sameLogin(current, login))) {
+        return { kind: 'account_changed' }
+      }
       const decoded = decodeReadResponse(response)
-      return decoded.kind === 'body' ? { ...decoded, route } : decoded
+      if (decoded.kind === 'body') return { ...decoded, route, login }
+      if (route === 'classes' && decoded.kind === 'login_required') return { ...decoded, token: login.token }
+      return decoded
     }
 
     return work(send).catch(error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'
       ? { kind: 'account_changed' }
-      : { kind: 'storage_error' })
+      : { kind: signal?.aborted ? 'stopped' : 'storage_error' })
   }
 
   async function followCursors(send, scope, body, signal) {
@@ -114,13 +121,14 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     readClass: (scope, { signal } = {}) => readClassFrom(scope, 'class', signal),
     readFull: scope => readClassFrom(scope, 'state'),
     readChanges: scope => readClassFrom(scope, 'changes'),
-    readClasses: accountId => withRead({ accountId }, async send => {
+    readClasses: (accountId, { signal } = {}) => withRead({ accountId }, async send => {
       const response = await send('classes', {})
       if (response.kind !== 'body') return response
       if (!validClasses(response.body)) return invalidResponse()
-      const result = await storeClassList(db, accountId, response.body.classes, now())
+      const result = await storeClassList(db, accountId, response.body.classes, now(), response.login, signal)
+      if (!result) return { kind: signal?.aborted ? 'stopped' : 'account_changed' }
       return { kind: 'success', mode: 'classes', ...result }
-    }),
+    }, signal),
     exportClass: ({ accountId, classId }) => withRead({ accountId, classId }, async send => {
       const response = await send('export', { class_id: classId })
       if (response.kind !== 'body') return response

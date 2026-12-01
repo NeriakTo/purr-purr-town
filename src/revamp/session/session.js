@@ -83,7 +83,12 @@ function announcePinChange({ accountId, previousAccountId }) {
   globalThis.window?.dispatchEvent(new CustomEvent('ppt-teacher-pin', { detail: { accountId, previousAccountId } }))
 }
 
-export async function login({ db, transport, clock }, { name, passcode }) {
+export function sameLogin(left, right) {
+  return left?.accountId === right?.accountId && left?.token === right?.token &&
+    left?.loggedInAt === right?.loggedInAt
+}
+
+export async function login({ db, transport, clock }, { name, passcode }, { expectedLogin, signal } = {}) {
   if (typeof name !== 'string' || name.length === 0 || name.length > 50 ||
       typeof passcode !== 'string' || passcode.length === 0) return { kind: 'invalid_input' }
 
@@ -99,6 +104,7 @@ export async function login({ db, transport, clock }, { name, passcode }) {
   const bodyText = JSON.stringify(requestBody)
   if (encoder.encode(bodyText).length > LOGIN_BODY_LIMIT) return { kind: 'invalid_input' }
 
+  if (signal?.aborted) return { kind: 'stale_session' }
   const sentAt = clock.now()
   const response = await sendAuthRequest(transport, { path: LOGIN_PATH, bodyText })
   if (response.kind !== 'http') return authFailure(response)
@@ -110,6 +116,8 @@ export async function login({ db, transport, clock }, { name, passcode }) {
   if (!isSessionBody(body) || !isTokenOrMarker(body.token) || !isTokenOrMarker(body.device_marker)) {
     return { kind: 'invalid_response' }
   }
+
+  if (expectedLogin && body.teacher.id !== expectedLogin.accountId) return { kind: 'account_mismatch' }
 
   const loggedInAt = clock.now()
   const record = {
@@ -123,17 +131,21 @@ export async function login({ db, transport, clock }, { name, passcode }) {
     loggedInAt,
   }
   try {
-    const previous = await runStorageTransaction(db, ['localLogin', 'deviceSettings', 'accountSettings'], 'readwrite', async tx => {
+    const result = await runStorageTransaction(db, ['localLogin', 'deviceSettings', 'accountSettings'], 'readwrite', async tx => {
       const previous = await getLocalLoginInTransaction(tx)
+      if (signal?.aborted || (expectedLogin !== undefined && !sameLogin(previous, expectedLogin))) return null
       await saveLocalLoginInTransaction(tx, record)
+      signal?.throwIfAborted()
       await saveDeviceSettingInTransaction(tx, markerKey, body.device_marker)
       const pin = parsePin(body)
       if (pin) await saveAccountSettingInTransaction(tx, record.accountId, PIN_SETTING, pin)
-      return previous
+      signal?.throwIfAborted()
+      return { previousAccountId: previous?.accountId }
     })
-    announcePinChange({ accountId: record.accountId, previousAccountId: previous?.accountId })
+    if (!result) return { kind: 'stale_session' }
+    announcePinChange({ accountId: record.accountId, ...result })
   } catch {
-    return { kind: 'storage_error' }
+    return { kind: signal?.aborted ? 'stale_session' : 'storage_error' }
   }
   return { kind: 'success', accountId: record.accountId, teacherName: record.teacherName }
 }

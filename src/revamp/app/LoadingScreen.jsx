@@ -9,7 +9,7 @@ const band = {
   '--ppt-loading-band-dense': `url("${bandBackdrop(true)}")`,
 }
 
-function LoadingScreen() {
+export function LoadingScreen() {
   return (
     <div className="ppt-loading-screen">
       <div className="ppt-loading-screen__band" aria-hidden="true" style={band} />

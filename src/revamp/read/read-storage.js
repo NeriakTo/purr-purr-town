@@ -1,6 +1,7 @@
+import { sameLogin } from '../session/session.js'
 import { advanceReadSequenceInTransaction, applyReadRowsInTransaction } from '../data/confirmed-data.js'
 import {
-  getClassStateInTransaction, requestResult, runStorageTransaction,
+  getClassStateInTransaction, getLocalLoginInTransaction, requestResult, runStorageTransaction,
   saveClassStateInTransaction, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 
@@ -35,9 +36,11 @@ export function listClassStatesInTransaction(tx, accountId) {
   return requestResult(tx.objectStore('classState').index('byAccount').getAll(accountId))
 }
 
-export function storeClassList(db, accountId, classes, readAt) {
+export function storeClassList(db, accountId, classes, readAt, login, signal) {
   return writeReadTransaction(db, STATE_STORES, { accountId }, async tx => {
     const current = await listClassStatesInTransaction(tx, accountId)
+    if (!sameLogin(await getLocalLoginInTransaction(tx), login)) return null
+    signal?.throwIfAborted()
     const present = new Set()
     for (const item of classes) {
       const scope = { accountId, classId: item.class_id }
@@ -58,6 +61,7 @@ export function storeClassList(db, accountId, classes, readAt) {
         listedOnServer: false, classesReadAt: readAt,
       })
     }
+    signal?.throwIfAborted()
     return { presentClassIds: [...present], missingClassIds }
   })
 }
