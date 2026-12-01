@@ -120,6 +120,7 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
   })
 }
 
+const taskFace = 'var(--ppt-task-type-blue-soft)'
 for (const [width, cardHeight, lines] of [[1180, 72, 2], [1163, 72, 2], [1440, 58, 1]]) {
   test(`任務卡（寬度 ${width}）：卡高 ${cardHeight}、第二行 ${lines} 行；外觀是指定變數的值；窄條和主體不重疊；待送標記不改變卡高`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height: 900 })
@@ -139,15 +140,15 @@ for (const [width, cardHeight, lines] of [[1180, 72, 2], [1163, 72, 2], [1440, 5
     }
 
     await expectStyle(page, CARD, {
-      'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-v4-line)', 'border-top-width': '1px', 'border-top-style': 'solid',
+      'background-color': taskFace, 'border-top-color': 'var(--ppt-v4-line)', 'border-top-width': '1px', 'border-top-style': 'solid',
       'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)',
       'padding-top': '6px', 'padding-left': '6px', 'margin-top': '8px', 'column-gap': '6px',
     }, '卡片')
     const button = { 'border-top-color': 'var(--ppt-button-edge)', 'border-top-width': '1px', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-base)', 'background-color': 'var(--ppt-card)' }
-    await expectStyle(page, `${CARD} .ppt-today-card__body`, { ...button, 'padding-top': '4px', 'padding-left': '8px', 'row-gap': '2px', 'line-height': '16.8px' }, '主體')
+    await expectStyle(page, `${CARD} .ppt-today-card__body`, { ...button, 'background-color': taskFace, 'padding-top': '4px', 'padding-left': '8px', 'row-gap': '2px', 'line-height': '16.8px' }, '主體')
     await expectStyle(page, `${CARD} .ppt-today-card__more`, { ...button, 'padding-left': '8px', 'padding-right': '8px' }, '更多')
     await expectStyle(page, `${CARD} .ppt-today-card__name`, { 'font-size': '14px', 'font-weight': '700', color: 'var(--ppt-text)' }, '作業名')
-    await expectStyle(page, `${CARD} .ppt-today-card__detail`, { 'font-size': '12px', 'font-weight': '400', color: 'var(--ppt-text-2)' }, '第二行')
+    await expectStyle(page, `${CARD} .ppt-today-card__detail`, { 'font-size': '12px', 'font-weight': '400', color: 'var(--ppt-text-2-wood)' }, '第二行')
 
     const geometry = await page.locator(CARD).first().evaluate(card => {
       const outer = card.getBoundingClientRect()

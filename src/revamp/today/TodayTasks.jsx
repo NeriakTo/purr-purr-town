@@ -149,7 +149,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           })}
           {checkin?.voided.map(row => {
             const card = { taskId: row.key.task_id, title: taskName(row.value), voided: true }
-            return <li key={card.taskId} className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId}
+            return <li key={card.taskId} className="ppt-today-card ppt-checkin-task" data-ppt-task={card.taskId} data-voided
               style={{ '--task-type-tone': taskTypeTone(row.value.task_type) }}>
               <button type="button" className="ppt-today-btn ppt-today-card__body" onClick={event => openTask(card, event.currentTarget)}>
                 <span className="ppt-today-card__name">{card.title}</span>

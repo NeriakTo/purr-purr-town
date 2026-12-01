@@ -120,7 +120,7 @@
 }
 
 /* 任務卡：左側 4 像素類型色窄條畫在框線裡面（主體從卡內 7 像素開始，碰不到），後面接卡片的硬底陰影。
- * 窄條在卡片本身，裡面的鈕拿到焦點時照留。屋頂色只用在窄條，上面不壓字。 */
+ * 窄條在卡片本身，裡面的鈕拿到焦點時照留。 */
 .ppt-today-card {
   display: flex;
   gap: 6px;
@@ -132,8 +132,15 @@
   box-shadow: inset 4px 0 0 var(--task-type-tone), var(--ppt-v4-sh-card);
 }
 
+.ppt-today-card:where(:not([data-voided])) {
+  --today-task-face: var(--task-type-soft-tone);
+  --today-task-detail-ink: var(--ppt-text-2-wood);
+  background: var(--today-task-face);
+}
+
 /* 主體：佔滿剩下寬度，兩行直排靠左，行距 2 */
 .ppt-today-card__body {
+  --button-face: var(--today-task-face, var(--ppt-card));
   flex: 1 1 auto;
   flex-direction: column;
   align-items: flex-start;
@@ -141,6 +148,21 @@
   min-width: 0;
   padding: 4px 8px;
   text-align: left;
+}
+
+.ppt-today-card:where(:not([data-voided])) .ppt-today-card__body {
+  --button-hover: var(--ppt-card);
+  --button-pressed: var(--today-task-face);
+}
+
+.ppt-today-card:where(:not([data-voided])) .ppt-today-card__body:enabled:hover {
+  --button-edge: var(--ppt-button-focus);
+}
+
+.ppt-today-card__body[aria-busy="true"] {
+  --button-edge: var(--ppt-button-focus);
+  border-style: dashed;
+  cursor: progress;
 }
 
 .ppt-today-card__head {
@@ -165,7 +187,7 @@
 
 .ppt-today-card__detail {
   max-width: 100%;
-  color: var(--ppt-text-2);
+  color: var(--today-task-detail-ink, var(--ppt-text-2));
   font-size: 12px;
   line-height: 1.2;
 }
