@@ -98,7 +98,7 @@ export async function open(page) {
   const entry = entryOf(page)
   await entry.click()
   const dialog = dialogOf(page)
-  await expect(dialog.getByLabel('學期', { exact: true })).toBeVisible({ timeout: 3000 })
+  await expect(dialog.getByRole('combobox', { name: '學期', exact: true })).toBeVisible({ timeout: 3000 })
   return dialog
 }
 

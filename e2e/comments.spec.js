@@ -25,7 +25,7 @@ for (const width of [1180, 390, 1440]) {
     await observation.fill('測試編輯中')
     await expect(root.getByText('編輯中', { exact: true })).toBeVisible()
     await shot(page, root, '編輯中')
-    await root.getByLabel('學期', { exact: true }).selectOption('114-1')
+    await root.getByRole('combobox', { name: '學期', exact: true }).selectOption('114-1')
     await expect(observation).toHaveCount(0)
     const { queue } = await inspect(page)
     expect(queue).toHaveLength(1)
