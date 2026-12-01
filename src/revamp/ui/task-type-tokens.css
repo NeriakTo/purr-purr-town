@@ -9,4 +9,5 @@
   --ppt-task-type-orange: var(--ppt-flag-d);
   --ppt-task-type-slate: var(--ppt-v4-hard-btn);
   --ppt-task-type-ink: var(--ppt-button-ink);
+  --ppt-task-type-tint-weight: 10%;
 }
