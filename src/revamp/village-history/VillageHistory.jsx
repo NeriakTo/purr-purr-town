@@ -1,10 +1,10 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useDeviceDate, machineDate } from '../map/today.js'
 import { LOCKED, STATUS } from '../passport/passport-model.js'
-import { useOverview } from '../task-overview/task-overview-data.js'
 import { downloadTaskWorkbook } from '../task-overview/task-overview-export.js'
 import { filterHistory, historyCards, historyPeriod } from './history-model.js'
+import { useHistoryData } from './history-data.js'
 import HistoryResult from './HistoryResult.jsx'
 import { focusHistoryControl, useHistoryActions } from './use-history-actions.js'
 import './village-history.css'
@@ -77,7 +77,7 @@ function HistoryCard({ card, expanded, toggle, download, writeDisabled, busy, ma
         <button type="button" className="ppt-button" disabled={busy} onClick={() => selectAll([])}>取消全選</button>
         {Object.entries(STATUS).map(([status, label]) => <button key={status} type="button"
           className="ppt-button ppt-button--status" data-ppt-status={status} disabled={!selected.length || writeDisabled || busy}
-          onClick={async () => { if (await mark(card, selected, status, batch.trigger)) cancelBatch(true) }}>{label}</button>)}
+          onClick={async () => { if (await mark(card, selected, status, batch.trigger, true)) cancelBatch(true) }}>{label}</button>)}
         <button type="button" className="ppt-button" onClick={() => cancelBatch(true)}>取消</button>
       </div>}
       {card.people.map(person => <div className="ppt-history__person" key={person.id} data-history-person={person.id}>
@@ -96,17 +96,40 @@ function HistoryCard({ card, expanded, toggle, download, writeDisabled, busy, ma
 
 export default function VillageHistory({ context }) {
   const { db, scope, isActive } = context
-  const data = useOverview(db, scope)
+  const data = useHistoryData(db, scope)
+  const root = useRef(null)
   const today = machineDate(useDeviceDate())
   const [filters, setFilters] = useState(emptyFilters)
   const [expanded, setExpanded] = useState(null)
   const [downloadError, setDownloadError] = useState(false)
   const [batch, setBatch] = useState(null)
-  const actions = useHistoryActions(context, data)
-  const cards = data ? historyCards(data.overview, today) : []
+  const actions = useHistoryActions(context, data, focusFallback, locateReview)
+  const cards = data ? historyCards(data.overview, today).map(card => ({
+    ...card, people: card.people.map(person => ({ ...person, blocked: data.blocked(card, person) })),
+  })) : []
   const types = [...new Set(cards.map(card => card.type).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant-TW'))
   const visible = filterHistory(cards, filters)
   const invalidPeriod = filters.start && filters.end && filters.start > filters.end
+
+  function cardElement(id) {
+    return [...(root.current?.querySelectorAll('[data-history-card]') ?? [])].find(element => element.dataset.historyCard === id)
+  }
+
+  function focusFallback(taskId) {
+    return cardElement(taskId)?.querySelector('[aria-expanded]') ?? root.current?.querySelector('input[type="search"]')
+  }
+
+  function locateReview(taskId, studentId) {
+    setFilters(emptyFilters)
+    setExpanded(taskId)
+    setBatch(null)
+    focusHistoryControl(null, () => {
+      const row = [...(cardElement(taskId)?.querySelectorAll('[data-history-person]') ?? [])]
+        .find(element => element.dataset.historyPerson === studentId)
+      const button = row?.querySelector('[data-ppt-status="on_time"]')
+      return button && !button.disabled ? button : focusFallback(taskId)
+    })
+  }
 
   function cancelBatch(restoreFocus = false) {
     if (restoreFocus) focusHistoryControl(batch?.trigger)
@@ -136,7 +159,7 @@ export default function VillageHistory({ context }) {
     }
   }
 
-  return <div className="ppt-history" aria-busy={data === undefined}>
+  return <div ref={root} className="ppt-history" aria-busy={data === undefined}>
     <Filters filters={filters} types={types} onChange={(key, value) => {
       setFilters(current => ({ ...current, [key]: value }))
       cancelBatch()
@@ -146,7 +169,7 @@ export default function VillageHistory({ context }) {
       {data?.notCreated && <p role="alert">{LOCKED}</p>}
       {downloadError && <p role="alert">有變更未送成。</p>}
       <HistoryResult actions={actions} onClose={() => {
-        focusHistoryControl(actions.result?.trigger, () => document.querySelector('.ppt-history input[type="search"]'))
+        focusHistoryControl(actions.result?.trigger, () => focusFallback(actions.result?.taskId))
         actions.dismiss()
       }} />
       {data && <>

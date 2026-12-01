@@ -1,4 +1,5 @@
 import { formatDeviceDate, machineDate } from '../map/today.js'
+import { taipeiDate } from '../passport/passbook-model.js'
 
 export function historyDay(date = new Date()) {
   return machineDate(formatDeviceDate(date))
@@ -42,4 +43,12 @@ export function sameHistoryBasis(current, before) {
     current.version.after_op === before.version.after_op && current.status === before.status &&
     current.proposal === before.proposal && current.proposalVersion === before.proposalVersion &&
     current.restricted === before.restricted)
+}
+
+export function historyCandidates(effect, published, all) {
+  return (effect?.candidates ?? []).filter(candidate => {
+    const day = taipeiDate(candidate.effective_at)
+    return day && published && day >= published && Number.isFinite(candidate.effective_amount) &&
+      candidate.effective_amount < 0 && (all || candidate.default_listed)
+  }).sort((a, b) => Number(Boolean(b.suggested)) - Number(Boolean(a.suggested)))
 }

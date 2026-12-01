@@ -226,3 +226,76 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.ppt-history-question {
+  min-width: 0;
+  font-size: 14px;
+}
+
+.ppt-history-question > p {
+  margin-block: 0 12px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-history-question fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ppt-history-question legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.ppt-history__candidates {
+  display: grid;
+  gap: 5px;
+  max-height: min(32dvh, 15rem);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+
+.ppt-history__choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+  cursor: pointer;
+}
+
+.ppt-history__choice:has(input:checked) {
+  border-color: var(--ppt-ocean);
+  background: var(--ppt-ocean-tint);
+}
+
+.ppt-history__choice input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ppt-ocean);
+}
+
+.ppt-history__choice-text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.ppt-history__choice small {
+  display: inline-block;
+  margin-inline-start: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ppt-history__event-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
