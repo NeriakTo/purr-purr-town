@@ -1,4 +1,5 @@
 import { appStore } from '../app/app-store.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { subscribeDataChanged, notifyDataChanged } from '../app/data-access.js'
 import { dialogStack } from '../app/dialog-stack.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
@@ -61,6 +62,11 @@ export function watchCommentClass(db, scope, parent) {
 
 export { subscribeDataChanged }
 
+export function publishCommentChange() {
+  notifyDataChanged()
+  getSyncRuntime()?.wake()
+}
+
 export async function queueComment(db, scope, type, input, active, { replacement, suggestion } = {}) {
   if (!active()) return null
   const result = await createOperationBatch(db, scope, [{ type, input }], {
@@ -86,6 +92,6 @@ export async function queueComment(db, scope, type, input, active, { replacement
     },
   })
   if (result.kind !== 'created') return null
-  notifyDataChanged()
+  publishCommentChange()
   return result.operations[0]
 }

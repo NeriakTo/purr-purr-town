@@ -3,6 +3,7 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { createOperation } from '../ops/index.js'
 import { StorageError } from '../storage/queue-storage.js'
+import { publishCommentChange } from './comment-data.js'
 import { buildComments } from './comment-model.js'
 import { createCommentReadCadence } from './comment-read-cadence.js'
 import { generationEligible, generationErrors, generationOutcome, sameCommentTarget } from './comment-generation.js'
@@ -62,7 +63,7 @@ async function requestGeneration({ db, scope, person, term, active }) {
     isConnectionReady: () => active() && online(),
   })
   if (created.kind !== 'created') return null
-  appStore.notifyDataChanged()
+  publishCommentChange()
   return created.operation
 }
 
