@@ -1,7 +1,10 @@
+import { Buffer } from 'node:buffer'
+import process from 'node:process'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
 import { saveTestPin, pinPrompt, typeTestPin } from './pin-fixture.js'
 import { button, commentRow, dialogOf, enter, entryOf, expand, inspect, open, shot } from './comments-fixture.js'
+import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
@@ -147,6 +150,8 @@ for (const width of [1180, 390]) {
       .map(row => ({ ...row, rev: row.rev + 1, value: { ...row.value, enrollment_status: 'transferred' } })))
     await expect(root.getByText('尚無學生資料')).toBeVisible()
     await shot(page, root, '空狀態')
+    await page.evaluate(scope => window.__pptTest.studentMode.selectClass({ ...scope, classId: '另一測試班' }), DEMO_SCOPE)
+    await expect(root).toHaveCount(0)
   })
 }
 
