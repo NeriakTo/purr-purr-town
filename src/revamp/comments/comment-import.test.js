@@ -8,7 +8,7 @@ import { createOperation, projectors } from '../ops/index.js'
 import { projectRows } from '../data/predicted-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { listOperations, openQueueDatabase, removeOperationInTransaction, runStorageTransaction, saveClassState,
-  saveLocalLogin } from '../storage/queue-storage.js'
+  saveLocalLogin, serializeEntityKey } from '../storage/queue-storage.js'
 import { inspectSchoolFile } from './comment-import-file.js'
 import { planCommentImport, importReadiness } from './comment-import-plan.js'
 import { queueSchoolCommentImport, readCommentData } from './comment-data.js'
@@ -26,10 +26,12 @@ const assessment = (seat, value, rev) => row('comment_assessment', target(seat),
 const student = (seat, value = {}) => row('student', { student_id: target(seat).student_id },
   { name: '測試0' + seat, seat_number: seat, enrollment_status: 'enrolled', ...value })
 const setting = (key, value) => row('setting', { key }, { value })
-const base = [student(1), student(2), student(3), setting('currentSemester', term),
+const base = [row('class', { class_id: scope.classId }, { name: '測試班' }),
+  student(1), student(2), student(3), setting('currentSemester', term),
   setting('schoolCommentClass', { grade: 4, classNum: 12 })]
 function snapshot(confirmed = base, { queued = [], knownMissing = true, notCreated = false } = {}) {
-  return { confirmed, queued, state: { notCreated }, rows: projectRows(confirmed, queued, projectors).rows, knownMissing,
+  const stored = confirmed.map(entry => ({ ...entry, entityKey: serializeEntityKey(entry.key) }))
+  return { confirmed, queued, state: { notCreated }, rows: projectRows(stored, queued, projectors).rows, knownMissing,
     classroomName: '測試班' }
 }
 const file = (bytes, name = '測試.XLSX') => ({ name, size: bytes.length,
@@ -144,6 +146,10 @@ test('非法評等、字數、Unicode 與 63 KiB 封套以列為單位阻擋', a
   const result = planCommentImport(parsed.rows, snapshot([...base, student(4), student(5), student(6)]), scope)
   expect(result.rows.map(entry => entry.error)).toEqual([fail, fail, fail, fail, fail, undefined])
   expect(result.items).toEqual([item(assess, 6, { rev: 0 }, { group_activity: '測試合法活動' })])
+  const big = '測'.repeat(22000)
+  const alreadySaved = snapshot([...base, assessment(1, { group_activity: big })])
+  expect((await plan([sampleRow(1, { AI: big, AN: '測試短評語' })], alreadySaved)).items)
+    .toEqual([item(save, 1, { rev: 0 }, { comment: '測試短評語' })])
 })
 
 test('確認學期與年級班序優先，待送學期不改目標，日期後備與空班及同步狀態', async () => {
@@ -164,6 +170,11 @@ test('確認學期與年級班序優先，待送學期不改目標，日期後�
     expect(importReadiness(snapshot([], { knownMissing: false }))).toBe('資料尚未同步，請連線後再試')
     expect(importReadiness(snapshot([]))).toBe('尚無學生資料')
     expect(importReadiness(snapshot(base, { notCreated: true }))).toBe('這個班沒有建成，不能再記')
+    const creating = { type: 'class.create', status: 'queued', op_id: '測試建班',
+      payload: { class_id: scope.classId, name: '測試班', student_ids: [] } }
+    expect(importReadiness(snapshot(base, { queued: [creating] })))
+      .toBe('這個班沒有建成，不能再記')
+    expect(importReadiness(snapshot([student(1)], { knownMissing: false }))).toBe('資料尚未同步，請連線後再試')
     expect(importReadiness(snapshot(base, { knownMissing: false }))).toBe('')
   } finally {
     vi.useRealTimers()
@@ -218,8 +229,22 @@ test.each([
 ])('核對後%s更新時，回滾整批及序號', (_title, change) => withDb(async db => {
   const parsed = await parse([sampleRow(1, { AN: '測試評語', AI: '測試活動' }), sampleRow(2, { AN: '測試評語' })])
   const before = planCommentImport(parsed.rows, await readCommentData(db, scope), scope)
-  await change(db)
-  expect(await queueSchoolCommentImport(db, scope, parsed.rows, new Set(), before, active)).toMatchObject({ kind: 'stale' })
+  const transaction = db.transaction.bind(db)
+  let competing
+  const spy = vi.spyOn(db, 'transaction').mockImplementation((stores, mode, options) => {
+    if (mode === 'readwrite') {
+      spy.mockRestore()
+      competing = change(db)
+    }
+    return transaction(stores, mode, options)
+  })
+  try {
+    expect(await queueSchoolCommentImport(db, scope, parsed.rows, new Set(), before, active)).toMatchObject({ kind: 'stale' })
+    expect(competing).toBeDefined()
+    await competing
+  } finally {
+    spy.mockRestore()
+  }
   expect(await listOperations(db, scope)).toEqual([])
   const current = planCommentImport(parsed.rows, await readCommentData(db, scope), scope)
   const result = await queueSchoolCommentImport(db, scope, parsed.rows, new Set(), current, active)
@@ -255,6 +280,10 @@ test('第二筆儲存失敗或交易中失效均回滾，換登入不得落地',
     put.mockRestore()
   }
   expect(await listOperations(db, scope)).toEqual([])
+  const expired = new Date(Date.now() - 1000).toISOString()
+  await saveLocalLogin(db, { accountId: scope.accountId, expiresAt: expired })
+  expect(await queueSchoolCommentImport(db, scope, parsed.rows, new Set(), before, active)).toEqual({ kind: 'inactive' })
+  expect(await listOperations(db, scope)).toEqual([])
   await saveLocalLogin(db, { accountId: '測試另一帳號', expiresAt: new Date(Date.now() + 60000).toISOString() })
   expect(await queueSchoolCommentImport(db, scope, parsed.rows, new Set(), before, active)).not.toMatchObject({ kind: 'created' })
   expect(await listOperations(db, scope)).toEqual([])
@@ -265,7 +294,7 @@ test('出列顯示待確認，收據、確認列、操作流水及拒收各有�
   const before = planCommentImport(parsed.rows, await readCommentData(db, scope), scope)
   const { operations: [first, second] } = await queueSchoolCommentImport(db, scope, parsed.rows, new Set(), before, active)
   expect(importOperationResult(await readCommentData(db, scope), first)).toBe('待送')
-  const remove = (op, note) => runStorageTransaction(db, ['queuedOps', 'queuedTargets', 'needsAttention', 'queueCounters'],
+  const remove = (op, note) => runStorageTransaction(db, ['localLogin', 'queuedOps', 'queuedTargets', 'needsAttention'],
     'readwrite', tx => removeOperationInTransaction(tx, scope, op.op_id, note))
   await remove(first)
   await remove(second, { code: 'STALE_STATE' })

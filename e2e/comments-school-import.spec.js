@@ -17,6 +17,10 @@ const termSetting = value => ({ entity: 'setting', key: { key: 'currentSemester'
 const shot = (page, filename) => artifact('PPT_COMMENT_IMPORT_SHOTS', filename + '.png', page)
 const compare = (name, data) => artifact('PPT_COMMENT_IMPORT_COMPARE', name, data)
 const workbook = async (rows, name) => upload(await schoolWorkbook(rows), name)
+async function persisted(page) {
+  const { rows, queue, operations, attention } = await inspect(page)
+  return { rows, queue, operations, attention }
+}
 
 async function start(page, parent, payload) {
   expect(await choose(page, button(parent, importName), payload)).toBe('.xlsx')
@@ -53,7 +57,7 @@ test('正本檔從正式入口逐欄入列；歷史畫面仍寫當前班級學�
   await enter(page, { comments })
   const parent = await open(page)
   await parent.getByRole('combobox', { name: '學期', exact: true }).selectOption('114-2')
-  const before = await inspect(page)
+  const before = await persisted(page)
   const root = await start(page, parent, upload(bytes, original.filename))
   await expect(root.getByText('寫進：測試班　114學年 第1學期')).toBeVisible()
   await expect(root.getByText('檔案的年級或班序與這個班不同')).toBeVisible()
@@ -73,12 +77,15 @@ test('正本檔從正式入口逐欄入列；歷史畫面仍寫當前班級學�
       { type: 'comment.save', expect: { rev: i === 0 ? 7 : 0 }, payload: { ...key, comment: row[39], motto: row[40] } },
     ]
   })
-  expect(after.queue.map(({ type, expect, payload }) => ({ type, expect, payload }))).toEqual(expected)
+  const actual = after.queue.map(({ type, expect, payload }) => ({ type, expect, payload }))
+  expect(actual).toEqual(expected)
   expect(after.queue.every(op => op.accountId === DEMO_SCOPE.accountId && op.classId === DEMO_SCOPE.classId)).toBeTruthy()
   expect(after.rows).toEqual(before.rows)
   expect(new Set(after.queue.map(op => op.batch_id)).size).toBe(1)
   await compare('正本產檔.xlsx', bytes)
-  await compare('正本匯入核對.json', JSON.stringify({ sheetName, header, expected, operationCount: after.queue.length }, null, 2))
+  await compare('正本匯入核對.json', JSON.stringify({
+    sheetName, header, expected, actual, differences: 0, operationCount: actual.length,
+  }, null, 2))
 })
 
 test('新版下載原檔往返沒有新增操作；五欄檔選回時清空可寫預覽', async ({ page }) => {
@@ -86,12 +93,12 @@ test('新版下載原檔往返沒有新增操作；五欄檔選回時清空可�
     row.key.semester === '114-1' ? { ...row, value: { ...row.value, motto: "'=測試箴言" } } : row)
   await enter(page, { comments: [...rows, termSetting('114-1')] })
   const parent = await open(page)
-  const before = await inspect(page)
+  const before = await persisted(page)
   const bytes = await download(page, button(parent, '匯出'))
   const root = await start(page, parent, upload(bytes))
   await expect(root.getByText(noChanges)).toHaveCount(3)
   await expect(write(root)).toBeDisabled()
-  expect(await inspect(page)).toEqual(before)
+  expect(await persisted(page)).toEqual(before)
   await compare('新版往返檔.xlsx', bytes)
   await compare('新版往返核對.json', JSON.stringify({ unchanged: 3, invalidSeat: 1, newOperations: 0 }))
   await button(root, '取消').press('Enter')
@@ -105,7 +112,7 @@ test('新版下載原檔往返沒有新增操作；五欄檔選回時清空可�
   await expect(write(preview)).toBeDisabled()
   await expect(preview.getByText('可寫入 1 人')).toHaveCount(0)
   await shot(page, '1180-表頭錯誤')
-  expect(await inspect(page)).toEqual(before)
+  expect(await persisted(page)).toEqual(before)
 })
 
 for (const checked of [false, true]) {
@@ -145,13 +152,15 @@ test('390 手機卡片、長檔名與姓名、觸控尺寸、鍵盤循環及焦�
     const parent = await open(page)
     const controls = await parent.locator('.ppt-comments__exports button').allTextContents()
     expect(controls).toEqual(['匯出', importName, '更多匯出選項'])
+    const longName = '測試09'.repeat(24)
     const rows = Array.from({ length: 10 }, (_, index) => sampleRow(index + 1, {
-      D: index === 0 ? '測試09'.repeat(24) : '測試' + String(index + 1).padStart(2, '0'), AI: '測試活動',
+      D: index === 0 ? longName : '測試' + String(index + 1).padStart(2, '0'), AI: '測試活動',
     }))
     const root = await start(page, parent, await workbook(rows, '測試'.repeat(40) + '.xlsx'))
     await expect(root.getByRole('columnheader')).toHaveCount(0)
-    await expect(root.getByText(/^檔案：測試09/)).toBeVisible()
+    await expect(root.getByText('檔案：' + longName, { exact: true })).toBeVisible()
     await expect(root.getByText('班上：測試01')).toBeVisible()
+    await expect(root.getByRole('cell', { name: '測試02', exact: true })).toHaveCount(1)
     const close = button(root, '關閉')
     const cancel = button(root, '取消')
     await expect(close).toBeFocused()
@@ -162,6 +171,11 @@ test('390 手機卡片、長檔名與姓名、觸控尺寸、鍵盤循環及焦�
     const check = root.getByRole('checkbox', { name: '確認是同一人' })
     await check.tap()
     await expect(check).toBeChecked()
+    const scroll = root.locator('[data-comment-import-scroll]')
+    await expect.poll(() => scroll.evaluate(node => node.scrollHeight > node.clientHeight)).toBeTruthy()
+    await scroll.evaluate(node => { node.scrollTop = node.scrollHeight })
+    await expect(write(root)).toBeInViewport()
+    await scroll.evaluate(node => { node.scrollTop = 0 })
     const sizes = await root.evaluate(node => ({
       overflows: [document.documentElement, node, ...node.querySelectorAll('[data-comment-import-scroll]')]
         .map(item => item.scrollWidth - item.clientWidth),
@@ -212,6 +226,7 @@ test('PIN 閘門與解析中離班、跨頁鎖定均關閉匯入且沒有入列'
   await other.goto(page.url())
   await expect(pinPrompt(other)).toBeVisible()
   await typeTestPin(other)
+  await expect(other.locator('[data-page="map"]')).toBeVisible()
   await other.evaluate(() => window.__pptTest.shell.navigate('work'))
   await button(other.locator('.ppt-work-topbar'), '鎖上').click()
   await expect(root).toHaveCount(0)
@@ -268,8 +283,25 @@ test('受控後端逐實體結算，待送後同一人評量成立、評語拒�
   })
   try {
     const root = await start(page, await open(page), await workbook([sampleRow(1, { AI: '測試活動', AN: '測試評語' })]))
+    await context.setOffline(true)
+    await page.evaluate(() => {
+      const add = IDBObjectStore.prototype.add
+      let count = 0
+      IDBObjectStore.prototype.add = function (value, ...rest) {
+        if (this.name === 'queuedOps' && ++count === 2) {
+          IDBObjectStore.prototype.add = add
+          throw new DOMException('測試寫入失敗', 'QuotaExceededError')
+        }
+        return add.call(this, value, ...rest)
+      }
+    })
+    await write(root).click()
+    await expect(root.getByText('沒有存進這台裝置')).toBeVisible()
+    expect((await inspect(page)).queue).toHaveLength(0)
     await write(root).click()
     await expect(root.getByText('待送', { exact: true })).toHaveCount(2)
+    expect((await inspect(page)).queue).toHaveLength(2)
+    await context.setOffline(false)
     const body = await received
     expect(body.ops.map(op => op.type)).toEqual(['comment_assessment.save', 'comment.save'])
     finish()
@@ -279,6 +311,7 @@ test('受控後端逐實體結算，待送後同一人評量成立、評語拒�
     await button(root, '取消').click()
     await expect(dialogOf(page).getByRole('button', { name: '要處理 1' })).toBeVisible()
   } finally {
+    await context.setOffline(false)
     finish()
   }
 })
