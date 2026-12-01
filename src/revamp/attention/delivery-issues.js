@@ -35,6 +35,7 @@ const operations = {
   'group.save': '小隊名稱與組長',
   'seating.save': '座位表存檔',
   'comment.save': '評語',
+  'comment_assessment.save': '評語',
   'comment.set_lock': '評語鎖定',
   'comment.request_generation': '產生評語',
 }
