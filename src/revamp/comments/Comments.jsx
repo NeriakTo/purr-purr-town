@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Avatar from '../avatar/Avatar.jsx'
+import { dialogStack, openDialog } from '../app/dialog-stack.js'
+import { notifyDataChanged } from '../app/data-access.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { useAppState } from '../app/use-app.js'
+import { deleteNeedsAttention } from '../storage/queue-storage.js'
+import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
+import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
+import { exportComments } from './comment-export.js'
+import { openCommentConflict } from './open-comment-conflict.js'
+import CommentFields from './CommentFields.jsx'
+import CommentStopped from './CommentStopped.jsx'
+import CommentSuggestion from './CommentSuggestion.jsx'
+import { generationEligible, sameCommentTarget, suggestionFields, suggestionFor } from './comment-generation.js'
+import { useCommentGeneration } from './use-comment-generation.js'
+import './comments.css'
+
+const localFailure = '沒有存進這台裝置'
+const statusIcons = { 已完成: '✓', 已鎖定: '▣', 待送: '◷', 生成中: '◌', 還沒輪到: '◷', 有建議稿: '▤', 未填: '○' }
+const termLabel = semester => {
+  const [year, period] = semester.split('-')
+  return year + '學年 第' + period + '學期'
+}
+
+function rowStatus(person, attention, suggestion, waiting) {
+  const { projected } = person
+  if (attention.length) return conflictMessage(attention.at(-1).code)
+  if (suggestion) return '有建議稿'
+  if (projected.generation_status === 'generating') return '生成中'
+  if (waiting) return '還沒輪到'
+  if (person.projectedRow?.pendingOperations?.length) return '待送'
+  if (person.completed) return '已完成'
+  if (projected.comment_locked || projected.motto_locked) return '已鎖定'
+  return hasCommentText(projected.observation) ? '' : '未填'
+}
+
+const rowKey = (person, semester) => ({ student_id: person.id, semester })
+const sameKey = (payload, person, semester) => payload.student_id === person.id && payload.semester === semester
+const locks = ({ comment_locked, motto_locked }) => ({ comment_locked: Boolean(comment_locked), motto_locked: Boolean(motto_locked) })
+
+export default function Comments({ db, scope, parent, registerSave }) {
+  const [data, setData] = useState()
+  const [selected, setSelected] = useState()
+  const [expanded, setExpanded] = useState(null)
+  const [drafts, setDrafts] = useState({})
+  const [errors, setErrors] = useState({})
+  const [notice, setNotice] = useState('')
+  const [late, setLate] = useState({})
+  const { syncInputs } = useAppState()
+  const offline = syncInputs.offline || getSyncRuntime()?.isConnectionReady() !== true
+  const readNumber = useRef(0)
+  const nextWrite = useRef(Promise.resolve())
+  const draftRef = useRef({})
+  const focused = useRef({})
+  const host = useRef(null)
+  const batchButton = useRef(null)
+  const active = useCallback(() => activeCommentClass(db, scope) &&
+    dialogStack.getStack().some(entry => entry.id === parent()), [db, scope, parent])
+  const refresh = useCallback(async () => {
+    const version = ++readNumber.current
+    try {
+      const current = await readCommentData(db, scope)
+      if (active() && version === readNumber.current) setData(current)
+      return current
+    } catch {
+      if (active() && version === readNumber.current) setData(null)
+      return null
+    }
+  }, [active, db, scope])
+
+  useEffect(() => watchCommentClass(db, scope, parent), [db, scope, parent])
+  useEffect(() => {
+    const stop = subscribeDataChanged(() => { void refresh() })
+    void Promise.resolve().then(refresh)
+    return stop
+  }, [refresh])
+
+  const model = data && buildComments({ ...data, semester: selected })
+  const person = model?.students.find(student => student.id === expanded)
+  const semester = model?.semester
+  const setEditable = (field, draft) => {
+    const next = { ...draftRef.current }
+    if (draft) next[field] = draft
+    else delete next[field]
+    draftRef.current = next
+    setDrafts(next)
+  }
+  const setError = (field, message) => setErrors(previous => ({ ...previous, [field]: message }))
+  const capture = field => {
+    if (!person?.expect) return
+    focused.current[field] = { person, semester, expect: person.expect, base: person.projected[field] ?? '' }
+  }
+  const change = (field, value) => {
+    if (!person?.expect || data.state.notCreated) return
+    const original = draftRef.current[field] ?? focused.current[field] ??
+      { person, semester, expect: person.expect, base: person.projected[field] ?? '' }
+    setEditable(field, value === original.base ? null : { ...original, value })
+    setError(field, '')
+  }
+
+  const queue = (type, input, options) => queueComment(db, scope, type, input, active, options)
+
+  const save = useCallback(field => {
+    const write = nextWrite.current.then(async () => {
+      delete focused.current[field]
+      const draft = draftRef.current[field]
+      if (!draft) return true
+      if (!active()) return false
+      let queued
+      try {
+        queued = await queueComment(db, scope, 'comment.save', {
+          ...rowKey(draft.person, draft.semester), [field]: draft.value, expect: draft.expect,
+        }, active)
+      } catch {
+        queued = null
+      }
+      if (!active()) return false
+      if (!queued) {
+        setError(field, localFailure)
+        return false
+      }
+      // 同一批本機操作以錄到的前置版串接，外來更新仍交由原版本拒收。
+      const updated = { ...draftRef.current }
+      for (const other of commentFields) {
+        const item = updated[other]
+        if (item?.person.id === draft.person.id && item.semester === draft.semester &&
+            JSON.stringify(item.expect) === JSON.stringify(draft.expect)) {
+          updated[other] = { ...item, expect: { after_op: queued.op_id } }
+        }
+      }
+      if (updated[field]?.value === draft.value) delete updated[field]
+      draftRef.current = updated
+      setDrafts(updated)
+      setError(field, '')
+      await refresh()
+      return true
+    })
+    nextWrite.current = write
+    return write
+  }, [active, db, refresh, scope])
+
+  const saveAll = useCallback(async () => {
+    for (const field of commentFields) {
+      if (!await save(field)) return false
+    }
+    return active()
+  }, [active, save])
+
+  useEffect(() => { registerSave(saveAll) }, [registerSave, saveAll])
+
+  function offerLate(student, term, { result, current, snapshot }, startedAt) {
+    if (!active() || !current?.confirmedRow || startedAt.rev == null) return
+    const key = rowKey(student, term)
+    const draft = draftRef.current
+    const affected = ['comment', 'motto'].filter(field => draft[field]?.person.id === student.id &&
+      draft[field].semester === term && hasCommentText(result.payload[field]))
+    if (!affected.length || snapshot.stream.some(op => op.class_seq > result.class_seq &&
+      sameCommentTarget(op.payload, key))) return
+    if (current.confirmedRow.rev === startedAt.rev + 2) {
+      for (const field of affected) {
+        if ([startedAt.rev, startedAt.rev + 1].includes(draft[field].expect.rev)) {
+          setEditable(field, { ...draft[field], expect: { rev: current.confirmedRow.rev } })
+        }
+      }
+    }
+    setLate(previous => ({ ...previous, [JSON.stringify(key)]: result.payload }))
+  }
+
+  function showStopped({ finished, remaining, person: student, sent }) {
+    const id = openDialog({
+      title: '已停止生成', variant: 'compact', parent: parent(), returnFocus: batchButton.current,
+      content: <CommentStopped finished={finished} remaining={remaining} person={student} sent={sent}
+        close={() => dialogStack.closeTree(id)} />,
+    })
+  }
+
+  const generation = useCommentGeneration({ db, scope, model, data, active, refresh,
+    saveObservation: () => save('observation'), onLate: offerLate, openStopped: showStopped, offline })
+
+  async function adopt(suggested) {
+    if (!person || !await saveAll() || !active()) return
+    const latest = await refresh()
+    const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
+    if (!current?.expect || latest.state.notCreated || !active()) return
+    const suggestion = suggestionFor(latest, current, semester, suggested)
+    if (!suggestion || suggestion.pending) return
+    const fields = suggestionFields(current.projected, suggestion.candidate)
+    if (!Object.keys(fields).length) return
+    const queued = await queue('comment.save', { ...rowKey(current, semester), ...fields, expect: current.expect },
+      { suggestion: suggested.request_op_id }).catch(() => null)
+    if (active() && queued === null) setNotice(localFailure)
+    else if (active()) await refresh()
+  }
+
+  async function switchView(run) {
+    if (!await saveAll() || !active()) return
+    focused.current = {}
+    setErrors({})
+    setNotice('')
+    run()
+  }
+
+  async function lock(field, value) {
+    if (!await saveAll() || !person || !active()) return
+    const latest = await refresh()
+    const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
+    if (!current?.expect || latest.state.notCreated) return
+    const queued = await queue('comment.set_lock', {
+      ...rowKey(person, semester), ...locks(current.projected), [field + '_locked']: value, expect: current.expect,
+    }).catch(() => null)
+    if (active() && !queued) setError(field, localFailure)
+    if (queued) await refresh()
+  }
+
+  async function issueAction(entry, retry, reviewed) {
+    if (!active()) return false
+    if (!retry) {
+      try {
+        await deleteNeedsAttention(db, scope, entry.operation.op_id)
+        notifyDataChanged()
+        return true
+      } catch {
+        return false
+      }
+    }
+    if (!await saveAll()) return false
+    const latest = await refresh()
+    const current = latest && buildComments({ ...latest, semester }).students.find(student =>
+      sameKey(entry.operation.payload, student, semester))
+    if (!active() || !current?.expect || latest.state.notCreated) return false
+    if (current.expect.rev !== reviewed?.rev || current.expect.after_op !== reviewed?.after_op) return false
+    const { operation } = entry
+    if (commentFields.some(field => Object.hasOwn(operation.payload, field) && current.projected[field + '_locked'])) return false
+    const suggestion = latest.drafts.find(({ draft }) =>
+      draft?.kind === 'comment-suggestion' && draft.operationId === operation.op_id)?.draft.requestId
+    return Boolean(await queue(operation.type, { ...operation.payload, expect: current.expect },
+      { replacement: operation.op_id, suggestion }).catch(() => null))
+  }
+
+  async function download() {
+    if (!model) return
+    try {
+      await exportComments({ classroomName: data.classroomName, semester, students: model.students, downloadHost: host.current })
+    } catch {
+      if (active()) setNotice('匯出失敗，請再試')
+    }
+  }
+
+  if (!model) return data === null ? <div className="ppt-comments__message">
+    <p role="alert">讀取評語失敗</p><button className="ppt-button" type="button" onClick={() => void refresh()}>再試一次</button>
+  </div> : null
+
+  const issues = data.attention.filter(({ operation }) => operation.payload.semester === semester)
+  const { progress } = generation
+  const generationUnavailable = generation.disabled || offline || data.state.notCreated
+  const batchAvailable = model.students.some(student => generationEligible(student, true))
+  return <div className="ppt-comments" ref={host}>
+    <div className="ppt-comments__toolbar">
+      <label>學期<select value={semester} onChange={event => {
+        const value = event.target.value
+        event.target.value = semester
+        void switchView(() => { setSelected(value); setExpanded(null) })
+      }}>
+        {model.semesters.map(term => <option key={term} value={term}>{termLabel(term)}</option>)}
+      </select></label>
+      <button type="button" className="ppt-button" onClick={() => void download()}>匯出</button>
+    </div>
+    <div className="ppt-comments__stats">
+      <span>已完成 {model.completed}/{model.students.length}</span><span>已填紀錄 {model.noted}</span><span>已鎖定 {model.locked}</span>
+      {progress
+        ? <button type="button" className="ppt-button" onClick={generation.stop}>停止生成</button>
+        : <button type="button" className="ppt-button ppt-button--primary" ref={batchButton}
+          disabled={generationUnavailable || generation.busy || !batchAvailable}
+          onClick={() => void generation.launch()}>全班一鍵生成</button>}
+    </div>
+    {progress && <div className="ppt-comments__stats" role="status" aria-label="生成進度">
+      <span>已完成 {progress.finished}</span><span>生成中 {progress.current ? 1 : 0}</span><span>還沒輪到 {progress.remaining.length}</span>
+    </div>}
+    {data.state.notCreated && <p role="status">這個班沒有建成，不能再記</p>}
+    {generation.message && <p role="status">{generation.message}</p>}
+    {offline && !generation.disabled && batchAvailable && <p role="status">連線後才能產生評語</p>}
+    {notice && <p role="alert">{notice}</p>}
+    {issues.map(entry => {
+      const student = model.students.find(item => sameKey(entry.operation.payload, item, semester))
+      return <button key={entry.operation.op_id} className="ppt-button ppt-comments__issue" type="button" onClick={event =>
+        openCommentConflict({ entry, person: student, parent: parent(), returnFocus: event.currentTarget,
+          retry: () => issueAction(entry, true, student?.expect), discard: () => issueAction(entry, false) })}>要處理 {issues.length}</button>
+    })}
+    <div className="ppt-comments__scroll" data-comments-scroll>
+      {model.students.length === 0 && <p>尚無學生資料</p>}
+      {model.students.map(student => {
+        const open = student === person
+        const suggestion = suggestionFor(data, student, semester, late[JSON.stringify(rowKey(student, semester))])
+        const status = rowStatus(student, issues.filter(({ operation }) => sameKey(operation.payload, student, semester)),
+          suggestion, progress?.remaining.some(item => item.id === student.id))
+        const pendingFields = new Set(data.queued.filter(op => op.type === 'comment.save' && sameKey(op.payload, student, semester))
+          .flatMap(op => commentFields.filter(field => Object.hasOwn(op.payload, field))))
+        return <section key={student.id} className="ppt-comments__student">
+          <button type="button" className="ppt-comments__person" aria-expanded={open}
+            onClick={() => void switchView(() => setExpanded(open ? null : student.id))}>
+            <Avatar value={student.avatar} />
+            <span className="ppt-comments__name">{student.seat != null && <span>{student.seat} </span>}{student.name}</span>
+            <span className="ppt-comments__preview">{student.projected.observation}</span>
+            {status && <span className="ppt-comments__status"><span aria-hidden="true">{statusIcons[status] ?? '!'}</span> {status}</span>}
+            <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+          </button>
+          {open && <CommentFields key={student.id + semester} person={{ ...student, pendingFields }} drafts={drafts}
+            disabled={!student.expect || data.state.notCreated} errors={errors} change={change} capture={capture} save={save} lock={lock}>
+            <button type="button" className="ppt-button ppt-comments__generate"
+              disabled={generationUnavailable || generation.busy || !generationEligible(student, false, drafts.observation?.value)}
+              onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>
+            <CommentSuggestion person={student} suggestion={suggestion} disabled={!student.expect || data.state.notCreated} adopt={adopt} />
+          </CommentFields>}
+        </section>
+      })}
+    </div>
+  </div>
+}

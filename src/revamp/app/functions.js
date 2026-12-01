@@ -1,3 +1,4 @@
+import { commentDialog } from '../comments/comment-dialog.js'
 import { appStore, PAGES } from './app-store.js'
 import { createElement } from 'react'
 import { dialogStack, openDialog } from './dialog-stack.js'
@@ -17,7 +18,7 @@ export const FUNCTIONS = Object.freeze([
   { code: 'tools', name: '課堂法寶', kind: 'dialog', size: 'M' },
   { code: 'seating', name: '座位表', kind: 'dialog', size: 'L' },
   { code: 'squads', name: '小隊管理', kind: 'dialog', size: 'L' },
-  { code: 'comments', name: '評語助手', kind: 'dialog', size: 'L' },
+  { code: 'comments', name: '評語助手', kind: 'dialog', size: 'M' },
   { code: 'settings', name: '村莊設定', kind: 'dialog', size: 'L' },
   { code: 'enter-town', name: '進入小鎮', kind: 'navigate' },
   { code: 'back-to-list', name: '返回列表', kind: 'leave-class' },
@@ -71,10 +72,10 @@ export function openFunction(code, options) {
     if (existing) return existing.id
     const id = openDialog({
       title: name, size, key, returnFocus: options?.returnFocus,
-      content: code === 'settings' ? createElement(ConnectedVillageSettings, {
+      ...(code === 'settings' ? { content: createElement(ConnectedVillageSettings, {
         db, scope: request.scope, activeScope: scope, parent: () => id,
         pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
-      }) : null,
+      }) } : commentDialog({ db, scope, parent: () => id })),
     })
     const onLock = pinGate.subscribeLocked(accountId => {
       if (scope.accountId === accountId) dialogStack.closeTree(id)

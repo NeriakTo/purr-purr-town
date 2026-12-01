@@ -1,0 +1,208 @@
+.ppt-dialog:has(> .ppt-dialog__body > :is(.ppt-comments, .ppt-comments__message)) {
+  height: min(43.5rem, calc(100dvh - 2rem));
+}
+
+.ppt-dialog__body:has(> .ppt-comments) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ppt-comments {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 10px;
+  container-type: inline-size;
+  font-size: .875rem;
+}
+
+.ppt-comments :is(select, button, textarea),
+.ppt-comments__message button,
+.ppt-comments__conflict button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.ppt-comments select,
+.ppt-comments textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--ppt-card);
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  padding: 8px 10px;
+}
+
+.ppt-comments :is(select, textarea):focus-visible,
+.ppt-comments__person:focus-visible {
+  outline: 2px solid var(--ppt-button-focus);
+  outline-offset: -2px;
+}
+
+.ppt-comments__toolbar,
+.ppt-comments__stats,
+.ppt-comments__field-head,
+.ppt-comments__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ppt-comments__toolbar {
+  justify-content: space-between;
+}
+
+.ppt-comments__stats > span,
+.ppt-comments__status {
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-1);
+  padding: 1px 6px;
+}
+
+.ppt-comments :is(.ppt-comments__toolbar, .ppt-comments__tags) label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ppt-comments__scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.ppt-comments__student {
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+}
+
+.ppt-comments__student + .ppt-comments__student {
+  margin-block-start: 6px;
+}
+
+.ppt-comments__person {
+  display: grid;
+  grid-template-columns: auto minmax(80px, max-content) minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+
+.ppt-comments__name {
+  font-weight: 650;
+}
+
+.ppt-comments__name,
+.ppt-comments__status {
+  overflow-wrap: anywhere;
+}
+
+.ppt-comments__preview {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ppt-comments__fields {
+  display: grid;
+  gap: 12px;
+  padding: 10px 12px 14px 44px;
+}
+
+.ppt-comments__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ppt-comments__field-head label {
+  font-weight: 650;
+}
+
+.ppt-comments textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.ppt-comments__tags,
+.ppt-comments__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ppt-comments__analysis dt,
+.ppt-comments__conflict dt {
+  font-weight: 650;
+}
+
+.ppt-comments__conflict :is(p, dd) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ppt-comments__conflict dl + dl {
+  margin-top: 12px;
+}
+
+.ppt-comments__actions {
+  justify-content: flex-end;
+}
+
+.ppt-comments__issue {
+  align-self: flex-start;
+}
+
+.ppt-comments__generate {
+  justify-self: start;
+}
+
+.ppt-comments__suggestion {
+  padding: 10px;
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-2);
+  overflow-wrap: anywhere;
+}
+
+.ppt-comments__suggestion p,
+.ppt-comments__stopped p {
+  margin-block: 6px;
+}
+
+@container (max-width: 500px) {
+  .ppt-comments__toolbar label,
+  .ppt-comments__toolbar > button {
+    width: 100%;
+  }
+
+  .ppt-comments__toolbar select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ppt-comments__person {
+    grid-template-columns: auto minmax(4.5em, 1fr) minmax(0, auto) auto;
+  }
+
+  .ppt-comments__preview {
+    display: none;
+  }
+
+  .ppt-comments__fields {
+    padding-inline: 0;
+  }
+}

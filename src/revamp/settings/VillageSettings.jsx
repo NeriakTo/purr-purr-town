@@ -32,16 +32,6 @@ const available = {
 const visibleTabs = tabOrder.filter(id => Object.hasOwn(available, id))
 const conflictMessage = '這項設定剛被另一台裝置修改，請確認後再儲存'
 
-const passwordKey = 'ppt_comment_password'
-
-function readCommentPassword() {
-  try {
-    return localStorage.getItem(passwordKey) ?? ''
-  } catch {
-    return ''
-  }
-}
-
 function inferSemester() {
   const date = new Date()
   const month = date.getMonth() + 1
@@ -139,8 +129,6 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
   const [busy, setBusy] = useState(false)
   const [submission, setSubmission] = useState([])
   const [eventAmounts, setEventAmounts] = useState({})
-  const [storedPassword, setStoredPassword] = useState(readCommentPassword)
-  const [password, setPassword] = useState(undefined)
   const [staleRuleAmounts, setStaleRuleAmounts] = useState(() => new Set())
   const reading = useRef(0)
   const writing = useRef(false)
@@ -244,18 +232,6 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     setNotice('')
   }
 
-  function storePassword() {
-    if (password === undefined || password === storedPassword) return
-    try {
-      if (password) localStorage.setItem(passwordKey, password)
-      else localStorage.removeItem(passwordKey)
-      setStoredPassword(password)
-      setPassword(undefined)
-    } catch {
-      setNotice('老師密碼沒有存到這台裝置，請再試一次')
-    }
-  }
-
   async function save() {
     if (writing.current || !isActive()) return
     const plan = draftOperations(draft, scope.classId)
@@ -263,7 +239,6 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     if (!plan.items.length) {
       setDraft(new Map())
       setNotice('')
-      storePassword()
       return
     }
     writing.current = true
@@ -280,7 +255,6 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
           ...result.operations.map(operation => operation.op_id),
         ])
         setDraft(new Map())
-        storePassword()
         await refresh()
         if (!isActive()) return
         appStore.notifyDataChanged()
@@ -392,12 +366,11 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
       setAgent: value => update('agentLimits', () => value),
     },
     comments: {
-      password: password ?? storedPassword, setPassword: value => { setPassword(value); setNotice('') },
       semester: valueOf('currentSemester') ?? '', inferred: inferSemester(),
       semesterLocked: entryOf('currentSemester')?.incomplete, affected,
       setSemester: value => update('currentSemester', () => value || null),
     },
   }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated}
-    busy={busy} canSave={draft.size > 0 || (password !== undefined && password !== storedPassword)} pending={data?.pendingSettings}
+    busy={busy} canSave={draft.size > 0} pending={data?.pendingSettings}
     notice={notice || (rejected.length > 0 ? '有設定變更沒送成' : '')} />
 }

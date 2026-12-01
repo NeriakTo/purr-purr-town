@@ -8,6 +8,7 @@ const reasons = {
   RELAY_FORBIDDEN: '轉送服務未開放',
   CLASS_FORBIDDEN: '目前無法存取這個班級',
   ORIGIN_FORBIDDEN: '網站設定不允許送出',
+  COMMENT_LOCKED: '這一欄已鎖定，沒有存',
   STALE_STATE: '已有較新的紀錄，可到學生護照修改',
   NOT_FOUND: '找不到原資料',
   ENTITY_INACTIVE: '這筆資料已停用',
@@ -33,6 +34,9 @@ const operations = {
   'group.assign_students': '小隊分配',
   'group.save': '小隊名稱與組長',
   'seating.save': '座位表存檔',
+  'comment.save': '評語',
+  'comment.set_lock': '評語鎖定',
+  'comment.request_generation': '產生評語',
 }
 
 const villageSettings = {
@@ -64,6 +68,7 @@ function issue(operation, code, fallback = '系統無法處理這筆紀錄') {
     operation: settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
       (typeof title === 'string' ? title : '班級操作')),
     reason: code === 'STALE_STATE' && operation.type === 'seating.save' ? '座位表有更新，請回座位表確認' :
+      code === 'STALE_STATE' && operation.type.startsWith('comment.') ? '評語有更新，請回評語助手確認' :
       staleSquad ? '小隊資料有更新，請回小隊管理確認' :
       staleSetting ? '設定資料有更新，請回村莊設定確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,
   }
