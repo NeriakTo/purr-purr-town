@@ -100,14 +100,14 @@ export function useCommentGeneration({ db, scope, model, data, active, refresh, 
     }
   }
 
-  function stop(returnFocus) {
+  function stop() {
     const run = running.current
     if (!active() || !run || run.stopped) return
     run.stopped = true
     if (!run.request) run.controller.abort()
     setProgress(null)
     openStopped({ finished: run.finished, remaining: run.remaining.length + (run.current && !run.request ? 1 : 0),
-      person: run.request ? run.current : null, sent: run.sent, returnFocus })
+      person: run.request ? run.current : null, sent: run.sent })
   }
 
   async function launch(person, observation) {

@@ -17,6 +17,7 @@ import { useCommentGeneration } from './use-comment-generation.js'
 import './comments.css'
 
 const localFailure = '沒有存進這台裝置'
+const statusIcons = { 已完成: '✓', 已鎖定: '▣', 待送: '◷', 生成中: '◌', 還沒輪到: '◷', 有建議稿: '▤', 未填: '○' }
 const termLabel = semester => {
   const [year, period] = semester.split('-')
   return year + '學年 第' + period + '學期'
@@ -266,8 +267,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
     <div className="ppt-comments__stats">
       <span>已完成 {model.completed}/{model.students.length}</span><span>已填紀錄 {model.noted}</span><span>已鎖定 {model.locked}</span>
       {progress
-        ? <button type="button" className="ppt-button" onClick={event => generation.stop(event.currentTarget)}>停止生成</button>
-        : <button type="button" className="ppt-button" ref={batchButton}
+        ? <button type="button" className="ppt-button" onClick={generation.stop}>停止生成</button>
+        : <button type="button" className="ppt-button ppt-button--primary" ref={batchButton}
           disabled={generationUnavailable || generation.busy || !batchAvailable}
           onClick={() => void generation.launch()}>全班一鍵生成</button>}
     </div>
@@ -299,7 +300,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
             <Avatar value={student.avatar} />
             <span className="ppt-comments__name">{student.seat != null && <span>{student.seat} </span>}{student.name}</span>
             <span className="ppt-comments__preview">{student.projected.observation}</span>
-            {status && <span className="ppt-comments__status">{status}</span>}
+            {status && <span className="ppt-comments__status"><span aria-hidden="true">{statusIcons[status] ?? '!'}</span> {status}</span>}
             <span aria-hidden="true">{open ? '▴' : '▾'}</span>
           </button>
           {open && <CommentFields key={student.id + semester} person={{ ...student, pendingFields }} drafts={drafts}

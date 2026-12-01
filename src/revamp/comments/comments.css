@@ -1,3 +1,7 @@
+.ppt-dialog:has(> .ppt-dialog__body > :is(.ppt-comments, .ppt-comments__message)) {
+  height: min(43.5rem, calc(100dvh - 2rem));
+}
+
 .ppt-dialog__body:has(> .ppt-comments) {
   display: flex;
   flex-direction: column;
@@ -11,6 +15,7 @@
   min-width: 0;
   min-height: 0;
   gap: 10px;
+  container-type: inline-size;
   font-size: .875rem;
 }
 
@@ -25,15 +30,15 @@
 .ppt-comments textarea {
   font: inherit;
   color: inherit;
-  background: var(--ppt-surface, #fff);
-  border: 1px solid var(--ppt-border, #adbfbb);
-  border-radius: 8px;
+  background: var(--ppt-card);
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
   padding: 8px 10px;
 }
 
 .ppt-comments :is(select, textarea):focus-visible,
 .ppt-comments__person:focus-visible {
-  outline: 2px solid var(--ppt-focus, #176e5d);
+  outline: 2px solid var(--ppt-button-focus);
   outline-offset: -2px;
 }
 
@@ -51,6 +56,13 @@
   justify-content: space-between;
 }
 
+.ppt-comments__stats > span,
+.ppt-comments__status {
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-1);
+  padding: 1px 6px;
+}
+
 .ppt-comments :is(.ppt-comments__toolbar, .ppt-comments__tags) label {
   display: flex;
   align-items: center;
@@ -58,26 +70,38 @@
 }
 
 .ppt-comments__scroll {
+  flex: 1;
   min-height: 0;
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .ppt-comments__student {
-  border-bottom: 1px solid var(--ppt-border, #dbe6e1);
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+}
+
+.ppt-comments__student + .ppt-comments__student {
+  margin-block-start: 6px;
 }
 
 .ppt-comments__person {
   display: grid;
-  grid-template-columns: auto minmax(80px, max-content) minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(80px, max-content) minmax(0, 1fr) minmax(0, auto) auto;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px;
+  padding: 3px 8px;
   color: inherit;
   text-align: left;
   width: 100%;
   cursor: pointer;
+}
+
+.ppt-comments__name {
+  font-weight: 650;
 }
 
 .ppt-comments__name,
@@ -149,8 +173,8 @@
 
 .ppt-comments__suggestion {
   padding: 10px;
-  border: 1px solid var(--ppt-border, #adbfbb);
-  border-radius: 8px;
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-2);
   overflow-wrap: anywhere;
 }
 
@@ -159,7 +183,7 @@
   margin-block: 6px;
 }
 
-@media (max-width: 600px) {
+@container (max-width: 500px) {
   .ppt-comments__toolbar label,
   .ppt-comments__toolbar > button {
     width: 100%;
