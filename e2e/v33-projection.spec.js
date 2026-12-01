@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { pinButton, pinHeader, saveTestPin } from './pin-fixture.js'
+import { pinButton, pinHeader, pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
 import { BASE, CLASS_B, DEMO_DAY, LOCAL_ERROR, boot, installReadGate, releaseRead, shot, snapshot, trackWrites, unchanged } from './v33-fixture.js'
 
 const entry = page => page.locator('.ppt-today__projection')
@@ -142,10 +142,14 @@ for (const width of [1180, 390]) {
     await page.clock.setFixedTime(DEMO_DAY)
     await boot(page, { path: './?demo=1' })
     await seed(page, [{ title: '測試01', due_on: '2027-01-01' }])
+    await saveTestPin(page)
     const other = await page.context().newPage()
     await other.clock.setFixedTime(DEMO_DAY)
-    await boot(other, { path: './?demo=1' })
-    await saveTestPin(page)
+    await other.goto(page.url())
+    await expect(pinPrompt(other)).toBeVisible()
+    await typeTestPin(other)
+    await expect(pinPrompt(other)).toHaveCount(0)
+    await other.evaluate(() => window.__pptTest.shell.navigate('work'))
     const writes = await trackWrites(page)
     const before = await snapshot(page)
     await open(page)
