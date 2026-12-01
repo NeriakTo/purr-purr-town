@@ -1,0 +1,90 @@
+.ppt-site-error {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: clamp(14px, 4vw, 36px);
+  background: var(--ppt-paper);
+  color: var(--ppt-text);
+}
+
+.ppt-site-error__card {
+  width: min(100%, 680px);
+  min-width: 0;
+  padding: clamp(18px, 4vw, 40px);
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-4);
+  background: var(--ppt-card);
+  box-shadow: var(--ppt-sh-1);
+  text-align: center;
+}
+
+.ppt-site-error__art {
+  font-size: clamp(40px, 8vw, 66px);
+  line-height: 1.15;
+}
+
+.ppt-site-error h1 {
+  margin: 16px 0 8px;
+  color: var(--ppt-danger);
+  font-size: clamp(22px, 4vw, 32px);
+  overflow-wrap: anywhere;
+}
+
+.ppt-site-error p {
+  margin: 0 0 18px;
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.ppt-site-error details {
+  overflow: hidden;
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-paper);
+  text-align: left;
+}
+
+.ppt-site-error summary {
+  min-height: 44px;
+  padding: 11px 14px;
+  color: var(--ppt-text);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ppt-site-error pre {
+  max-height: min(36vh, 280px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--ppt-line);
+  color: var(--ppt-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ppt-site-error__reload {
+  min-height: 44px;
+  margin: 18px 0 0;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-ocean-press);
+  color: var(--ppt-on-ocean);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ppt-site-error :is(h1, summary, pre, button):focus-visible {
+  outline: 3px solid var(--ppt-ocean-press);
+  outline-offset: -3px;
+}
+
+.ppt-site-error__reload:focus-visible {
+  outline-color: var(--ppt-card);
+}
