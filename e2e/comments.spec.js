@@ -124,6 +124,12 @@ for (const width of [1180, 390]) {
     await observation.press('Tab')
     await expect.poll(async () => (await inspect(page)).attention.length).toBe(1)
     await expect(observation).toHaveValue('測試原稿')
+    const name = button(root, /測試01/).locator('.ppt-comments__name')
+    expect(await name.evaluate(element => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return new Set([...range.getClientRects()].map(rect => rect.top)).size
+    })).toBe(1)
     await shot(page, root, '存檔被改過')
     await button(root, '要處理 1').click()
     const issue = page.getByRole('alertdialog', { name: '需要處理' })
