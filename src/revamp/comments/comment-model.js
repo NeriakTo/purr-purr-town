@@ -1,4 +1,3 @@
-import { getCurrentSemester } from '../../utils/helpers.js'
 import { validCommentSemester } from '../ops/comment.definitions.js'
 import { overviewVersion, rosterOf } from '../task-overview/task-overview-model.js'
 
@@ -10,10 +9,16 @@ export const hasCommentText = value => typeof value === 'string' && value.trim()
 const commentRows = rows => rows.filter(row => row.entity === 'comment' && validCommentSemester(row.key?.semester))
 const indexFor = (rows, semester) => new Map(rows.filter(row => row.key.semester === semester).map(row => [row.key.student_id, row]))
 
+function currentSemester(date = new Date()) {
+  const month = date.getMonth() + 1
+  const schoolYear = date.getFullYear() - (month < 8 ? 1912 : 1911)
+  return schoolYear + '-' + (month >= 8 || month === 1 ? 1 : 2)
+}
+
 export function buildComments({ confirmed, rows, knownMissing, semester: selected }) {
   const setting = confirmed.find(row => row.entity === 'setting' && row.key.key === 'currentSemester' && !row.incomplete)
   const preferred = setting?.value?.value
-  const defaultSemester = validCommentSemester(preferred) ? preferred : getCurrentSemester()
+  const defaultSemester = validCommentSemester(preferred) ? preferred : currentSemester()
   const actual = commentRows(confirmed)
   const predicted = commentRows(rows)
   const semesters = [...new Set([defaultSemester, ...actual.map(row => row.key.semester)])]
