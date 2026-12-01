@@ -120,8 +120,9 @@ test('已點收與待送仍可讀，作廢卡保留白底', async ({ page, conte
   await page.evaluate(taskId => window.__pptTest.today.pendTaskUpdate({
     taskId, changes: { page_text: '第 1 頁' },
   }), thirdId)
-  await expect(card(page, 2).getByTitle('待送')).toBeVisible()
-  const pending = await colors(card(page, 2))
+  const pendingCard = page.locator(`.ppt-today-card[data-ppt-task="${thirdId}"]`)
+  await expect(pendingCard.getByTitle('待送')).toBeVisible()
+  const pending = await colors(pendingCard)
   expect(contrast(pending.queued.ink, pending.queued.face)).toBeGreaterThanOrEqual(4.5)
   expect(contrast(pending.queued.ink, pending.body)).toBeGreaterThanOrEqual(4.5)
 })
@@ -154,7 +155,10 @@ for (const width of [1180, 390]) {
   test(`${width} 寬的今日任務同時顯示三種類型的淡底卡`, async ({ page }) => {
     await enter(page, width, palette.slice(0, 3).map(([type]) => type))
     if (width === 390) {
-      await page.getByRole('heading', { name: '今日任務', exact: true }).evaluate(heading => heading.scrollIntoView())
+      await page.locator('.ppt-today__title').evaluate(header => {
+        header.scrollIntoView()
+        window.scrollBy(0, -12)
+      })
     }
     const backgrounds = []
     for (let index = 0; index < 3; index++) {
