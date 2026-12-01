@@ -17,10 +17,11 @@ const top = () => dialogStack.getStack().at(-1)
 const card = { taskId: 't1', title: '數學習作 p.12' }
 
 describe('今日任務的六個入口', () => {
-  it('投影模式鈕：預設寬度，標題「投影模式」', () => {
+  it('投影模式鈕：全螢幕，標題「投影模式」', () => {
     const opener = { id: 'projection' }
     openProjection(opener)
-    expect(top()).toMatchObject({ title: '投影模式', size: 'M', content: null, key: null, returnFocus: opener })
+    expect(top()).toMatchObject({ title: '投影模式', variant: 'fullscreen', size: 'M',
+      content: { type: expect.any(Function) }, key: 'today:projection', returnFocus: opener })
   })
 
   it('任務卡主體：把作業和焦點來源交給工作畫面的點收入口', () => {
