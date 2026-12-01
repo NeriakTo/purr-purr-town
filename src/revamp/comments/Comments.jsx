@@ -189,8 +189,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (!Object.keys(fields).length) return
     const queued = await queue('comment.save', { ...rowKey(current, semester), ...fields, expect: current.expect },
       { suggestion: suggested.request_op_id }).catch(() => null)
-    if (active() && !queued) setNotice(localFailure)
-    if (queued) await refresh()
+    if (active() && queued === null) setNotice(localFailure)
+    else if (active()) await refresh()
   }
 
   async function switchView(run) {
@@ -232,8 +232,10 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (current.expect.rev !== reviewed?.rev || current.expect.after_op !== reviewed?.after_op) return false
     const { operation } = entry
     if (commentFields.some(field => Object.hasOwn(operation.payload, field) && current.projected[field + '_locked'])) return false
+    const suggestion = latest.drafts.find(({ draft }) =>
+      draft?.kind === 'comment-suggestion' && draft.operationId === operation.op_id)?.draft.requestId
     return Boolean(await queue(operation.type, { ...operation.payload, expect: current.expect },
-      { replacement: operation.op_id }).catch(() => null))
+      { replacement: operation.op_id, suggestion }).catch(() => null))
   }
 
   async function download() {
