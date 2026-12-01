@@ -143,6 +143,22 @@
   align-self: flex-start;
 }
 
+.ppt-comments__generate {
+  justify-self: start;
+}
+
+.ppt-comments__suggestion {
+  padding: 10px;
+  border: 1px solid var(--ppt-border, #adbfbb);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-comments__suggestion p,
+.ppt-comments__stopped p {
+  margin-block: 6px;
+}
+
 @media (max-width: 600px) {
   .ppt-comments__toolbar label,
   .ppt-comments__toolbar > button {

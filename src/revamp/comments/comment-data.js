@@ -8,7 +8,7 @@ import { getLocalSessionState } from '../session/session.js'
 import {
   deleteNeedsAttentionInTransaction, getClassStateInTransaction, getLocalLoginInTransaction,
   listNeedsAttentionInTransaction, listOperationsInTransaction, requestResult,
-  runStorageTransaction, StorageError,
+  runStorageTransaction, saveDraftInTransaction, StorageError,
 } from '../storage/queue-storage.js'
 
 const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'needsAttention', 'readOperations', 'checkInDrafts']
@@ -61,18 +61,28 @@ export function watchCommentClass(db, scope, parent) {
 
 export { subscribeDataChanged }
 
-export async function queueComment(db, scope, type, input, active, replacement) {
+export async function queueComment(db, scope, type, input, active, { replacement, suggestion } = {}) {
   if (!active()) return null
   const result = await createOperationBatch(db, scope, [{ type, input }], {
-    randomUUID: () => globalThis.crypto.randomUUID(),
+    randomUUID() {
+      if (!active()) throw new StorageError('LOGIN_REQUIRED', '操作已停止')
+      return globalThis.crypto.randomUUID()
+    },
     now: Date.now,
-    extraStores: replacement ? ['needsAttention'] : [],
-    async afterCreateInTransaction(tx) {
+    extraStores: [...(replacement ? ['needsAttention'] : []), ...(suggestion ? ['checkInDrafts'] : [])],
+    async afterCreateInTransaction(tx, _scope, [operation]) {
       const login = await getLocalLoginInTransaction(tx)
       if (!active() || login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') {
         throw new StorageError('LOGIN_REQUIRED', '操作已停止')
       }
       if (replacement) await deleteNeedsAttentionInTransaction(tx, scope, replacement)
+      if (suggestion) {
+        const { student_id: studentId, semester } = operation.payload
+        const draftId = JSON.stringify(['comment-suggestion', studentId, semester, suggestion])
+        await saveDraftInTransaction(tx, scope, draftId, {
+          kind: 'comment-suggestion', studentId, semester, requestId: suggestion, operationId: operation.op_id,
+        })
+      }
     },
   })
   if (result.kind !== 'created') return null

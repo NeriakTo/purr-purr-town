@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
-import { dialogStack } from '../app/dialog-stack.js'
+import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { notifyDataChanged } from '../app/data-access.js'
+import { useAppState } from '../app/use-app.js'
 import { deleteNeedsAttention } from '../storage/queue-storage.js'
 import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
 import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
 import { exportComments } from './comment-export.js'
 import { openCommentConflict } from './open-comment-conflict.js'
 import CommentFields from './CommentFields.jsx'
+import CommentStopped from './CommentStopped.jsx'
+import CommentSuggestion from './CommentSuggestion.jsx'
+import { generationEligible, sameCommentTarget, suggestionFields, suggestionFor } from './comment-generation.js'
+import { useCommentGeneration } from './use-comment-generation.js'
 import './comments.css'
 
 const localFailure = '沒有存進這台裝置'
@@ -16,11 +21,12 @@ const termLabel = semester => {
   return year + '學年 第' + period + '學期'
 }
 
-function rowStatus(person, attention) {
+function rowStatus(person, attention, suggestion, waiting) {
   const { projected } = person
   if (attention.length) return conflictMessage(attention.at(-1).code)
-  if (projected.suggestion) return '有建議稿'
+  if (suggestion) return '有建議稿'
   if (projected.generation_status === 'generating') return '生成中'
+  if (waiting) return '還沒輪到'
   if (person.projectedRow?.pendingOperations?.length) return '待送'
   if (person.completed) return '已完成'
   if (projected.comment_locked || projected.motto_locked) return '已鎖定'
@@ -38,11 +44,15 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const [drafts, setDrafts] = useState({})
   const [errors, setErrors] = useState({})
   const [notice, setNotice] = useState('')
+  const [late, setLate] = useState({})
+  const { syncInputs } = useAppState()
+  const offline = syncInputs.offline
   const readNumber = useRef(0)
   const nextWrite = useRef(Promise.resolve())
   const draftRef = useRef({})
   const focused = useRef({})
   const host = useRef(null)
+  const batchButton = useRef(null)
   const active = useCallback(() => activeCommentClass(db, scope) &&
     dialogStack.getStack().some(entry => entry.id === parent()), [db, scope, parent])
   const refresh = useCallback(async () => {
@@ -87,7 +97,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     setError(field, '')
   }
 
-  const queue = (type, input, replacement) => queueComment(db, scope, type, input, active, replacement)
+  const queue = (type, input, options) => queueComment(db, scope, type, input, active, options)
 
   const save = useCallback(field => {
     const write = nextWrite.current.then(async () => {
@@ -137,6 +147,50 @@ export default function Comments({ db, scope, parent, registerSave }) {
 
   useEffect(() => { registerSave(saveAll) }, [registerSave, saveAll])
 
+  function offerLate(student, term, { result, current, snapshot }, startedAt) {
+    if (!active() || !current?.confirmedRow || startedAt.rev == null) return
+    const key = rowKey(student, term)
+    const draft = draftRef.current
+    const affected = ['comment', 'motto'].filter(field => draft[field]?.person.id === student.id &&
+      draft[field].semester === term && hasCommentText(result.payload[field]))
+    if (!affected.length || snapshot.stream.some(op => op.class_seq > result.class_seq &&
+      sameCommentTarget(op.payload, key))) return
+    if (current.confirmedRow.rev === startedAt.rev + 2) {
+      for (const field of affected) {
+        if ([startedAt.rev, startedAt.rev + 1].includes(draft[field].expect.rev)) {
+          setEditable(field, { ...draft[field], expect: { rev: current.confirmedRow.rev } })
+        }
+      }
+    }
+    setLate(previous => ({ ...previous, [JSON.stringify(key)]: result.payload }))
+  }
+
+  function showStopped({ finished, remaining, person: student, sent }) {
+    const id = openDialog({
+      title: '已停止生成', variant: 'compact', parent: parent(), returnFocus: batchButton.current,
+      content: <CommentStopped finished={finished} remaining={remaining} person={student} sent={sent}
+        close={() => dialogStack.closeTree(id)} />,
+    })
+  }
+
+  const generation = useCommentGeneration({ db, scope, model, data, active, refresh,
+    saveObservation: () => save('observation'), onLate: offerLate, openStopped: showStopped, offline })
+
+  async function adopt(suggested) {
+    if (!person || !await saveAll() || !active()) return
+    const latest = await refresh()
+    const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
+    if (!current?.expect || latest.state.notCreated || !active()) return
+    const suggestion = suggestionFor(latest, current, semester, suggested)
+    if (!suggestion || suggestion.pending) return
+    const fields = suggestionFields(current.projected, suggestion.candidate)
+    if (!Object.keys(fields).length) return
+    const queued = await queue('comment.save', { ...rowKey(current, semester), ...fields, expect: current.expect },
+      { suggestion: suggested.request_op_id }).catch(() => null)
+    if (active() && !queued) setNotice(localFailure)
+    if (queued) await refresh()
+  }
+
   async function switchView(run) {
     if (!await saveAll() || !active()) return
     focused.current = {}
@@ -175,7 +229,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (!active() || !current?.expect || latest.state.notCreated) return false
     const { operation } = entry
     if (commentFields.some(field => Object.hasOwn(operation.payload, field) && current.projected[field + '_locked'])) return false
-    return Boolean(await queue(operation.type, { ...operation.payload, expect: current.expect }, operation.op_id).catch(() => null))
+    return Boolean(await queue(operation.type, { ...operation.payload, expect: current.expect },
+      { replacement: operation.op_id }).catch(() => null))
   }
 
   async function download() {
@@ -192,6 +247,9 @@ export default function Comments({ db, scope, parent, registerSave }) {
   </div> : null
 
   const issues = data.attention.filter(({ operation }) => operation.payload.semester === semester)
+  const { progress } = generation
+  const generationUnavailable = generation.disabled || offline || data.state.notCreated
+  const batchAvailable = model.students.some(student => generationEligible(student, true))
   return <div className="ppt-comments" ref={host}>
     <div className="ppt-comments__toolbar">
       <label>學期<select value={semester} onChange={event => {
@@ -205,8 +263,18 @@ export default function Comments({ db, scope, parent, registerSave }) {
     </div>
     <div className="ppt-comments__stats">
       <span>已完成 {model.completed}/{model.students.length}</span><span>已填紀錄 {model.noted}</span><span>已鎖定 {model.locked}</span>
+      {progress
+        ? <button type="button" className="ppt-button" onClick={event => generation.stop(event.currentTarget)}>停止生成</button>
+        : <button type="button" className="ppt-button" ref={batchButton}
+          disabled={generationUnavailable || generation.busy || !batchAvailable}
+          onClick={() => void generation.launch()}>全班一鍵生成</button>}
     </div>
+    {progress && <div className="ppt-comments__stats" role="status" aria-label="生成進度">
+      <span>已完成 {progress.finished}</span><span>生成中 {progress.current ? 1 : 0}</span><span>還沒輪到 {progress.remaining.length}</span>
+    </div>}
     {data.state.notCreated && <p role="status">這個班沒有建成，不能再記</p>}
+    {generation.message && <p role="status">{generation.message}</p>}
+    {offline && !generation.disabled && batchAvailable && <p role="status">連線後才能產生評語</p>}
     {notice && <p role="alert">{notice}</p>}
     {issues.map(entry => {
       const student = model.students.find(item => sameKey(entry.operation.payload, item, semester))
@@ -218,7 +286,9 @@ export default function Comments({ db, scope, parent, registerSave }) {
       {model.students.length === 0 && <p>尚無學生資料</p>}
       {model.students.map(student => {
         const open = student === person
-        const status = rowStatus(student, issues.filter(({ operation }) => sameKey(operation.payload, student, semester)))
+        const suggestion = suggestionFor(data, student, semester, late[JSON.stringify(rowKey(student, semester))])
+        const status = rowStatus(student, issues.filter(({ operation }) => sameKey(operation.payload, student, semester)),
+          suggestion, progress?.remaining.some(item => item.id === student.id))
         const pendingFields = new Set(data.queued.filter(op => op.type === 'comment.save' && sameKey(op.payload, student, semester))
           .flatMap(op => commentFields.filter(field => Object.hasOwn(op.payload, field))))
         return <section key={student.id} className="ppt-comments__student">
@@ -231,7 +301,12 @@ export default function Comments({ db, scope, parent, registerSave }) {
             <span aria-hidden="true">{open ? '▴' : '▾'}</span>
           </button>
           {open && <CommentFields key={student.id + semester} person={{ ...student, pendingFields }} drafts={drafts}
-            disabled={!student.expect || data.state.notCreated} errors={errors} change={change} capture={capture} save={save} lock={lock} />}
+            disabled={!student.expect || data.state.notCreated} errors={errors} change={change} capture={capture} save={save} lock={lock}>
+            <button type="button" className="ppt-button ppt-comments__generate"
+              disabled={generationUnavailable || generation.busy || !generationEligible(student, false, drafts.observation?.value)}
+              onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>
+            <CommentSuggestion person={student} suggestion={suggestion} disabled={!student.expect || data.state.notCreated} adopt={adopt} />
+          </CommentFields>}
         </section>
       })}
     </div>
