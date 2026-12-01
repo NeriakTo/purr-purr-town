@@ -50,8 +50,14 @@ for (const width of [1180, 820, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await startDemo(page)
     const longName = '測試作業'.repeat(40)
+    await fixture(page, 'confirmed', [{
+      entity: 'task', key: { task_id }, rev: 1, class_seq: 2,
+      value: { title: '數學習作', page_text: 'p.12', task_type: '作業', due_on: '2026-12-02', voided: false },
+    }])
     await fixture(page, 'pending', [
-      ...Array.from({ length: 12 }, () => action('submission.set_status', { student_id: studentIdOf(1), task_id })),
+      ...Array.from({ length: 12 }, (_, index) => action('submission.set_status', {
+        student_id: studentIdOf(index + 1), task_id, status: ['on_time', 'late', 'missing'][index % 3],
+      })),
       action('task.publish', { title: longName }),
     ])
     for (const view of ['map', 'work']) {
@@ -67,6 +73,8 @@ for (const width of [1180, 820, 390]) {
       }
       await expect(box).toContainText('待送 13 筆')
       await expect(box).toContainText('測試01')
+      await expect(box.getByRole('row').filter({ hasText: '測試01' })
+        .getByRole('cell', { name: '數學習作 p.12 記準時', exact: true })).toBeVisible()
       if (view === 'map') await shot(page, info, `面板-${width}`)
       const last = box.getByRole('row').filter({ hasText: longName })
       await expect(last).toContainText('全班')
