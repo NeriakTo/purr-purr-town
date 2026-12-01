@@ -6,7 +6,7 @@ import {
   deleteDraftInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction, saveDraftInTransaction,
 } from '../storage/queue-storage.js'
-import { findTask, OVERVIEW_STORES, readOverviewInTransaction } from '../task-overview/task-overview-data.js'
+import { activeOverviewClass, findTask, OVERVIEW_STORES, readOverviewInTransaction } from '../task-overview/task-overview-data.js'
 import { operationOptions, publishOverviewChange } from '../task-overview/task-overview-write.js'
 import { staleHistory } from './history-write.js'
 
@@ -25,7 +25,9 @@ async function removeIntent(tx, scope, id) {
 }
 
 export async function restoreHistory(context, operations, outcomes, lookup) {
-  const { db, scope, isActive } = context
+  const { db, scope } = context
+  // 老師已按下復原，同班關窗仍可保存原操作的取消意圖。
+  const isActive = () => activeOverviewClass(db, scope)
   const statuses = operations.flatMap((operation, index) => operation.type === 'submission.set_status'
     ? [{ operation, outcome: outcomes[index] }] : [])
   try {
