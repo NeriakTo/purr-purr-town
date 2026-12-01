@@ -58,7 +58,7 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
     expect(probe.calls.map(call => call.page)).toEqual([page])
   })
 
-  it('兩頁頁首拿到班名與同步摘要，沒有開「連線與待送」的入口', () => {
+  it('兩頁頁首拿到班名、同步摘要與開啟共用面板的入口', () => {
     const summary = { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }
     for (const page of ['map', 'work']) {
       renderApp(inClass(page), summary)
@@ -67,7 +67,7 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
       const { classroomName, summary: received } = props
       expect(classroomName).toBe('測試班')
       expect(received).toBe(summary)
-      expect(props).not.toHaveProperty('onOpenConnection')
+      expect(props.onOpenConnection).toEqual(expect.any(Function))
     }
   })
 
@@ -77,7 +77,7 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
       const html = renderApp(inClass(page), summary)
       expect(probe.calls[0].props.summary).toBe(summary)
       expect(html).toContain(`<header class="ppt-header"><i data-probe-header="${page}"></i></header><div class="ppt-banners"><div class="ppt-banner" data-banner="login"`)
-      expect(html).toMatch(/<strong class="ppt-banner__title">登入已到期<\/strong><button type="button" class="ppt-button ppt-banner__action">重新登入<\/button><\/div><\/div><main/)
+      expect(html).toMatch(/<strong class="ppt-banner__title">登入已到期<\/strong>.*待送 2 筆都還在這台裝置，重新登入後自動送出.*<button type="button" class="ppt-button ppt-banner__action">重新登入<\/button><\/div><\/div><main/)
     }
   })
 
@@ -90,20 +90,20 @@ describe('頁首掛載點：App.jsx 依目前頁面放對應的頁首元件', ()
 
 const SUMMARIES = [
   ['還沒有同步摘要', undefined, null],
-  ['在線待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }, null],
-  ['離線待送 2', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }, '2 筆等連線'],
+  ['在線待送 2', { ...EMPTY_SYNC_SUMMARY, q: 2, checkedAt: NOW }, '待送 2'],
+  ['已同步', { ...EMPTY_SYNC_SUMMARY, checkedAt: NOW }, '已同步'],
+  ['離線待送 2', { ...EMPTY_SYNC_SUMMARY, offline: true, q: 2, checkedAt: NOW }, '離線'],
 ]
 
-describe('兩頁的頁首僅在離線且有待送時顯示等連線筆數', () => {
+describe('兩頁的頁首以可操作的按鈕呈現同步狀態', () => {
   const cases = ['MapHeader', 'WorkHeader'].flatMap(name => SUMMARIES.map(scenario => [name, ...scenario]))
-  it.each(cases)('%s：%s', async (name, label, summary, waitingText) => {
+  it.each(cases)('%s：%s', async (name, label, summary, indicatorText) => {
     const { default: Header } = await vi.importActual(`../src/revamp/app/slots/${name}.jsx`)
-    const html = renderToStaticMarkup(h(Header, { classroomName: '測試班', summary }))
-    expect(html).not.toMatch(/待送|已同步|請登入|登入已到期|同步暫停|卡住|要處理|送出有異常/)
-    if (waitingText) {
-      expect(html).toContain(`<span class="ppt-waiting-connection" data-sync-kind="offline" role="status"><span aria-hidden="true">⊘</span> ${waitingText}</span>`)
+    const html = renderToStaticMarkup(h(Header, { classroomName: '測試班', summary, onOpenConnection: () => {} }))
+    if (indicatorText) {
+      expect(html).toMatch(new RegExp(`<button[^>]+data-sync-kind[^>]*>.*${indicatorText}</button>`))
     } else {
-      expect(html).not.toMatch(/data-sync-kind|等連線/)
+      expect(html).not.toMatch(/data-sync-kind|待送 0|已同步/)
     }
   })
 })

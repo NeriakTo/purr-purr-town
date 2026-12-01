@@ -22,7 +22,7 @@ async function openMapPage(page, width) {
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass && window.__pptTest?.mapPage))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-  await expect(page.locator(SYNC)).toHaveCount(0)
+  await expect(page.locator(SYNC)).toHaveAccessibleName('已同步')
   return pageErrors
 }
 
@@ -296,7 +296,7 @@ test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
   const seen = []
   await page.locator('body').focus()
-  for (let press = 0; press < 3; press++) {
+  for (let press = 0; press < 4; press++) {
     await page.keyboard.press('Tab')
     const ring = await focusRing(page)
     expect(ring.inTopbar, `第 ${press + 1} 次 Tab 落在 ${ring.text}`).toBe(true)
@@ -306,5 +306,5 @@ test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深
     expect(ring.boxShadow, ring.text).toContain(bandInner)
     seen.push(ring.text)
   }
-  expect(seen).toEqual(['通知，目前沒有要處理的事', '進入小鎮', '返回列表'])
+  expect(seen).toEqual(['✓ 已同步', '通知，目前沒有要處理的事', '進入小鎮', '返回列表'])
 })

@@ -1,3 +1,5 @@
+import { CONNECTION_STORES, readConnectionDetails } from '../attention/connection-storage.js'
+import { CANCEL_ALREADY_SETTLED } from '../sender/cancellation.js'
 import { describeAttention, groupAttention } from '../attention/groups.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
@@ -48,18 +50,30 @@ export function summarizeSync({ operations, needsAttention, sessionState, now, o
 }
 
 // 同一個唯讀交易取得快照，等交易完成才描述目標和分組。
-export function readSyncSummary(db, scope, { now, offline = false, stuck = 0, wait = 0, describeTargets } = {}) {
+export async function readSyncSummary(db, scope, {
+  now, offline = false, stuck = 0, wait = 0, describeTargets, includeConnection = false, transportRoute, senderState,
+} = {}) {
   if (!Number.isFinite(now)) throw new TypeError('readSyncSummary 需要 now（毫秒）')
-  return runStorageTransaction(db, SUMMARY_STORES, 'readonly', tx =>
-    Promise.all([
+  const stores = includeConnection ? [...SUMMARY_STORES, ...CONNECTION_STORES] : SUMMARY_STORES
+  const snapshot = await runStorageTransaction(db, stores, 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    if (includeConnection && login?.accountId !== scope.accountId) return null
+    const [operations, records] = await Promise.all([
       listOperationsInTransaction(tx, scope),
       listNeedsAttentionInTransaction(tx, scope),
-      getLocalLoginInTransaction(tx),
-    ]),
-  ).then(async ([operations, records, login]) => {
-    const needsAttention = describeTargets ? groupAttention(await describeAttention(records, describeTargets)) : records
-    return summarizeSync({
-      operations, needsAttention, sessionState: getLocalSessionState(login, now), now, offline, stuck, wait,
-    })
+    ])
+    const connection = includeConnection ? await readConnectionDetails(tx, scope, operations, records) : null
+    return { login, operations, records, connection }
   })
+  if (!snapshot) return undefined
+  const { login, operations, records, connection } = snapshot
+  const localAttention = includeConnection ? records.filter(record => record.reason !== CANCEL_ALREADY_SETTLED) : records
+  const needsAttention = describeTargets ? groupAttention(await describeAttention(localAttention, describeTargets)) : localAttention
+  const summary = summarizeSync({
+    operations, needsAttention, sessionState: getLocalSessionState(login, now), now, offline, stuck, wait,
+  })
+  if (!connection) return summary
+  const senderClass = senderState?.accountId === scope.accountId
+    ? senderState.classes.find(item => item.classId === scope.classId) : null
+  return { ...summary, connection: { ...connection, groups: needsAttention, route: transportRoute, senderClass } }
 }

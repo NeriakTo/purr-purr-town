@@ -195,9 +195,13 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   const urls = recordRequests(page)
   const pageErrors = await openWorkPage(page, { path: './?demo=1' })
   const dialogs = page.locator('[role="dialog"]')
+  const queue = async () => (await page.evaluate(() => window.__pptTest.connection.inspect())).queue
   for (let index = 0; index < 9; index++) {
     await page.locator(BUTTONS).nth(index).click()
     await expect(dialogs).toHaveCount(1)
+    if (FUNCTION_CODES[index] === 'seating') {
+      await expect(dialogs.locator('[data-seating-position="0_0"]')).toBeVisible()
+    }
     await page.keyboard.press('Escape')
     await expect(dialogs).toHaveCount(0)
   }
@@ -206,7 +210,12 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   await expect(pinPrompt(page)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(pinPrompt(page)).toHaveCount(0)
-  await expect(page.locator('.ppt-work-topbar [data-sync-kind]')).toHaveCount(0)
+  // 座位表關閉時會存檔。示範帳號不會送出這筆未修改的座位表，由治具清掉原筆。
+  const pending = await queue()
+  expect(pending).toEqual([expect.objectContaining({ type: 'seating.save', status: 'queued' })])
+  await page.evaluate(id => window.__pptTest.connection.discardPending(id), pending[0].op_id)
+  await expect.poll(queue).toEqual([])
+  await expect(page.locator('.ppt-work-topbar [data-sync-kind]')).toHaveAccessibleName('已同步')
   await seedDeliveryIssue(page)
   await deliveryDetails(page).click()
   await expect(dialogs).toHaveCount(1)

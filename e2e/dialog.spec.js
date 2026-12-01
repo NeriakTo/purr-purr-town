@@ -62,7 +62,7 @@ test('關閉鈕不小於 44 見方，視窗裡的字不小於 12 像素', async 
 async function enterDemoClass(page) {
   await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
   await page.evaluate(() => window.__pptTest.demoClass.enter())
-  await expect(page.locator('[data-sync-kind]')).toHaveCount(0)
+  await expect(page.locator('[data-sync-kind]')).toHaveAccessibleName('已同步')
   await seedDeliveryIssue(page)
 }
 
@@ -75,7 +75,7 @@ function focusInDialog(page) {
 }
 
 for (const width of [1180, 390]) {
-  test(`共用視窗（寬度 ${width}）：產品入口開「查看詳情」，Esc 與關閉鈕關掉後焦點都回到詳情入口`, async ({ page }) => {
+  test(`共用視窗（寬度 ${width}）：產品入口開「連線與待送」，Esc 與關閉鈕關掉後焦點都回到詳情入口`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     const pageErrors = await openEntry(page)
     await enterDemoClass(page)
@@ -84,7 +84,7 @@ for (const width of [1180, 390]) {
 
     await indicator.click()
     await expect(dialogs).toHaveCount(1)
-    await expect(dialogs.locator('h2')).toHaveText('查看詳情')
+    await expect(dialogs.locator('h2')).toHaveText('連線與待送')
     expect((await focusInDialog(page)).inside).toBe(true)
     await page.keyboard.press('Escape')
     await expect(dialogs).toHaveCount(0)
@@ -216,7 +216,7 @@ for (const how of ['Esc', '關閉鈕']) {
     const view = deliveryDetails(page)
     await view.click()
     await expect(dialogs).toHaveCount(1)
-    await expect(dialogs.locator('h2')).toHaveText('查看詳情')
+    await expect(dialogs.locator('h2')).toHaveText('連線與待送')
 
     await page.evaluate(() => window.__pptTest.demoClass.expireLogin())
     await expect(page.locator('[data-banner="login"]')).toHaveCount(1)

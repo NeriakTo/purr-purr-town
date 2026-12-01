@@ -133,7 +133,7 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     if (!transition(operation, 'settled')) return {}
     const settled = await prepareSettlement(tx, scope, action, applier, now, {
       cancelSource: cancellationSource(operation), originalCode: operation.lastCode,
-    })
+    }, operation)
     if (!settled) return {}
     const removed = await removeOperationInTransaction(tx, scope, sent.op_id, settled.attention)
     return removed ? {

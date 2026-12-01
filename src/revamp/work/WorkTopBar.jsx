@@ -1,7 +1,7 @@
 import { navigateTo, PAGES } from '../app/app-store.js'
 import { openFunction } from '../app/function-entry.js'
 import { FUNCTIONS } from '../app/functions.js'
-import { WaitingConnection } from '../attention/SyncNotices.jsx'
+import { ConnectionIndicator } from '../attention/SyncNotices.jsx'
 import { FUNCTION_ICONS } from '../map/map-icons.js'
 import { machineDate, useDeviceDate } from '../map/today.js'
 import Icon from '../ui/Icon.jsx'
@@ -24,7 +24,7 @@ function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
-export default function WorkTopBar({ classroomName, summary, bell }) {
+export default function WorkTopBar({ classroomName, summary, onOpenConnection, bell }) {
   const rate = useCompletionRate()
   const today = useDeviceDate()
   const pin = usePinState()
@@ -49,9 +49,9 @@ export default function WorkTopBar({ classroomName, summary, bell }) {
           </div>
         </div>
         <div className="ppt-work-topbar__status">
-          {summary?.offline && summary.q > 0 && <div className="ppt-work-topbar__waiting">
-            <time dateTime={machineDate(today)}>{today}</time>
-            <WaitingConnection summary={summary} />
+          {summary && <div className="ppt-work-topbar__waiting">
+            {summary.offline && summary.q > 0 && <time dateTime={machineDate(today)}>{today}</time>}
+            <ConnectionIndicator summary={summary} onOpenConnection={onOpenConnection} />
           </div>}
           <div className="ppt-work-topbar__bell" data-ppt-bell-slot="">{bell}</div>
         </div>

@@ -1,4 +1,4 @@
-export const deliveryDetails = page => page.locator('[data-banner="issue"] button', { hasText: '查看詳情' })
+export const deliveryDetails = page => page.locator('[data-banner="issue"] button', { hasText: '查看' })
 
 export async function seedDeliveryIssue(page) {
   await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(1))

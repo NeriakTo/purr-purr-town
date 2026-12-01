@@ -29,7 +29,7 @@ async function openWorkPage(page, width, height = 900) {
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(page.locator('[data-page="work"]')).toHaveCount(1)
-  await expect(page.locator(SYNC)).toHaveCount(0)
+  await expect(page.locator(SYNC)).toHaveAccessibleName('已同步')
   await saveTestPin(page)
   return pageErrors
 }
@@ -95,7 +95,8 @@ for (const width of [1180, 1440]) {
     await expectStyles(page, CARD, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
     await expectStyles(page, MAP_BUTTON, frame('var(--ppt-card)', 'var(--ppt-box-line)', '1px', 'var(--ppt-r-3)', 'var(--ppt-v4-sh-btn)'), { count: 1 })
     await seedWaitingConnection(page, 1)
-    await expect(page.locator(SYNC)).toHaveText(/1 筆等連線/)
+    await expect(page.locator(SYNC)).toHaveAccessibleName('離線')
+    await expect(page.locator('[data-banner=offline]')).toContainText('待送 1 筆')
     await expectStyles(page, SYNC, { display: 'flex', 'font-size': '13px' }, { count: 1 })
     await expectStyles(page, BAR, {
       'background-color': 'var(--ppt-track)', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-width': '1px',
@@ -194,10 +195,15 @@ for (const width of [1440, 1180]) {
 const EIGHT_CHARS = '測試用的八字班名'
 const NINE_CHARS = '測試用的九個字班名'
 
-// 同步指示用測試入口造得出來最寬的那一種：「128 筆等連線」（規劃量測條件用的最寬同步文字；各種的實寬另寫在回報）。
+// 以大佇列驗離線橫幅，再量測三位數中最寬的「要處理」狀態。
 async function widestSync(page) {
   await seedWaitingConnection(page, 128)
-  await expect(page.locator(SYNC)).toContainText('128 筆等連線')
+  await expect(page.locator(SYNC)).toHaveAccessibleName('離線')
+  await expect(page.locator('[data-banner=offline]')).toContainText('待送 128 筆')
+  await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: false }))
+  await expect(page.locator(SYNC)).toHaveAccessibleName('待送 128')
+  await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(128))
+  await expect(page.locator(SYNC)).toHaveAccessibleName('要處理 128')
 }
 
 for (const width of [1440, 1180, 1163]) {
@@ -300,7 +306,7 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
   const raised = resolved['box-shadow|var(--ppt-v4-raised-shadow)']
   const shButton = resolved['box-shadow|var(--ppt-v4-sh-btn)']
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
-  const expected = ['地圖', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
+  const expected = ['地圖', '✓ 已同步', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
   const seen = []
   // 設定 PIN 的視窗曾把焦點帶到頁首中段。讓本案能從頁首第一顆鈕重新巡覽。
   await page.locator('body').evaluate(body => body.setAttribute('tabindex', '-1'))
@@ -313,14 +319,14 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
     expect(ring.outlineWidth, ring.text).toBe('3px')
     expect(ring.outlineColor, ring.text).toBe(bandOuter)
     expect(ring.boxShadow.startsWith(`${bandInner} 0px 0px 0px 2px`), `${ring.text}：${ring.boxShadow}`).toBe(true)
-    const index = press - 2
+    const index = press - 3
     if (index >= 0 && index < 9) {
       const roof = resolved[`color|var(--ppt-roof-${FUNCTION_CODES[index]})`]
       expect(ring.boxShadow, `${ring.text} 的窄條`).toContain(`${roof} 0px -4px 0px 0px inset`)
       expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     }
     if (press === 0) expect(ring.boxShadow.endsWith(shButton), '地圖鈕的硬底陰影').toBe(true)
-    if (press >= 11) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
+    if (press >= 12) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     seen.push(ring.text)
   }
   expect(seen).toEqual(expected)

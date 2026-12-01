@@ -1,7 +1,7 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
 import {
   getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction,
-  runStorageTransaction, updateOperationInTransaction,
+  requestResult, runStorageTransaction, saveNeedsAttentionInTransaction, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 
 const QUEUE_STORE = 'queuedOps'
@@ -189,9 +189,19 @@ export function queueDecisionItem(operation) {
   }
 }
 
-export async function prepareSettlement(tx, scope, action, applier, now, cancellation) {
+async function saveUndoReceipt(tx, scope, operation, receipt) {
+  if (operation?.type !== 'op.undo' || receipt?.op_id !== operation.op_id ||
+      !['committed', 'held'].includes(receipt.status)) return
+  const target = [scope.accountId, scope.classId, operation.payload.target_op_id]
+  const original = await requestResult(tx.objectStore('needsAttention').get(target))
+  if (original?.reason !== CANCEL_ALREADY_SETTLED || original.undoOpId !== operation.op_id) return
+  await saveNeedsAttentionInTransaction(tx, scope, original.operation, { ...original, undoReceipt: receipt })
+}
+
+export async function prepareSettlement(tx, scope, action, applier, now, cancellation, operation) {
   const settled = await resolveSettlement(tx, scope, action, applier, now, cancellation)
   if (settled) {
+    await saveUndoReceipt(tx, scope, operation, action.receipt)
     await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
       settled.attention?.reason ?? action.code, action.receipt, Boolean(settled.attention))
   }
@@ -275,6 +285,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
       if (removed) {
+        await saveUndoReceipt(tx, scope, operation, action.receipt)
         await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? 'rejected',
           attention?.reason ?? action.code, action.receipt, Boolean(attention))
         if (action.type === 'remove_and_read') read ??= { ...scope }

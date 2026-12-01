@@ -61,7 +61,7 @@ test('三份今天截止的作業：百分比等於純函式算出的值，填�
   expect(target).toBeDefined()
   await page.evaluate(input => window.__pptTest.workPage.setSubmissionStatus(input),
     { taskId: target.key.task_id, studentId: target.key.student_id, status: 'on_time' })
-  await expect(page.locator('[data-sync-kind]')).toHaveCount(0)
+  await expect(page.locator('[data-sync-kind]')).toHaveAccessibleName('待送 1')
   const projected = completionRate({
     ...rows,
     submissions: rows.submissions.map(row => (row === target ? { ...row, value: { ...row.value, status: 'on_time' } } : row)),

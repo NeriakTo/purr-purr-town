@@ -1,6 +1,6 @@
 import {
   createOperationsInTransaction, deleteNeedsAttentionInTransaction, getLocalLoginInTransaction,
-  listNeedsAttentionInTransaction, resolveExpectInTransaction, runStorageTransaction,
+  listNeedsAttentionInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, StorageError,
 } from '../storage/queue-storage.js'
 import {
   canReapply, compareAttentionOrder, describeAttention, groupAttention,
@@ -36,14 +36,16 @@ export async function readAttentionGroups({ db, describeTargets }, scope) {
   return groupAttention(await describeAttention(snapshot.records, describeTargets))
 }
 
-async function acknowledge({ db }, scope, select) {
+async function acknowledge({ db, isActive = () => true }, scope, select) {
   try {
     return await runStorageTransaction(db, ATTENTION_STORES, 'readwrite', async tx => {
       const snapshot = await readAuthorized(tx, scope)
       if (!snapshot.records) return snapshot
       const choice = select(snapshot.records)
       if (!choice.selected) return choice
+      if (!isActive()) return { kind: 'attention_changed' }
       await deleteRecords(tx, scope, choice.selected)
+      if (!isActive()) throw new StorageError('ATTENTION_CHANGED', '待處理班級已變更')
       return { kind: 'acknowledged', count: choice.selected.length }
     })
   } catch {
@@ -51,8 +53,15 @@ async function acknowledge({ db }, scope, select) {
   }
 }
 
-export function acknowledgeAttention(context, scope, opIds) {
-  return acknowledge(context, scope, records => selectRecords(records, opIds))
+export function acknowledgeAttention(context, scope, opIds, displayed) {
+  const expected = displayed && new Map(displayed.map(record => [record.op_id, JSON.stringify(record)]))
+  return acknowledge(context, scope, records => {
+    const choice = selectRecords(records, opIds)
+    if (expected && choice.selected?.some(record => JSON.stringify(record) !== expected.get(record.op_id))) {
+      return { kind: 'attention_changed' }
+    }
+    return choice
+  })
 }
 
 export function acknowledgeAttentionReason(context, scope, reason) {
@@ -61,7 +70,7 @@ export function acknowledgeAttentionReason(context, scope, reason) {
     : { selected: records.filter(record => record.reason === reason) })
 }
 
-export async function reapplyAttention({ db, describeTargets, clock }, scope, opIds) {
+export async function reapplyAttention({ db, describeTargets, clock, isActive = () => true }, scope, opIds, displayed) {
   try {
     const snapshot = await runStorageTransaction(db, ATTENTION_STORES, 'readonly', tx => readAuthorized(tx, scope))
     if (!snapshot.records) return snapshot
@@ -69,6 +78,11 @@ export async function reapplyAttention({ db, describeTargets, clock }, scope, op
     if (!initial.selected) return initial
     const latest = initial.selected.at(-1)
     if (!canReapply(latest)) return { kind: 'unsupported' }
+    if (displayed) {
+      const groups = groupAttention(await describeAttention(snapshot.records, describeTargets))
+      const group = groups.find(group => group.latest.op_id === latest.op_id)
+      if (JSON.stringify(group?.members) !== JSON.stringify(displayed)) return { kind: 'attention_changed' }
+    }
 
     const { expectTarget, targets } = await describeTargets(latest.operation)
     if (!expectTarget) return { kind: 'unsupported' }
@@ -76,6 +90,9 @@ export async function reapplyAttention({ db, describeTargets, clock }, scope, op
     return await runStorageTransaction(db, REAPPLY_STORES, 'readwrite', async tx => {
       const fresh = await readAuthorized(tx, scope)
       if (!fresh.records) return fresh
+      if (!isActive() || (displayed && JSON.stringify(fresh.records) !== JSON.stringify(snapshot.records))) {
+        return { kind: 'attention_changed' }
+      }
       const choice = selectRecords(fresh.records, opIds)
       if (!choice.selected) return choice
       const record = choice.selected.at(-1)
@@ -83,10 +100,13 @@ export async function reapplyAttention({ db, describeTargets, clock }, scope, op
       if (record.current.rev !== latest.current.rev) return { kind: 'attention_changed' }
 
       const resolved = await resolveExpectInTransaction(tx, scope, expectTarget)
+      if (displayed && resolved.rev > record.current.rev) return { kind: 'attention_changed' }
       const expect = resolved.after_op ? resolved : { rev: record.current.rev }
       const { type, payload } = record.operation
       await deleteRecords(tx, scope, choice.selected)
       const [operation] = await createOperationsInTransaction(tx, scope, [{ type, payload, expect, targets }], { now: clock.now })
+      if (displayed) await requestResult(tx.objectStore('queuedOps').put({ ...operation, reappliedAttention: true }))
+      if (!isActive()) throw new StorageError('ATTENTION_CHANGED', '待處理班級已變更')
       return { kind: 'reapplied', operation }
     })
   } catch (error) {
