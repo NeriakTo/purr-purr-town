@@ -1,12 +1,15 @@
 import { LoaderCircle, PawPrint } from 'lucide-react'
+import { bandBackdrop } from '../map/map-decoration.js'
+import { useAppState } from './use-app.js'
 import './loading-screen.css'
 
 const tracks = [0, 1, 2, 3, 4, 5]
+const band = `image-set(url("${bandBackdrop(false)}") 1x, url("${bandBackdrop(true)}") 2x)`
 
-export default function LoadingScreen() {
+function LoadingScreen() {
   return (
     <div className="ppt-loading-screen">
-      <div className="ppt-loading-screen__band" aria-hidden="true" />
+      <div className="ppt-loading-screen__band" aria-hidden="true" style={{ backgroundImage: band }} />
       <div className="ppt-loading-screen__tracks" aria-hidden="true">
         {tracks.map(step => <PawPrint key={step} />)}
       </div>
@@ -25,5 +28,16 @@ export default function LoadingScreen() {
         <PawPrint aria-hidden="true" size={20} />
       </div>
     </div>
+  )
+}
+
+export default function LoadingGate({ children }) {
+  const { status, enteringClass } = useAppState()
+  const loading = status === 'idle' || status === 'loading' || enteringClass
+  return (
+    <>
+      <div className="ppt-loading-gate" inert={loading}>{children}</div>
+      {loading && <LoadingScreen />}
+    </>
   )
 }

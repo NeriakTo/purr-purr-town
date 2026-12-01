@@ -1,5 +1,4 @@
 import { PAGES } from './app/app-store.js'
-import LoadingScreen from './app/LoadingScreen.jsx'
 import ReadErrorBoundary from './app/ReadErrorBoundary.jsx'
 import MapHeader from './app/slots/MapHeader.jsx'
 import MapSlot from './app/slots/MapSlot.jsx'
@@ -60,12 +59,11 @@ function PageMount({ page }) {
 export default function App() {
   const state = useAppState()
   const hasDialogs = useDialogStack().length > 0
-  const loading = state.status === 'idle' || state.status === 'loading' || state.enteringClass
   const inClass = isInClass(state)
   const classKey = inClass ? `${state.scope.accountId}:${state.scope.classId}` : 'none'
 
-  const app = (
-    <div className="ppt-app" data-app-status={state.status} inert={loading}>
+  return (
+    <div className="ppt-app" data-app-status={state.status}>
       <div className="ppt-shell" inert={hasDialogs}>
         {inClass ? (
           <ReadErrorBoundary key={classKey}>
@@ -87,5 +85,4 @@ export default function App() {
       <DialogLayer />
     </div>
   )
-  return <>{app}{loading && <LoadingScreen />}</>
 }

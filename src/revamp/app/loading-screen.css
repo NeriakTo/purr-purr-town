@@ -1,3 +1,5 @@
+.ppt-loading-gate { display: contents; }
+
 .ppt-loading-screen {
   position: fixed;
   z-index: 90;
@@ -16,10 +18,9 @@
   z-index: -1;
   inset: auto 0 0;
   height: clamp(110px, 22vh, 230px);
-  background: center bottom / cover no-repeat image-set(
-    url('../map/backdrop/band-1x.webp') 1x,
-    url('../map/backdrop/band-2x.webp') 2x
-  );
+  background-position: center bottom;
+  background-size: cover;
+  background-repeat: no-repeat;
 }
 
 .ppt-loading-screen__tracks {

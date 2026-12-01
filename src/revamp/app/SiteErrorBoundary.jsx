@@ -1,4 +1,5 @@
 import { Component } from 'react'
+import LoadingGate from './LoadingScreen.jsx'
 import './site-error.css'
 
 export default class SiteErrorBoundary extends Component {
@@ -18,7 +19,7 @@ export default class SiteErrorBoundary extends Component {
 
   render() {
     const { failed, error, stack } = this.state
-    if (!failed) return this.props.children
+    if (!failed) return <LoadingGate>{this.props.children}</LoadingGate>
     return (
       <main className="ppt-site-error" aria-labelledby="ppt-site-error-title">
         <div className="ppt-site-error__card">
