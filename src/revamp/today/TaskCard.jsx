@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import LineIcon from '../plaza/LineIcon.jsx'
-import { taskTypeTone } from '../ui/task-type-tone.js'
+import { taskTypeCardTones } from '../ui/task-type-tone.js'
 
 // 任務卡：左側是類型色窄條（畫在框線裡面），主體是一顆按鈕（兩行：作業名、「截止今天｜待收 N｜完成 c/t」），
 // 右邊「更多」。作業名只顯示一行，太長用省略號；完整的作業名與第二行在主體的按鈕名稱裡。
@@ -9,7 +9,7 @@ import { taskTypeTone } from '../ui/task-type-tone.js'
 export default function TaskCard({ card, menuOpen, busy, onOpen, onToggleMenu }) {
   const moreId = useId()
   return (
-    <li className="ppt-today-card" data-ppt-task={card.taskId} style={{ '--task-type-tone': taskTypeTone(card.type) }}>
+    <li className="ppt-today-card" data-ppt-task={card.taskId} style={taskTypeCardTones(card.type)}>
       <button type="button" className="ppt-today-btn ppt-today-card__body" aria-label={card.label}
         aria-busy={busy || undefined} onClick={event => onOpen(card, event.currentTarget)}>
         <span className="ppt-today-card__head">

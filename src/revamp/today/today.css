@@ -133,7 +133,8 @@
 }
 
 .ppt-today-card:where(:not([data-voided])) {
-  --today-task-face: color-mix(in srgb, var(--task-type-tone) var(--ppt-task-type-tint-weight), var(--ppt-card));
+  --today-task-face: var(--task-type-soft-tone);
+  --today-task-detail-ink: var(--ppt-text-2-wood);
   background: var(--today-task-face);
 }
 
@@ -186,7 +187,7 @@
 
 .ppt-today-card__detail {
   max-width: 100%;
-  color: var(--ppt-text-2);
+  color: var(--today-task-detail-ink, var(--ppt-text-2));
   font-size: 12px;
   line-height: 1.2;
 }

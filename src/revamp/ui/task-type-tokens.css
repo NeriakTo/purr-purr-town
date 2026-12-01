@@ -9,5 +9,13 @@
   --ppt-task-type-orange: var(--ppt-flag-d);
   --ppt-task-type-slate: var(--ppt-v4-hard-btn);
   --ppt-task-type-ink: var(--ppt-button-ink);
-  --ppt-task-type-tint-weight: 10%;
+  /* 今日任務卡的淡底逐色調配，原始色值沿用全站色票。 */
+  --ppt-task-type-blue-soft: color-mix(in srgb, var(--ppt-sea-shallow) 55%, var(--ppt-card));
+  --ppt-task-type-green-soft: color-mix(in srgb, var(--ppt-task-type-green) 43%, var(--ppt-map-3d-sun));
+  --ppt-task-type-yellow-soft: color-mix(in srgb, var(--ppt-sand-2) 12%, var(--ppt-task-type-yellow));
+  --ppt-task-type-purple-soft: color-mix(in srgb, var(--ppt-re-fg) 5%, var(--ppt-task-type-purple));
+  --ppt-task-type-pink-soft: color-mix(in srgb, var(--ppt-task-type-pink) 37%, var(--ppt-card));
+  --ppt-task-type-teal-soft: color-mix(in srgb, var(--ppt-task-type-teal) 78%, var(--ppt-card));
+  --ppt-task-type-orange-soft: var(--ppt-v4-sand);
+  --ppt-task-type-slate-soft: color-mix(in srgb, var(--ppt-task-type-slate) 42%, var(--ppt-card));
 }
