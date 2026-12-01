@@ -154,9 +154,9 @@ for (const width of [1180, 390]) {
   test(`${width} 評語初次讀取失敗可重試，有離線觀察時生成停用`, async ({ page }) => {
     await enter(page, { width, comments: [commentRow(1, { observation: '測試觀察' })] })
     await page.evaluate(() => {
-      const getAll = IDBIndex.prototype.getAll
-      IDBIndex.prototype.getAll = function (...args) {
-        if (this.objectStore.name === 'confirmedRows' && window.__commentReadBlocked) {
+      const getAll = IDBObjectStore.prototype.getAll
+      IDBObjectStore.prototype.getAll = function (...args) {
+        if (this.name === 'confirmedRows' && window.__commentReadBlocked) {
           throw new DOMException('測試失敗', 'InvalidStateError')
         }
         return getAll.apply(this, args)
