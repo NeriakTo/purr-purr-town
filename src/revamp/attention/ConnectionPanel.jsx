@@ -75,6 +75,8 @@ function CancellationResults({ connection, decide, busy }) {
       return <article className="ppt-delivery-details" key={record.op_id}>
         <p>{line.subject} · {line.action}</p>
         <p>{record.receipt?.status === 'held' ? '已轉待確認' : '這一筆其實已經送到並成立'}</p>
+        {record.undoReceipt?.status === 'committed' && <p>復原操作 <span>已同步</span></p>}
+        {record.undoReceipt?.status === 'held' && <p>已轉待確認</p>}
         {record.undoOpId && connection.operations.some(operation => operation.op_id === record.undoOpId) && <p>待送</p>}
         {canRestore(record) && <Action disabled={busy.has(record.op_id)}
           onClick={() => decide({ action: 'undo', record })}>復原</Action>}

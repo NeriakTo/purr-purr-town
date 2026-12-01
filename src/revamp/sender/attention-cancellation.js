@@ -45,7 +45,7 @@ export async function retryAttentionCancellation({
         if (!requiresCancellation(record.reason)) return { result: { kind: 'not_retryable', reason: record.reason } }
         const settled = await prepareSettlement(tx, scope, action, receiptApplier, clock.now, {
           cancelSource: record.cancelSource, originalCode: record.originalCode, retainRereadRejection: true,
-        })
+        }, record.operation)
         const code = action.code ?? action.reason
         if (!settled) return { result: { kind: 'kept', code } }
         if (settled.attention) {

@@ -64,7 +64,7 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
       const cancellation = operation.status === 'cancelling'
         ? { cancelSource: operation.cancelSource, originalCode: operation.lastCode }
         : undefined
-      const settled = await prepareSettlement(tx, scope, action, receiptApplier, clock.now, cancellation)
+      const settled = await prepareSettlement(tx, scope, action, receiptApplier, clock.now, cancellation, operation)
       await removeOperationInTransaction(tx, scope, opId, settled.attention)
       operations.delete(opId)
       read = earliestRead(read, settled.read)

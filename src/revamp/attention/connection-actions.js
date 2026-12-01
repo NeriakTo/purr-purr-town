@@ -52,7 +52,7 @@ async function applyDecision(db, scope, decision, runtime) {
       const context = runtime?.getRequestContext()
       if (!context || offline) return false
       const outcome = await lookupOperations(context, scope, [operation.op_id])
-      return outcome.kind === 'complete' && outcome.results.every(item => item.kind !== 'undecided')
+      return outcome.kind === 'complete' && outcome.results.some(item => item.kind === 'settled')
     }
     case 'acknowledge': {
       const result = await acknowledgeAttention({ db }, scope, members.map(item => item.op_id))
