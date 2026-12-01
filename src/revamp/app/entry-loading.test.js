@@ -29,6 +29,7 @@ async function setup() {
 it('新讀取擁有等待，舊結果不得開 PIN、換班或結束新等待', async () => {
   const { store, enter, reads, authorize } = await setup()
   const older = enter(A)
+  await Promise.resolve()
   const newer = enter(B)
   await Promise.resolve()
   expect(store.getState().enteringClass).toBe(true)

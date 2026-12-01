@@ -7,7 +7,7 @@ const dialog = page => page.getByRole('dialog', { name: '投影模式' })
 const close = page => dialog(page).getByRole('button', { name: '關閉', exact: true })
 const tomorrow = page => dialog(page).getByRole('region', { name: '明日作業' })
 const later = page => dialog(page).getByRole('region', { name: '排定任務' })
-const heading = page => dialog(page).locator('time')
+const heading = page => dialog(page).locator('.ppt-projection__date')
 const longTitle = '測試01 國語習作第四課生字練習與造句'.repeat(4)
 
 test.use({ timezoneId: 'Asia/Taipei', viewport: { width: 1180, height: 820 } })
