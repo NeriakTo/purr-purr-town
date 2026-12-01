@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { notifyDataChanged } from '../app/data-access.js'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { deleteNeedsAttention } from '../storage/queue-storage.js'
 import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
@@ -46,7 +47,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const [notice, setNotice] = useState('')
   const [late, setLate] = useState({})
   const { syncInputs } = useAppState()
-  const offline = syncInputs.offline
+  const offline = syncInputs.offline || getSyncRuntime()?.isConnectionReady() !== true
   const readNumber = useRef(0)
   const nextWrite = useRef(Promise.resolve())
   const draftRef = useRef({})
@@ -211,7 +212,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (queued) await refresh()
   }
 
-  async function issueAction(entry, retry) {
+  async function issueAction(entry, retry, reviewed) {
     if (!active()) return false
     if (!retry) {
       try {
@@ -227,6 +228,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     const current = latest && buildComments({ ...latest, semester }).students.find(student =>
       sameKey(entry.operation.payload, student, semester))
     if (!active() || !current?.expect || latest.state.notCreated) return false
+    if (current.expect.rev !== reviewed?.rev || current.expect.after_op !== reviewed?.after_op) return false
     const { operation } = entry
     if (commentFields.some(field => Object.hasOwn(operation.payload, field) && current.projected[field + '_locked'])) return false
     return Boolean(await queue(operation.type, { ...operation.payload, expect: current.expect },
@@ -280,7 +282,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
       const student = model.students.find(item => sameKey(entry.operation.payload, item, semester))
       return <button key={entry.operation.op_id} className="ppt-button ppt-comments__issue" type="button" onClick={event =>
         openCommentConflict({ entry, person: student, parent: parent(), returnFocus: event.currentTarget,
-          retry: () => issueAction(entry, true), discard: () => issueAction(entry, false) })}>要處理 {issues.length}</button>
+          retry: () => issueAction(entry, true, student?.expect), discard: () => issueAction(entry, false) })}>要處理 {issues.length}</button>
     })}
     <div className="ppt-comments__scroll" data-comments-scroll>
       {model.students.length === 0 && <p>尚無學生資料</p>}
@@ -294,7 +296,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
         return <section key={student.id} className="ppt-comments__student">
           <button type="button" className="ppt-comments__person" aria-expanded={open}
             onClick={() => void switchView(() => setExpanded(open ? null : student.id))}>
-            <Avatar value={student.avatar} size={32} />
+            <Avatar value={student.avatar} />
             <span className="ppt-comments__name">{student.seat != null && <span>{student.seat} </span>}{student.name}</span>
             <span className="ppt-comments__preview">{student.projected.observation}</span>
             {status && <span className="ppt-comments__status">{status}</span>}
