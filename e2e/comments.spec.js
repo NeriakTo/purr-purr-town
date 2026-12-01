@@ -59,6 +59,7 @@ for (const width of [1180, 390]) {
     await other.goto(page.url())
     await expect(pinPrompt(other)).toBeVisible()
     await typeTestPin(other)
+    await expect(other.locator('[data-page="map"]')).toBeVisible()
     await other.evaluate(() => window.__pptTest.shell.navigate('work'))
     await button(other.locator('.ppt-work-topbar'), '鎖上').click()
     await expect(root).toHaveCount(0)
