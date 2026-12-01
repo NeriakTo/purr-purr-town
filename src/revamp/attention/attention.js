@@ -36,14 +36,16 @@ export async function readAttentionGroups({ db, describeTargets }, scope) {
   return groupAttention(await describeAttention(snapshot.records, describeTargets))
 }
 
-async function acknowledge({ db }, scope, select) {
+async function acknowledge({ db, isActive = () => true }, scope, select) {
   try {
     return await runStorageTransaction(db, ATTENTION_STORES, 'readwrite', async tx => {
       const snapshot = await readAuthorized(tx, scope)
       if (!snapshot.records) return snapshot
       const choice = select(snapshot.records)
       if (!choice.selected) return choice
+      if (!isActive()) return { kind: 'attention_changed' }
       await deleteRecords(tx, scope, choice.selected)
+      if (!isActive()) throw new StorageError('ATTENTION_CHANGED', '待處理班級已變更')
       return { kind: 'acknowledged', count: choice.selected.length }
     })
   } catch {
@@ -51,8 +53,15 @@ async function acknowledge({ db }, scope, select) {
   }
 }
 
-export function acknowledgeAttention(context, scope, opIds) {
-  return acknowledge(context, scope, records => selectRecords(records, opIds))
+export function acknowledgeAttention(context, scope, opIds, displayed) {
+  const expected = displayed && new Map(displayed.map(record => [record.op_id, JSON.stringify(record)]))
+  return acknowledge(context, scope, records => {
+    const choice = selectRecords(records, opIds)
+    if (expected && choice.selected?.some(record => JSON.stringify(record) !== expected.get(record.op_id))) {
+      return { kind: 'attention_changed' }
+    }
+    return choice
+  })
 }
 
 export function acknowledgeAttentionReason(context, scope, reason) {

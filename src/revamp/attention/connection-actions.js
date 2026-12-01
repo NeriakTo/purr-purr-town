@@ -55,7 +55,8 @@ async function applyDecision(db, scope, decision, runtime) {
       return outcome.kind === 'complete' && outcome.results.some(item => item.kind === 'settled')
     }
     case 'acknowledge': {
-      const result = await acknowledgeAttention({ db }, scope, members.map(item => item.op_id))
+      const result = await acknowledgeAttention({ db, isActive: () => activeConnection(db, scope) },
+        scope, members.map(item => item.op_id), members)
       return result.kind === 'acknowledged'
     }
     case 'reapply': {
