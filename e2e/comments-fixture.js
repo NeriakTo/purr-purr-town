@@ -80,13 +80,13 @@ export async function enter(page, { width = 1180, demo = false, connected = fals
     requests, reads,
     reject: code => { rejectNext = code },
     offline: on => { disconnected = on },
-    finish(request, fields) {
+    finish(request, fields, { asSuggestion = false } = {}) {
       const key = request.payload
       const previous = rows.get(address({ entity: 'comment', key }))
       const op_id = crypto.randomUUID()
-      const value = { ...previous.value, ...fields, generation_status: fields.error ? 'failed' : 'idle' }
       const { error, ...generated } = fields
-      value.generation_error = error ?? null
+      const result = asSuggestion ? { suggestion: { ...generated, request_op_id: request.op_id } } : generated
+      const value = { ...previous.value, ...result, generation_status: error ? 'failed' : 'idle', generation_error: error ?? null }
       store({ ...previous, value, rev: previous.rev + 1, last_op_id: op_id })
       stream.push({ op_id, type: 'comment.apply_generated', actor_kind: 'system', class_seq: ++seq,
         payload: { ...key, request_op_id: request.op_id, ...(error ? { error } : generated) } })
