@@ -43,7 +43,7 @@ export const response = (who = teacher, key = token) => ({
 })
 export const denied = (route, status, code, fields) => route.fulfill({ status, json: { error: { code, ...fields } } })
 
-export async function intercept(context, handler) {
+export async function intercept(context, handler, { classes = [archived, active] } = {}) {
   const { api, web } = origins()
   const requests = []
   await context.route(api.origin + '/**', async route => {
@@ -56,12 +56,12 @@ export async function intercept(context, handler) {
     if (await handler?.({ route, path, auth, body })) return
     if (path === '/api/v2/auth/login') return route.fulfill({ json: response() })
     if (path === '/api/v2/read/classes') return route.fulfill({ json: {
-      classes: auth === secondToken ? [otherClass] : [archived, active],
+      classes: auth === secondToken ? [otherClass] : classes,
     } })
     if (path === '/api/v2/auth/session') return denied(route, 401, 'AUTH_EXPIRED')
     if (path === '/api/v2/auth/pin') return route.fulfill({ json: { pin: { status: 'set', ...body } } })
     if (/\/read\/(state|changes)$/.test(path)) {
-      const item = [active, archived, otherClass].find(row => row.class_id === body.class_id)
+      const item = [...classes, otherClass].find(row => row.class_id === body.class_id)
       const full = path.endsWith('/state')
       return route.fulfill({ json: {
         class_seq: 1, rows: [{ entity: 'class', rev: 1, key: { class_id: item.class_id }, value: item.value }],

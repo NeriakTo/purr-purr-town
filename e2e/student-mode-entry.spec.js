@@ -6,7 +6,7 @@ import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { expand as expandComment } from './comments-fixture.js'
 import { openCard, passport, tab as passportTab, taskRow } from './passport-fixture.js'
 import { pinPrompt } from './pin-fixture.js'
-import { active, boot, button, cardButton, changeLogin, denied, intercept, now, password, readLogin,
+import { active, archived, boot, button, cardButton, changeLogin, denied, intercept, now, password, readLogin,
   renewedToken, response, secondTeacher, signIn, storage, teacher } from './teacher-entry-fixture.js'
 
 const pin = '2468'
@@ -483,7 +483,8 @@ test('老師帳號固定，限流、異帳、取消晚到及重新登入後回�
 })
 
 test('雙頁確認與失序的重讀通知共用同一模式，舊帳號不復原班務', async ({ page, context }) => {
-  await intercept(context)
+  const secondActive = { ...archived, value: { ...archived.value, status: 'active' } }
+  await intercept(context, undefined, { classes: [secondActive, active] })
   await realWork(page)
   await enter(page)
   await leave(page).click()
