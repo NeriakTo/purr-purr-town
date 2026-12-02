@@ -6,6 +6,8 @@ import { listConfirmedRowsByEntityInTransaction } from '../data/confirmed-data.j
 import { projectRows } from '../data/predicted-data.js'
 import { createSubmissionStatus, projectors } from '../ops/index.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
+import { listReadOperationsInTransaction } from '../read/read-queries.js'
+import { withTaskAssignments } from '../read/task-assignments.js'
 import { getLocalSessionState } from '../session/session.js'
 import { summarizeSync } from '../status/sync-summary.js'
 import {
@@ -18,7 +20,7 @@ import {
 import { modeKey, studentClassAvailable } from './student-mode-session.js'
 
 const ENTITIES = ['class', 'task', 'student', 'group', 'submission']
-const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'deviceSettings']
+const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'deviceSettings', 'readOperations']
 const PROJECTORS = Object.fromEntries([
   SUBMISSION_TYPE, 'class.create', 'class.update_info',
   'task.create', 'task.update', 'task.void', 'task.restore',
@@ -26,19 +28,21 @@ const PROJECTORS = Object.fromEntries([
 const OPTIONS = { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() }
 
 async function readInTransaction(tx, scope, modeId) {
-  const [confirmed, queue, attention, state, login] = await Promise.all([
+  const [confirmedByEntity, queue, attention, state, login, operations] = await Promise.all([
     Promise.all(ENTITIES.map(entity => listConfirmedRowsByEntityInTransaction(tx, scope, entity))),
     listOperationsInTransaction(tx, scope),
     listNeedsAttentionInTransaction(tx, scope),
     getClassStateInTransaction(tx, scope),
     getLocalLoginInTransaction(tx),
+    listReadOperationsInTransaction(tx, scope),
   ])
   const mode = await getDeviceSettingInTransaction(tx, modeKey)
   if (!mode || mode.id !== modeId || mode.status !== 'active' || !sameScope(mode, scope) || login?.accountId !== scope.accountId) {
     return null
   }
   const owned = new Set(mode.submissionOperations)
-  const submissions = new Map(confirmed.flat().filter(row => row.entity === 'submission')
+  const confirmed = confirmedByEntity.flat()
+  const submissions = new Map(confirmed.filter(row => row.entity === 'submission')
     .map(row => [pairKey(row.key), { rev: row.rev, opId: row.last_op_id }]))
   const applicable = queue.filter(op => {
     if (op.type !== SUBMISSION_TYPE) return true
@@ -49,9 +53,9 @@ async function readInTransaction(tx, scope, modeId) {
     submissions.set(target, { opId: op.op_id })
     return true
   })
-  const { rows } = projectRows(confirmed.flat(), applicable, PROJECTORS)
+  const { rows } = projectRows(confirmed, applicable, PROJECTORS)
   return {
-    rows, owned, mode, state, login, bases: mode.submissionBases,
+    rows: withTaskAssignments(rows, confirmed, applicable, operations, state), owned, mode, state, login, bases: mode.submissionBases,
     queue: queue.filter(op => op.type === SUBMISSION_TYPE && owned.has(op.op_id)),
     attention: attention.filter(record => record.operation?.type === SUBMISSION_TYPE && owned.has(record.op_id)),
   }
@@ -117,7 +121,7 @@ export function saveStudentStatus(db, scope, input, { modeId, date, team, shown,
   let firstRev
   return createSubmissionStatus(db, scope, input, {
     ...(runtime?.operationOptions ?? OPTIONS),
-    extraStores: ['deviceSettings', 'needsAttention'],
+    extraStores: ['deviceSettings', 'needsAttention', 'readOperations'],
     async checkCreateInTransaction(tx, scope, payload) {
       const fresh = await readInTransaction(tx, scope, modeId)
       const current = appStore.getState()

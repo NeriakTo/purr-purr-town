@@ -21,17 +21,19 @@ export function lineOf(connection, operation, code) {
   const taskId = base.taskId ?? target?.task_id
   const student = studentId && rowOf(connection, 'student', 'student_id', studentId)
   const task = taskId && rowOf(connection, 'task', 'task_id', taskId)
+  const assignees = operation.type === 'task.create' && operation.payload?.assignee_ids
   const description = student ? [student.value.seat_number, student.value.name].filter(value => value != null).join(' ')
     : studentId ? '學生資料已無法顯示' : '全班'
+  const subject = Array.isArray(assignees) && !operation.publishForClass ? `選了 ${assignees.length} 人` : description
   const pending = connection.operations.includes(operation)
   const pendingPublish = pending && base.taskId && !task && operation.type === 'submission.set_status'
     ? connection.operations.find(item => item.type === 'task.create' && item.payload?.task_id === base.taskId) : null
   const title = taskName(task?.value ?? pendingPublish?.payload)
-  const publishTitle = pending && operation.type === 'task.create' && taskName(operation.payload)
+  const publishTitle = operation.type === 'task.create' && taskName(operation.payload)
   const mark = operation.type === 'submission.set_status' && pending
     ? statusText(operation.payload?.status) : null
   return {
-    ...base, student, task, subject: description, created: timeText(operation.createdAt),
+    ...base, student, task, subject, created: timeText(operation.createdAt),
     action: title && mark ? `${title} 記${mark}`
       : publishTitle || [title, base.operation].filter(Boolean).join(' · '),
   }

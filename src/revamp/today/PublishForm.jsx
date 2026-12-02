@@ -5,6 +5,7 @@ import { formatDeviceDate, machineDate } from '../map/today.js'
 import { publishScopeKey, setPublishResult } from './publish-result.js'
 import { publishTask, validPublishDate } from './publish-task.js'
 import { nextDay, taskName } from './today-model.js'
+import AssignmentPicker from './AssignmentPicker.jsx'
 
 // 發布新任務的表單：在「發布新任務」正下方就地展開，只在第二欄。欄位依序是任務名稱、任務類型、頁碼、截止日、指派對象，
 // 每一欄標籤在上、輸入框整欄寬；底部靠右「取消」「發布」。
@@ -38,6 +39,7 @@ function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
   const [page, setPage] = useState('')
   const [typeChoice, setTypeChoice] = useState(null)
   const [dueChoice, setDueChoice] = useState(null)
+  const [selectedIds, setSelectedIds] = useState(null)
   const [knownTaskIds] = useState(() => new Set(defaults.knownTaskIds))
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -49,7 +51,8 @@ function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
   }, [])
   const type = defaults.taskTypes.includes(typeChoice) ? typeChoice : defaults.taskType
   const dueOn = dueChoice ?? defaults.dueOn
-  const canPublish = db && scope && scope.accountId === accountId && defaults.assigneeCount > 0 &&
+  const canPublish = db && scope && scope.accountId === accountId &&
+    (selectedIds === null ? defaults.assigneeCount > 0 : selectedIds.length > 0) &&
     title.trim() !== '' && validPublishDate(dueOn) && failure !== 'not_created'
 
   async function submit(event) {
@@ -72,7 +75,7 @@ function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
     writing.current = true
     setBusy(true)
     setFailure(null)
-    const result = await publishTask({ db, scope, input, knownTaskIds, isCurrent: () => mounted.current && isCurrent() })
+    const result = await publishTask({ db, scope, input, selectedIds, knownTaskIds, isCurrent: () => mounted.current && isCurrent() })
     if (result.kind === 'created') {
       const { op_id: opId, payload } = result.operation
       setPublishResult(db, scope, { opId, taskId: payload.task_id, name: taskName(payload), dueOn: payload.due_on, status: 'pending' })
@@ -100,10 +103,7 @@ function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
       <Field label="截止日">
         <input className="ppt-today-form__input" type="date" value={dueOn} onChange={event => setDueChoice(event.target.value)} />
       </Field>
-      <div className="ppt-today-form__field">
-        <span className="ppt-today-form__label">指派對象</span>
-        <span className="ppt-today-form__value">{`全班 ${defaults.assigneeCount} 人`}</span>
-      </div>
+      <AssignmentPicker roster={defaults.roster} selectedIds={selectedIds} onChange={setSelectedIds} disabled={busy} />
       {failure && <div role="alert">{FAILURE[failure]}</div>}
       <div className="ppt-today-form__actions">
         <button type="button" className="ppt-today-btn" onClick={onCancel} disabled={busy}>取消</button>

@@ -105,6 +105,34 @@
   font-weight: 700;
 }
 
+.ppt-assignment-picker__summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ppt-assignment-picker__seats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
+  gap: 6px;
+  max-height: min(28dvh, 220px);
+  overflow: auto;
+  padding: 4px;
+}
+
+.ppt-assignment-picker__seats .ppt-today-btn {
+  min-height: 36px;
+  padding-inline: 0;
+}
+
+.ppt-assignment-picker__seats [aria-pressed="true"] {
+  --button-face: var(--ppt-ocean-tint);
+  --button-edge: var(--ppt-button-focus);
+  --button-shadow-base: var(--ppt-button-selected-base);
+}
+
 .ppt-today-form__actions {
   display: flex;
   justify-content: flex-end;

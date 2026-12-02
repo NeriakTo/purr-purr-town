@@ -1,6 +1,6 @@
 import { blocksNewCorrection, isOpenCorrection } from '../ops/correction.definitions.js'
 import { STATUS } from '../passport/passport-model.js'
-import { NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
+import { assignmentStatus, hasAssignedStatus, UNKNOWN_ASSIGNMENT } from '../read/task-assignments.js'
 import { taskName } from '../today/today-model.js'
 
 const DONE = new Set(['on_time', 'late', 'makeup'])
@@ -58,11 +58,13 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
   const confirmedIds = new Set(of(confirmed, 'task').filter(row => !row.incomplete).map(row => row.key.task_id))
   return of(rows, 'task').filter(row => row.value.due_on && row.value.title).map(row => {
     const id = row.key.task_id
+    const unresolved = []
     const people = roster.flatMap(person => {
       const key = keyed(id, person.id)
       const submission = submissions.get(key)
-      const status = statusOf(submission?.value)
-      if (status === NOT_ASSIGNED) return []
+      const status = assignmentStatus(row, person.id, submission?.value)
+      if (status === UNKNOWN_ASSIGNMENT) unresolved.push(person)
+      if (!hasAssignedStatus(status)) return []
       const provenance = submission?.pendingOperations?.at(-1)?.op_id
       return [{
         ...person, status,
@@ -74,7 +76,8 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
     const done = people.filter(person => DONE.has(person.status)).length
     const total = people.filter(person => !EXCUSED.has(person.status)).length
     return {
-      id, people, done, total, remaining: total - done, title: taskName(row.value),
+      id, people, done, total, remaining: total - done, assignmentsLoading: unresolved.length > 0,
+      unresolved: row.incomplete ? unresolved : [], title: taskName(row.value),
       type: row.value.task_type, due: row.value.due_on, published: row.value.published_on,
       voided: row.value.voided === true, queued: Boolean(row.pendingOperations?.length),
       version: overviewVersion(row, false), exportable: confirmedIds.has(id),
@@ -130,7 +133,7 @@ export function filterTasks(overview, filter, taskType = filter) {
   switch (filter) {
     case 'all': return overview.active
     case 'unfinished': return overview.active.filter(card => card.remaining > 0)
-    case 'completed': return overview.active.filter(card => card.remaining === 0)
+    case 'completed': return overview.active.filter(card => card.remaining === 0 && !card.assignmentsLoading)
     case 'voided': return overview.voided
     default: return overview.active.filter(card => card.type === taskType)
   }

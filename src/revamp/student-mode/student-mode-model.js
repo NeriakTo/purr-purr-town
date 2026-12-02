@@ -1,4 +1,5 @@
 import { compareTaskOrder, taskName } from '../today/today-model.js'
+import { ASSIGNMENT_LOADING, assignmentStatus, UNKNOWN_ASSIGNMENT } from '../read/task-assignments.js'
 
 export const SUBMISSION_TYPE = 'submission.set_status'
 export const DEFAULT_INTENT = 'missing'
@@ -55,18 +56,22 @@ export function memberGroups(rows) {
 export function cardIndex(rows, owned, taskId, bases = {}) {
   return {
     owned, bases, taskId,
+    task: rows.find(row => row.entity === 'task' && row.key.task_id === taskId),
     submissions: new Map(rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
       .map(row => [row.key.student_id, row])),
   }
 }
 
 const unavailable = { kind: 'unassigned', text: '沒有這份作業', icon: 'na' }
+const loading = { kind: 'loading', text: ASSIGNMENT_LOADING, icon: 'na' }
 
 export function cardState(index, studentId, current) {
   const row = index.submissions.get(studentId)
   const newer = current && (row?.rev ?? 0) < current.rev
   const submission = newer ? current.value : row?.value
-  if (!submission?.assignment_active || !Object.hasOwn(RESULTS, submission.status)) return unavailable
+  if (!submission?.assignment_active || !Object.hasOwn(RESULTS, submission.status)) {
+    return assignmentStatus(index.task, studentId, submission) === UNKNOWN_ASSIGNMENT ? loading : unavailable
+  }
 
   const { status } = submission
   const [text, icon] = RESULTS[status]

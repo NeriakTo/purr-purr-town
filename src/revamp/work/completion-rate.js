@@ -1,8 +1,9 @@
-// 頁首的達成率（純函式，不讀資料庫、不碰畫面）。算法照現行頁首與任務總覽：
+import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
+
+// 頁首的達成率（純函式，不讀資料庫、不碰畫面）：
 // - 只算截止日是 date、沒有作廢的作業，乘上在學（enrollment_status 是 enrolled）的村民；
 // - 分子是準時、遲交、補交；分母扣掉請假與免交；
-// - 待收、缺交，以及在學村民沒有這份作業的繳交列，都算未完成、留在分母；
-// - 不參與的繳交（assignment_active 為 false）不進分子也不進分母；
+// - 待收、缺交與可辨認的舊缺列留在分母，指派未知及不參與不列入；
 // - 各份作業的分子分母加總後再相除；有作業但分母是 0 時是 0。
 // 輸入的列只看 key 與 value，形狀照讀取格式的版本列（預估結果的列也一樣）。
 
@@ -34,11 +35,11 @@ export function completionRate({ tasks, submissions, students, date }) {
   let counted = 0
   for (const task of dueTasks) {
     for (const student of enrolled) {
-      const submission = byKey.get(submissionKey(task.key.task_id, student.key.student_id))
-      if (submission?.assignment_active === false) continue
-      if (EXCUSED.has(submission?.status)) continue
+      const studentId = student.key.student_id
+      const status = assignmentStatus(task, studentId, byKey.get(submissionKey(task.key.task_id, studentId)))
+      if (!hasAssignedStatus(status) || EXCUSED.has(status)) continue
       counted++
-      if (DONE.has(submission?.status)) done++
+      if (DONE.has(status)) done++
     }
   }
   return counted === 0 ? 0 : done / counted
