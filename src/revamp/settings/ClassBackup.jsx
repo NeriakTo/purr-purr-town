@@ -128,8 +128,8 @@ export function ClassBackup({ db, scope, metadata, isActive, readFailed }) {
   return <section className="ppt-settings__section">
     <h3>備份</h3>
     <button type="button" className="ppt-button" title="從伺服器取整班資料存成檔案，檔名帶班名與日期"
-      disabled={!online || !metadata || metadata.awaitsConfirmation}
-      aria-disabled={busy || !metadata?.available || undefined} onClick={exportNow}>匯出備份檔</button>
+      disabled={!metadata || metadata.awaitsConfirmation}
+      aria-disabled={!online || busy || !metadata?.available || undefined} onClick={exportNow}>匯出備份檔</button>
     {displayTime && !metadata?.awaitsConfirmation && <p>{displayTime}</p>}
     <p role="status">{busy ? '匯出中' : !metadata && !readFailed ? '載入中' : ''}</p>
     {offlineMessage && <p>{offlineMessage}</p>}

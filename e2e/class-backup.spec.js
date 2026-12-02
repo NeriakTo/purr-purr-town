@@ -81,6 +81,8 @@ for (const width of [1180, 820, 390]) {
     await setOnline(page, false)
     await expect(control).toBeDisabled()
     await expect(exact(dialog(page), cannotExportOffline)).toBeVisible()
+    await control.focus()
+    await page.keyboard.press('Enter')
     await control.scrollIntoViewIfNeeded()
     await photo(page, '包10-備份離線-' + width)
     expect(await dialog(page).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
@@ -270,7 +272,7 @@ for (const [label, outcome, message] of [
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await setOnline(page, true)
     expect(exportsOf(calls)).toHaveLength(1)
-    if (outcome !== 'offline') await expect(control).toBeFocused()
+    await expect(control).toBeFocused()
     if (outcome === 'forbidden') {
       await expect(control).toBeDisabled()
       expect((await readState(page)).accessDenied).toBe(true)
@@ -421,6 +423,12 @@ for (const action of ['關設定', '切班', 'PIN 再鎖', '登出', '同帳新�
       if (action === 'PIN 再鎖') {
         expect(currentLogin).toEqual(login)
         await expect(button(pinHeader(page), '已鎖上')).toBeVisible()
+      }
+      if (reply === '成功' && (action === '切班' || action === '另一頁清除再選')) {
+        await fromPicker(page)
+        await expect(exact(card(page, name), reminder)).toHaveCount(0)
+        await enterSettings(page)
+        await expect(exact(dialog(page), shownTime)).toBeVisible()
       }
     })
   }
