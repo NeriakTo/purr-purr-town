@@ -56,15 +56,20 @@ export function createReadCoordinator({
   }
 
   function launch(entry) {
+    const fullClassStatus = entry.fullClassStatus
+    const scope = fullClassStatus
+      ? withScopeLogin({ ...entry.scope, fullClassStatus }, entry.scope.login) : entry.scope
+    entry.fullClassStatus = false
     entry.pending = false
     entry.status = 'reading'
     entry.retryAt = null
     entry.controller = new AbortController()
-    entry.task = sync.readClass(entry.scope, { signal: entry.controller.signal }).then(result => {
+    entry.task = sync.readClass(scope, { signal: entry.controller.signal }).then(result => {
       if (classes.get(keyOf(entry.scope)) !== entry) return
       entry.task = undefined
       entry.controller = undefined
       entry.result = result
+      if (fullClassStatus && (isTemporary(result) || waitsForWake(result))) entry.fullClassStatus = true
       if (running && isTemporary(result)) {
         const delay = retryDelaySeconds(++entry.attempts, result.retryAfterSeconds)
         entry.status = 'backoff'
@@ -86,7 +91,7 @@ export function createReadCoordinator({
   }
 
   function requestRead({ accountId, classId, clearGeneration, login, fullClassStatus }) {
-    const scope = withScopeLogin({ accountId, classId, clearGeneration, fullClassStatus }, login)
+    const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
     const key = keyOf(scope)
     let entry = classes.get(key)
     if (entry && (entry.scope.clearGeneration ?? 0) > (clearGeneration ?? 0)) return
@@ -99,6 +104,7 @@ export function createReadCoordinator({
       entry = { scope, status: 'idle', pending: false, attempts: 0 }
       classes.set(key, entry)
     }
+    if (fullClassStatus) entry.fullClassStatus = true
     if (entry.pending || entry.status === 'paused') return
     entry.pending = true
     pump(entry)

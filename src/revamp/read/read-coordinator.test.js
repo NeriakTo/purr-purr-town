@@ -69,6 +69,26 @@ it('同班連續三次要求只補讀一次，另一班可並行', async () => {
   ])
 })
 
+it('已有增量讀取時仍執行較晚收到的整班狀態補讀，後續回到增量', async () => {
+  await saveClassState(db, scope, { readSyncedSeq: 3 })
+  const first = deferred()
+  const transport = connection(first.promise, singlePage, incremental)
+  setup(transport)
+  coordinator.requestRead(scope)
+  await vi.waitFor(() => expect(transport.send).toHaveBeenCalledTimes(1))
+
+  coordinator.requestRead(scope)
+  coordinator.requestRead({ ...scope, fullClassStatus: true })
+  first.resolve(incremental)
+  await waitStatus(scope, 'idle')
+  coordinator.requestRead(scope)
+  await waitStatus(scope, 'idle')
+
+  expect(transport.send.mock.calls.map(([request]) => request.path)).toEqual([
+    '/api/v2/read/changes', '/api/v2/read/state', '/api/v2/read/changes',
+  ])
+})
+
 it.each([3, 5])('跳號通知使用本機當下的讀取同步序號 %i', async appliedSeq => {
   await saveClassState(db, scope, { seenSeq: 20, appliedSeq, readSyncedSeq: appliedSeq })
   const transport = connection(incremental)
