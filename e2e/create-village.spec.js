@@ -37,6 +37,84 @@ async function fill(page, name, count = '1') {
   await field(page, '預設村民人數').fill(count)
 }
 
+async function openUncreatedVillage(page, { withTask = false } = {}) {
+  let classId
+  let studentIds
+  await intercept(page.context(), async ({ route, path, body }) => {
+    if (path.endsWith('/classes')) {
+      await route.fulfill({ json: { classes: [] } })
+      return true
+    }
+    if (!path.endsWith('/ops')) return false
+    const [op] = body.ops
+    expect(op.type).toBe('class.create')
+    classId = body.class_id
+    studentIds = op.payload.student_ids
+    await route.fulfill({ json: { class_seq: null, server_time: new Date().toISOString(),
+      receipts: [{ op_id: op.op_id, status: 'rejected', code: 'SCOPE_FORBIDDEN', class_seq: null,
+        committed_at: null, replayed: false, result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+        changes: [], warnings: [] }],
+    } })
+    return true
+  })
+  await boot(page)
+  await signIn(page)
+  await expect(page.getByText('還沒有村莊')).toBeVisible()
+  await fill(page, '測試班08', '2')
+  await submit(page).click()
+  await expect(card(page, '測試班08').getByText('沒有建成', { exact: true })).toBeVisible()
+  expect(await queue(page)).toEqual([])
+  await goOffline(page)
+  const scope = { accountId: (await readLogin(page)).accountId, classId }
+  let taskId
+  if (withTask) {
+    taskId = globalThis.crypto.randomUUID()
+    const rows = [{
+      entity: 'task', key: { task_id: taskId }, rev: 1,
+      value: { title: '測試原作業08', task_type: '作業', published_on: '2026-12-02', due_on: '2026-12-02',
+        semester: '115-1', voided: false },
+    }, ...studentIds.map(student_id => ({
+      entity: 'submission', key: { task_id: taskId, student_id }, rev: 1,
+      value: { status: 'pending', assignment_active: true },
+    }))]
+    await page.evaluate(({ rows, scope }) => window.__pptTest.studentMode.writeRows(rows, scope), { rows, scope })
+  }
+  await cardButton(page, '測試班08').click()
+  await button(page.getByRole('banner'), '進入小鎮').click()
+  return { scope, taskId }
+}
+
+test('未建成班的村民廣場保留原建班名冊', async ({ page }) => {
+  await openUncreatedVillage(page)
+  const plaza = page.locator('.ppt-plaza')
+  await expect(plaza.locator('.ppt-plaza-unassigned__count')).toHaveText('2 人')
+  await expect(plaza.getByText('1號村民', { exact: true })).toBeVisible()
+  await expect(plaza.getByText('2號村民', { exact: true })).toBeVisible()
+})
+
+test('未建成班的指派對象保留原建班名冊', async ({ page }) => {
+  await openUncreatedVillage(page)
+  await button(page, '發布新任務').click()
+  const task = page.locator('.ppt-today-form')
+  await expect(task.getByText('全班 2 人', { exact: true })).toBeVisible()
+  await button(task, '選部分').click()
+  await expect(task.getByText('1號村民', { exact: true })).toBeVisible()
+  await expect(task.getByText('2號村民', { exact: true })).toBeVisible()
+})
+
+test('未建成班的今日任務編輯會拒寫且保留原任務', async ({ page }) => {
+  const { taskId } = await openUncreatedVillage(page, { withTask: true })
+  const task = page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`)
+  await button(task, '更多').click()
+  await page.getByRole('menuitem', { name: '編輯', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '編輯', exact: true })
+  await dialog.getByLabel('任務名稱', { exact: true }).fill('測試修改08')
+  await button(dialog, '儲存變更').click()
+  await expect(dialog.getByRole('alert')).toHaveText('這個班沒有建成，不能再記')
+  await expect(task).toContainText('測試原作業08')
+  expect(await queue(page)).toEqual([])
+})
+
 for (const width of [1180, 820, 390]) {
   test(`${width} 建班表單鍵盤回焦、驗證、一次提交與離線重整`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })

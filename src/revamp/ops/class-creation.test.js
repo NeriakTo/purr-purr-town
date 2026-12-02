@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createClass, projectors } from './index.js'
-import { listConfirmedRows } from '../data/confirmed-data.js'
+import { applyReadRowsInTransaction, listConfirmedRows } from '../data/confirmed-data.js'
 import { readProjectedRows } from '../data/predicted-data.js'
+import { readCheckin } from '../checkin/checkin-storage.js'
 import {
   createOperations, getClassState, getLocalLogin, listOperations, listUnavailableLocalClasses, removeOperation,
   clearLocalClass, deleteDraftInTransaction, getDraft, readLocalClassClear, runStorageTransaction,
@@ -54,6 +55,40 @@ const sync = send => createReadSync({ db: f.db, transport: { send }, now: option
 const list = (scope, classes = []) => sync(async () => http({ classes })).readClasses(scope.accountId)
 const observe = scope => getClassState(f.db, scope)
 const update = scope => createOperations(f.peer, scope, [{ type: 'demo', payload: {} }])
+
+async function uncreatedWithTask(statuses) {
+  const { scope, operation } = await create()
+  const date = '2026-12-02'
+  const taskId = crypto.randomUUID()
+  const task = { entity: 'task', key: { task_id: taskId }, rev: 1,
+    value: { title: '測試原作業', task_type: '作業', published_on: date, due_on: date, voided: false } }
+  const submissions = operation.payload.student_ids.map((student_id, index) => ({
+    entity: 'submission', key: { task_id: taskId, student_id }, rev: 1,
+    value: { status: 'on_time', assignment_active: statuses[index] },
+  }))
+  await runStorageTransaction(f.db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
+    applyReadRowsInTransaction(tx, scope, [task, ...submissions]))
+  await rejection(operation)
+  await list(scope)
+  const data = await readCheckin(f.peer, scope, { taskId, date })
+  expect(data.state.notCreated).toBe(true)
+  expect(await listOperations(f.db, scope)).toEqual([])
+  return data.model
+}
+
+it('未建成班的點收保留原名冊及點收狀態', async () => {
+  const model = await uncreatedWithTask([true, true])
+  expect(model.people.map(person => [person.name, person.status])).toEqual([
+    ['1號村民', 'on_time'], ['2號村民', 'on_time'],
+  ])
+})
+
+it.each([
+  [[true, true], '全班'],
+  [[true, false], '選了 1 人'],
+])('未建成班以全部原班村民計算指派摘要（%s）', async (statuses, expected) => {
+  expect((await uncreatedWithTask(statuses)).assignment).toBe(expected)
+})
 
 it('拒絕立即防寫，清單證實缺席才標記，原名冊仍可查閱，重新列班才解除', async () => {
   const { scope, operation } = await create()
