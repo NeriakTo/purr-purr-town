@@ -109,10 +109,11 @@ export async function lookupOperations(context, { accountId, classId, clearGener
       await markExpiredRequest(markRequiresLogin, actions, batch.login.token, batch.login, scope, markClassRequiresLogin)
       const written = await writeLookup(context, scope, actions)
 
-      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, scope.login))
+      const creationLogin = written.creationChanged ? scope.login : null
+      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, creationLogin))
       if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const item of written.results) {
-        if (item.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: item.op_id, outcome: item.outcome }, scope.login))
+        if (item.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: item.op_id, outcome: item.outcome }, creationLogin))
         const event = written.receiptEvents.get(item.op_id)
         if (event) notify(onReceipt, event)
       }

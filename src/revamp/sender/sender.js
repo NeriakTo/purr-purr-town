@@ -159,8 +159,9 @@ export function createSender({
       if (retryAt !== undefined) {
         waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt })
       }
-      if (read) notify(onReadNeeded, withScopeLogin(read, scope.login))
-      if (outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: head.op_id, outcome }, scope.login))
+      const creationLogin = head.type === 'class.create' ? scope.login : null
+      if (read) notify(onReadNeeded, withScopeLogin(read, creationLogin))
+      if (outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: head.op_id, outcome }, creationLogin))
       if (receiptEvent) notify(onReceipt, receiptEvent)
       if (creationChanged) notify(onClassCreationChanged, scope)
       return true
@@ -224,7 +225,7 @@ export function createSender({
       if (written.invalidIds.length) {
         publishClass({ ...view, status: 'error', opId: written.invalidIds[0], reason: 'invalid_transition' })
       }
-      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, scope.login))
+      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, head.type === 'class.create' ? scope.login : null))
       if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const event of events) notify(onReceipt, event)
     } catch (error) {

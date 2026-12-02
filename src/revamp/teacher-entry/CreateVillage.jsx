@@ -137,4 +137,3 @@ export default function CreateVillageForm({ db, login, close, request, onCreated
     </div>
   </form>
 }
-

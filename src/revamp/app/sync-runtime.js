@@ -6,7 +6,10 @@ import { createReadSync } from '../read/read-sync.js'
 import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
 import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
-import { getClassState, getLocalLogin, isCurrentClass, withRequestClass } from '../storage/queue-storage.js'
+import {
+  getClassState, getLocalLogin, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction,
+  runStorageTransaction, withRequestClass,
+} from '../storage/queue-storage.js'
 import { sameLogin, sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { connectDataChanges, connectOnlineEvents, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
@@ -223,16 +226,18 @@ export function createSyncRuntime({
       },
     })
     async function scopedEffect(scope) {
-      const login = await getLocalLogin(db)
+      const [login, current] = await runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', tx => Promise.all([
+        getLocalLoginInTransaction(tx), isCurrentClassInTransaction(tx, scope),
+      ]))
       return active && scope.accountId === login?.accountId && (!scope.login || sameWorkspace(scope.login, login)) &&
-        await isCurrentClass(db, scope) && login
+        current && login
     }
     async function onReadNeeded(scope) {
-      const login = await scopedEffect(scope)
+      const login = scope.login ? await scopedEffect(scope) : previousLogin
       if (login) read.onReadNeeded(withScopeLogin({ ...scope }, login))
     }
     async function onSettled(event) {
-      if (!await scopedEffect(event)) return
+      if (event.login ? !await scopedEffect(event) : !await isCurrentClass(db, event)) return
       const { accountId, classId, op_id, outcome } = event
       const result = Object.freeze({ accountId, classId, op_id, outcome })
       for (const listener of [...settledListeners]) notify(listener, result)
@@ -244,7 +249,7 @@ export function createSyncRuntime({
       return marked
     }
     async function onReceipt(event) {
-      if (!await scopedEffect(event)) return
+      if (event.login ? !await scopedEffect(event) : !await isCurrentClass(db, event)) return
       for (const listener of [...receiptListeners]) notify(listener, event)
     }
     async function onClassCreationChanged(scope) {
