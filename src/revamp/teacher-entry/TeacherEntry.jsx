@@ -6,6 +6,7 @@ import { useAppState } from '../app/use-app.js'
 import { ClearLocalClassButton } from '../settings/ClearLocalClass.jsx'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsByEntity } from '../data/confirmed-data.js'
+import { showBackupReminder } from '../read/backup-availability.js'
 import { listLocalClasses } from '../read/read-queries.js'
 import { createReadSync } from '../read/read-sync.js'
 import { withScopeLogin } from '../session/login-identity.js'
@@ -87,7 +88,7 @@ async function loadClasses({ db, login, expired, online, localClassId, signal })
   return { kind: 'success', classes: await selectableClasses(db, accountId, false) }
 }
 
-function ClassCard({ item, onEnter }) {
+function ClassCard({ item, backupReminder, onEnter }) {
   const { classId, value } = item
   const name = value.alias || value.name
   return <article className="ppt-entry-card">
@@ -97,6 +98,7 @@ function ClassCard({ item, onEnter }) {
       {value.teacher_name && <span>村長 {value.teacher_name}</span>}
     </div>}
     {archived(item) && <span className="ppt-entry-archived">已封存</span>}
+    {backupReminder && <span>逾 7 天未備份</span>}
     {item.count != null && <span>{item.count} 位村民</span>}
     {item.pending && <div>
       <strong>尚未送出</strong>
@@ -115,7 +117,7 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const online = useOnline()
   const { dataVersion } = useAppState()
   const [unavailable, setUnavailable] = useState([])
-  const [localCreations, setLocalCreations] = useState([])
+  const [localStates, setLocalStates] = useState([])
   const [createdHere, setCreatedHere] = useState(null)
   const [offlineClasses, setOfflineClasses] = useState(null)
   const pickerHeading = useRef(null)
@@ -157,12 +159,14 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   useEffect(() => {
     let live = true
     listLocalClasses(db, accountId).then(
-      states => { if (live) setLocalCreations(states.map(localCreationCard).filter(Boolean).reverse()) },
-      () => { if (live) setLocalCreations([]) },
+      states => { if (live) setLocalStates(states) },
+      () => { if (live) setLocalStates([]) },
     )
     return () => { live = false }
   }, [db, accountId, workspaceId, dataVersion, result])
 
+  const localCreations = localStates.map(localCreationCard).filter(Boolean).reverse()
+  const backupReminders = new Set(localStates.filter(showBackupReminder).map(state => state.classId))
   const needsConfirmation = localCreations.some(item => item.needsConfirmation)
   useEffect(() => {
     if (!online || localClassId || !needsConfirmation) return undefined
@@ -236,7 +240,8 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
     <div><button type="button" className="ppt-button ppt-entry-primary"
       onClick={event => openCreateVillage(db, login, event.currentTarget, setCreatedHere)}>＋ 建立新村莊</button></div>
     {(items.length > 0 || unavailable.length > 0) && <div className="ppt-entry-cards">
-      {items.map(item => <ClassCard key={item.classId} item={item} onEnter={openClass} />)}
+      {items.map(item => <ClassCard key={item.classId} item={item}
+        backupReminder={backupReminders.has(item.classId)} onEnter={openClass} />)}
       {unavailable.map(({ classId, name, clearGeneration }) => <article className="ppt-entry-card" key={classId}>
         <h3>{name}</h3>
         <ClearLocalClassButton db={db} scope={{ accountId, classId, clearGeneration }} name={name} />

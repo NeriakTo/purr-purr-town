@@ -52,7 +52,7 @@ export function validClasses(body) {
 
 export function validExport(body, classId) {
   return object(body) && body.export_v === 1 && timeText(body.exported_at) && body.class_id === classId &&
-    isSequence(body.class_seq) && rows(body.rows) && streamItems('transactions', body.transactions) &&
+    timeText(body.server_time) && isSequence(body.class_seq) && rows(body.rows) && streamItems('transactions', body.transactions) &&
     objects(body.effects) && objects(body.rule_versions)
 }
 
