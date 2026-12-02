@@ -42,13 +42,20 @@ export default function ClassArchiveMenu({ db, login, item, focusHeading, refres
   useEffect(() => {
     if (!open) return undefined
     function outside(event) {
-      if (group.current?.contains(event.target)) return
-      if (group.current?.contains(document.activeElement)) trigger.current?.focus()
+      const menu = group.current
+      if (menu?.contains(event.target)) return
+      const returnFocus = menu?.contains(document.activeElement)
       setOpen(false)
+      if (returnFocus) requestAnimationFrame(() => {
+        const focused = document.activeElement
+        if (focused !== document.body && !focused?.contains(menu)) return
+        if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true })
+        else focusHeading()
+      })
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
+  }, [focusHeading, open])
 
   function keys(event) {
     if (event.key === 'Escape' || event.key === 'Tab') {
