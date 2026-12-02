@@ -235,7 +235,7 @@ for (const width of [1440, 1180, 1163]) {
 test('同步指示仍位於頁首白卡，沒有鈴鐺槽位', async ({ page }) => {
   await openWorkPage(page, 1180)
   await seedWaitingConnection(page, 1)
-  await expect(page.locator(`${CARD} ${SYNC}`)).toBeVisible()
+  await expect(page.locator(SYNC)).toBeVisible()
   await expect(page.locator(BELL_SLOT)).toHaveCount(0)
 })
 

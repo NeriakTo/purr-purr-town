@@ -347,13 +347,13 @@ test('所看日期切換今日任務卡與第二行，發布表單仍用裝置�
   })
 })
 
-test('所看日期切換村民廣場六格、小隊達成率與完成數，欠交照裝置日期', async ({ page }) => {
+test('所看日期切換村民廣場五格、小隊達成率與完成數，欠交照裝置日期', async ({ page }) => {
   const villager = seat => page.locator(`[data-ppt-student="${studentIdOf(seat)}"]`)
   const overdue = seat => villager(seat).getByTitle('欠交', { exact: true })
   await checkViewedData(page, async args => {
     const plaza = buildPlaza(args)
     const tiles = page.locator('[data-ppt-count]')
-    await expect(tiles).toHaveCount(6)
+    await expect(tiles).toHaveCount(5)
     await expect.poll(() => tiles.evaluateAll(items => Object.fromEntries(items.map(item => [
       item.dataset.pptCount, Number(item.querySelector('.ppt-plaza-tile__number').textContent),
     ])))).toEqual(plaza.counts)

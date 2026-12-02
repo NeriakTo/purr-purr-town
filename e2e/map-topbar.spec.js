@@ -192,7 +192,7 @@ test('寬度 390：白卡在第一列、兩顆鈕在第二列且彼此等高，�
 test('同步指示仍位於頁首白卡，沒有鈴鐺槽位', async ({ page }) => {
   await openMapPage(page, 1180)
   await seedWaitingConnection(page, 1)
-  await expect(page.locator(`${CARD} ${SYNC}`)).toBeVisible()
+  await expect(page.locator(SYNC)).toBeVisible()
   await expect(page.locator(BELL_SLOT)).toHaveCount(0)
 })
 

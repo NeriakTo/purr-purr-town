@@ -10,7 +10,7 @@ export const STATUSES = {
 }
 
 export const SKIP_REASONS = {
-  PROPOSAL_PENDING: '資料已更新',
+  PROPOSAL_PENDING: '學生點收待確認',
   REVISION_UNVERIFIABLE: '無法核對繳交狀態版次',
   CHANGED_DURING_CHECKIN: '點收時已被別處修改',
 }
@@ -18,22 +18,26 @@ export const SKIP_REASONS = {
 export const meaningfulCheckinDraft = draft => Boolean(draft &&
   (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK))
 
+const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
+const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
+const hasQueuedMark = (row, task) => Boolean(row?.pendingOperations?.some(operation =>
+  !task?.pendingOperations?.some(taskOperation => taskOperation.op_id === operation.op_id)))
+
 export function checkinTaskAvailability(rows, taskId) {
+  const task = rows.find(row => row.entity === 'task' && row.key.task_id === taskId)
   const submissions = rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
   const students = rows.filter(row => row.entity === 'student')
   const active = new Set(students.filter(row => !row.incomplete &&
     ['enrolled', 'home_study'].includes(row.value.enrollment_status)).map(row => row.key.student_id))
   return {
     canMark: submissions.some(row => !row.incomplete && row.value.assignment_active === true &&
-      row.value.status === 'pending' && !row.pendingOperations?.length && active.has(row.key.student_id)),
+      row.value.status === 'pending' && !hasQueuedMark(row, task) && active.has(row.key.student_id)),
     hasRows: students.length > 0 && students.every(row => !row.incomplete) &&
       submissions.some(row => !row.incomplete) &&
       submissions.every(row => !row.incomplete),
   }
 }
 
-const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
-const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
 function penaltyFor(rows, event) {
   const rules = rows.filter(row => row.entity === 'rule' && !row.incomplete &&
     row.value.kind === 'event' && row.value.event === event && row.value.disabled === false)
@@ -62,7 +66,7 @@ export function checkinModel(rows, taskId, date) {
     return {
       id, name, seat, avatar, groupId, status,
       title: seat == null ? name : `${seat}號 ${name}`,
-      queued: Boolean(pendingId(submission)),
+      queued: hasQueuedMark(submission, task),
       expect: pendingId(submission) ? { after_op: pendingId(submission) } : { rev: submission?.rev ?? 0 },
       version: JSON.stringify([revision(submission), status, null, null, enrollment, groupId]),
     }
