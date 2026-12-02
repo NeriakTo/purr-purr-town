@@ -8,7 +8,8 @@ import { discardDraft, discardEmptyDraftWithHistory } from '../checkin/checkin-s
 import { HISTORY_STORE, saveCheckinHistory } from '../checkin-result/result-storage.js'
 import { completeFullRead } from '../read/read-storage.js'
 import { writeReceipts } from '../sender/sender-storage.js'
-import { fixture, scope } from '../sender/settlement-fixtures.test-helper.js'
+import { fixture, scope, signIn } from '../sender/settlement-fixtures.test-helper.js'
+import { logout } from '../session/session.js'
 import { clearLocalClass, getClassState, getDraft, getLocalLogin, listNeedsAttention, listOperations, readClassWritePolicy, readLocalClassClear,
   runStorageTransaction, saveAccountSetting, saveClassState, saveDraft, updateOperation } from '../storage/queue-storage.js'
 
@@ -44,6 +45,14 @@ it('版本推進或同版矛盾時拒用原點擊的版本', async () => {
   await confirmed(9, 'active')
   expect((await command(f.db, scope, 'archived', 8)).kind).not.toBe('created')
   expect(await listOperations(f.db, scope)).toEqual([])
+})
+
+it('未知版本與同一 class 目標有待送寫入時零封存操作', async () => {
+  expect((await command(f.db, scope, 'archived', 8)).kind).not.toBe('created')
+  await summary(8, 'active')
+  await createOperation(f.db, scope, 'class.set_status', { class_id: scope.classId, status: 'archived' }, options)
+  expect((await command(f.peer, scope, 'archived', 8)).kind).not.toBe('created')
+  expect(await listOperations(f.db, scope)).toHaveLength(1)
 })
 
 it.each([
@@ -191,6 +200,41 @@ it('較新的已確認現用班狀態不因舊封存拒收回退', async () => {
   await saveClassState(f.db, scope, { readSyncedSeq: 10, seenSeq: 10 })
   await reject(op, 'CLASS_ARCHIVED', undefined, 9)
   expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ rev: 10, status: 'active', code: undefined })
+})
+
+it('同一版本的相反收據先停寫，重讀成功才恢復', async () => {
+  await summary(8, 'active')
+  const { operation } = await command(f.db, scope, 'archived', 8)
+  await confirmed(9, 'active')
+  await reject(operation, 'STALE_STATE', { rev: 9, value: { status: 'archived' } }, 9)
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ code: 'CLASS_STATUS_REFRESH' })
+  const rows = [{ entity: 'class', key: { class_id: scope.classId }, rev: 9, value: { status: 'active' } }]
+  await completeFullRead(f.db, scope, 9, rows, { id: operation.op_id })
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ status: 'active', code: undefined })
+})
+
+it.each([
+  ['active', 'archived', scope.accountId, 'STALE_LOGIN'],
+  ['archived', 'active', '測試另一帳號', 'ACCOUNT_MISMATCH'],
+])('原帳登出後 %s 切到 %s 的晚到回覆不能寫入新登入', async (prior, next, nextAccount, code) => {
+  await summary(8, prior)
+  const originalLogin = await getLocalLogin(f.db)
+  const target = { ...scope, login: originalLogin, clearGeneration: 0 }
+  const { operation } = await command(f.db, target, next, 8)
+  await updateOperation(f.db, target, operation.op_id, { status: 'sending' })
+  const original = await listOperations(f.db, scope)
+  const before = await getClassState(f.db, scope)
+  expect(await logout({ db: f.peer }, { expected: originalLogin })).toBe(true)
+  await signIn(f.peer, 'ef'.repeat(32), nextAccount, { expectedLogin: null })
+  const current = await getLocalLogin(f.db)
+  const decision = { submitClassSeq: 9, actions: [{ type: 'needs_attention', op_id: operation.op_id,
+    code: 'STALE_STATE', receipt: { op_id: operation.op_id, status: 'rejected', code: 'STALE_STATE', current: { rev: 9, value: { status: next } } },
+  }] }
+  await expect(writeReceipts(f.db, target, decision, f.context.receiptApplier, Date.now)).rejects.toMatchObject({ code })
+  expect(await getLocalLogin(f.db)).toEqual(current)
+  expect(await getClassState(f.db, scope)).toEqual(before)
+  expect(await listOperations(f.db, scope)).toEqual(original)
+  expect(await listNeedsAttention(f.db, scope)).toEqual([])
 })
 
 function applyRows(db, rows) {

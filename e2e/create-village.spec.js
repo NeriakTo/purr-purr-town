@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { active, back, boot, button, cardButton, intercept, loginButton, origins, photo, readLogin, signIn, storage } from './teacher-entry-fixture.js'
+import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
+import { active, back, boot, button, cardButton, intercept, loginButton, origins, photo, readLogin, response, signIn, storage } from './teacher-entry-fixture.js'
 import { pinHeader } from './pin-fixture.js'
 
 test.use({ reducedMotion: 'reduce' })
@@ -37,10 +38,14 @@ async function fill(page, name, count = '1') {
   await field(page, '預設村民人數').fill(count)
 }
 
-async function openLocalVillage(page, { withTask = false, withDuty = false, pending = false } = {}) {
+async function openLocalVillage(page, { withTask = false, withDuty = false, pending = false, pin } = {}) {
   let classId
   let studentIds
   await intercept(page.context(), async ({ route, path, body }) => {
+    if (pin && path.endsWith('/auth/login')) {
+      await route.fulfill({ json: { ...response(), pin: { status: 'set', ...pin } } })
+      return true
+    }
     if (path.endsWith('/classes')) {
       await route.fulfill({ json: { classes: [] } })
       return true
@@ -155,6 +160,19 @@ test('未建成班的值日與訂正拒寫並保留既有提示', async ({ page 
   expect(await queue(page)).toEqual([])
 })
 
+test('未建成仍顯示值日名單，發薪和重新設定事前停用', async ({ page }) => {
+  const { scope, studentIds } = await openLocalVillage(page, { withDuty: true })
+  await page.evaluate(({ scope, studentIds }) => window.__pptTest.studentMode.writeRows([
+    { entity: 'duty', key: { date: '2026-12-02' }, rev: 1, value: { student_ids: [studentIds[0]] } },
+  ], scope), { scope, studentIds })
+  const duty = page.locator('.ppt-board__duty')
+  await expect(duty.getByRole('listitem')).toContainText('1號村民')
+  await expect(button(duty, '發薪')).toBeDisabled()
+  await expect(button(duty, '重新設定')).toBeDisabled()
+  await expect(duty).toContainText('這個班沒有建成，不能再記')
+  expect(await queue(page)).toEqual([])
+})
+
 async function openOfflinePeer(page) {
   const peer = await page.context().newPage()
   await peer.route(origins().api.origin + '/api/v2/**', route => route.abort('internetdisconnected'))
@@ -164,11 +182,11 @@ async function openOfflinePeer(page) {
   return peer
 }
 
-async function markInAnotherTab(peer, scope) {
+async function markInAnotherTab(peer, scope, change = {}) {
   const key = [scope.accountId, scope.classId]
   const state = await storage(peer, 'classState', 'get', key)
   // 不廣播，重現舊頁送出前尚未收到其他分頁的狀態。
-  await storage(peer, 'classState', 'put', undefined, { ...state, notCreated: true })
+  await storage(peer, 'classState', 'put', undefined, { ...state, notCreated: true, ...change })
 }
 
 test('未建成標記擋舊頁儲存草稿，原名冊與原點收狀態仍可查閱', async ({ page }) => {
@@ -195,20 +213,19 @@ test('未建成標記擋舊頁儲存草稿，原名冊與原點收狀態仍可�
 })
 
 test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
-  const { scope } = await openLocalVillage(page, { withTask: true, pending: true })
+  const digits = '1947'
+  const { scope } = await openLocalVillage(page, { withTask: true, pending: true, pin: await createPinVerifier(digits) })
   await page.evaluate(target => window.__pptTest.studentMode.setClassState({ seenSeq: 1, listedOnServer: true }, target), scope)
   const peer = await openOfflinePeer(page)
   await button(page, '學生點收').click()
-  const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼' })
-  await setup.getByLabel('老師密碼', { exact: true }).fill('1947')
-  await setup.getByLabel('再輸入一次', { exact: true }).fill('1947')
-  await button(setup, '設好並進入').click()
+  const confirmation = page.getByRole('alertdialog', { name: '進入學生點收？' })
+  await button(confirmation, '進入').click()
   const screen = page.locator('.ppt-student-mode')
   await screen.getByRole('radio', { name: '準時', exact: true }).check()
   const student = screen.locator('[data-seat="2"]')
   await expect(student).toBeEnabled()
   const previous = await queue(page)
-  await markInAnotherTab(peer, scope)
+  await markInAnotherTab(peer, scope, { listedOnServer: false })
   await student.click()
   expect(await queue(page)).toEqual(previous)
   await page.evaluate(() => window.__pptTest.v33.refresh())
@@ -219,9 +236,10 @@ test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   for (const name of ['準時', '遲交', '缺交', '收回']) {
     await expect(screen.getByRole('radio', { name, exact: true })).toBeDisabled()
   }
+  await photo(page, '未建成學生點收')
   await button(screen, '退出').click()
   const exit = page.getByRole('alertdialog', { name: '退出學生點收', exact: true })
-  await exit.getByLabel('老師密碼', { exact: true }).fill('1947')
+  await exit.getByLabel('老師密碼', { exact: true }).fill(digits)
   await button(exit, '確認').click()
   await expect(screen).toHaveCount(0)
   expect(await queue(page)).toEqual(previous)

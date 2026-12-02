@@ -179,6 +179,43 @@ test('未建成班級停用學生入口', async ({ page }) => {
   await expect(entry(page)).toBeDisabled()
 })
 
+test('另外一頁封存後，回前景的學生仍可查閱及用原 PIN 退出', async ({ page, context }) => {
+  const requests = await intercept(context)
+  await demoWork(page)
+  const peer = await context.newPage()
+  await boot(peer, '?demo=1')
+  await page.bringToFront()
+  await enter(page)
+  const member = screen(page).locator('[data-seat="1"]')
+  await expect(member).toBeEnabled()
+  const pinKey = [DEMO_SCOPE.accountId, 'teacherPin']
+  const pinBefore = await storage(page, 'accountSettings', 'get', pinKey)
+  const login = await readLogin(page)
+  const original = await storage(page, 'queuedOps', 'getAll')
+  const key = [DEMO_SCOPE.accountId, DEMO_SCOPE.classId]
+  const state = await storage(peer, 'classState', 'get', key)
+  await storage(peer, 'classState', 'put', undefined, {
+    ...state, classSummary: { ...state?.classSummary, status: 'archived' }, classSummaryRev: 8,
+  })
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await noTeacher(page)
+  await expect(screen(page)).toContainText('這個班已封存，不能再記')
+  await expect(screen(page)).toContainText('這個班暫時不能點收，請交給老師')
+  await expect(member).toBeDisabled()
+  for (const name of ['準時', '遲交', '缺交', '收回']) {
+    await expect(screen(page).getByRole('radio', { name, exact: true })).toBeDisabled()
+  }
+  await shot(page, '已封存學生點收')
+  await leave(page).click()
+  await checkPin(page)
+  await expect(screen(page)).toHaveCount(0)
+  await expect(page.locator('[data-page="work"]')).toBeVisible()
+  expect(await storage(page, 'queuedOps', 'getAll')).toEqual(original)
+  expect(await storage(page, 'accountSettings', 'get', pinKey)).toEqual(pinBefore)
+  expect(await readLogin(page)).toEqual(login)
+  expect(requests).toEqual([])
+})
+
 for (const broadcast of [true, false]) {
   test(`跨分頁（BroadcastChannel ${broadcast}）：卸載視窗、保留資料、重新載入及歷史復原`, async ({ page, context }) => {
     const calls = await intercept(context)

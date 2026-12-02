@@ -17,14 +17,14 @@ export const lost = { kind: 'lost', reason: 'fetch_failed' }
 export const http = (body, status = 200) => ({ kind: 'http', via: 'direct', status, bodyText: JSON.stringify(body) })
 export const error = (code, status) => http({ error: { code } }, status)
 
-export async function signIn(db, value = token, accountId = scope.accountId) {
+export async function signIn(db, value = token, accountId = scope.accountId, { expectedLogin } = {}) {
   const result = await login({
     db, clock: { now: () => now },
     transport: { send: async () => http({
       server_time: new Date(now).toISOString(), expires_at: '2026-04-02T03:04:05Z',
       token: value, teacher: { id: accountId, name: '測試顯示名稱' }, device_marker: 'cd'.repeat(32),
     }) },
-  }, { name: '測試登入', passcode: '測試用假密碼' })
+  }, { name: '測試登入', passcode: '測試用假密碼' }, { expectedLogin })
   expect(result.kind).toBe('success')
 }
 
