@@ -5,7 +5,8 @@ import { createUndoOperations } from '../ops/undo.js'
 import { CANCEL_ALREADY_SETTLED, markCancellationInTransaction } from '../sender/cancellation.js'
 import { withScopeLogin } from '../session/login-identity.js'
 import {
-  getDraftInTransaction, getLocalLoginInTransaction, removeOperationInTransaction, requestResult, runStorageTransaction, saveDraftInTransaction,
+  getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction, removeOperationInTransaction,
+  requestResult, runStorageTransaction, saveDraftInTransaction,
   StorageError,
 } from '../storage/queue-storage.js'
 
@@ -232,16 +233,20 @@ export async function restoreCorrectionBatch(db, scope, id, operationOptions, is
 }
 
 export async function queueAutomaticCorrectionUndos(db, accountId, runtime) {
-  const { login, records } = await runStorageTransaction(db, ['localLogin', CORRECTION_RESULT_STORE], 'readonly', async tx => {
+  const { login, records } = await runStorageTransaction(db, ['localLogin', 'classState', CORRECTION_RESULT_STORE], 'readonly', async tx => {
     const login = await getLocalLoginInTransaction(tx)
     if (login?.accountId !== accountId) return { records: [] }
     const range = IDBKeyRange.bound([accountId], [accountId, []], false, true)
-    return { login, records: await requestResult(tx.objectStore(CORRECTION_RESULT_STORE).getAll(range)) }
+    const drafts = await requestResult(tx.objectStore(CORRECTION_RESULT_STORE).getAll(range))
+    const records = await Promise.all(drafts.filter(record => record.draftId === RESULT_KEY).map(async ({ classId, draft }) => {
+      const { clearGeneration } = await getClassStateInTransaction(tx, { accountId, classId })
+      return { classId, draft, clearGeneration }
+    }))
+    return { login, records }
   })
   let created = false
-  for (const { classId, draftId, draft } of records) {
-    if (draftId !== RESULT_KEY) continue
-    const scope = withScopeLogin({ accountId, classId }, login)
+  for (const { classId, draft, clearGeneration } of records) {
+    const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
     for (const batch of validResultBatches(draft)) {
       const rows = batch.rows.filter(awaitingUndo)
       if (!rows.length) continue

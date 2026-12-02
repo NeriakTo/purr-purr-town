@@ -1,10 +1,12 @@
 import { appStore } from '../app/app-store.js'
 import { createUndoOperations } from '../ops/undo.js'
+import { withScopeLogin } from '../session/login-identity.js'
 import { getLocalSessionState } from '../session/session.js'
 import { CANCEL_ALREADY_SETTLED, markCancellationInTransaction } from '../sender/cancellation.js'
 import {
-  deleteDraftInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
-  listOperationsInTransaction, requestResult, runStorageTransaction, saveDraftInTransaction,
+  deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
+  isCurrentClassInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, requestResult,
+  runStorageTransaction, saveDraftInTransaction,
 } from '../storage/queue-storage.js'
 import { activeOverviewClass, findTask, OVERVIEW_STORES, readOverviewInTransaction } from '../task-overview/task-overview-data.js'
 import { operationOptions, publishOverviewChange } from '../task-overview/task-overview-write.js'
@@ -77,7 +79,8 @@ export async function restoreHistory(context, operations, outcomes, lookup) {
 async function completeIntent(db, scope, operation) {
   const id = operation.op_id
   const evidence = await runStorageTransaction(db, stores, 'readwrite', async tx => {
-    if (!stillLoggedIn(await getLocalLoginInTransaction(tx), scope.accountId)) return null
+    if (!stillLoggedIn(await getLocalLoginInTransaction(tx), scope.accountId) ||
+        !await isCurrentClassInTransaction(tx, scope)) return null
     if ((await listOperationsInTransaction(tx, scope)).some(op => op.op_id === id)) return null
     const record = (await listNeedsAttentionInTransaction(tx, scope)).find(item => item.operation.op_id === id)
     if (record?.reason === CANCEL_ALREADY_SETTLED && record.receipt?.status === 'committed' &&
@@ -98,11 +101,18 @@ async function completeIntent(db, scope, operation) {
 }
 
 async function completeRestores(db, accountId) {
-  const drafts = await runStorageTransaction(db, ['checkInDrafts'], 'readonly', tx =>
-    requestResult(tx.objectStore('checkInDrafts').getAll(IDBKeyRange.bound([accountId], [accountId, []], false, true))))
-  for (const { draftId: key, draft, classId } of drafts) {
-    if (key !== draftId) continue
-    for (const operation of draft) await completeIntent(db, { accountId, classId }, operation)
+  const intents = await runStorageTransaction(db, ['localLogin', 'classState', 'checkInDrafts'], 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    if (!stillLoggedIn(login, accountId)) return []
+    const range = IDBKeyRange.bound([accountId], [accountId, []], false, true)
+    const drafts = await requestResult(tx.objectStore('checkInDrafts').getAll(range))
+    return Promise.all(drafts.filter(record => record.draftId === draftId).map(async ({ classId, draft }) => {
+      const { clearGeneration } = await getClassStateInTransaction(tx, { accountId, classId })
+      return { scope: withScopeLogin({ accountId, classId, clearGeneration }, login), draft }
+    }))
+  })
+  for (const { scope, draft } of intents) {
+    for (const operation of draft) await completeIntent(db, scope, operation)
   }
 }
 
