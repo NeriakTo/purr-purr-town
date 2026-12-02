@@ -20,6 +20,14 @@ for (const [name, roster, marks, operations, ready, expected] of [
   ['村民資料未讀齊', [student('01'), student('02', { incomplete: true, value: {} })], [], [], true, ''],
   ['完整名單仍有一筆繳交讀不齊', [student('01'), student('02')],
     [{ ...submission('02', 'pending'), incomplete: true }], [publish('01', '02')], true, ''],
+  ['部分指派只計在籍發布對象', [student('01'), student('02'), student('03', { value: { enrollment_status: 'archived' } })],
+    [], [publish('01', '03')], true, '選了 1 人'],
+  ['全班發布後有村民離開仍顯示全班',
+    [student('01'), student('02'), student('03', { value: { enrollment_status: 'archived' } })],
+    [], [publish('01', '02', '03')], true, '全班'],
+  ['部分指派只計在籍村民的有效繳交列',
+    [student('01'), student('02'), student('03', { value: { enrollment_status: 'archived' } })],
+    [submission('01', 'pending'), submission('03', 'pending')], [publish('01')], true, '選了 1 人'],
 ]) {
   test(name, () => {
     const rows = [task, ...roster, ...marks]
