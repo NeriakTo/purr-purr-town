@@ -361,6 +361,7 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
     }
   })
   const full = await collect()
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: '選部分', exact: true })).toHaveAttribute('title', '改成只指派部分學生')
   await page.getByRole('button', { name: '選部分', exact: true }).click()
   const partial = await collect()

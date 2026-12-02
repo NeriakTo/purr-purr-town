@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { expectCheckinReturn } from './checkin-fixture.js'
+import { Buffer } from 'node:buffer'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import ExcelJS from 'exceljs'
@@ -524,9 +525,12 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
   const backend = await controlled(context, origin, { exemptSeats: [7] })
   try {
     await startControlled(page)
-    await page.evaluate(id => window.__pptTest.plaza.updateStudent(7, {
-      exempt_rules: [{ keyword: '測試指定', taskType: '作業' }], student_id: id,
-    }), studentIdOf(7))
+    await page.evaluate(async id => {
+      const { studentMode } = window.__pptTest
+      const row = (await studentMode.inspect()).rows.find(row => row.entity === 'student' && row.key.student_id === id)
+      await studentMode.writeRows([{ ...row, rev: row.rev + 1,
+        value: { ...row.value, exempt_rules: [{ keyword: '測試指定', taskType: '作業' }] } }])
+    }, studentIdOf(7))
     await page.evaluate(() => window.__pptTest.workPage.seedTodayTasks([{ title: '測試指定 p.2' }]))
     await fillForm(page, '測試指定', '2026-11-28', 'p.1')
     await chooseSeats(page, [1, 3, 7])
@@ -542,6 +546,8 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
     await expect(studentSeat(page, 2)).toContainText('沒有這份作業')
     await expect(studentSeat(page, 2)).toHaveAttribute('aria-disabled', 'true')
     await expect(studentSeat(page, 2)).toHaveAttribute('tabindex', '-1')
+    await studentSeat(page, 2).dispatchEvent('click')
+    expect((await inspect(page)).queue.map(op => op.type)).toEqual(['task.create'])
     await expect(studentSeat(page, 1)).toHaveAttribute('aria-disabled', 'true')
     backend.release()
     await expect(studentSeat(page, 1)).not.toHaveAttribute('aria-disabled', 'true')
@@ -570,15 +576,30 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
     await expect(card.getByText('測試02')).toHaveCount(0)
     await button(card, '批次操作').click()
     await expect(card.getByRole('checkbox')).toHaveCount(1)
+    await button(overview, '依學生').click()
+    const studentOverview = seat => overview.locator('.ppt-task-overview__student').filter({ hasText: `測試0${seat}` })
+    await expect(studentOverview(2)).not.toContainText('測試指定 p.1')
+    await expect(studentOverview(3)).toContainText('測試指定 p.1')
     await page.keyboard.press('Escape')
     await villagerPassport(page, villager(2), '測試指定 p.1')
+    await context.setOffline(true)
+    const pending = rows.find(row => row.entity === 'submission' && row.key.task_id === publish.payload.task_id &&
+      row.key.student_id === studentIdOf(3))
+    await page.evaluate(row => window.__pptTest.studentMode.writeRows([{ ...row, rev: row.rev + 1,
+      value: { ...row.value, status: 'on_time' } }]), pending)
+    await expect(task(page, '測試指定 p.1')).toContainText('完成 2/2')
+    await task(page, '測試指定 p.1').click()
+    const taskPlaza = page.locator('.ppt-plaza[data-task-overview]')
+    await expect(taskPlaza.locator('[data-ppt-student="' + studentIdOf(2) + '"]')).toHaveAccessibleName(/沒有這份作業/)
+    await villagerPassport(page, villager(2), '測試指定 p.1')
+    await button(taskPlaza, '關掉').click()
     await page.evaluate(async () => {
       const { studentMode } = window.__pptTest
       const row = (await studentMode.inspect()).rows.find(row => row.entity === 'student')
       await studentMode.writeRows([{ ...row, key: { student_id: 'test-extra-student' },
         value: { ...row.value, name: '測試26', seat_number: 26 } }])
     })
-    await expect(task(page, '測試指定 p.1')).toContainText('完成 1/2')
+    await expect(task(page, '測試指定 p.1')).toContainText('完成 2/2')
   } finally {
     backend.release()
   }
@@ -586,7 +607,7 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
 
 async function villagerPassport(page, card, absentTitle) {
   await card.click()
-  const passport = page.getByRole('dialog', { name: /村民護照/ })
+  const passport = page.getByRole('dialog', { name: '2號 測試02' })
   await expect(passport).toBeVisible()
   await expect(passport.getByText(absentTitle, { exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -645,15 +666,18 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
       await chooseSeats(page, [1, 3])
       await submit(page).click()
       await expect(task(page, '測試部分拒收')).toContainText('待收 2')
+      const assignedCard = page.locator(`[data-ppt-student="${studentIdOf(1)}"]`).first()
+      await expect(assignedCard).toHaveAccessibleName(/作業完成數 0\/1/)
       backend.release()
       await expect(result(page)).toHaveText(/需要處理：測試部分拒收/)
       await expect(task(page, '測試部分拒收')).toHaveCount(0)
+      await expect(assignedCard).not.toHaveAccessibleName(/作業完成數/)
       const { queue, rows, attention } = await inspect(page)
       expect(queue).toEqual([])
       expect(attention).toMatchObject([{ code, operation: { payload: { assignee_ids: [1, 3].map(studentIdOf) } } }])
       const id = backend.operations[0].payload.task_id
       expect(rows.filter(row => row.key.task_id === id)).toEqual([])
-      await page.locator('.ppt-work-topbar').getByRole('button', { name: /需要處理/ }).click()
+      await page.locator('.ppt-work-topbar').getByRole('button', { name: '要處理 1' }).click()
       await expect(connection(page)).toContainText(reason)
       await expect(connection(page)).toContainText('選了 2 人')
       await page.keyboard.press('Escape')
@@ -663,10 +687,14 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
       await page.locator('[data-ppt-function="tasks"]').click()
       await expect(page.getByRole('dialog', { name: '任務總覽' })).not.toContainText('測試部分拒收')
       await page.keyboard.press('Escape')
+      await page.locator('[data-ppt-function="history"]').click()
+      await expect(page.getByRole('dialog', { name: '村莊歷史' })).not.toContainText('測試部分拒收')
+      await page.keyboard.press('Escape')
       await context.setOffline(true)
       await fillForm(page, '測試部分重發', '2026-11-28')
       await chooseSeats(page, [2])
       await submit(page).click()
+      await expect(result(page)).toContainText('發布待送：測試部分重發')
       const after = await inspect(page)
       expect(after.attention).toEqual(attention)
       expect(after.queue[0].payload.assignee_ids).toEqual([studentIdOf(2)])
@@ -770,6 +798,8 @@ test('冷開未讀齊不猜缺列，補齊操作流後兩處匯出維持全班�
   await button(partial, '展開').click()
   await expect(partial.getByText('測試02')).toHaveCount(0)
   await expect(historical).toContainText('0/0')
+  await expect(historical).toContainText('載入中')
+  await expect(historical).not.toContainText('全員完成')
   const unknownWorkbook = await exportRows(page, partial)
   expect(unknownWorkbook[1]).toEqual([2, '測試02', '', ''])
   await page.evaluate(async assignment => {
@@ -795,8 +825,15 @@ test('冷開未讀齊不猜缺列，補齊操作流後兩處匯出維持全班�
 async function exportRows(page, card) {
   const [download] = await Promise.all([page.waitForEvent('download'), button(card, '匯出').click()])
   const workbook = new ExcelJS.Workbook()
-  expect(await download.failure()).toBeNull()
-  await workbook.xlsx.readFile(await download.path())
+  const failure = await download.failure()
+  if (failure === 'canceled' && process.env.PPT_WEALTH_BLOB_PROOF === '1') {
+    test.info().annotations.push({ type: 'T112-SKIP', description: 'Chromium 寫檔取消，讀同一下載事件的 Blob。' })
+    const bytes = await page.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], download.url())
+    await workbook.xlsx.load(Buffer.from(bytes))
+  } else {
+    expect(failure).toBeNull()
+    await workbook.xlsx.readFile(await download.path())
+  }
   const sheet = workbook.worksheets[0]
   expect(sheet.getRow(3).values.slice(1)).toEqual(['座號', '姓名', '繳交狀態', '訂正'])
   return sheet.getRows(4, sheet.rowCount - 3).map(row => [1, 2, 3, 4].map(cell => row.getCell(cell).value ?? ''))
