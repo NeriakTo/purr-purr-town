@@ -856,3 +856,23 @@ async function exportRows(page, card) {
   expect(sheet.getRow(3).values.slice(1)).toEqual(['座號', '姓名', '繳交狀態', '訂正'])
   return sheet.getRows(4, sheet.rowCount - 3).map(row => [1, 2, 3, 4].map(cell => row.getCell(cell).value ?? ''))
 }
+
+test('補驗封存時已開發布表單保留三欄，鍵盤送出零操作', async ({ page, context }) => {
+  await prepare(page)
+  await context.setOffline(true)
+  await fillForm(page, '測試封存前的作業', '2026-11-28', 'p.12')
+  await page.evaluate(() => window.__pptTest.studentMode.setClassState({
+    classSummary: { status: 'archived' }, classSummaryRev: 8,
+  }))
+  await expect(submit(page)).toBeDisabled()
+  await expect(form(page).getByRole('alert')).toHaveText('這個班已封存，不能再記')
+  await expect(field(page, '任務名稱')).toHaveValue('測試封存前的作業')
+  await expect(field(page, '頁碼')).toHaveValue('p.12')
+  await expect(field(page, '截止日')).toHaveValue('2026-11-28')
+  await field(page, '任務名稱').press('Enter')
+  await form(page).evaluate(node => node.requestSubmit())
+  expect((await inspect(page)).queue).toEqual([])
+  await form(page).getByRole('button', { name: '取消', exact: true }).click()
+  await expect(opener(page)).toBeDisabled()
+  await expect(page.getByRole('heading', { name: '今日任務' })).toBeFocused()
+})

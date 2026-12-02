@@ -428,3 +428,25 @@ for (const [code, reason] of [['ENTITY_INACTIVE', '這筆資料已停用'], ['NO
     expect(sent[0].type).toBe('task.update')
   })
 }
+
+for (const [status, patch, reason] of [
+  ['未建成', { notCreated: true }, '這個班沒有建成，不能再記'],
+  ['已封存', { classSummary: { status: 'archived' }, classSummaryRev: 8 }, '這個班已封存，不能再記'],
+]) {
+  test('補驗' + status + '時已開任務編輯保留欄位，鍵盤送出零操作', async ({ page }) => {
+    const { taskId } = await prepare(page)
+    await open(page, taskId)
+    await field(page, '任務名稱').fill('測試班務舊表單')
+    await expect(save(page)).toBeEnabled()
+    await run(page, 'studentMode', 'setClassState', patch, DEMO_SCOPE)
+    await expect(save(page)).toBeDisabled()
+    await expect(dialog(page)).toContainText(reason)
+    await expect(field(page, '任務名稱')).toHaveValue('測試班務舊表單')
+    await field(page, '任務名稱').press('Enter')
+    await dialog(page).locator('form').evaluate(node => node.requestSubmit())
+    expect((await inspect(page)).queue).toEqual([])
+    await button(dialog(page), '取消').click()
+    await expect(more(page, taskId)).toBeFocused()
+    await expect(card(page, taskId)).toContainText(title)
+  })
+}
