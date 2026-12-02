@@ -319,7 +319,7 @@ test.describe('訂正受控接線', () => {
     const server = await wire(context)
     await start(page, server, 16)
     await saveTestPin(page)
-    await pinButton(pinHeader(page), '鎖上').click()
+    await pinButton(pinHeader(page), '已解鎖').click()
     await expect(pinHeader(page).getByText('已鎖上', { exact: true })).toBeVisible()
 
     const dialog = await record(page)

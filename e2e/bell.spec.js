@@ -246,7 +246,7 @@ test('換班、離班、登出會關閉班級面板，PIN 視窗沒有頁首通�
   await page.evaluate(() => window.__pptTest.demoClass.enter())
   await navigate(page, 'work')
   await saveTestPin(page)
-  await pinHeader(page).getByRole('button', { name: '鎖上', exact: true }).click()
+  await pinHeader(page).getByRole('button', { name: '已解鎖', exact: true }).click()
   await pinHeader(page).getByRole('button', { name: '村莊設定', exact: true }).click()
   await expect(pinPrompt(page)).toBeVisible()
   await expect(retired(page)).toHaveCount(0)

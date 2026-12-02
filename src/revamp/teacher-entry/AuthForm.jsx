@@ -21,13 +21,15 @@ function message(kind, fixed) {
   return errorText[kind] ?? '目前無法登入，請再試一次'
 }
 
-export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, onCancel, commitModeExit }) {
+export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, onCancel, commitModeExit, focusName }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(null)
   const request = useRef(null)
+  const nameInput = useRef(null)
   const online = useOnline()
   const submitLabel = commitModeExit ? '登入並退出' : expectedLogin ? '重新登入' : '登入'
   useLayoutEffect(() => () => request.current?.abort(), [])
+  useLayoutEffect(() => { if (focusName) nameInput.current?.focus() }, [focusName])
 
   async function submit(event) {
     event.preventDefault()
@@ -59,7 +61,7 @@ export default function AuthForm({ expectedLogin = null, lifetime, onSuccess, on
 
   return <form className="ppt-entry-form" onSubmit={submit} noValidate aria-busy={pending}>
     {expectedLogin ? <div className="ppt-entry-fixed-name"><span>{commitModeExit ? '帳號' : '老師名稱'}</span><strong>{expectedLogin.teacherName}</strong></div>
-      : <label>老師名稱<input name="name" autoComplete="username" maxLength={50} readOnly={pending} /></label>}
+      : <label>老師名稱<input ref={nameInput} name="name" autoComplete="username" maxLength={50} readOnly={pending} /></label>}
     <label>密碼<input name="passcode" type="password" autoComplete="current-password" readOnly={pending} /></label>
     {error && <p className="ppt-entry-message" role="alert">{message(error, Boolean(expectedLogin))}</p>}
     <div className="ppt-entry-form-actions">

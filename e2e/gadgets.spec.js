@@ -180,7 +180,7 @@ test('開啟者卸載時還焦到目前頁面，PIN 關閉後回到受保護入�
 
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await saveTestPin(page)
-  await pinHeader(page).getByRole('button', { name: '鎖上', exact: true }).click()
+  await pinHeader(page).getByRole('button', { name: '已解鎖', exact: true }).click()
   const settings = pinHeader(page).getByRole('button', { name: '村莊設定', exact: true })
   await settings.click()
   await expect(pinPrompt(page)).toBeVisible()

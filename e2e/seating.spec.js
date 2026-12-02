@@ -241,7 +241,7 @@ test('未建成可看與切換視角，寫入停用且關閉零待送', async ({
 test('PIN 已鎖可排座，離班關閉編輯器及巢狀小框而不送出', async ({ page }) => {
   await enter(page, { demo: true })
   await saveTestPin(page)
-  await button(page, '鎖上').click()
+  await button(page, '已解鎖').click()
   const root = await openEditor(page)
   await root.getByRole('tab', { name: '物件', exact: true }).click()
   await button(root, '新增物件').click()

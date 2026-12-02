@@ -1,3 +1,4 @@
+import { withScopeLogin } from '../session/login-identity.js'
 import { createOperationBatch } from '../ops/index.js'
 import { createUndoOperations } from '../ops/undo.js'
 import { markCancellationInTransaction } from '../sender/cancellation.js'
@@ -162,15 +163,16 @@ export async function restoreCorrectionBatch(db, scope, id, operationOptions, is
 }
 
 export async function queueAutomaticCorrectionUndos(db, accountId, runtime) {
-  const records = await runStorageTransaction(db, ['localLogin', CORRECTION_RESULT_STORE], 'readonly', async tx => {
-    if ((await getLocalLoginInTransaction(tx))?.accountId !== accountId) return []
+  const { login, records } = await runStorageTransaction(db, ['localLogin', CORRECTION_RESULT_STORE], 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    if (login?.accountId !== accountId) return { records: [] }
     const range = IDBKeyRange.bound([accountId], [accountId, []], false, true)
-    return requestResult(tx.objectStore(CORRECTION_RESULT_STORE).getAll(range))
+    return { login, records: await requestResult(tx.objectStore(CORRECTION_RESULT_STORE).getAll(range)) }
   })
   let created = false
   for (const { classId, draftId, draft } of records) {
     if (draftId !== RESULT_KEY) continue
-    const scope = { accountId, classId }
+    const scope = withScopeLogin({ accountId, classId }, login)
     for (const batch of validResultBatches(draft)) {
       const rows = batch.rows.filter(awaitingUndo)
       if (!rows.length) continue

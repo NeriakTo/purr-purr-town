@@ -1,9 +1,15 @@
-import { parsePin, PIN_SETTING } from '../pin/pin-data.js'
+import { parsePin, PIN_PERMISSION, PIN_SETTING, pinPermission } from '../pin/pin-data.js'
+import { sameLogin } from './login-identity.js'
 import {
-  deleteLocalLoginInTransaction, getDeviceSetting, getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+  CLASS_DATA_STORES, clearDeviceClassDataInTransaction, countUnfinishedClassData,
+  deleteDeviceSettingInTransaction, deleteLocalLoginInTransaction, getDeviceSetting, getDeviceSettingInTransaction,
+  getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
   saveAccountSettingInTransaction,
   saveDeviceSetting, saveDeviceSettingInTransaction, saveLocalLoginInTransaction,
 } from '../storage/queue-storage.js'
+import { modeKey } from '../student-mode/mode-key.js'
+
+export { sameLogin } from './login-identity.js'
 
 export const BUCKET_BUSY_MESSAGE = '有人正在嘗試這個帳號的密碼。請先用登入過的裝置。這台電腦一定要登入時，請通知維護者'
 export const RATE_LIMITED_MESSAGE = '目前登入的請求很多，請過幾秒再試。登入過的裝置不受影響'
@@ -83,11 +89,6 @@ function announcePinChange({ accountId, previousAccountId }) {
   globalThis.window?.dispatchEvent(new CustomEvent('ppt-teacher-pin', { detail: { accountId, previousAccountId } }))
 }
 
-export function sameLogin(left, right) {
-  return left?.accountId === right?.accountId && left?.token === right?.token &&
-    left?.loggedInAt === right?.loggedInAt
-}
-
 export async function login({ db, transport, clock }, { name, passcode }, { expectedLogin, signal, commitModeExit } = {}) {
   if (typeof name !== 'string' || name.length === 0 || name.length > 50 ||
       typeof passcode !== 'string' || passcode.length === 0) return { kind: 'invalid_input' }
@@ -138,10 +139,18 @@ export async function login({ db, transport, clock }, { name, passcode }, { expe
       if (signal?.aborted || (expectedLogin !== undefined && !sameLogin(previous, expectedLogin))) return null
       if (commitModeExit && !await commitModeExit(tx, previous, signal)) return null
       signal?.throwIfAborted()
+      if (expectedLogin === null) record.workspaceId = globalThis.crypto.randomUUID()
+      else if (expectedLogin?.workspaceId) record.workspaceId = expectedLogin.workspaceId
+      const pin = parsePin(body)
+      if (pin?.status === 'set') {
+        const permission = pinPermission(record, globalThis.crypto.randomUUID(), pin.salt)
+        await saveDeviceSettingInTransaction(tx, PIN_PERMISSION, permission)
+      } else {
+        await deleteDeviceSettingInTransaction(tx, PIN_PERMISSION)
+      }
       await saveLocalLoginInTransaction(tx, record)
       signal?.throwIfAborted()
       await saveDeviceSettingInTransaction(tx, markerKey, body.device_marker)
-      const pin = parsePin(body)
       if (pin) await saveAccountSettingInTransaction(tx, record.accountId, PIN_SETTING, pin)
       signal?.throwIfAborted()
       return { previousAccountId: previous?.accountId }
@@ -154,11 +163,11 @@ export async function login({ db, transport, clock }, { name, passcode }, { expe
   return { kind: 'success', accountId: record.accountId, teacherName: record.teacherName }
 }
 
-async function updateMatchingLogin(db, token, update, pin) {
+async function updateMatchingLogin(db, token, update, pin, expected) {
   const stores = pin ? ['localLogin', 'accountSettings'] : 'localLogin'
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     const current = await getLocalLoginInTransaction(tx)
-    if (!current || current.token !== token) return false
+    if (!current || current.token !== token || (expected && !sameLogin(current, expected))) return false
     const patch = update(current)
     if (patch) await saveLocalLoginInTransaction(tx, { ...current, ...patch })
     if (pin) await saveAccountSettingInTransaction(tx, current.accountId, PIN_SETTING, pin)
@@ -166,12 +175,12 @@ async function updateMatchingLogin(db, token, update, pin) {
   })
 }
 
-export function markSessionRequiresLogin({ db }, token) {
+export function markSessionRequiresLogin({ db }, token, expected) {
   if (!isTokenOrMarker(token)) return Promise.resolve(false)
-  return updateMatchingLogin(db, token, current => current.requiresLogin ? null : { requiresLogin: true })
+  return updateMatchingLogin(db, token, current => current.requiresLogin ? null : { requiresLogin: true }, null, expected)
 }
 
-export async function querySession({ db, transport, clock }) {
+export async function querySession({ db, transport, clock }, { expected } = {}) {
   let current
   try {
     current = await getLocalLogin(db)
@@ -179,6 +188,7 @@ export async function querySession({ db, transport, clock }) {
     return { kind: 'storage_error' }
   }
   if (!isTokenOrMarker(current?.token)) return { kind: 'no_login' }
+  if (expected && !sameLogin(current, expected)) return { kind: 'stale_session' }
 
   const { token, accountId } = current
   const response = await sendAuthRequest(transport, { path: SESSION_PATH, token, bodyText: '{}' })
@@ -187,7 +197,7 @@ export async function querySession({ db, transport, clock }) {
   const authCode = kind === 'gas_error' ? response.code : status === 401 ? backendCode : undefined
   try {
     if (authCode === 'AUTH_REQUIRED' || authCode === 'AUTH_EXPIRED') {
-      const applied = await markSessionRequiresLogin({ db }, token)
+      const applied = await markSessionRequiresLogin({ db }, token, current)
       return applied ? { kind: 'requires_login', code: authCode } : { kind: 'stale_session' }
     }
     if (status === 429 && backendCode === 'RATE_LIMITED') return rateLimitResult(body.error, false)
@@ -197,7 +207,7 @@ export async function querySession({ db, transport, clock }) {
     const pin = parsePin(body)
     const applied = await updateMatchingLogin(db, token, () => ({
       expiresAt: body.expires_at, requiresLogin: false,
-    }), pin)
+    }), pin, current)
     if (applied && pin) announcePinChange({ accountId })
     return applied ? { kind: 'success', checkedAt: clock.now() } : { kind: 'stale_session' }
   } catch {
@@ -205,10 +215,11 @@ export async function querySession({ db, transport, clock }) {
   }
 }
 
-export async function updateTeacherPin({ db, transport }, accountId, verifier, passcode) {
+export async function updateTeacherPin({ db, transport }, accountId, verifier, passcode, expected) {
   try {
     const current = await getLocalLogin(db)
     if (current?.accountId !== accountId || !isTokenOrMarker(current.token)) return { kind: 'no_login' }
+    if (expected && !sameLogin(current, expected)) return { kind: 'stale_session' }
     const marker = await getDeviceSetting(db, 'device_marker:' + current.teacherName)
     const input = verifier ?? { verify_password: true }
     const bodyText = JSON.stringify({ ...input, passcode, device_marker: isTokenOrMarker(marker) ? marker : undefined })
@@ -216,26 +227,38 @@ export async function updateTeacherPin({ db, transport }, accountId, verifier, p
     const { body, status } = response
     if (status === 401 && body?.error?.code === 'LOGIN_FAILED') return { kind: 'login_failed' }
     if (status !== 200) return authFailure(response)
-    if (!verifier) return { kind: body?.verified === true ? 'success' : 'invalid_response' }
+    if (!verifier) {
+      if (!sameLogin(await getLocalLogin(db), current)) return { kind: 'stale_session' }
+      return { kind: body?.verified === true ? 'success' : 'invalid_response' }
+    }
     const pin = parsePin(body)
     if (pin?.status !== 'set' || pin.hash !== verifier.hash || pin.salt !== verifier.salt) return { kind: 'invalid_response' }
-    const applied = await updateMatchingLogin(db, current.token, () => null, pin)
+    const applied = await updateMatchingLogin(db, current.token, () => null, pin, current)
     return applied ? { kind: 'success', pin } : { kind: 'stale_session' }
   } catch {
     return { kind: 'storage_error' }
   }
 }
 
-export async function logout({ db, transport }) {
-  const current = await runStorageTransaction(db, 'localLogin', 'readwrite', async tx => {
+export async function logout({ db, transport }, { expected, onCommitted } = {}) {
+  const original = expected ?? await getLocalLogin(db)
+  const stores = ['localLogin', 'deviceSettings', ...CLASS_DATA_STORES]
+  const current = await runStorageTransaction(db, stores, 'readwrite', async tx => {
     const login = await getLocalLoginInTransaction(tx)
+    if (!login || !sameLogin(login, original)) return null
+    if (await countUnfinishedClassData(tx, { all: true }) === 0) await clearDeviceClassDataInTransaction(tx)
+    const mode = await getDeviceSettingInTransaction(tx, modeKey)
+    if (mode?.accountId === login.accountId) await deleteDeviceSettingInTransaction(tx, modeKey)
+    await deleteDeviceSettingInTransaction(tx, PIN_PERMISSION)
     await deleteLocalLoginInTransaction(tx)
     return login
   })
-  announcePinChange({ previousAccountId: current?.accountId })
-  if (isTokenOrMarker(current?.token)) {
+  if (!current) return false
+  onCommitted?.(current)
+  if (transport && isTokenOrMarker(current.token)) {
     await sendAuthRequest(transport, { path: LOGOUT_PATH, token: current.token, bodyText: '{}' })
   }
+  return true
 }
 
 const RELAY_SESSION_MS = 24 * 60 * 60 * 1000
@@ -244,16 +267,16 @@ const NOT_SENT = new Set(['invalid_path', 'invalid_request', 'invalid_url', 'rel
 export function trackRelaySession({ db, transport, clock }) {
   return {
     getRememberedRoute: transport.getRememberedRoute,
-    async send(request) {
+    async send(request, expected, options) {
       const { token } = request
       // 連線介面只回報走過哪條路，用請求起始時間作為本機提早提醒的依據。
       const sentAt = token ? clock.now() : null
-      const result = await transport.send(request)
+      const result = options ? await transport.send(request, options) : await transport.send(request)
       if (token && (result.via === 'gas' || result.attemptedGas) &&
           !(result.kind === 'lost' && NOT_SENT.has(result.reason))) {
         try {
           await updateMatchingLogin(db, token, current =>
-            current.firstRelayedAt == null ? { firstRelayedAt: sentAt } : null,
+            current.firstRelayedAt == null ? { firstRelayedAt: sentAt } : null, null, expected,
           )
         } catch {
           // 儲存失敗時仍交回原連線結果，伺服器會判定權杖效期。

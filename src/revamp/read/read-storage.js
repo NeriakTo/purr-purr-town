@@ -68,7 +68,8 @@ export function storeClassList(db, accountId, classes, readAt, login, signal) {
 
 async function storeStream(tx, scope, stream, items) {
   const store = tx.objectStore(STREAM_STORES[stream])
-  for (const item of items) await requestResult(store.put({ ...item, ...scope }))
+  const { accountId, classId } = scope
+  for (const item of items) await requestResult(store.put({ ...item, accountId, classId }))
 }
 
 async function storeDerivedState(tx, scope, { class_seq, legacy_effects, payroll, agent_batches }, hasPages) {
@@ -78,7 +79,8 @@ async function storeDerivedState(tx, scope, { class_seq, legacy_effects, payroll
   const previousEffects = hasPages ? [] : current?.legacy_effects ?? []
   const effects = new Map(previousEffects.map(effect => [effect.effect_id, effect]))
   for (const effect of legacy_effects) effects.set(effect.effect_id, effect)
-  await requestResult(store.put({ ...scope, class_seq, legacy_effects: [...effects.values()], payroll, agent_batches }))
+  await requestResult(store.put({ accountId: scope.accountId, classId: scope.classId, class_seq,
+    legacy_effects: [...effects.values()], payroll, agent_batches }))
 }
 
 async function completeReadInTransaction(tx, scope, classSeq) {
@@ -106,7 +108,7 @@ export function storeCursorRead(db, scope, { stream, items, class_seq }) {
 }
 
 export function completeFullRead(db, scope, classSeq) {
-  return runStorageTransaction(db, STATE_STORES, 'readwrite', tx =>
+  return writeReadTransaction(db, STATE_STORES, scope, tx =>
     completeReadInTransaction(tx, scope, classSeq))
 }
 

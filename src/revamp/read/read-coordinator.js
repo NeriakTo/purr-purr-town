@@ -1,3 +1,4 @@
+import { withScopeLogin } from '../session/login-identity.js'
 import { retryDelaySeconds } from '../queue/queue-rules.js'
 import { createReadSync, notify } from './read-sync.js'
 
@@ -59,6 +60,7 @@ export function createReadCoordinator({
     entry.retryAt = null
     entry.controller = new AbortController()
     entry.task = sync.readClass(entry.scope, { signal: entry.controller.signal }).then(result => {
+      if (classes.get(keyOf(entry.scope)) !== entry) return
       entry.task = undefined
       entry.controller = undefined
       entry.result = result
@@ -82,8 +84,8 @@ export function createReadCoordinator({
     }
   }
 
-  function requestRead({ accountId, classId }) {
-    const scope = { accountId, classId }
+  function requestRead({ accountId, classId, login }) {
+    const scope = withScopeLogin({ accountId, classId }, login)
     const key = keyOf(scope)
     let entry = classes.get(key)
     if (!entry) {
@@ -96,10 +98,11 @@ export function createReadCoordinator({
     publish(entry)
   }
 
-  function wake(scope) {
+  function wake(scope, login) {
     const entries = scope ? [classes.get(keyOf(scope))] : classes.values()
     for (const entry of entries) {
       if (entry?.status !== 'paused') continue
+      if (login?.accountId === entry.scope.accountId) entry.scope = withScopeLogin({ ...entry.scope }, login)
       entry.status = 'idle'
       entry.pending = true
       pump(entry)
@@ -149,6 +152,14 @@ export function createReadCoordinator({
     await Promise.all(active)
   }
 
+  function clear() {
+    for (const entry of classes.values()) {
+      if (entry.timer !== undefined) clearTimeout(entry.timer)
+      entry.controller?.abort()
+    }
+    classes.clear()
+  }
+
   // 送出端的起點只是提示，實際起點由讀取請求重新取得。
-  return { start, stop, wake, requestRead, onReadNeeded: requestRead, getState }
+  return { start, stop, clear, wake, requestRead, onReadNeeded: requestRead, getState }
 }

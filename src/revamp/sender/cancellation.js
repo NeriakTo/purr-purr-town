@@ -1,3 +1,4 @@
+import { sameWorkspace, withScopeLogin } from "../session/login-identity.js"
 import { retryDelaySeconds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
 import {
@@ -32,7 +33,7 @@ async function changeCancellation({ db, wake }, scope, opId, stores, change) {
   const kind = await runStorageTransaction(db, stores, 'readwrite', async tx => {
     const login = await getLocalLoginInTransaction(tx)
     if (!login) return 'login_required'
-    if (login.accountId !== scope.accountId) return 'account_mismatch'
+    if (login.accountId !== scope.accountId || (scope.login && !sameWorkspace(scope.login, login))) return 'account_mismatch'
     const operation = await readOperation(tx, scope, opId)
     if (!operation) return 'not_found'
     return change(tx, operation)
@@ -53,7 +54,7 @@ export function requestCancellation(context, scope, opId) {
 export async function markCancellationInTransaction(tx, scope, opId) {
   const login = await getLocalLoginInTransaction(tx)
   if (!login) return 'login_required'
-  if (login.accountId !== scope.accountId) return 'account_mismatch'
+  if (login.accountId !== scope.accountId || (scope.login && !sameWorkspace(scope.login, login))) return 'account_mismatch'
   const operation = await readOperation(tx, scope, opId)
   if (!operation) return 'not_found'
   if (operation.status === 'cancelling') return 'already_cancelling'
@@ -84,7 +85,7 @@ export function moveForbiddenCancellation(context, scope, opId) {
 function markCancelAttempt(db, scope, opId, now, signal) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
     const login = await getLocalLoginInTransaction(tx)
-    requireAccount(login, scope.accountId)
+    requireAccount(login, scope.accountId, scope.login)
     if (!login.token || signal.aborted) return
     const [head] = await listOperationsInTransaction(tx, scope)
     if (head?.op_id !== opId || head.status !== 'cancelling' || head.nextAttemptAt > now()) return
@@ -113,7 +114,7 @@ function cancellationWait(action) {
 function writeCancellation(db, scope, sent, action, applier, now) {
   const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     const operation = await readOperation(tx, scope, sent.op_id)
     if (operation?.status !== 'cancelling' || operation.cancelAttempts !== sent.cancelAttempts) return {}
 
@@ -144,7 +145,7 @@ function writeCancellation(db, scope, sent, action, applier, now) {
 
 function deferCancellation(db, scope, sent, action, retryAt) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     const operation = await readOperation(tx, scope, sent.op_id)
     if (operation?.status !== 'cancelling' || operation.cancelAttempts !== sent.cancelAttempts) return
     return updateOperationInTransaction(tx, scope, sent.op_id, {
@@ -160,9 +161,10 @@ export async function sendCancellation({
   const sent = await markCancelAttempt(db, scope, opId, clock.now, signal)
   if (!sent || signal.aborted) return {}
   const login = await getLocalLogin(db)
-  requireAccount(login, scope.accountId)
+  requireAccount(login, scope.accountId, scope.login)
   if (!login.token || signal.aborted) return {}
 
+  const requestScope = withScopeLogin({ ...scope }, login)
   const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
   const result = await sendOperationRequest(transport, CANCEL_PATH, login.token, bodyText)
   const { actions: [action] } = decideReceipts({
@@ -172,17 +174,19 @@ export async function sendCancellation({
       internalErrors: sent.consecutiveInternalErrors ?? 0, attempts: sent.cancelAttempts,
     }],
   })
-  await markExpiredRequest(markRequiresLogin, [action], login.token)
+  if (signal.aborted) return {}
+  requireAccount(await getLocalLogin(db), scope.accountId, login)
+  await markExpiredRequest(markRequiresLogin, [action], login.token, login)
   if (signal.aborted) return {}
   try {
-    const written = await writeCancellation(db, scope, sent, action, receiptApplier, clock.now)
+    const written = await writeCancellation(db, requestScope, sent, action, receiptApplier, clock.now)
     if (written.wait) rememberWait?.(written.wait, login.token)
     return written
   } catch (error) {
     if (accountChanged(error)) throw error
     const retryAt = clock.now() + retryDelaySeconds(sent.cancelAttempts) * 1000
     try {
-      await deferCancellation(db, scope, sent, action, retryAt)
+      await deferCancellation(db, requestScope, sent, action, retryAt)
     } catch (deferError) {
       if (accountChanged(deferError)) throw deferError
       // 連退避時間都存不進去時，持鎖分頁仍要等到期才可重送。

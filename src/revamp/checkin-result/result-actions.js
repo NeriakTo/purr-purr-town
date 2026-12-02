@@ -1,12 +1,14 @@
 import { createUndoOperations } from '../ops/undo.js'
 import { markCancellationInTransaction } from '../sender/cancellation.js'
 import { startSchoolworkSettlementTracking } from '../sender/schoolwork-settlement.js'
+import { withScopeLogin } from '../session/login-identity.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, requestResult, runStorageTransaction, StorageError,
 } from '../storage/queue-storage.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
+import { historyRounds } from './history-record.js'
 import {
-  getHistory, historyRounds, HISTORY_STORE, putHistory, readCheckinHistory,
+  getHistory, HISTORY_STORE, putHistory, readCheckinHistory,
   readCheckinHistoryInTransaction, RESULT_STORES,
 } from './result-storage.js'
 
@@ -123,18 +125,19 @@ export async function confirmRemoteCheckinResult(scope, source, { roundId, taskI
 const awaitingCreation = row => row.abandonRequested && row.original?.phase === 'committed' && !row.undo
 
 export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
-  const rounds = await runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readonly', async tx => {
-    if ((await getLocalLoginInTransaction(tx))?.accountId !== accountId) return []
+  const { login, rounds } = await runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readonly', async tx => {
+    const login = await getLocalLoginInTransaction(tx)
+    if (login?.accountId !== accountId) return { rounds: [] }
     const store = tx.objectStore(HISTORY_STORE)
     const records = await requestResult(store.getAll(IDBKeyRange.bound([accountId], [accountId, []], false, true)))
-    return records.flatMap(historyRounds)
+    return { login, rounds: records.flatMap(historyRounds) }
   })
   let created = false
   for (const round of rounds) {
     const items = [...round.rows.map(row => ({ ...row, taskId: round.taskId })), ...(round.outstanding ?? [])]
       .filter(awaitingCreation)
     if (!items.length) continue
-    const scope = { accountId, classId: round.classId }
+    const scope = withScopeLogin({ accountId, classId: round.classId }, login)
     const result = await createUndoOperations(db, scope, itemsFor(items), {
       ...(runtime?.operationOptions ?? options), extraStores: [HISTORY_STORE],
       async afterCreateInTransaction(tx, scope, operations) {

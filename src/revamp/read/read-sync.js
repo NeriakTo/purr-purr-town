@@ -4,10 +4,18 @@ import {
 import {
   decodeReadResponse, invalidResponse, streams, validClasses, validClassRead, validCursorRead, validExport,
 } from './read-response.js'
-import { sameLogin } from '../session/session.js'
+import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { completeFullRead, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
 
 const READ_PATH = '/api/v2/read/'
+function sameReadSession(previous, current) {
+  if (previous?.loggedInAt == null && current?.loggedInAt == null &&
+      !previous?.workspaceId && !current?.workspaceId) {
+    return previous?.accountId != null && previous.accountId === current?.accountId
+  }
+  return sameWorkspace(previous, current)
+}
+
 const DEFAULT_MAX_CURSOR_PAGES = 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -29,6 +37,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
 
   function withRead(scope, work, signal) {
     let sent = false
+    let session = scope.login
 
     async function send(route, body, readSequence = false) {
       // 增量起點與權杖一起讀取，避免拿先前通知或快取的值送出。
@@ -46,12 +55,14 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         login = await getLocalLogin(db)
       }
       if (signal?.aborted) return { kind: 'stopped' }
-      if ((!login && sent) || (login && login.accountId !== scope.accountId)) return { kind: 'account_changed' }
+      if ((!login && sent) || (login && login.accountId !== scope.accountId) ||
+          (session && !sameReadSession(session, login))) return { kind: 'account_changed' }
       if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) {
         return { kind: 'login_required', ...(route === 'classes' && { token: login?.token }) }
       }
 
       let response
+      session = login
       sent = true
       try {
         response = await transport.send({ path: READ_PATH + route, token: login.token, bodyText: JSON.stringify(body) })
@@ -61,7 +72,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       // 錯誤回應也可能在切換帳號後才抵達，不能拿來更新目前帳號的狀態。
       const current = await getLocalLogin(db)
       if (signal?.aborted) return { kind: 'stopped' }
-      if (current?.accountId !== scope.accountId || (route === 'classes' && !sameLogin(current, login))) {
+      if (!sameReadSession(login, current)) {
         return { kind: 'account_changed' }
       }
       const decoded = decodeReadResponse(response)
@@ -70,7 +81,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       return decoded
     }
 
-    return work(send).catch(error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'
+    return work(send).catch(error => ['ACCOUNT_MISMATCH', 'LOGIN_REQUIRED', 'STALE_LOGIN'].includes(error?.code)
       ? { kind: 'account_changed' }
       : { kind: signal?.aborted ? 'stopped' : 'storage_error' })
   }
@@ -95,8 +106,8 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     await completeFullRead(db, scope, body.class_seq)
   }
 
-  function readClassFrom({ accountId, classId }, route, signal) {
-    const scope = { accountId, classId }
+  function readClassFrom({ accountId, classId, login }, route, signal) {
+    const scope = withScopeLogin({ accountId, classId }, login)
     return withRead(scope, async send => {
       const response = await send(route, { class_id: classId }, route !== 'state')
       if (response.kind !== 'body') return response
@@ -105,14 +116,15 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       const hasPages = response.route === 'state' || body.full
       if (!validClassRead(body, hasPages)) return invalidResponse()
 
-      await storeClassRead(db, scope, body, hasPages)
+      const requestScope = withScopeLogin({ accountId, classId }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null)
+      await storeClassRead(db, requestScope, body, hasPages)
       if (hasPages) {
-        const failure = await followCursors(send, scope, body, signal)
+        const failure = await followCursors(send, requestScope, body, signal)
         if (failure) return failure
       }
       if (signal?.aborted) return { kind: 'stopped' }
       const mode = hasPages ? 'full' : 'incremental'
-      notify(onDataUpdated, { ...scope, mode })
+      notify(onDataUpdated, { accountId, classId, mode })
       return { kind: 'success', mode, classSeq: body.class_seq }
     }, signal)
   }
@@ -133,7 +145,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       const response = await send('export', { class_id: classId })
       if (response.kind !== 'body') return response
       if (!validExport(response.body, classId)) return invalidResponse()
-      await storeExportTime(db, { accountId, classId }, response.body)
+      await storeExportTime(db, withScopeLogin({ accountId, classId }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null), response.body)
       return { kind: 'success', mode: 'export', backup: response.body }
     }),
   }

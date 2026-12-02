@@ -1,4 +1,6 @@
 import { getLocalLogin, openQueueDatabase } from '../storage/queue-storage.js'
+import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
+import { dialogStack } from './dialog-stack.js'
 
 // 新版入口的狀態：本機資料庫、本機登入紀錄、目前班級、目前頁面、同步摘要的注入值、資料版號。
 // 只存狀態、不發一次性事件，晚到的訂閱者（例如測試入口）照樣讀得到目前的樣子。
@@ -21,13 +23,13 @@ function isNonNegativeInteger(value) {
   return Number.isSafeInteger(value) && value >= 0
 }
 
-function validateScope(scope) {
+function validateScope(scope, login) {
   if (scope === null) return null
   const { accountId, classId } = scope ?? {}
   if (typeof accountId !== 'string' || !accountId || typeof classId !== 'string' || !classId) {
     throw new TypeError('目前班級需要非空字串的 accountId 與 classId')
   }
-  return Object.freeze({ accountId, classId })
+  return Object.freeze(withScopeLogin({ accountId, classId }, login?.accountId === accountId ? login : null))
 }
 
 function validateSyncInputs(patch) {
@@ -50,6 +52,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     page: DEFAULT_PAGE,
     syncInputs: DEFAULT_SYNC_INPUTS,
     dataVersion: 0,
+    logoutVersion: 0,
     reloginAction: noop,
   })
   const listeners = new Set()
@@ -85,12 +88,16 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
       const login = (await readLogin(db)) ?? null
       if (read !== loginReads) return
       const patch = { login }
-      if (state.status === 'ready' && state.login?.accountId !== login?.accountId) {
-        if (entryToken && entryToken.accountId !== login?.accountId) {
+      const workspaceChanged = state.login?.accountId !== login?.accountId ||
+        ((state.login?.workspaceId || login?.workspaceId) && state.login && !sameWorkspace(state.login, login))
+      if (state.status === 'ready' && workspaceChanged) {
+        if (state.login) dialogStack.clear()
+        if (state.login && !login) patch.logoutVersion = state.logoutVersion + 1
+        if (entryToken && (state.login || entryToken.accountId !== login?.accountId)) {
           entryToken = null
           patch.enteringClass = false
         }
-        if (state.scope && state.scope.accountId !== login?.accountId) {
+        if (state.scope && (state.login || state.scope.accountId !== login?.accountId)) {
           patch.scope = null
           patch.page = DEFAULT_PAGE
         }
@@ -136,7 +143,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
   function notifyDataChanged() {
     setState({ dataVersion: state.dataVersion + 1 })
     for (const listener of [...dataListeners]) listener()
-    if (state.db) void refreshLogin(state.db)
+    if (state.db) return refreshLogin(state.db)
   }
 
   return {
@@ -148,9 +155,17 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     start,
     whenDatabaseReady: start,
     entryWait,
+    finishLogout(expected) {
+      if (sameWorkspace(expected, state.login)) {
+        loginReads++
+        entryToken = null
+        setState({ login: null, scope: null, enteringClass: false, page: DEFAULT_PAGE, logoutVersion: state.logoutVersion + 1 })
+      }
+      notifyDataChanged()
+    },
     setCurrentClass(scope, page = DEFAULT_PAGE) {
       if (!PAGE_VALUES.has(page)) throw new TypeError(`沒有這個頁面：${page}`)
-      const nextScope = validateScope(scope)
+      const nextScope = validateScope(scope, state.login)
       entryToken = null
       setState({ scope: nextScope, page, enteringClass: false })
     },

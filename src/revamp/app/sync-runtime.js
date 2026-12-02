@@ -6,6 +6,7 @@ import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
 import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
 import { getLocalLogin } from '../storage/queue-storage.js'
+import { sameLogin, sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { connectDataChanges, connectOnlineEvents, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
 const receiptApplier = Object.freeze({
@@ -49,8 +50,16 @@ export function createSyncRuntime({
     clock, visibility, interval: foregroundPollMs,
     canRead: () => active && Boolean(previousScope) && previousScope.accountId === previousLogin?.accountId,
     requestRead: requestCurrentRead,
-    onReturn: () => { if (active) parts.sender.nudge() },
+    onReturn: recheckLogin,
   })
+
+  async function recheckLogin() {
+    await store.notifyDataChanged()
+    if (active) {
+      parts.sender.nudge()
+      requestCurrentRead()
+    }
+  }
 
   function updateConnection(ready, reread = true) {
     const changed = connectionReady !== ready
@@ -131,9 +140,8 @@ export function createSyncRuntime({
     if (parts) return parts
 
     const relayPassStore = createIndexedDbRelayPassStore({ db })
-    const trackedTransport = trackRelaySession({
-      db, clock, transport: createTransport({ backendOrigin, gasUrl, fetch, relayPassStore, clock }),
-    })
+    const rawTransport = createTransport({ backendOrigin, gasUrl, fetch, relayPassStore, clock })
+    const trackedTransport = trackRelaySession({ db, clock, transport: rawTransport })
     const transport = Object.freeze({
       getRememberedRoute: trackedTransport.getRememberedRoute,
       // 假資料的權杖格式不合規。這裡也擋住登入紀錄剛切換、迴圈仍持鎖的請求。
@@ -141,7 +149,11 @@ export function createSyncRuntime({
         if (request.token != null && !isToken(request.token)) {
           return { kind: 'lost', via: 'direct', reason: 'invalid_request' }
         }
-        const result = await trackedTransport.send(request)
+        const expected = request.token ? await getLocalLogin(db) : null
+        if (request.token && expected?.token !== request.token) return { kind: 'lost', reason: 'invalid_request' }
+        const isCurrent = request.token && (() => getLocalLogin(db).then(current => sameLogin(expected, current), () => false))
+        const result = await trackedTransport.send(request, expected, isCurrent ? { isCurrent } : undefined)
+        if (isCurrent && !await isCurrent()) return result
         observeConnection(result, ready => {
           if (onlineEvents?.navigator?.onLine !== false) updateConnection(ready)
         })
@@ -160,7 +172,7 @@ export function createSyncRuntime({
       },
     })
     function onReadNeeded(scope) {
-      if (active && scope.accountId === previousLogin?.accountId) read.onReadNeeded(scope)
+      if (active && scope.accountId === previousLogin?.accountId) read.onReadNeeded(withScopeLogin({ ...scope }, previousLogin))
     }
     function onSettled(event) {
       const { accountId, classId, op_id, outcome } = event
@@ -168,8 +180,8 @@ export function createSyncRuntime({
       for (const listener of [...settledListeners]) notify(listener, result)
       store.notifyDataChanged()
     }
-    async function markRequiresLogin(token) {
-      const marked = await markSessionRequiresLogin({ db }, token)
+    async function markRequiresLogin(token, expected) {
+      const marked = await markSessionRequiresLogin({ db }, token, expected)
       if (marked) store.notifyDataChanged()
       return marked
     }
@@ -185,7 +197,8 @@ export function createSyncRuntime({
         store.notifyDataChanged()
       },
     })
-    parts = { sender, read, requestContext, relayPassStore }
+    const logoutTransport = { send: request => rawTransport.send(request, { once: true }) }
+    parts = { sender, read, requestContext, relayPassStore, logoutTransport }
     return parts
   }
 
@@ -204,24 +217,30 @@ export function createSyncRuntime({
 
   function requestRead(scope) {
     if (!active || !scope || scope.accountId !== previousLogin?.accountId) return false
-    parts.read.requestRead(scope)
+    parts.read.requestRead(withScopeLogin({ ...scope }, scope.login ?? previousLogin))
     return true
   }
 
   function wake() {
     if (!active) return
     parts.sender.wake()
-    parts.read.wake()
+    parts.read.wake(undefined, previousLogin)
   }
 
   function reconcile() {
     const { status: appStatus, scope, login } = store.getState()
-    const identityChanged = previousLogin?.accountId !== login?.accountId || previousLogin?.token !== login?.token
+    const identityChanged = !sameLogin(previousLogin, login)
+    const endedWorkspace = previousLogin && !sameWorkspace(previousLogin, login) &&
+      (previousLogin.accountId !== login?.accountId || previousLogin.workspaceId || login?.workspaceId)
     const scopeChanged = previousScope?.accountId !== scope?.accountId || previousScope?.classId !== scope?.classId
     previousLogin = login
     previousScope = scope
     if (identityChanged) pausedForLogout = false
 
+    if (endedWorkspace && parts) {
+      void stopWorkers()
+      parts.read.clear()
+    }
     if (!assemble()) {
       status = appStatus === 'error' ? 'database_error' : 'waiting_for_database'
     } else if (pausedForLogout) {
@@ -271,6 +290,9 @@ export function createSyncRuntime({
         requestCurrentRead()
       },
       onOffline: () => updateConnection(false, false),
+    })
+    onlineEvents?.addEventListener("pageshow", event => {
+      if (event.persisted) void recheckLogin()
     })
     polling.start()
     store.subscribe(reconcile)
@@ -327,6 +349,7 @@ export function createSyncRuntime({
     getReadState: scope => parts?.read.getState(scope) ?? null,
     getTransport: () => assemble()?.requestContext.transport ?? null,
     getRequestContext: () => assemble()?.requestContext ?? null,
+    getLogoutTransport: () => assemble()?.logoutTransport,
     getCheckinRoundContext,
     getCancellationContext,
     getAttentionContext,

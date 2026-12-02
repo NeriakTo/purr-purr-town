@@ -41,7 +41,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
   if (demo && projection) await seedDemoProjection(db, Date.now())
-  appStore.notifyDataChanged()
+  await appStore.notifyDataChanged()
   if (demoEnabled()) {
     enableDemoPin(DEMO_SCOPE.accountId)
     const current = appStore.getCurrentClass()
@@ -109,7 +109,7 @@ async function enterReview() {
   const db = await appStore.whenDatabaseReady()
   const now = Date.now()
   if (!await seedDemoReview(db, { now })) return
-  appStore.notifyDataChanged()
+  await appStore.notifyDataChanged()
   enableDemoPin(DEMO_REVIEW_SCOPE.accountId)
   if (!await enterClass({ ...DEMO_REVIEW_SCOPE, classroomName: '測試班' })) return
 
@@ -192,7 +192,13 @@ export function observeDemoStudentMode() {
 }
 
 export function create() {
-  const api = Object.freeze({ enter, createPending, createNeedsAttention, pauseOnePending, expireLogin })
+  const api = Object.freeze({
+    async enter(options) {
+      await initialDemoEntry
+      return enter(options)
+    },
+    createPending, createNeedsAttention, pauseOnePending, expireLogin,
+  })
   const params = new URLSearchParams(globalThis.location?.search)
   const demo = params.get('demo')
   const scenario = params.get('scenario')
