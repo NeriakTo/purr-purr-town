@@ -143,7 +143,13 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const request = useMemo(() => ({ db, online, localClassId, attempt,
     login: { accountId, token, loggedInAt, workspaceId, requiresLogin, expiresAt, firstRelayedAt },
   }), [db, accountId, token, loggedInAt, workspaceId, requiresLogin, expiresAt, firstRelayedAt, online, localClassId, attempt])
-  const result = loaded?.request === request ? loaded.result : null
+  const previous = loaded?.request
+  const sameList = previous?.db === request.db && previous.online === request.online &&
+    previous.localClassId === request.localClassId && previous.login.token === token &&
+    previous.login.workspaceId === workspaceId && previous.login.loggedInAt === loggedInAt &&
+    previous.login.requiresLogin === requiresLogin && previous.login.expiresAt === expiresAt &&
+    previous.login.firstRelayedAt === firstRelayedAt
+  const result = sameList ? loaded.result : null
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
