@@ -84,14 +84,58 @@ describe('學生點收的卡片狀態', () => {
 })
 
 describe('學生點收的頂列', () => {
+  const roster = new Set([target.student_id])
+
   it.each([
     [[], { offline: true, login: true }, false, '都送出了', 'ok'],
-    [[mark('missing')], {}, false, '還沒送出 1 筆', 'up'],
+    [[mark('missing')], {}, false, '還沒送出 1 位', 'up'],
     [[mark('missing')], { offline: true }, false, '離線，連線後自動送出', 'ex'],
-    [[mark('missing'), mark('late')], { stuck: 1 }, false, '還沒送出 2 筆', 'warn'],
-    [[mark('missing')], { login: true }, false, '還沒送出 1 筆', 'warn'],
+    [[mark('missing'), mark('late', '點收二')], { stuck: 1 }, false, '還沒送出 1 位', 'warn'],
+    [[mark('missing')], { login: true }, false, '還沒送出 1 位', 'warn'],
     [[], {}, true, '這個班暫時不能點收，請交給老師', 'warn'],
   ])('%j、%j 對應頂列', (queue, summary, notCreated, text, icon) => {
-    expect(sendStatus(queue, summary, notCreated)).toEqual({ text, icon })
+    expect(sendStatus(queue, summary, notCreated, roster)).toEqual({ text, icon })
+  })
+})
+
+describe('學生點收與今日任務共用的作業順序', () => {
+  it('先比發布日，再比含頁碼的作業名，同名照作業編號', () => {
+    const date = '2026-11-15'
+    const task = (task_id, title, page_text, published_on = date) =>
+      row('task', { task_id }, { title, page_text, due_on: date, published_on })
+    const tasks = [
+      task('a', '數學習作', 'p.12'), task('c', '國語習作', '第 3 課'),
+      task('z', '數學考卷', null, '2026-11-14'), task('b', '國語習作', '第 3 課'),
+    ]
+    expect(todayTasks(tasks, date)).toEqual([
+      { id: 'z', title: '數學考卷' }, { id: 'b', title: '國語習作 第 3 課' },
+      { id: 'c', title: '國語習作 第 3 課' }, { id: 'a', title: '數學習作 p.12' },
+    ])
+  })
+})
+
+describe('學生點收的待送人數', () => {
+  const roster = new Set([target.student_id, '學生乙'])
+  const forStudent = (student_id, item) => ({ ...item, payload: { ...item.payload, student_id } })
+
+  it('同一位學生三次操作算一位', () => {
+    const queue = [mark('missing'), mark('late', '點收二'), mark('pending', '點收三')]
+    expect(sendStatus(queue, {}, false, roster)).toEqual({ text: '還沒送出 1 位', icon: 'up' })
+  })
+
+  it('兩位學生四次操作算兩位', () => {
+    const queue = [
+      mark('on_time'), forStudent('學生乙', mark('missing', '點收二')),
+      forStudent('學生乙', mark('late', '點收三')), mark('pending', '點收四'),
+    ]
+    expect(sendStatus(queue, { pause: true }, false, roster)).toEqual({ text: '還沒送出 2 位', icon: 'warn' })
+  })
+
+  it('對不到學生的項目各算一位', () => {
+    const queue = [
+      { op_id: '點收一' }, { op_id: '點收二', payload: {} }, forStudent('', mark('late', '點收三')),
+      forStudent('不在名冊的學生', mark('missing', '點收四')), forStudent('不在名冊的學生', mark('late', '點收五')),
+    ]
+    expect(sendStatus(queue, {}, false, roster)).toEqual({ text: '還沒送出 5 位', icon: 'up' })
   })
 })

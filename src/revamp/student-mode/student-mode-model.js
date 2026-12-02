@@ -1,3 +1,5 @@
+import { compareTaskOrder, taskName } from '../today/today-model.js'
+
 export const SUBMISSION_TYPE = 'submission.set_status'
 export const DEFAULT_INTENT = 'missing'
 export const FAILURE_TEXT = '沒送成，請告訴老師'
@@ -26,9 +28,12 @@ export const sameScope = (left, right) => Boolean(left && right &&
 export function todayTasks(rows, date) {
   return rows.filter(row => row.entity === 'task' && !row.incomplete &&
     row.value?.due_on === date && row.value.voided !== true)
-    .sort((left, right) => (left.value.published_on ?? '').localeCompare(right.value.published_on ?? '') ||
-      left.key.task_id.localeCompare(right.key.task_id))
-    .map(row => ({ id: row.key.task_id, title: row.value.title }))
+    .map(({ key, value }) => ({
+      taskId: key.task_id, title: taskName(value),
+      publishedOn: typeof value.published_on === 'string' ? value.published_on : '',
+    }))
+    .sort(compareTaskOrder)
+    .map(({ taskId, title }) => ({ id: taskId, title }))
 }
 
 export function memberGroups(rows) {
@@ -91,13 +96,19 @@ export function pendingText(intent) {
   return RESULTS[intent][0] + '，待送'
 }
 
-export function sendStatus(queue, summary, notCreated) {
-  const count = queue.length
+export function sendStatus(queue, summary, notCreated, knownStudents) {
   if (notCreated) return { text: '這個班暫時不能點收，請交給老師', icon: 'warn' }
-  if (!count) return { text: '都送出了', icon: 'ok' }
+  if (!queue.length) return { text: '都送出了', icon: 'ok' }
   if (summary.offline) return { text: '離線，連線後自動送出', icon: 'ex' }
+  const students = new Set()
+  let unidentified = 0
+  for (const operation of queue) {
+    const student = operation.payload?.student_id
+    if (knownStudents?.has(student)) students.add(student)
+    else unidentified++
+  }
   const blocked = summary.login || summary.pause || summary.stuck || summary.wait
-  return { text: `還沒送出 ${count} 筆`, icon: blocked ? 'warn' : 'up' }
+  return { text: `還沒送出 ${students.size + unidentified} 位`, icon: blocked ? 'warn' : 'up' }
 }
 
 export function rejectionCard(record) {

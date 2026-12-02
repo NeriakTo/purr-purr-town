@@ -493,8 +493,8 @@ for (const search of ['?demo=1', '?demo=1&scenario=comments']) {
   })
 }
 
-async function markDemoTask(page) {
-  await page.locator('.ppt-today-card__body').click()
+async function markDemoTask(page, task = page.locator('.ppt-today-card__body')) {
+  await task.click()
   const student = page.locator(`[data-checkin-student="${studentIdOf(1)}"]`)
   await student.getByRole('button', { name: /護照/ }).click()
   const card = passport(page).locator('.ppt-passport-checkin')
@@ -541,7 +541,9 @@ for (const [width, height] of [[1180, 820], [390, 844]]) {
     await form.getByLabel('頁碼', { exact: true }).fill('p.1')
     await form.getByLabel('截止日', { exact: true }).fill('2026-12-02')
     await button(form, '發布').click()
-    await markDemoTask(page)
+    const published = page.locator('.ppt-today-card__body')
+      .filter({ has: page.getByText('測試作業 p.1', { exact: true }) })
+    await markDemoTask(page, published)
     await expect(head(page)).toHaveAccessibleName('待送 2')
     const box = await show(page)
     const publish = box.getByRole('row').filter({ hasText: '全班' })

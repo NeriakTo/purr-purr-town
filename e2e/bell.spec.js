@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { pinHeader, pinPrompt, saveTestPin } from './pin-fixture.js'
 import { studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { skipDefaultDemoTasks } from './demo-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
@@ -101,6 +102,7 @@ for (const name of ['work', 'map']) {
 
 test('學生直記只播報原筆一次，換成老師畫面不播報', async ({ page }) => {
   await page.clock.setFixedTime(fixedTime)
+  await skipDefaultDemoTasks(page)
   await open(page, 'work')
   await seedWork(page)
   await page.evaluate(() => window.__pptTest.studentMode.enter())
@@ -148,6 +150,7 @@ async function seedWork(page) {
 for (const [width, height, columns, scrollbar = 0] of [[1180, 820, 4], [1180, 820, 4, 17], [1440, 900, 5]]) {
   test(`工作頁 ${width} 捲軸 ${scrollbar}：25 人、3 作業 3 公告，月曆開關不移動三個定位點`, async ({ page }, info) => {
     await page.clock.setFixedTime(fixedTime)
+    await skipDefaultDemoTasks(page)
     await open(page, 'work', width, height, scrollbar)
     await seedWork(page)
     async function measure() {
@@ -278,6 +281,7 @@ test('390：待送長班名、面板內捲及最後一列，示範零外送', as
 for (const kind of ['changed', 'replaced']) {
   test(`右下命中 ${kind}：村民卡能開啟正確護照且由原卡還焦`, async ({ page }) => {
     await page.clock.setFixedTime(fixedTime)
+    await skipDefaultDemoTasks(page)
     await open(page, 'work')
     await seedWork(page)
     const card = villager(page, kind === 'changed' ? 1 : 2)
@@ -293,6 +297,7 @@ for (const kind of ['changed', 'replaced']) {
 for (const pending of [0, 1]) {
   test(`佇列隔離 ${pending} 筆：連線與護照開關不改佇列，明確點收才新增`, async ({ page }) => {
     await page.clock.setFixedTime(fixedTime)
+    await skipDefaultDemoTasks(page)
     await open(page, 'work')
     await seedWork(page)
     if (pending) await seedWaitingConnection(page, pending)

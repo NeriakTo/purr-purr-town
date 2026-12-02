@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { skipDefaultDemoTasks } from './demo-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
@@ -387,6 +388,7 @@ test('已鎖 PIN 仍可補登，未建成停用且不寫入', async ({ page }) =
 
 test('示範情境只有示範模式播種，預設空狀態且重載保留整組同編號', async ({ page, context }) => {
   const clean = await context.newPage()
+  await skipDefaultDemoTasks(clean)
   await enter(clean, { demo: 'default' })
   await expect((await open(clean)).getByText('沒有已過期的歷史任務')).toBeVisible()
   await clean.close()

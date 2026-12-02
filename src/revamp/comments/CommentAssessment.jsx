@@ -1,10 +1,13 @@
 import { useId } from 'react'
+import { compareAttentionOrder } from '../attention/groups.js'
 import { behaviorGroups, behaviorRatings } from './comment-assessment-fields.js'
 import { assessmentLabels, assessmentPanels, defaultRating } from './assessment-editor-fields.js'
 
 export default function CommentAssessment({ kind, assessment, editor, notCreated, attention, openIssue }) {
   const id = useId()
   const disabled = notCreated || !assessment.expect
+  const firstIssue = attention.reduce((first, entry) =>
+    compareAttentionOrder(entry, first) < 0 ? entry : first, attention[0])
   const value = key => editor.drafts[key]?.value ?? assessment.projected[key]
   const textField = (key, label) => <div key={key} className="ppt-comments__assessment-text">
     <label htmlFor={id + key}>{label}</label>
@@ -17,8 +20,8 @@ export default function CommentAssessment({ kind, assessment, editor, notCreated
   return <div className="ppt-comments__assessment">
     {kind === 'behavior' && <button type="button" className="ppt-button ppt-comments__preset" disabled={disabled}
       onClick={() => void editor.preset()}>一鍵預設（{defaultRating}）</button>}
-    {attention.map(entry => <button key={entry.operation.op_id} className="ppt-button ppt-comments__issue"
-      type="button" onClick={event => openIssue(entry, event.currentTarget)}>要處理 {attention.length}</button>)}
+    {firstIssue && <button className="ppt-button ppt-comments__issue"
+      type="button" onClick={event => openIssue(firstIssue, event.currentTarget)}>要處理 {attention.length}</button>}
     {!notCreated && !assessment.expect && <p role="status">評量資料目前無法編輯</p>}
     {editor.error && <p role="alert">沒有存進這台裝置</p>}
     {kind === 'behavior' ? behaviorGroups.map(({ label, items, suggestionKey }) =>

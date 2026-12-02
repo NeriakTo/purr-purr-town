@@ -3,6 +3,7 @@ import { appStore } from '../../app/app-store.js'
 import { openDialog } from '../../app/dialog-stack.js'
 import { openFunction } from '../../app/function-entry.js'
 import { readCurrentSyncSummary } from '../../app/current-sync-summary.js'
+import { getSyncRuntime } from '../../app/sync-runtime-browser.js'
 import { deleteLocalLogin, listOperations } from '../../storage/queue-storage.js'
 import { DEMO_SCOPE } from '../demo/demo-class.js'
 
@@ -53,6 +54,10 @@ export function create() {
     openFunction: code => openFunction(code),
     openEmptyTestDialog: () => openDialog({ title: '測試空視窗', size: 'M' }),
     openTestDialog,
+    classReadState() {
+      const scope = appStore.getCurrentClass()
+      return scope ? getSyncRuntime()?.getReadState(scope) : null
+    },
     async snapshot() {
       const { db, scope, syncInputs } = appStore.getState()
       if (!scope) throw new Error('請先進入班級')

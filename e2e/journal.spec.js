@@ -3,6 +3,7 @@ import { buildPlaza } from '../src/revamp/plaza/plaza-model.js'
 import { DEMO_ROWS, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { buildTodayTasks } from '../src/revamp/today/today-model.js'
 import { completionRate, ratePercent, rateRowsOf } from '../src/revamp/work/completion-rate.js'
+import { skipDefaultDemoTasks } from './demo-fixture.js'
 
 const fixedTime = new Date('2026-11-15T09:00:00+08:00')
 const column = '[data-ppt-work-col="1"]'
@@ -308,6 +309,7 @@ const seedTasks = [
 ]
 
 async function checkViewedData(page, check, whenOther) {
+  await skipDefaultDemoTasks(page)
   await enter(page)
   const seeded = await page.evaluate(tasks => window.__pptTest.workPage.seedTodayTasks(tasks), seedTasks)
   const rows = [...DEMO_ROWS, ...seeded.tasks, ...seeded.submissions]

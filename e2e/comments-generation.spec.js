@@ -20,6 +20,9 @@ for (const width of [1180, 390]) {
     const readCount = api.reads.length
     await page.clock.runFor(5100)
     await expect.poll(() => api.reads.length).toBe(readCount + 1)
+    // 假後端收到請求後，瀏覽器仍須套用回應並結束這輪讀取。
+    await expect.poll(() => page.evaluate(() => window.__pptTest.shell.classReadState()))
+      .toMatchObject({ status: 'idle', pending: false })
     expect(requestsOf(api)).toHaveLength(1)
     api.finish(first, { comment: '測試評語01', motto: '測試箴言01' })
     await page.clock.runFor(5200)

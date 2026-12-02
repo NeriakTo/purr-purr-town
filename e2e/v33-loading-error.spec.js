@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { skipDefaultDemoTasks } from './demo-fixture.js'
 import { BASE, DEMO_DAY, LOADING, READY, SITE_ERROR, boot, installReadGate, releaseRead, shot, snapshot, trackWrites, unchanged, waitRead } from './v33-fixture.js'
 
 const storedFailure = '打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理'
@@ -141,6 +142,7 @@ for (const width of [1180, 390]) {
 
 for (const width of [1180, 390, 1440]) {
   test(`示範 ${width} 依查詢分派，渲染故障只發生一次`, async ({ page }) => {
+    await skipDefaultDemoTasks(page)
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 820 })
     await page.clock.install({ time: DEMO_DAY })
     await page.clock.pauseAt(new Date(+DEMO_DAY + 1000))

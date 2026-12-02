@@ -31,11 +31,12 @@ function requireCount(count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
 }
 
-async function enter({ taskOverview = false, villageHistory = false, comments = false, projection = false } = {}) {
+async function enter({ taskOverview = false, villageHistory = false, comments = false, projection = false, today = false } = {}) {
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
   await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo, withSchoolCommentClass: demo })
+  if (demo && today) await seedDemoToday(db)
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
@@ -160,27 +161,30 @@ export function observeDemoCancellation(db, scope) {
   return appStore.subscribeDataChanged(refresh)
 }
 
+async function seedDemoToday(db) {
+  const date = reviewDeviceDay(Date.now())
+  return runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', async tx => {
+    if ((await getLocalLoginInTransaction(tx))?.accountId !== DEMO_SCOPE.accountId) return false
+    const tasks = await listConfirmedRowsByEntityInTransaction(tx, DEMO_SCOPE, 'task')
+    if (todayTasks(tasks, date).length) return false
+    const rows = buildTaskRows({
+      date,
+      students: DEMO_ROWS.filter(row => row.entity === 'student' && row.value.enrollment_status === 'enrolled'),
+      tasks: [{ title: '數學習作 p.12' }, { title: '國語習作 第 3 課' }],
+      newId: () => globalThis.crypto.randomUUID(),
+    })
+    await applyReadRowsInTransaction(tx, DEMO_SCOPE, rows)
+    return true
+  })
+}
+
 export function observeDemoStudentMode() {
   if (!demoEnabled()) return undefined
   async function seedToday() {
     const db = await appStore.whenDatabaseReady()
     const { usable, record } = await readMode(db)
     if (!usable || record.status !== 'active' || !sameScope(record, DEMO_SCOPE)) return
-    const date = reviewDeviceDay(Date.now())
-    const saved = await runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', async tx => {
-      if ((await getLocalLoginInTransaction(tx))?.accountId !== DEMO_SCOPE.accountId) return false
-      const tasks = await listConfirmedRowsByEntityInTransaction(tx, DEMO_SCOPE, 'task')
-      if (todayTasks(tasks, date).length) return false
-      const rows = buildTaskRows({
-        date,
-        students: DEMO_ROWS.filter(row => row.entity === 'student' && row.value.enrollment_status === 'enrolled'),
-        tasks: [{ title: '數學習作 p.12' }, { title: '國語習作 第 3 課' }],
-        newId: () => globalThis.crypto.randomUUID(),
-      })
-      await applyReadRowsInTransaction(tx, DEMO_SCOPE, rows)
-      return true
-    })
-    if (saved) appStore.notifyDataChanged()
+    if (await seedDemoToday(db)) appStore.notifyDataChanged()
   }
   const refresh = () => { void seedToday().catch(reportDemoError) }
   refresh()
@@ -197,7 +201,8 @@ export function create() {
     initialDemoEntry = appStore.whenDatabaseReady().then(async db => {
       const { usable, record } = await readMode(db)
       if (usable && record.status === 'active') return
-      await open({ taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
+      await open({ today: !scenario && !globalThis.__pptTestSkipDefaultDemoTasks,
+        taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
         comments: scenario === 'comments', projection: scenario === 'v33-projection' })
     }).catch(reportDemoError)
   }
