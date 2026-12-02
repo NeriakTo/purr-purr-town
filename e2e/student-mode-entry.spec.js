@@ -92,9 +92,15 @@ for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
       await page.keyboard.press('Enter')
       await expect(setup(page)).toBeVisible()
       await page.keyboard.press('Escape')
-      await expect(entry(page)).toBeFocused()
-      if (mobile) await entry(page).tap()
-      else await entry(page).click()
+      if (mobile) {
+        await expect(menu(page)).toBeFocused()
+        await expect(menu(page)).toHaveAttribute('aria-expanded', 'false')
+        await menu(page).tap()
+        await entry(page).tap()
+      } else {
+        await expect(entry(page)).toBeFocused()
+        await entry(page).click()
+      }
       await finishSetup(page)
       await noTeacher(page)
       await expect(screen(page)).toContainText('測試班')
