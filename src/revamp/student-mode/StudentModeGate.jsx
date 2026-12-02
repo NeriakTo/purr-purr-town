@@ -28,6 +28,7 @@ export default function StudentModeGate({ children }) {
     let live = true
     let readNumber = 0
     let previous
+    let readFailed = false
     let inCache = false
     let masked = false
     const root = document.getElementById('root')
@@ -45,7 +46,7 @@ export default function StudentModeGate({ children }) {
       }
     }
 
-    async function refresh() {
+    async function refresh(onlyIfChanged = false) {
       if (inCache) return
       const read = ++readNumber
       try {
@@ -54,6 +55,7 @@ export default function StudentModeGate({ children }) {
         const { record, usable } = next
         const active = record?.status === 'active'
         const changed = record?.id !== previous?.record?.id || record?.status !== previous?.record?.status
+        if (onlyIfChanged && previous && !changed && usable === previous.usable && !readFailed) return
         const invalid = active && !usable
         const resume = changed && previous && record?.status === 'exited'
         const lost = invalid || (changed && previous && record?.status === 'invalid')
@@ -66,10 +68,12 @@ export default function StudentModeGate({ children }) {
           else if (align || resume) appStore.setCurrentClass(record, PAGES.work)
         } : undefined
         previous = next
+        readFailed = false
         show(next, updateWorkspace)
         if (invalid) void invalidateStudentMode(db, record).catch(() => {})
       } catch {
         if (live && read === readNumber) {
+          readFailed = true
           show({ error: true }, () => dialogStack.clear())
         }
       }
@@ -98,14 +102,18 @@ export default function StudentModeGate({ children }) {
       else void refresh()
     }
 
+    function recheck() {
+      if (!masked) void refresh(true)
+    }
+
     function onVisible() {
-      if (!inCache && document.visibilityState === 'visible') restore()
+      if (document.visibilityState === 'visible' && document.hidden === false) recheck()
     }
 
     const unsubscribe = appStore.subscribeDataChanged(refresh)
     window.addEventListener('pagehide', onPageHide)
     window.addEventListener('pageshow', onPageShow)
-    window.addEventListener('popstate', restore)
+    window.addEventListener('popstate', recheck)
     document.addEventListener('visibilitychange', onVisible)
     void refresh()
     return () => {
@@ -114,7 +122,7 @@ export default function StudentModeGate({ children }) {
       unsubscribe()
       window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('pageshow', onPageShow)
-      window.removeEventListener('popstate', restore)
+      window.removeEventListener('popstate', recheck)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [db])
