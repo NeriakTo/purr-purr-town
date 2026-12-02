@@ -3,7 +3,8 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { applyReadRowsInTransaction, applyReceiptInTransaction, observeSubmitSequenceInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { readProjectedRows } from '../data/predicted-data.js'
-import { createOperationBatch, projectors } from '../ops/index.js'
+import { createOperationBatch, describeTargets, projectors } from '../ops/index.js'
+import { createCorrectionBatch } from './correction-results.js'
 import { registerSettlementObserver, writeReceipts } from '../sender/sender-storage.js'
 import { listNeedsAttentionInTransaction, listOperations, openQueueDatabase, saveLocalLogin, runStorageTransaction } from '../storage/queue-storage.js'
 
@@ -113,6 +114,59 @@ test('同輪離線先記再取消使用 after_op', async () => {
   const { operations: [recorded] } = await createOperationBatch(db, scope, [item('require', fields)], options)
   const { operations: [cancelled] } = await createOperationBatch(db, scope, [item('cancel', { ...fields, reverse_effects: true })], options)
   expect(cancelled.expect).toEqual({ after_op: recorded.op_id })
+})
+
+test('退回只比原輪版本，排入兩個目標並鎖住相依輪，拒收回到原輪', async () => {
+  const original = { ...input('測試01'), round: 1, due_on: '2026-12-04' }
+  const cancelled = { ...input('測試01'), round: 2 }
+  const next = randomUUID()
+  await seed([
+    change(original, 'confirmed', 2), change(cancelled, 'cancelled', 2),
+    { entity: 'task', key: { task_id: taskId }, rev: 1, value: { title: taskId } },
+    { entity: 'student', key: { student_id: original.student_id }, rev: 1, value: { enrollment_status: 'enrolled' } },
+  ])
+  const submit = (type, entry) => createOperationBatch(db, scope, [item(type, entry)], options)
+  const result = await submit('redo', { correction_id: original.correction_id,
+    next_correction_id: next, next_due_on: null, seen: { rev: 2, status: 'confirmed' } })
+  expect(result.kind).toBe('created')
+  const [op] = result.operations
+  expect(op.payload).toEqual({ correction_id: original.correction_id, next_correction_id: next, next_due_on: null })
+  expect(op.expect).toEqual({ rev: 2 })
+  expect(describeTargets(op).targets).toEqual([original.correction_id, next].map(correction_id =>
+    ({ entity: 'correction', key: { correction_id } })))
+  expect((await round(original.correction_id)).value).toMatchObject({ status: 'redo', due_on: original.due_on })
+  expect((await round(next)).value).toMatchObject({ status: 'required', task_id: taskId,
+    student_id: original.student_id, due_on: null, note: null, overdue_on: null })
+  expect((await submit('confirm', { correction_id: next })).kind).toBe('correction_not_open')
+  expect((await submit('cancel', { correction_id: next, reverse_effects: false })).kind).toBe('correction_not_open')
+  expect((await submit('set_due', { correction_id: next, due_on: null })).kind).toBe('correction_not_open')
+  await settle(receipt(op, 'rejected'))
+  expect((await round(original.correction_id)).value.status).toBe('confirmed')
+  expect(await round(next)).toBeUndefined()
+  expect((await listOperations(db, scope))).toEqual([])
+})
+
+test('改期限鎖定表單所見版本，保持顯式 null 及逾期資料，拒收退回讀值', async () => {
+  const fields = { ...input('測試01'), round: 1, due_on: '2026-12-04', overdue_on: '2026-12-05', note: '測試備註' }
+  await seed([
+    change(fields, 'returned', 3),
+    { entity: 'task', key: { task_id: taskId }, rev: 1, value: { title: taskId } },
+    { entity: 'student', key: { student_id: fields.student_id }, rev: 1, value: { enrollment_status: 'enrolled' } },
+  ])
+  const submit = (rev, due_on) => createCorrectionBatch(db, scope,
+    [item('set_due', { correction_id: fields.correction_id, due_on, seen: { rev, status: 'returned' } })], taskId, options)
+  expect(await submit(3, '2026-02-30')).toMatchObject({ kind: 'invalid_input', field: 'due_on' })
+  expect(await submit(2, null)).toMatchObject({ kind: 'stale' })
+  expect(await listOperations(db, scope)).toEqual([])
+  const result = await submit(3, null)
+  expect(result.kind).toBe('created')
+  const [op] = result.operations
+  expect(op).toMatchObject({ expect: { rev: 3 } })
+  expect(op.payload).toEqual({ correction_id: fields.correction_id, due_on: null })
+  expect((await round(fields.correction_id)).value).toMatchObject({ ...fields, status: 'returned', due_on: null })
+  expect(await submit(3, null)).toMatchObject({ kind: 'correction_not_open' })
+  await settle(receipt(op, 'rejected'))
+  expect((await round(fields.correction_id)).value).toMatchObject({ ...fields, status: 'returned' })
 })
 
 test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不計入已復原', async () => {

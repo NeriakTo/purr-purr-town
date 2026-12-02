@@ -337,7 +337,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       }
       const result = await writePassport({
         db, scope, studentId,
-        includeLedger: action.type === UNDO, includeCorrections: action.type === UNDO,
+        includeLedger: true, includeCorrections: action.type === UNDO,
         single: action.type === UNDO ? (db, scope, { original, receipt }, options) =>
           createUndoOperation(db, scope, original, options, receipt) : undefined,
         plan: snapshot => correctionPlan(snapshot, passportModel(snapshot, studentId, date, today), round, action, receipt),

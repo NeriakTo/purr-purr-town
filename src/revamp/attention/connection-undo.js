@@ -1,4 +1,8 @@
-import { isOpenCorrection } from '../ops/correction.definitions.js'
+import { openCorrectionRoundForm, showCorrectionRound } from '../correction/correction-round-dialogs.js'
+import { correctionRoster, trackedCorrections } from '../correction/correction-model.js'
+import { projectRows } from '../data/predicted-data.js'
+import { CANCEL_CORRECTION, isOpenCorrection, REDO_CORRECTION } from '../ops/correction.definitions.js'
+import { projectors } from '../ops/index.js'
 import { describeTransaction, pendingTransactionChanges } from '../ops/ledger-state.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
@@ -37,7 +41,10 @@ function refundableTransaction(connection, original) {
 }
 
 export function connectionUndoEvidence(connection, record) {
-  const original = connection.originals.get(record.operation.payload.target_op_id)
+  const targetId = record.operation.payload.target_op_id
+  const original = connection.originals.get(targetId) ??
+    (record.correctionOriginal?.op_id === targetId && record.correctionOriginal.type === REDO_CORRECTION
+      ? record.correctionOriginal : null)
   const current = record.receipt?.current ?? record.current
   if (!original || !current) return null
   const { student_id: studentId, task_id: taskId, correction_id: correctionId, item_id: itemId } = original.payload
@@ -49,6 +56,29 @@ export function connectionUndoEvidence(connection, record) {
   const paths = {}
   const canNavigate = line.student && !connection.notCreated
   const activeTask = line.task && !line.task.value.voided && line.task.value.due_on
+  if (original.type === REDO_CORRECTION && ['basis_changed', 'open_round_exists'].includes(current.reason)) {
+    const rows = projectRows(Object.values(connection.entities).flat(), connection.operations, projectors).rows
+    const group = trackedCorrections(rows, correctionRoster(rows), connection.operations, {
+      operations: [...connection.originals.values(), original],
+    }).find(item => item.taskId === resolvedTask)
+    const entries = canNavigate && activeTask && group ? [...group.entries, ...group.ended]
+      .filter(entry => entry.person.id === resolvedStudent) : []
+    const blocking = current.reason === 'open_round_exists'
+    const card = blocking ? 'open-round' : 'correction-changed'
+    const targets = blocking ? {
+      'view-rounds': entries.find(entry => entry.id === current.correction_id && isOpenCorrection(entry.status)),
+    } : {
+      'return-for-redo': entries.find(entry => entry.actions.includes(REDO_CORRECTION)),
+      'cancel-and-record-again': entries.find(entry => entry.actions.includes(CANCEL_CORRECTION)),
+    }
+    const paths = UNDO_BLOCKED_CARDS.find(item => item.key === card).paths
+      .filter(path => path.closesOnly || targets[path.pathKey])
+    return {
+      card, subject: line.subject + ' · ' + line.action, title: group?.title, who: actorTime(current), paths,
+      now: blocking ? '另有一輪訂正還沒結束' : '後來被改過，原本的動作是訂正',
+      note: Object.values(targets).some(Boolean) ? undefined : '目前不能回復', correctionTargets: targets,
+    }
+  }
   let card
   let now
   let who = actorTime(current)
@@ -104,7 +134,18 @@ export function connectionUndoEvidence(connection, record) {
 }
 
 export function showConnectionUndo(db, scope, evidence, opener) {
-  const { paths, studentId, studentTitle, ...options } = evidence
+  const { paths, studentId, studentTitle, correctionTargets, title, ...options } = evidence
+  if (correctionTargets) return openUndoBlocked({
+    ...options, paths, returnFocus: opener,
+    onPath(path, { close }) {
+      const entry = correctionTargets[path]
+      if (!activeConnection(db, scope) || !entry) return
+      close()
+      if (path === 'view-rounds') showCorrectionRound({ entry, title, opener })
+      else openCorrectionRoundForm({ entry, title, db, scope, opener,
+        action: path === 'return-for-redo' ? REDO_CORRECTION : CANCEL_CORRECTION })
+    },
+  })
   return openUndoBlocked({
     ...options, returnFocus: opener,
     onPath(path, { close }) {

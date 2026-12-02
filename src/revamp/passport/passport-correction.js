@@ -1,4 +1,4 @@
-import { isOpenCorrection } from '../ops/correction.definitions.js'
+import { isOpenCorrection, pendingRedoRounds } from '../ops/correction.definitions.js'
 import { pendingUndos } from '../ops/ledger-state.js'
 
 export const CONFIRM = 'correction.confirm'
@@ -7,6 +7,9 @@ export const UNDO = 'op.undo'
 
 const roundId = operation => operation.payload?.correction_id
 const isConfirmed = operation => operation?.type === CONFIRM
+const redoUndos = data => pendingRedoRounds(data.queue, [
+  ...data.operations, ...(data.correctionBatches ?? []).flatMap(batch => batch.rows.map(row => row.operation)),
+])
 
 export function correctionEvidence({ operations, correctionBatches = [] }) {
   const local = correctionBatches.flatMap(batch => batch.rows)
@@ -47,6 +50,7 @@ export function confirmationChange(receipt, operation, round) {
 
 export function passportCorrectionRows(data, rounds, { focusedId, retained, lookup = new Map() }) {
   const evidence = correctionEvidence(data)
+  const redoPending = redoUndos(data)
   const undos = new Map()
   for (const [target, operation] of pendingUndos(data.queue)) {
     const original = evidence.confirmed.get(target)
@@ -64,7 +68,7 @@ export function passportCorrectionRows(data, rounds, { focusedId, retained, look
     const change = confirmationChange(originalReceipt, original, round)
     const undo = undos.get(round.id)
     const projectsUndo = undo && change && undo.payload.target_op_id === original.op_id && !openTasks.has(round.taskId)
-    const pending = undo || queued.get(round.pendingOperations.at(-1)?.op_id)
+    const pending = undo || redoPending.get(round.id) || queued.get(round.pendingOperations.at(-1)?.op_id)
     return {
       ...round, original, pending, originalReceipt: change ? originalReceipt : undefined,
       projectedStatus: projectsUndo ? change.prev_value.status : round.status,
@@ -79,7 +83,8 @@ export function correctionPlan(snapshot, model, base, action, receipt) {
   const fresh = model?.corrections.find(round => round.id === id)
   if (!fresh || fresh.incomplete || fresh.status !== status || fresh.rev !== rev || fresh.basisRev !== base.basisRev ||
       fresh.taskId !== base.taskId ||
-      fresh.pendingOperations.length || !['enrolled', 'home_study'].includes(model.student.enrollment_status)) {
+      fresh.pendingOperations.length || redoUndos(snapshot).has(id) ||
+      !['enrolled', 'home_study'].includes(model.student.enrollment_status)) {
     return { kind: 'changed' }
   }
 

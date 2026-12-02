@@ -1,6 +1,7 @@
 import { currencyOf } from '../plaza/plaza-model.js'
 import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
 import { taskName, taskTypesOf } from '../today/today-model.js'
+import { correctionRoundNumber } from '../ops/correction.definitions.js'
 
 export const STATUS = {
   pending: '待收', on_time: '準時', late: '遲交', missing: '缺交',
@@ -50,7 +51,7 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
   const corrections = of('correction').filter(row => row.value.student_id === studentId && correctionTasks.has(row.value.task_id))
     .map(row => ({
       id: row.key.correction_id, studentId, taskId: row.value.task_id, title: correctionTasks.get(row.value.task_id),
-      number: row.value.round ?? 1, status: row.value.status, rev: row.rev, basisRev: row.basis_rev, incomplete: row.incomplete,
+      number: correctionRoundNumber(row, rows), status: row.value.status, rev: row.rev, basisRev: row.basis_rev, incomplete: row.incomplete,
       pendingOperations: row.pendingOperations ?? [],
     }))
   if (checkinTask) {

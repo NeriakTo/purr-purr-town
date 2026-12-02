@@ -1,16 +1,19 @@
 import { appStore } from '../../app/app-store.js'
 import { enterClass } from '../../app/entry-page.js'
 import { enableDemoPin } from '../../pin/pin-gate.js'
-import { applyReadRowsInTransaction, listConfirmedRowsByEntityInTransaction } from '../../data/confirmed-data.js'
+import {
+  applyReadRowsInTransaction, applyReceiptInTransaction, listConfirmedRowsByEntityInTransaction, RECEIPT_APPLY_STORES,
+} from '../../data/confirmed-data.js'
+import { SET_CORRECTION_DUE, REDO_CORRECTION } from '../../ops/correction.definitions.js'
 import { observeSettlement, SETTLE_STORES } from '../../sender/sender-storage.js'
 import {
-  createOperations, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
+  createOperations, getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
   removeOperationInTransaction, runStorageTransaction,
   saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
 import { sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
 import { readMode } from '../../student-mode/student-mode-session.js'
-import { demoClassId, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+import { demoClassId, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass, studentIdOf } from '../demo/demo-class.js'
 import { seedDemoComments } from '../demo/demo-comments.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
@@ -36,7 +39,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
   await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo, withSchoolCommentClass: demo })
-  if (demo && today) await seedDemoToday(db)
+  if (demo && today) await seedDemoToday(db, true)
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
@@ -141,7 +144,7 @@ export function observeDemoCancellation(db, scope) {
   if (!db || !scope || !demoEnabled()) return undefined
 
   async function settle() {
-    const changed = await runStorageTransaction(db, SETTLE_STORES, 'readwrite', async tx => {
+    const changed = await runStorageTransaction(db, [...new Set([...SETTLE_STORES, ...RECEIPT_APPLY_STORES])], 'readwrite', async tx => {
       const login = await getLocalLoginInTransaction(tx)
       if (login?.accountId !== scope.accountId || demoClassId(login) !== scope.classId) return false
       const operations = await listOperationsInTransaction(tx, scope)
@@ -151,7 +154,10 @@ export function observeDemoCancellation(db, scope) {
         await removeOperationInTransaction(tx, scope, op_id)
         await observeSettlement(tx, scope, op_id, 'cancelled', 'OK', undefined, false)
       }
-      return cancellations.length > 0
+      const settled = scope.classId === DEMO_SCOPE.classId && scope.accountId === DEMO_SCOPE.accountId &&
+        !new URLSearchParams(globalThis.location?.search).get('scenario')
+        ? await settleDemoCorrections(tx, scope, operations) : false
+      return cancellations.length > 0 || settled
     })
     if (changed) appStore.notifyDataChanged()
   }
@@ -161,7 +167,45 @@ export function observeDemoCancellation(db, scope) {
   return appStore.subscribeDataChanged(refresh)
 }
 
-async function seedDemoToday(db) {
+async function settleDemoCorrections(tx, scope, operations) {
+  const eligible = operations.filter(op => op.status === 'queued' &&
+    [REDO_CORRECTION, SET_CORRECTION_DUE].includes(op.type))
+  if (!eligible.length) return false
+  const rows = await listConfirmedRowsByEntityInTransaction(tx, scope, 'correction')
+  const { appliedSeq, seenSeq } = await getClassStateInTransaction(tx, scope)
+  let sequence = Math.max(appliedSeq, seenSeq)
+  for (const op of eligible) {
+    const { correction_id, next_correction_id, next_due_on, due_on } = op.payload
+    const row = rows.find(entry => entry.key.correction_id === correction_id && entry.rev === op.expect?.rev)
+    if (!row) continue
+    const change = (key, rev, basis, prev, value) => ({
+      entity: 'correction', key: { correction_id: key },
+      prev_rev: rev, rev: rev + 1, prev_basis_rev: basis, basis_rev: rev + 1,
+      prev_value: prev, value, last_op_id: op.op_id,
+    })
+    const changes = []
+    if (op.type === REDO_CORRECTION) {
+      const { task_id, student_id, status } = row.value
+      const rounds = rows.filter(entry => entry.value?.task_id === task_id && entry.value.student_id === student_id)
+      changes.push(change(correction_id, row.rev, row.basis_rev, { status }, { status: 'redo' }))
+      changes.push(change(next_correction_id, 0, 0, null, {
+        task_id, student_id, round: Math.max(...rounds.map(entry => entry.value.round)) + 1,
+        status: 'required', due_on: next_due_on, note: null, overdue_on: null,
+      }))
+    } else if (row.value.due_on !== due_on) {
+      changes.push(change(correction_id, row.rev, row.basis_rev, { due_on: row.value.due_on }, { due_on }))
+    }
+    const receipt = { op_id: op.op_id, status: 'committed', code: 'OK', replayed: false,
+      class_seq: ++sequence, committed_at: new Date().toISOString(), changes, warnings: [],
+      result: { noop: !changes.length, transactions: [], effects_added: [], effects_reversed: [] } }
+    await applyReceiptInTransaction(tx, scope, receipt)
+    await removeOperationInTransaction(tx, scope, op.op_id)
+    await observeSettlement(tx, scope, op.op_id, 'committed', 'OK', receipt, false)
+  }
+  return sequence > Math.max(appliedSeq, seenSeq)
+}
+
+async function seedDemoToday(db, withCorrections = false) {
   const date = reviewDeviceDay(Date.now())
   return runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', async tx => {
     if ((await getLocalLoginInTransaction(tx))?.accountId !== DEMO_SCOPE.accountId) return false
@@ -173,6 +217,14 @@ async function seedDemoToday(db) {
       tasks: [{ title: '數學習作 p.12' }, { title: '國語習作 第 3 課' }],
       newId: () => globalThis.crypto.randomUUID(),
     })
+    if (withCorrections) {
+      const task = rows.find(row => row.entity === 'task')
+      rows.push({
+        entity: 'correction', key: { correction_id: globalThis.crypto.randomUUID() }, rev: 1, basis_rev: 1,
+        value: { task_id: task.key.task_id, student_id: studentIdOf(7), round: 1, status: 'returned',
+          due_on: date, note: null, overdue_on: null },
+      })
+    }
     await applyReadRowsInTransaction(tx, DEMO_SCOPE, rows)
     return true
   })

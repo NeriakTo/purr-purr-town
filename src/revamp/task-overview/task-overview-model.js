@@ -1,4 +1,4 @@
-import { blocksNewCorrection, isOpenCorrection } from '../ops/correction.definitions.js'
+import { blocksNewCorrection, correctionRoundNumber, isOpenCorrection } from '../ops/correction.definitions.js'
 import { STATUS } from '../passport/passport-model.js'
 import { assignmentStatus, hasAssignedStatus, UNKNOWN_ASSIGNMENT } from '../read/task-assignments.js'
 import { taskName } from '../today/today-model.js'
@@ -34,16 +34,19 @@ export function submissionFor(index, task, person) {
 }
 
 export function correctionRows(rows) {
-  return of(rows, 'correction').filter(row => !row.incomplete).map(({ key, value, pendingOperations }) => ({
+  return of(rows, 'correction').filter(row => !row.incomplete).map(row => {
+    const { key, value, pendingOperations } = row
+    return {
     id: key.correction_id, taskId: value.task_id, studentId: value.student_id, status: value.status,
-    round: value.round ?? 1, due: value.due_on, overdue: value.overdue_on, note: value.note,
+    round: correctionRoundNumber(row, rows), due: value.due_on, overdue: value.overdue_on, note: value.note,
     pending: Boolean(pendingOperations?.length),
     open: blocksNewCorrection({ value, pendingOperations }),
-  }))
+    }
+  })
 }
 
 export function correctionLabel(status) {
-  return { required: '要訂正', returned: '已退回', confirmed: '訂正完成', cancelled: '已取消這一輪。' }[status]
+  return { required: '要訂正', returned: '待看', redo: '已退回', confirmed: '訂正完成', cancelled: '已取消這一輪。' }[status]
 }
 
 function compareTasks(a, b) {
@@ -108,6 +111,7 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   }))
   const latestRounds = new Map()
   for (const round of corrections) {
+    if (!round.open) continue
     const key = keyed(round.taskId, round.studentId)
     latestRounds.set(key, Math.max(latestRounds.get(key) ?? 0, round.round))
   }
