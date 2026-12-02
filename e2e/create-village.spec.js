@@ -37,7 +37,7 @@ async function fill(page, name, count = '1') {
   await field(page, '預設村民人數').fill(count)
 }
 
-async function openUncreatedVillage(page, { withTask = false } = {}) {
+async function openLocalVillage(page, { withTask = false, withDuty = false, pending = false } = {}) {
   let classId
   let studentIds
   await intercept(page.context(), async ({ route, path, body }) => {
@@ -60,23 +60,39 @@ async function openUncreatedVillage(page, { withTask = false } = {}) {
   await boot(page)
   await signIn(page)
   await expect(page.getByText('還沒有村莊')).toBeVisible()
+  if (pending) await goOffline(page)
   await fill(page, '測試班08', '2')
   await submit(page).click()
-  await expect(card(page, '測試班08').getByText('沒有建成', { exact: true })).toBeVisible()
-  expect(await queue(page)).toEqual([])
-  await goOffline(page)
+  await expect(card(page, '測試班08').getByText(pending ? '尚未送出' : '沒有建成', { exact: true })).toBeVisible()
+  if (pending) {
+    const [original] = await queue(page)
+    classId = original.classId
+    studentIds = original.payload.student_ids
+  } else {
+    expect(await queue(page)).toEqual([])
+    await goOffline(page)
+  }
   const scope = { accountId: (await readLogin(page)).accountId, classId }
   let taskId
+  const rows = []
   if (withTask) {
     taskId = globalThis.crypto.randomUUID()
-    const rows = [{
+    rows.push({
       entity: 'task', key: { task_id: taskId }, rev: 1,
       value: { title: '測試原作業08', task_type: '作業', published_on: '2026-12-02', due_on: '2026-12-02',
         semester: '115-1', voided: false },
-    }, ...studentIds.map(student_id => ({
+    }, ...studentIds.map((student_id, index) => ({
       entity: 'submission', key: { task_id: taskId, student_id }, rev: 1,
-      value: { status: 'pending', assignment_active: true },
-    }))]
+      value: { status: index === 0 ? 'on_time' : 'pending', assignment_active: true },
+    })))
+  }
+  if (withDuty) {
+    rows.push(
+      { entity: 'job', key: { job_id: 'teacher-duty' }, rev: 1, value: { title: '值日生', salary: 100 } },
+      { entity: 'setting', key: { key: 'dutyJobId' }, rev: 1, value: { value: 'teacher-duty' } },
+    )
+  }
+  if (rows.length) {
     await page.evaluate(({ rows, scope }) => window.__pptTest.studentMode.writeRows(rows, scope), { rows, scope })
   }
   await cardButton(page, '測試班08').click()
@@ -85,7 +101,7 @@ async function openUncreatedVillage(page, { withTask = false } = {}) {
 }
 
 test('未建成班的村民廣場保留原建班名冊', async ({ page }) => {
-  await openUncreatedVillage(page)
+  await openLocalVillage(page)
   const plaza = page.locator('.ppt-plaza')
   await expect(plaza.locator('.ppt-plaza-unassigned__count')).toHaveText('2 人')
   await expect(plaza.getByText('1號村民', { exact: true })).toBeVisible()
@@ -93,17 +109,17 @@ test('未建成班的村民廣場保留原建班名冊', async ({ page }) => {
 })
 
 test('未建成班的指派對象保留原建班名冊', async ({ page }) => {
-  await openUncreatedVillage(page)
+  await openLocalVillage(page)
   await button(page, '發布新任務').click()
   const task = page.locator('.ppt-today-form')
   await expect(task.getByText('全班 2 人', { exact: true })).toBeVisible()
   await button(task, '選部分').click()
-  await expect(task.getByText('1號村民', { exact: true })).toBeVisible()
-  await expect(task.getByText('2號村民', { exact: true })).toBeVisible()
+  await expect(button(task, '1 號 1號村民')).toBeVisible()
+  await expect(button(task, '2 號 2號村民')).toBeVisible()
 })
 
 test('未建成班的今日任務編輯會拒寫且保留原任務', async ({ page }) => {
-  const { taskId } = await openUncreatedVillage(page, { withTask: true })
+  const { taskId } = await openLocalVillage(page, { withTask: true })
   const task = page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`)
   await button(task, '更多').click()
   await page.getByRole('menuitem', { name: '編輯', exact: true }).click()
@@ -113,6 +129,118 @@ test('未建成班的今日任務編輯會拒寫且保留原任務', async ({ pa
   await expect(dialog.getByRole('alert')).toHaveText('這個班沒有建成，不能再記')
   await expect(task).toContainText('測試原作業08')
   expect(await queue(page)).toEqual([])
+})
+
+test('未建成班的發布與新點收零入列', async ({ page }) => {
+  const { taskId } = await openLocalVillage(page, { withTask: true })
+  const task = await publish(page, '測試不得發布08')
+  await expect(task.getByRole('alert')).toHaveText('這個班沒有建成，不能再記')
+  await expect(page.locator(`.ppt-today-card[data-ppt-task="${taskId}"] .ppt-today-card__body`)).toBeDisabled()
+  await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
+  await expect(button(page, '學生點收')).toBeDisabled()
+  expect(await queue(page)).toEqual([])
+  expect(await storage(page, 'checkInDrafts', 'getAll')).toEqual([])
+})
+
+test('未建成班的值日與訂正拒寫並保留既有提示', async ({ page }) => {
+  const { taskId } = await openLocalVillage(page, { withTask: true, withDuty: true })
+  const duty = page.locator('.ppt-board__duty')
+  await duty.getByRole('textbox', { name: '值日生座號' }).fill('1')
+  await button(duty, '確定').click()
+  await expect(duty.getByRole('alert')).toHaveText('值日名單沒有存')
+  expect(await queue(page)).toEqual([])
+
+  await button(page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`), '更多').click()
+  await page.getByRole('menuitem', { name: '記訂正', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '記訂正', exact: true })
+  await button(dialog, '1 號 1號村民').click()
+  await button(dialog, '送出 1 人').click()
+  await expect(dialog.getByRole('alert')).toHaveText('送出失敗，請再試一次。')
+  expect(await queue(page)).toEqual([])
+})
+
+async function openOfflinePeer(page) {
+  const peer = await page.context().newPage()
+  await peer.route(origins().api.origin + '/api/v2/**', route => route.abort('internetdisconnected'))
+  await peer.addInitScript(setBrowserOffline)
+  await boot(peer)
+  await page.bringToFront()
+  return peer
+}
+
+async function markInAnotherTab(peer, scope) {
+  const key = [scope.accountId, scope.classId]
+  const state = await storage(peer, 'classState', 'get', key)
+  // 不廣播，重現舊頁送出前尚未收到其他分頁的狀態。
+  await storage(peer, 'classState', 'put', undefined, { ...state, notCreated: true })
+}
+
+test('未建成標記擋舊頁儲存草稿，原名冊與原點收狀態仍可查閱', async ({ page }) => {
+  const { scope, taskId } = await openLocalVillage(page, { withTask: true, pending: true })
+  const peer = await openOfflinePeer(page)
+  await page.locator(`.ppt-today-card[data-ppt-task="${taskId}"] .ppt-today-card__body`).click()
+  const area = page.locator('.ppt-checkin')
+  await expect(area.locator('.ppt-checkin-head')).toContainText('全班')
+  const pending = area.getByRole('button', { name: /2號村民.*待收/ })
+  await expect(pending).toBeEnabled()
+  const drafts = await storage(page, 'checkInDrafts', 'getAll')
+  expect(drafts).toHaveLength(1)
+  const previous = await queue(page)
+  const confirmed = await storage(page, 'confirmedRows', 'getAll')
+  await markInAnotherTab(peer, scope)
+  await pending.click()
+  await expect(area.locator('.ppt-checkin-message')).toHaveText('這個班沒有建成，不能再記。請到設定清除，或等班級建好')
+  await expect(area.locator('[data-status="on_time"] .ppt-checkin-card__name')).toHaveText('1號村民')
+  await expect(area.locator('.ppt-checkin-card__name')).toHaveText(['1號村民', '2號村民'])
+  await expect(area.locator('.ppt-checkin-head')).toContainText('全班')
+  expect(await storage(page, 'checkInDrafts', 'getAll')).toEqual(drafts)
+  expect(await storage(page, 'confirmedRows', 'getAll')).toEqual(confirmed)
+  expect(await queue(page)).toEqual(previous)
+})
+
+test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
+  const { scope } = await openLocalVillage(page, { withTask: true, pending: true })
+  const peer = await openOfflinePeer(page)
+  // 只佈置已開啟的學生點收畫面，以下實際操作原畫面的卡片。
+  await page.evaluate(() => window.__pptTest.studentMode.enter())
+  const screen = page.locator('.ppt-student-mode')
+  await screen.getByRole('radio', { name: '準時', exact: true }).check()
+  const student = screen.locator('[data-seat="2"]')
+  await expect(student).toBeEnabled()
+  const previous = await queue(page)
+  await markInAnotherTab(peer, scope)
+  await student.click()
+  // 通知班級變更後，學生模式可能先清除舊頁，遮住原本的拒寫提示。
+  const rejected = screen.getByText('這個班暫時不能點收，請交給老師', { exact: true })
+  await expect.poll(async () => (await rejected.isVisible()) || (await student.isHidden())).toBe(true)
+  test.info().annotations.push({ type: '學生點收提示', description: await rejected.isVisible()
+    ? '這個班暫時不能點收，請交給老師'
+    : '舊頁已清除，未保留拒寫提示' })
+  expect(await queue(page)).toEqual(previous)
+})
+
+test('完成原輪後標為未建成，點收明細仍保留村民與紀錄', async ({ page }) => {
+  const { scope, taskId } = await openLocalVillage(page, { withTask: true, pending: true })
+  const peer = await openOfflinePeer(page)
+  const body = page.locator(`.ppt-today-card[data-ppt-task="${taskId}"] .ppt-today-card__body`)
+  await body.click()
+  await page.locator('.ppt-checkin').getByRole('button', { name: /2號村民.*待收/ }).click()
+  await button(page, '完成點收').click()
+  await expect(page.locator('.ppt-checkin')).toBeHidden()
+  await body.click()
+  const result = page.locator('.ppt-checkin-result')
+  await expect(result).toContainText('1 筆待送')
+  const previous = await queue(page)
+  expect(previous.map(op => op.type)).toEqual(['class.create', 'submission.set_status'])
+  await markInAnotherTab(peer, scope)
+  await page.evaluate(() => window.__pptTest.v33.refresh())
+  await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
+  await button(result, '展開逐筆').click()
+  const detail = page.getByRole('dialog', { name: '點收明細', exact: true })
+  const row = detail.getByRole('row').filter({ hasText: '2號村民' })
+  await expect(row).toContainText('缺交')
+  await expect(row).toContainText('待送')
+  expect(await queue(page)).toEqual(previous)
 })
 
 for (const width of [1180, 820, 390]) {

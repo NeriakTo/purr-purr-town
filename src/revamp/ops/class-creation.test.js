@@ -1,9 +1,12 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createClass, projectors } from './index.js'
+import { createClass, createOperation, createOperationBatch, projectors } from './index.js'
 import { applyReadRowsInTransaction, listConfirmedRows } from '../data/confirmed-data.js'
 import { readProjectedRows } from '../data/predicted-data.js'
-import { readCheckin } from '../checkin/checkin-storage.js'
+import { planCheckin } from '../checkin/checkin-model.js'
+import { openDraft, readCheckin, submitCheckin, updateDraft } from '../checkin/checkin-storage.js'
+import { createCorrectionBatch } from '../correction/correction-results.js'
+import { saveStudentStatus } from '../student-mode/student-mode-data.js'
 import {
   createOperations, getClassState, getLocalLogin, listOperations, listUnavailableLocalClasses, removeOperation,
   clearLocalClass, deleteDraftInTransaction, getDraft, readLocalClassClear, runStorageTransaction,
@@ -56,7 +59,7 @@ const list = (scope, classes = []) => sync(async () => http({ classes })).readCl
 const observe = scope => getClassState(f.db, scope)
 const update = scope => createOperations(f.peer, scope, [{ type: 'demo', payload: {} }])
 
-async function uncreatedWithTask(statuses) {
+async function createWithTask(assignments, status = 'on_time') {
   const { scope, operation } = await create()
   const date = '2026-12-02'
   const taskId = crypto.randomUUID()
@@ -64,10 +67,15 @@ async function uncreatedWithTask(statuses) {
     value: { title: '測試原作業', task_type: '作業', published_on: date, due_on: date, voided: false } }
   const submissions = operation.payload.student_ids.map((student_id, index) => ({
     entity: 'submission', key: { task_id: taskId, student_id }, rev: 1,
-    value: { status: 'on_time', assignment_active: statuses[index] },
+    value: { status, assignment_active: assignments[index] },
   }))
   await runStorageTransaction(f.db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
     applyReadRowsInTransaction(tx, scope, [task, ...submissions]))
+  return { scope, operation, taskId, date }
+}
+
+async function uncreatedWithTask(assignments) {
+  const { scope, operation, taskId, date } = await createWithTask(assignments)
   await rejection(operation)
   await list(scope)
   const data = await readCheckin(f.peer, scope, { taskId, date })
@@ -88,6 +96,40 @@ it.each([
   [[true, false], '選了 1 人'],
 ])('未建成班以全部原班村民計算指派摘要（%s）', async (statuses, expected) => {
   expect((await uncreatedWithTask(statuses)).assignment).toBe(expected)
+})
+
+it('未建成拒絕各種寫入交易，舊分頁的點收草稿仍在', async () => {
+  const { scope, operation, taskId, date } = await createWithTask([true, true], 'pending')
+  const [studentId] = operation.payload.student_ids
+  const { model, draft } = await openDraft(f.peer, scope, taskId, date)
+  const expected = planCheckin(model, draft)
+  expect(expected.items).toHaveLength(2)
+  const before = await listConfirmedRows(f.db, scope)
+  await rejection(operation)
+  await list(scope)
+  expect(await observe(scope)).toMatchObject({ notCreated: true })
+  const blocked = { kind: 'storage_error', code: 'CLASS_NOT_CREATED' }
+
+  expect(await createOperationBatch(f.peer, scope, [{ type: 'task.create', input: {
+    title: '測試不得發布', task_type: '作業', published_on: date, due_on: date, assignee_ids: [studentId],
+  } }], options)).toMatchObject(blocked)
+  expect(await submitCheckin(f.peer, scope, model, draft.generation, expected)).toMatchObject(blocked)
+  expect(await saveStudentStatus(f.peer, scope, {
+    task_id: taskId, student_id: studentId, status: 'on_time',
+  }, { date, viewIsCurrent: () => true })).toMatchObject(blocked)
+  expect(await createOperation(f.peer, scope, 'duty.set', { date, student_ids: [studentId] }, options)).toMatchObject(blocked)
+  expect(await createCorrectionBatch(f.peer, scope, [{ type: 'correction.require',
+    input: { task_id: taskId, student_id: studentId, due_on: null, note: null },
+  }], model.title, options)).toMatchObject(blocked)
+  expect(await createOperation(f.peer, scope, 'task.update', {
+    task_id: taskId, title: '測試不得修改',
+  }, options)).toMatchObject(blocked)
+
+  await expect(updateDraft(f.peer, scope, taskId, draft.generation, { ...draft, choice: 'late' }))
+    .rejects.toMatchObject({ code: 'CLASS_NOT_CREATED' })
+  expect((await readCheckin(f.db, scope)).drafts.get(taskId)).toEqual(draft)
+  expect(await listOperations(f.db, scope)).toEqual([])
+  expect(await listConfirmedRows(f.db, scope)).toEqual(before)
 })
 
 it('拒絕立即防寫，清單證實缺席才標記，原名冊仍可查閱，重新列班才解除', async () => {
