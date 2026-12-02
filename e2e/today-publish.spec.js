@@ -229,7 +229,7 @@ test('兩分頁同時發布只留一筆，切班不顯示原班結果且返回�
   expect((await inspect(winner)).queue).toHaveLength(1)
 })
 
-async function controlled(context, origin, { reject = false, exemptSeats = [], loseFirst = false } = {}) {
+async function controlled(context, origin, { reject = false, rejectFirstOnly = false, exemptSeats = [], loseFirst = false } = {}) {
   let release
   const gate = new Promise(resolve => { release = resolve })
   const operations = []
@@ -258,8 +258,10 @@ async function controlled(context, origin, { reject = false, exemptSeats = [], l
     const batch = request.ops.map(op => {
       const base = { op_id: op.op_id, op_type: op.type, replayed: false, changes: [], warnings: [],
         result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }
-      if (reject) return { ...base, status: 'rejected', code: reject === true ? 'ID_CONFLICT' : reject,
-        class_seq: null, committed_at: null }
+      if (reject && (!rejectFirstOnly || op.op_id === operations[0].op_id)) {
+        return { ...base, status: 'rejected', code: reject === true ? 'ID_CONFLICT' : reject,
+          class_seq: null, committed_at: null }
+      }
       if (op.type === 'submission.set_status') {
         const { task_id, student_id, status } = op.payload
         const value = { assignment_active: true, status }
@@ -659,7 +661,7 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
   test('部分指派整筆拒收後撤除預覽並保留證據 ' + code, async ({ page, context }) => {
     const origin = process.env.PPT_BACKEND_ORIGIN
     expect(new URL(origin).hostname).toBe('127.0.0.1')
-    const backend = await controlled(context, origin, { reject: code })
+    const backend = await controlled(context, origin, { reject: code, rejectFirstOnly: true })
     try {
       await startControlled(page)
       await fillForm(page, '測試部分拒收', '2026-11-28')
@@ -690,14 +692,15 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
       await page.locator('[data-ppt-function="history"]').click()
       await expect(page.getByRole('dialog', { name: '村莊歷史' })).not.toContainText('測試部分拒收')
       await page.keyboard.press('Escape')
-      await context.setOffline(true)
       await fillForm(page, '測試部分重發', '2026-11-28')
       await chooseSeats(page, [2])
       await submit(page).click()
-      await expect(result(page)).toContainText('發布待送：測試部分重發')
+      await expect(result(page)).toContainText('已發布：測試部分重發')
       const after = await inspect(page)
       expect(after.attention).toEqual(attention)
-      expect(after.queue[0].payload.assignee_ids).toEqual([studentIdOf(2)])
+      expect(backend.operations).toHaveLength(2)
+      expect(backend.operations[1].payload.assignee_ids).toEqual([studentIdOf(2)])
+      expect(after.queue).toEqual([])
     } finally {
       backend.release()
     }
