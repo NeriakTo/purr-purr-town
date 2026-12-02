@@ -6,14 +6,16 @@ import { readCorrectionResults } from '../correction/correction-results.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
+import { listReadOperationsInTransaction } from '../read/read-queries.js'
+import { withTaskAssignments } from '../read/task-assignments.js'
 import { sendOperationRequest } from '../sender/request-effects.js'
 import {
   getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 
-const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'derivedState']
-const LEDGER_STORES = ['readTransactions', 'readOperations']
+const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'derivedState', 'readOperations']
+const LEDGER_STORES = ['readTransactions']
 const fallbackOptions = { randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now }
 const writes = new Set()
 
@@ -43,14 +45,16 @@ export function activePassport(db, scope) {
 }
 
 async function readPassportRows(tx, scope) {
-  const [confirmed, queue, attention, state, login, derived] = await Promise.all([
+  const [confirmed, queue, attention, state, login, derived, operations] = await Promise.all([
     listConfirmedRowsInTransaction(tx, scope), listOperationsInTransaction(tx, scope),
     listNeedsAttentionInTransaction(tx, scope), getClassStateInTransaction(tx, scope),
     getLocalLoginInTransaction(tx), requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
+    listReadOperationsInTransaction(tx, scope),
   ])
   if (login?.accountId !== scope.accountId) return null
   const { rows } = projectRows(confirmed, queue, projectors)
-  return { confirmed, rows, queue, attention, state, effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
+  return { confirmed, rows: withTaskAssignments(rows, confirmed, queue, operations, state), queue, operations, attention, state,
+    effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
 }
 
 function readStream(tx, store, index, prefix) {
@@ -60,12 +64,11 @@ function readStream(tx, store, index, prefix) {
 
 async function readPassportWithLedger(tx, scope, studentId) {
   const prefix = [scope.accountId, scope.classId]
-  const [data, transactions, operations] = await Promise.all([
+  const [data, transactions] = await Promise.all([
     readPassportRows(tx, scope),
     readStream(tx, 'readTransactions', 'byStudentTime', [...prefix, studentId]),
-    readStream(tx, 'readOperations', 'byClassSequence', prefix),
   ])
-  return data && { ...data, transactions, operations }
+  return data && { ...data, transactions }
 }
 
 export async function readPassport(db, scope, studentId) {
@@ -165,7 +168,7 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
       ? await single(db, scope, first.input, checkedOptions)
       : await createOperationBatch(db, scope, prepared.items, {
         ...checkedOptions,
-        extraStores: ['needsAttention', 'derivedState', ...(includeLedger ? LEDGER_STORES : [])],
+        extraStores: ['needsAttention', 'derivedState', 'readOperations', ...(includeLedger ? LEDGER_STORES : [])],
         async afterCreateInTransaction(tx, scope, operations) {
           const saved = await readRows(tx)
           if (!saved || !isCurrent()) {
@@ -175,7 +178,8 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
           const ids = new Set(operations.map(operation => operation.op_id))
           const priorQueue = saved.queue.filter(operation => !ids.has(operation.op_id))
           const { rows } = projectRows(saved.confirmed, priorQueue, projectors)
-          const verified = plan({ ...saved, queue: priorQueue, rows })
+          const verified = plan({ ...saved, queue: priorQueue,
+            rows: withTaskAssignments(rows, saved.confirmed, priorQueue, saved.operations, saved.state) })
           if (verified.kind !== 'ready' || JSON.stringify(prepared.items) !== JSON.stringify(verified.items)) {
             rejected = verified.kind === 'ready' ? { kind: 'changed' } : verified
             throw new Error('資料已更新')

@@ -4,6 +4,8 @@ import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
+import { listReadOperationsInTransaction } from '../read/read-queries.js'
+import { withTaskAssignments } from '../read/task-assignments.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
@@ -11,7 +13,7 @@ import {
 } from '../storage/queue-storage.js'
 import { buildTaskOverview } from './task-overview-model.js'
 
-export const OVERVIEW_STORES = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'derivedState']
+export const OVERVIEW_STORES = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'derivedState', 'readOperations']
 
 export function activeOverviewClass(db, scope) {
   const current = appStore.getState()
@@ -20,14 +22,17 @@ export function activeOverviewClass(db, scope) {
 }
 
 export async function readOverviewInTransaction(tx, scope, excluded = new Set()) {
-  const [login, confirmed, allQueued, state, derived] = await Promise.all([
+  const [login, confirmedRows, allQueued, state, derived, operations] = await Promise.all([
     getLocalLoginInTransaction(tx), listConfirmedRowsInTransaction(tx, scope),
     listOperationsInTransaction(tx, scope), getClassStateInTransaction(tx, scope),
     requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
+    listReadOperationsInTransaction(tx, scope),
   ])
   if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
   const queue = allQueued.filter(operation => !excluded.has(operation.op_id))
-  const { rows } = projectRows(confirmed, queue, projectors)
+  const projected = projectRows(confirmedRows, queue, projectors)
+  const confirmed = withTaskAssignments(confirmedRows, confirmedRows, [], operations, state)
+  const rows = withTaskAssignments(projected.rows, confirmedRows, queue, operations, state)
   const knownMissing = Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
   const effects = derived?.legacy_effects ?? []
   const classroom = confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)

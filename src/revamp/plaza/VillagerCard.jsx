@@ -1,6 +1,7 @@
 import Avatar from '../avatar/Avatar.jsx'
 import { STATUSES } from '../checkin/checkin-model.js'
 import Icon from '../ui/Icon.jsx'
+import { ASSIGNMENT_LOADING, UNKNOWN_ASSIGNMENT } from '../read/task-assignments.js'
 import LineIcon from './LineIcon.jsx'
 import { HOME_STUDY_ICON } from './plaza-icons.js'
 
@@ -26,7 +27,8 @@ function Progress({ progress }) {
 export default function VillagerCard({ card, onOpen }) {
   const marks = MARKS.filter(mark => card.markers[mark.key])
   if (card.taskStatus) {
-    const [label, icon] = STATUSES[card.taskStatus] ?? STATUSES.unavailable
+    const [label, icon] = card.taskStatus === UNKNOWN_ASSIGNMENT
+      ? [ASSIGNMENT_LOADING, 'na'] : STATUSES[card.taskStatus] ?? STATUSES.unavailable
     return <button type="button" className="ppt-plaza-card ppt-plaza-card--result" data-ppt-flag={card.flag}
       data-ppt-student={card.studentId} data-result-status={icon}
       aria-label={`${card.title}，${label}${card.taskQueued ? '，待送' : ''}，開村民護照`} onClick={event => onOpen(card, event.currentTarget)}>

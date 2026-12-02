@@ -1,5 +1,5 @@
 import { defaultTaskAssigneeIds } from '../ops/task.definitions.js'
-import { NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
+import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
 
 // 今日任務要顯示的每一個值（純函式，不讀資料庫、不碰畫面）。
 // 輸入整班的列（預估結果的列，形狀照讀取格式的版本列；pendingOperations 是還沒送到的變更）與日期 YYYY-MM-DD。
@@ -42,13 +42,14 @@ export function taskTypesOf(rows) {
 }
 
 // 一份作業在在學村民之間的人數：待收、完成、分母（扣掉請假、免交、不參與）。
-function countsOf(taskId, enrolled, submissions) {
+function countsOf(task, enrolled, submissions) {
   let pending = 0
   let done = 0
   let total = 0
   for (const student of enrolled) {
-    const status = statusOf(submissions.get(pairKey(taskId, student.key.student_id)))
-    if (status === NOT_ASSIGNED) continue
+    const studentId = student.key.student_id
+    const status = assignmentStatus(task, studentId, submissions.get(pairKey(task.key.task_id, studentId)))
+    if (!hasAssignedStatus(status)) continue
     if (status === 'pending') pending++
     if (DONE.has(status)) done++
     if (!EXCUSED.has(status)) total++
@@ -64,7 +65,7 @@ function monthDay(date) {
 function cardOf(task, enrolled, submissions, date, today) {
   const taskId = task.key.task_id
   const title = taskName(task.value)
-  const { pending, done, total } = countsOf(taskId, enrolled, submissions)
+  const { pending, done, total } = countsOf(task, enrolled, submissions)
   const due = date === today ? '截止今天' : `截止 ${monthDay(date)}`
   const detail = `${due}｜待收 ${pending}｜完成 ${done}/${total}`
   const queued = (task.pendingOperations?.length ?? 0) > 0
@@ -104,8 +105,13 @@ export function buildTodayTasks({ rows, date, today = date }) {
     .map(task => cardOf(task, enrolled, submissions, date, today))
     .sort(compareTaskOrder)
   const taskTypes = taskTypesOf(rows)
+  const studentsById = new Map(students.map(row => [row.key.student_id, row.value]))
+  const roster = defaultTaskAssigneeIds(students).map(id => {
+    const { seat_number: seat, name } = studentsById.get(id)
+    return { id, seat, name }
+  })
   return {
     cards,
-    form: { taskTypes, taskType: taskTypes[0], dueOn: nextDay(today), assigneeCount: defaultTaskAssigneeIds(students).length },
+    form: { taskTypes, taskType: taskTypes[0], dueOn: nextDay(today), roster, assigneeCount: roster.length },
   }
 }

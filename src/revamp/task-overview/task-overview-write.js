@@ -29,7 +29,7 @@ export async function enqueueOverview(context, items, verify, extraStores = []) 
   if (!isActive()) return { kind: 'inactive' }
   try {
     const result = await createOperationBatch(db, scope, items, {
-      ...operationOptions, extraStores: ['derivedState', ...extraStores],
+      ...operationOptions, extraStores: [...OVERVIEW_STORES, ...extraStores],
       async afterCreateInTransaction(tx, _scope, operations) {
         const latest = await readOverviewInTransaction(tx, scope, new Set(operations.map(op => op.op_id)))
         if (!isActive() || !latest) throw stale()
@@ -168,7 +168,7 @@ export async function undoOverviewOperations(context, operations, lookup = looku
     })
     if (!items.length) return { kind: 'empty' }
     const result = await createUndoOperations(db, scope, items, {
-      ...operationOptions, extraStores: ['derivedState'],
+      ...operationOptions, extraStores: OVERVIEW_STORES,
       async afterCreateInTransaction(tx, _scope, undos) {
         const latest = await readOverviewInTransaction(tx, scope, new Set(undos.map(op => op.op_id)))
         if (!isActive() || !latest || items.some(({ originalOperation }) => findTask(latest, originalOperation.payload.task_id)?.voided)) {

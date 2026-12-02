@@ -2,7 +2,7 @@ import { appStore } from '../../app/app-store.js'
 import { applyReadRowsInTransaction, listConfirmedRowsByEntity } from '../../data/confirmed-data.js'
 import { formatDeviceDate, machineDate } from '../../map/today.js'
 import { createSubmissionStatus } from '../../ops/index.js'
-import { runStorageTransaction } from '../../storage/queue-storage.js'
+import { getClassStateInTransaction, runStorageTransaction, saveClassStateInTransaction } from '../../storage/queue-storage.js'
 import { DEMO_SCOPE } from '../demo/demo-class.js'
 
 // 測試入口：工作畫面用。造今天截止的作業與每位在學村民的繳交（可指定各種狀態的人數），
@@ -67,8 +67,14 @@ async function seedTodayTasks(tasks) {
   if (students.length === 0) throw new Error('沒有假資料班級，先呼叫 demoClass.enter()')
   const date = today()
   const rows = buildTaskRows({ date, students, tasks, newId: () => globalThis.crypto.randomUUID() })
-  await runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
-    applyReadRowsInTransaction(tx, DEMO_SCOPE, rows))
+  await runStorageTransaction(db, ['localLogin', 'confirmedRows', 'classState'], 'readwrite', async tx => {
+    await applyReadRowsInTransaction(tx, DEMO_SCOPE, rows)
+    // 指定 none 的治具對應已完整匯入、沒有 OP-10 的舊任務。
+    if (tasks.some(task => task.counts?.none)) {
+      const { seenSeq } = await getClassStateInTransaction(tx, DEMO_SCOPE)
+      await saveClassStateInTransaction(tx, DEMO_SCOPE, { readSyncedSeq: seenSeq })
+    }
+  })
   appStore.notifyDataChanged()
   return {
     date,
