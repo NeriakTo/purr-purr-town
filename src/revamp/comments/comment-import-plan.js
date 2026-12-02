@@ -45,6 +45,7 @@ function collectBySeat(rows, seatOf) {
 
 export function importReadiness(data) {
   if (!data) return notSynced
+  if (data.writeReason) return data.writeReason
   if (data.state.notCreated || data.queued.some(operation => operation.type === 'class.create')) {
     return '這個班沒有建成，不能再記'
   }

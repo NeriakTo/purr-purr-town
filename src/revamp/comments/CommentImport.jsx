@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { appStore } from '../app/app-store.js'
 import { dialogStack } from '../app/dialog-stack.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { saveAssessmentType } from '../ops/comment-assessment.definitions.js'
 import { queueSchoolCommentImport, readCommentData, subscribeDataChanged } from './comment-data.js'
 import { inspectSchoolFile } from './comment-import-file.js'
@@ -102,6 +103,7 @@ function indexOperations(operations) {
 
 export default function CommentImport({ file, db, scope, active, close, refresh }) {
   const narrow = useSyncExternalStore(subscribeNarrow, isNarrow)
+  const reason = useClassWritePolicy(scope)?.reason
   const [selection, setSelection] = useState({ file })
   const [loaded, setLoaded] = useState(null)
   const [checked, setChecked] = useState(emptySelection)
@@ -154,7 +156,7 @@ export default function CommentImport({ file, db, scope, active, close, refresh 
   function replace(event) {
     const selected = event.currentTarget.files[0]
     event.currentTarget.value = ''
-    if (!selected || !active() || submitting.current) return
+    if (!selected || reason || !active() || submitting.current) return
     setChecked(emptySelection)
     setLoaded(null)
     setNotice('')
@@ -165,7 +167,7 @@ export default function CommentImport({ file, db, scope, active, close, refresh 
   }
 
   async function write() {
-    if (!count || submitting.current || batch || !active()) return
+    if (!count || reason || submitting.current || batch || !active()) return
     submitting.current = true
     setBusy(true)
     setNotice('')
@@ -195,17 +197,17 @@ export default function CommentImport({ file, db, scope, active, close, refresh 
     }
   }
 
-  const issue = notice || review?.error || preview?.blocked
+  const issue = reason || notice || review?.error || preview?.blocked
   const cancelButton = <button key="cancel" className="ppt-button" type="button" onClick={close}>取消</button>
   const writeButton = <button key="write" className="ppt-button ppt-button--primary" type="button"
-    disabled={!count || busy || Boolean(batch)} onClick={() => void write()}>
+    disabled={!count || busy || Boolean(batch || reason)} onClick={() => void write()}>
     {busy ? '寫入中' : '寫入 ' + count + ' 人'}
   </button>
   return <div className="ppt-comment-import" aria-busy={!review || busy}>
     <div className="ppt-comment-import__file">
       <p>檔案：{selection.file.name}</p>
       <input ref={input} type="file" hidden accept=".xlsx" onChange={replace} />
-      <button className="ppt-button" type="button" disabled={busy} onClick={() => input.current.click()}>重新選檔</button>
+      <button className="ppt-button" type="button" disabled={busy || Boolean(reason)} onClick={() => input.current.click()}>重新選檔</button>
     </div>
     {preview?.semester && <p>{destination(preview)}</p>}
     {preview && !preview.blocked && <>
@@ -218,7 +220,7 @@ export default function CommentImport({ file, db, scope, active, close, refresh 
     {issue && <p role="alert">{issue}</p>}
     <div className="ppt-comment-import__scroll" data-comment-import-scroll>
       {preview?.rows.length > 0 && <ReviewRows rows={preview.rows} checked={checked} toggle={toggle}
-        busy={busy} batch={batch} statuses={statuses} />}
+        busy={busy || Boolean(reason)} batch={batch} statuses={statuses} />}
     </div>
     <div className="ppt-comment-import__actions">
       {narrow ? [writeButton, cancelButton] : [cancelButton, writeButton]}

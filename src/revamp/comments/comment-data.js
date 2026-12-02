@@ -1,4 +1,4 @@
-import { classWritePolicy } from '../data/class-write-policy.js'
+import { classWriteMessages, classWritePolicy } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { subscribeDataChanged, notifyDataChanged } from '../app/data-access.js'
@@ -153,6 +153,7 @@ export async function queueSchoolCommentImport(db, scope, fileRows, checked, rev
   try {
     const data = await readCommentData(db, scope)
     if (!data || !valid()) return { kind: 'inactive' }
+    if (data.writeReason) return { kind: 'stale' }
     const latest = planCommentImport(fileRows, data, scope, checked)
     if (reviewed.fingerprint !== latest.fingerprint) return { kind: 'stale' }
     const result = await createOperationBatch(db, scope, latest.items, {
@@ -190,7 +191,7 @@ export async function queueSchoolCommentImport(db, scope, fileRows, checked, rev
       publishCommentChange()
       return result
     }
-    if (result.code === 'COMMENT_IMPORT_STALE' || result.code === 'CLASS_NOT_CREATED') return { kind: 'stale' }
+    if (result.code === 'COMMENT_IMPORT_STALE' || classWriteMessages[result.code]) return { kind: 'stale' }
     if (result.code === 'COMMENT_IMPORT_INACTIVE' || !valid()) return { kind: 'inactive' }
     return { kind: 'failed' }
   } finally {

@@ -226,6 +226,26 @@ test('未完成同步或班級未建成時停用；確認有名冊才能選檔',
   await expect(parent.getByText('資料尚未同步，請連線後再試')).toBeVisible()
 })
 
+test('已開的評語匯入核對遇封存時保留預覽，停用寫入及選檔', async ({ page }) => {
+  await enter(page)
+  const parent = await open(page)
+  const before = await persisted(page)
+  const root = await start(page, parent, await workbook([sampleRow(1, { AN: '測試匯入' })]))
+  await expect(write(root)).toBeEnabled()
+  await page.evaluate(() => window.__pptTest.studentMode.setClassState({
+    classSummary: { status: 'archived' }, classSummaryRev: 8,
+  }))
+  await expect(write(root)).toBeDisabled()
+  await expect(changeFile(root)).toBeDisabled()
+  await expect(root.getByText('這個班已封存，不能再記', { exact: true })).toBeVisible()
+  await expect(root.getByRole('cell', { name: '測試01', exact: true }).first()).toBeVisible()
+  await write(root).evaluate(control => control.click())
+  expect(await persisted(page)).toEqual(before)
+  await button(root, '取消').click()
+  await expect(button(parent, importName)).toBeDisabled()
+  await expect(button(parent, '匯出')).toBeEnabled()
+})
+
 test('PIN 閘門與解析中離班、跨頁鎖定均關閉匯入且沒有入列', async ({ page }) => {
   await enter(page, { demo: true })
   await saveTestPin(page)
