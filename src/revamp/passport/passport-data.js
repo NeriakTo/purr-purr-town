@@ -1,4 +1,4 @@
-import { classWritePolicy } from '../data/class-write-policy.js'
+import { classNotCreated, classWriteMessages, classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -153,7 +153,10 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
       includeCorrections ? readCorrectionResults(db, scope) : [],
     ])
     if (!result || !isCurrent()) return { kind: 'changed' }
-    if (result.state.notCreated) return { kind: 'not_created' }
+    if (result.writeReason) {
+      appStore.notifyDataChanged()
+      return { kind: classNotCreated(result.state) ? 'not_created' : 'changed' }
+    }
     const prepared = plan(includeCorrections ? { ...result, correctionBatches } : result)
     if (prepared.kind !== 'ready' || !prepared.items.length) return prepared
 
@@ -190,6 +193,7 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
         },
       })
     if (resultOfWrite.kind === 'created') wake(runtime)
+    else if (classWriteMessages[resultOfWrite.code]) appStore.notifyDataChanged()
     return operationResult(resultOfWrite)
   }
   try {

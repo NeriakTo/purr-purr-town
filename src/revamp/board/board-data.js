@@ -11,6 +11,7 @@ import { getClassStateInTransaction, listNeedsAttentionInTransaction, listOperat
 import { ANNOUNCEMENT_COLORS, announcementActivity, orderAnnouncements, readAnnouncements } from './board-announcement.js'
 import { buildBoard } from './board-model.js'
 import { summarizeDutyPayReceipt } from './board-pay-receipt.js'
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { confirmedDutyPay, latestBoardOperations, operationTarget } from './board-status.js'
 import { createBoardWriter } from './board-write.js'
 
@@ -138,6 +139,8 @@ export function useBoardData(scope, date) {
           }
           appStore.notifyDataChanged()
           runtime?.wake()
+        } else if (classWriteMessages[result.code]) {
+          if (isCurrent()) appStore.notifyDataChanged()
         } else fail()
         return result
       } catch (error) {

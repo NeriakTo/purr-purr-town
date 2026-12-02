@@ -89,6 +89,7 @@ export default function PassportUse({ db, scope, studentId, item, setBlocked, cl
   return (
     <div className="ppt-passport-use">
       <div role="status"><p>{message}</p>{detail && <p>{detail}</p>}</div>
+      {data?.writeReason && <p>{data.writeReason}</p>}
       <NestedActions>
         <NestedButton disabled={waiting} onClick={close}>{confirmation ? '取消' : '關掉'}</NestedButton>
         {confirmation && <NestedButton disabled={waiting || !data || locked || offline} primary onClick={submit}>核銷</NestedButton>}
