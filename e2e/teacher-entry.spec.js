@@ -115,7 +115,8 @@ test('空清單、讀取失敗、離線快取與復線失權各自呈現', async
   await expect(page.getByText('還沒有村莊')).toBeVisible()
   reachable = false
   await page.reload()
-  await expect(page.getByText('這台裝置沒有存過的班，請連線後再試')).toBeVisible()
+  await expect(page.getByText('這台裝置沒有存過的班', { exact: true })).toBeVisible()
+  await expect(button(page, '＋ 建立新村莊')).toBeEnabled()
   await expect(button(page, '進入村莊')).toHaveCount(0)
 })
 
@@ -139,7 +140,8 @@ test('清單晚到時不混用兩帳號及前一會話的快取', async ({ page 
   }
   await expect(cardButton(page, active.value.alias)).toHaveCount(0)
   await page.context().setOffline(true)
-  await expect(page.getByText('這台裝置沒有存過的班，請連線後再試')).toBeVisible()
+  await expect(page.getByText('這台裝置沒有存過的班', { exact: true })).toBeVisible()
+  await expect(button(page, '＋ 建立新村莊')).toBeEnabled()
 })
 
 test('到期的同帳號小框可取消、驗錯密碼、接回原頁及回焦', async ({ page }) => {
