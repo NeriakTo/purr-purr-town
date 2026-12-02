@@ -97,17 +97,31 @@ export function useStudentModeData(scope) {
 
   useEffect(() => {
     if (!db || !active) return undefined
-    let live = true
-    readStudentMode(db, active, scope.id).then(
-      value => { if (live) setSnapshot({ db, scope: active, modeId: scope.id, value: value && { ...value, readEpoch, now: Date.now() } }) },
-      error => {
-        if (live) {
+    let latestRead = 0
+    function refresh() {
+      const read = ++latestRead
+      readStudentMode(db, active, scope.id).then(
+        value => {
+          if (read === latestRead) {
+            setSnapshot({ db, scope: active, modeId: scope.id, value: value && { ...value, readEpoch, now: Date.now() } })
+          }
+        },
+        error => {
+          if (read !== latestRead) return
           console.error('讀取學生點收資料失敗', error)
           setSnapshot({ db, scope: active, value: null })
-        }
-      },
-    )
-    return () => { live = false }
+        },
+      )
+    }
+    function onVisible() {
+      if (!document.hidden) refresh()
+    }
+    refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      latestRead++
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [active, dataVersion, db, minute, readEpoch, scope.id, settlements])
 
   const data = snapshot?.db === db && snapshot?.scope === active && snapshot?.modeId === scope.id ? snapshot.value : null
