@@ -192,7 +192,13 @@ export function observeDemoStudentMode() {
 }
 
 export function create() {
-  const api = Object.freeze({ enter, createPending, createNeedsAttention, pauseOnePending, expireLogin })
+  const api = Object.freeze({
+    async enter(options) {
+      await initialDemoEntry
+      return enter(options)
+    },
+    createPending, createNeedsAttention, pauseOnePending, expireLogin,
+  })
   const params = new URLSearchParams(globalThis.location?.search)
   const demo = params.get('demo')
   const scenario = params.get('scenario')
