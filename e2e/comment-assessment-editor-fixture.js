@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { expect } from '@playwright/test'
 import { DEMO_ROWS, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
-import { button, dialogOf, enter, entryOf, semester } from './comments-fixture.js'
+import { button, clickCommentEntry, dialogOf, enter, semester } from './comments-fixture.js'
 import { pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
 
 export const historicalTerm = '114-1'
@@ -99,7 +99,7 @@ export async function openWithPin(page) {
   })
   await saveTestPin(page)
   await button(page.locator('.ppt-work-topbar'), '鎖上').click()
-  await entryOf(page).click()
+  await clickCommentEntry(page)
   await expect(pinPrompt(page)).toBeVisible()
   await expect(dialogOf(page)).toHaveCount(0)
   await typeTestPin(page)
