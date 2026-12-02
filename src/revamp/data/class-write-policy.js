@@ -20,7 +20,7 @@ function classEvidence(status, rev) {
 export function confirmedClassStatus(state, row) {
   const candidates = [
     classEvidence(state.classSummary?.status, state.classSummaryRev),
-    classEvidence(row?.value?.status, row?.rev),
+    classEvidence(row?.value?.status, row?.classStatusRev ?? row?.rev),
     classEvidence(state.classStatusConflict?.status, state.classStatusConflict?.rev),
   ].filter(Boolean).sort((left, right) => right.rev - left.rev)
   const latest = candidates[0]

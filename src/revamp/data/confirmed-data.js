@@ -44,6 +44,9 @@ async function applyReceiptChanges(store, scope, changes) {
 
     row.value = change.value === null ? null : { ...current?.value, ...change.value }
     if (current?.incomplete || change.prev_rev !== (current?.rev ?? 0)) row.incomplete = true
+    if (row.entity === 'class' && row.incomplete && !Object.hasOwn(change.value ?? {}, 'status')) {
+      row.classStatusRev = current?.classStatusRev ?? current?.rev ?? 0
+    }
     copyReceiptMetadata(row, change)
     await requestResult(store.put(row))
   }

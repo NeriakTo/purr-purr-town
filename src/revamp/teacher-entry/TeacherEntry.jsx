@@ -164,6 +164,19 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
 
   const classes = cachedClasses?.result === result ? cachedClasses.classes : result?.classes
   const needsConfirmation = classes?.some(item => item.needsConfirmation)
+  const lastStatusReads = useRef(new Set())
+  useEffect(() => {
+    if (!online || localClassId) return
+    const runtime = getSyncRuntime()
+    if (!runtime) return
+    for (const { classId, clearGeneration, policy, archiveDisabled } of classes ?? []) {
+      if (archiveDisabled || (!policy?.conflict && policy?.rev)) continue
+      const key = JSON.stringify([classId, clearGeneration, policy?.rev, policy?.conflict])
+      if (lastStatusReads.current.has(key)) continue
+      lastStatusReads.current.add(key)
+      runtime.requestRead(withScopeLogin({ accountId, classId, clearGeneration, fullClassStatus: true }, request.login))
+    }
+  }, [accountId, classes, localClassId, online, request.login])
   useEffect(() => {
     if (!online || localClassId || !needsConfirmation) return undefined
     const timer = window.setInterval(() => {

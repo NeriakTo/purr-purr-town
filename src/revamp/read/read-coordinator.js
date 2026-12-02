@@ -85,8 +85,8 @@ export function createReadCoordinator({
     }
   }
 
-  function requestRead({ accountId, classId, clearGeneration, login }) {
-    const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
+  function requestRead({ accountId, classId, clearGeneration, login, fullClassStatus }) {
+    const scope = withScopeLogin({ accountId, classId, clearGeneration, fullClassStatus }, login)
     const key = keyOf(scope)
     let entry = classes.get(key)
     if (entry && (entry.scope.clearGeneration ?? 0) > (clearGeneration ?? 0)) return

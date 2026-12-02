@@ -117,10 +117,11 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     await completeFullRead(db, scope, body.class_seq, body.rows, statusRequest)
   }
 
-  function readClassFrom({ accountId, classId, clearGeneration, login }, route, signal) {
+  function readClassFrom({ accountId, classId, clearGeneration, login, fullClassStatus }, route, signal) {
     const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
     return withRead(scope, async send => {
-      const response = await send(route, { class_id: classId }, route !== 'state')
+      const mode = fullClassStatus ? 'state' : route
+      const response = await send(mode, { class_id: classId }, mode !== 'state')
       if (response.kind !== 'body') return response
       const { body } = response
       if (response.route === 'changes' && typeof body?.full !== 'boolean') return invalidResponse()
@@ -134,9 +135,9 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         if (failure) return failure
       }
       if (signal?.aborted) return { kind: 'stopped' }
-      const mode = hasPages ? 'full' : 'incremental'
-      notify(onDataUpdated, { accountId, classId, mode, ...(clearGeneration && { clearGeneration }) })
-      return { kind: 'success', mode, classSeq: body.class_seq }
+      const resolvedMode = hasPages ? 'full' : 'incremental'
+      notify(onDataUpdated, { accountId, classId, mode: resolvedMode, ...(clearGeneration && { clearGeneration }) })
+      return { kind: 'success', mode: resolvedMode, classSeq: body.class_seq }
     }, signal)
   }
 
