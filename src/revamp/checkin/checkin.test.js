@@ -87,6 +87,34 @@ it('關閉小隊及待分配時保留已標者、漏標者零筆，並只採班�
   expect(await queue.list()).toEqual([])
 })
 
+it('重開含舊提議版本的草稿只略過受影響列，保留其他標記且不自動送出', async () => {
+  await seed(3)
+  const { draft } = await fresh()
+  const first = studentId(1)
+  const affected = studentId(2)
+  const prior = draft.versions.get(affected)
+  const [submissionVersion, status, , , enrollment, group] = JSON.parse(prior.version)
+  const versions = new Map(draft.versions).set(affected, {
+    ...prior, proposal: 'late',
+    version: JSON.stringify([submissionVersion, status, 'late', ['換版前原提議', 1], enrollment, group]),
+  })
+  await update(draft, { versions, marks: new Map([[first, 'missing'], [affected, 'leave']]) })
+
+  const reopened = await fresh()
+  expect(reopened.draft.marks).toEqual(new Map([[first, 'missing']]))
+  expect(reopened.draft.changes.get(affected)).toMatchObject({ removedMark: true, before: { proposal: 'late' } })
+  expect((await fresh()).draft).toEqual(reopened.draft)
+  expect(await queue.list()).toEqual([])
+
+  expect((await submit(reopened.model, reopened.draft)).kind).toBe('created')
+  expect((await queue.list()).map(op => [op.payload.student_id, op.payload.status])).toEqual([
+    [first, 'missing'], [studentId(3), 'on_time'],
+  ])
+  expect((await readCheckinHistory(queue.db, scope)).round.skipped).toEqual([
+    { studentId: affected, name: affected, seat: 2, reason: '點收時已被別處修改' },
+  ])
+})
+
 it.each([1, 25, 51])('%i 筆同筆交易，交棒按佇列序且拆包沿用實際歸組編號', async count => {
   await seed(count)
   const { draft, model } = await fresh()
