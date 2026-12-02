@@ -28,6 +28,12 @@ const emptyRounds = new Map()
 const emptyCache = { subscribe: () => () => {}, getSnapshot: () => emptyRounds }
 const readOnlyModel = policy => policy?.code ? { notCreated: true, writeCode: policy.code } : {}
 
+function resultWriteReason(code, abandonCount) {
+  if (abandonCount > 0 && code === 'CLASS_NOT_CREATED') return '這個班還沒建成，復原只會放棄還沒送出的'
+  if (abandonCount > 0 && code === 'CLASS_ARCHIVED') return '這個班已封存，只能放棄還沒送出的'
+  return classWriteMessages[code]
+}
+
 function summaryText(model) {
   const { buckets, restored } = model
   const counts = []
@@ -168,6 +174,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
   if (!ready && !identity.remoteSource) return null
   const plan = ready ? planResultConfirmation(result.model, retryId) : null
   const canConfirm = !saving && Boolean(plan && (plan.restore.length || plan.abandon.length))
+  const writeReason = resultWriteReason(result?.model.writeCode, plan?.abandon.length)
 
   async function confirm() {
     if (busy.current || !canConfirm || appStore.getState().scope !== identity.scope) return
@@ -187,6 +194,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
   if (failed && ready) return <div className="ppt-checkin-result-confirm">
     <p className="ppt-checkin-result-confirm__error">這次的復原沒有存進這台裝置，一筆都沒有復原</p>
     <p>明細與村民卡都沒有改，可以再試一次</p>
+    {writeReason && <p role="status">{writeReason}</p>}
     <NestedActions>
       <NestedButton onClick={close}>關掉</NestedButton>
       <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>再試一次</NestedButton>
@@ -194,9 +202,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
   </div>
 
   return <div className="ppt-checkin-result-confirm">
-    {result?.model.writeCode === 'CLASS_ARCHIVED' && <p role="status">這個班已封存，只能放棄還沒送出的</p>}
-    {identity.remoteSource && result?.model.writeCode && result.model.writeCode !== 'CLASS_ARCHIVED' &&
-      <p role="status">{classWriteMessages[result.model.writeCode]}</p>}
+    {writeReason && <p role="status">{writeReason}</p>}
     {plan && <><ul role="list">
       <li>已成立的 {plan.restore.length} 筆各送一筆復原。</li>
       {!identity.remoteSource && <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>}
@@ -365,6 +371,7 @@ export default function CheckinResult({ result }) {
   const fallback = () => expandButton.current
   const { buckets } = model
   const attention = buckets.attention ? `${buckets.attention} 筆需要處理` : null
+  const writeReason = resultWriteReason(model.writeCode, model.canOpenConfirm && model.confirmation.abandon)
 
   function showDetail(opener) {
     openDialog({
@@ -388,6 +395,7 @@ export default function CheckinResult({ result }) {
             {model.unconfirmed > 0 && <span><b>{model.unconfirmed}</b> 筆尚未確認</span>}
           </div>
         </div>}
+      {writeReason && <div className="ppt-checkin-result__summary"><p>{writeReason}</p></div>}
       <div className="ppt-checkin-result__actions">
         <ResultButton buttonRef={expandButton} label={attention ? `展開逐筆，${attention}` : undefined}
           onClick={event => showDetail(event.currentTarget)}>
