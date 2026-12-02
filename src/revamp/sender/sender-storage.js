@@ -1,4 +1,5 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
+import { CLASS_STATUS_OPERATION, confirmedClassStatus } from '../data/class-write-policy.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import { creationAwaitsServer, recordClassCreationAction } from '../storage/class-creation.js'
 import {
@@ -8,7 +9,7 @@ import {
 
 const QUEUE_STORE = 'queuedOps'
 export const QUEUE_WRITE_STORES = ['localLogin', QUEUE_STORE, 'classState']
-export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention']
+export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention', 'confirmedRows']
 const baseSettlementStoreCount = SETTLE_STORES.length
 export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
 export const CANCEL_ALREADY_SETTLED = 'CANCEL_ALREADY_SETTLED'
@@ -239,6 +240,35 @@ async function saveUndoReceipt(tx, scope, operation, receipt) {
   await saveNeedsAttentionInTransaction(tx, scope, original.operation, { ...original, undoReceipt: receipt })
 }
 
+async function observeClassRejection(tx, scope, operation, action, observedSeq) {
+  if (action.receipt?.status !== 'rejected') return false
+  const staleStatus = operation.type === CLASS_STATUS_OPERATION && action.code === 'STALE_STATE'
+  if (!staleStatus && action.code !== 'CLASS_ARCHIVED') return false
+  const state = await getClassStateInTransaction(tx, scope)
+  const key = { class_id: scope.classId }
+  const row = await requestResult(tx.objectStore('confirmedRows').get([
+    scope.accountId, scope.classId, 'class', serializeEntityKey(key),
+  ]))
+  const known = confirmedClassStatus(state, row)
+  const current = action.receipt.current
+  const status = current?.value?.status
+  const rev = current?.rev
+  if (staleStatus && ['active', 'archived'].includes(status) && Number.isSafeInteger(rev) && rev > 0) {
+    if (rev < known.rev || (rev === known.rev && status === known.status)) return false
+    if (rev > (state.classStatusConflict?.rev ?? 0)) {
+      await saveClassStateInTransaction(tx, scope, { classStatusConflict: { status, rev } })
+    }
+    return true
+  }
+  if (known.status === 'active' && Number.isSafeInteger(observedSeq) &&
+      Math.max(state.readSyncedSeq ?? 0, state.classSummarySeq ?? 0) > observedSeq) return false
+  await saveClassStateInTransaction(tx, scope, {
+    classStatusReadRequired: { id: action.op_id,
+      minSeq: Math.max(state.classStatusReadRequired?.minSeq ?? 0, state.seenSeq ?? 0, observedSeq ?? 0) },
+  })
+  return true
+}
+
 export async function prepareSettlement(tx, scope, action, applier, now, cancellation, operation) {
   const retired = operation?.cancelSource === RETIRED_STUDENT_PROPOSAL && cancellation
   const request = retired ? { ...cancellation, cancelSource: 'teacher' } : cancellation
@@ -247,6 +277,11 @@ export async function prepareSettlement(tx, scope, action, applier, now, cancell
     if (retired && action.receipt) {
       settled.attention = attentionForAction({ ...action, programmerError: false }, now, RETIRED_STUDENT_PROPOSAL)
       if (action.receipt.status === 'committed') settled.read ??= { ...scope }
+    }
+    if (await observeClassRejection(tx, scope, operation, action)) {
+      settled.read = { ...settled.read, ...scope, classStatus: true }
+    } else if (settled.read && operation.type === CLASS_STATUS_OPERATION) {
+      settled.read.classStatus = true
     }
     await saveUndoReceipt(tx, scope, operation, action.receipt)
     await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
@@ -301,6 +336,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     let read
     let creationChanged = false
+    let classStatusRead = false
     for (const action of decision.actions) {
       const operation = operations.get(action.op_id)
       if (!operation) continue
@@ -341,6 +377,8 @@ export function writeReceipts(db, scope, decision, applier, now) {
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
       if (removed) {
+        classStatusRead = await observeClassRejection(tx, scope, operation, action, decision.submitClassSeq) ||
+          operation.type === CLASS_STATUS_OPERATION || classStatusRead
         await saveUndoReceipt(tx, scope, operation, action.receipt)
         await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? 'rejected',
           attention?.reason ?? action.code, action.receipt, Boolean(attention))
@@ -350,6 +388,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     if (decision.submitClassSeq !== undefined) {
       await applier.observeSubmitSequence(tx, scope, decision.submitClassSeq)
     }
+    if (classStatusRead) read = { ...read, ...scope, classStatus: true }
     return { waiting, invalidIds, read, creationChanged }
   })
 }

@@ -1,3 +1,4 @@
+import { CLASS_STATUS_OPERATION, classNotCreated, classWritePolicy } from '../data/class-write-policy.js'
 import { openDatabase } from './idb.js'
 import { HISTORY_STORE } from '../checkin-result/history-record.js'
 import { summarizeUnfinishedClassData } from './class-data-retention.js'
@@ -17,6 +18,7 @@ const ATTENTION_STORE = 'needsAttention'
 const DRAFT_STORE = 'checkInDrafts'
 const DEVICE_SETTINGS_STORE = 'deviceSettings'
 const ACCOUNT_SETTINGS_STORE = 'accountSettings'
+export const CLASS_WRITE_STORES = Object.freeze([CLASS_STATE_STORE, QUEUE_STORE, 'confirmedRows'])
 const CREATE_STORES = [LOGIN_STORE, CLASS_STATE_STORE, 'queueCounters', QUEUE_STORE, ...EXPECT_STORES]
 const SEND_FIELDS = ['status', 'attempts', 'nextAttemptAt', 'consecutiveInternalErrors', 'lastCode', 'sendIndividually',
   'cancelSource', 'cancelAttempts', 'cancelCode']
@@ -224,9 +226,49 @@ async function requireClassGeneration(tx, scope) {
 
 export async function requireCreatedOrPendingClass(tx, scope) {
   const state = await getClassStateInTransaction(tx, scope)
-  if (state.notCreated || state.classCreation?.outcome === 'blocked') {
+  if (classNotCreated(state)) {
     throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
   }
+}
+
+export async function readClassWritePolicyInTransaction(tx, scope, state) {
+  const key = [...classKey(scope), 'class', serializeEntityKey({ class_id: scope.classId })]
+  const [current, row, operations] = await Promise.all([
+    state ?? getClassStateInTransaction(tx, scope),
+    requestResult(tx.objectStore('confirmedRows').get(key)),
+    listOperationsInTransaction(tx, scope),
+  ])
+  const policy = classWritePolicy(current, row, operations)
+  return { ...policy, hasClassRow: Boolean(row), classValue: row?.value,
+    ...(tx.objectStoreNames.contains('queuedTargets') && {
+      targetOccupied: Boolean(await requestResult(tx.objectStore('queuedTargets').index('byTarget').count(key))),
+    }),
+  }
+}
+
+export function readClassWritePolicy(db, scope) {
+  return runStorageTransaction(db, CLASS_WRITE_STORES, 'readonly', tx => readClassWritePolicyInTransaction(tx, scope))
+}
+
+async function requireClassWrite(tx, scope) {
+  const { code, reason } = await readClassWritePolicyInTransaction(tx, scope)
+  if (code) throw new StorageError(code, reason)
+}
+
+async function checkedClassStatusVersion(tx, scope, status, revision) {
+  const state = await getClassStateInTransaction(tx, scope)
+  const policy = await readClassWritePolicyInTransaction(tx, scope, state)
+  if (state.accessDenied || state.listedOnServer === false ||
+      (state.classCreation && !state.classCreation.listed)) {
+    throw new StorageError('CLASS_STATUS_UNAVAILABLE', '班級建好之後才能封存')
+  }
+  if (policy.pending || policy.targetOccupied) {
+    throw new StorageError('CLASS_STATUS_PENDING', '班級資料更新中，請稍候')
+  }
+  if (!policy.status || !policy.rev || policy.rev !== revision || policy.status === status || state.classStatusReadRequired) {
+    throw new StorageError('CLASS_STATUS_CHANGED', '班級狀態已更新，請重新確認')
+  }
+  return { rev: revision }
 }
 
 export async function requireUnusedClassInTransaction(tx, scope) {
@@ -260,6 +302,8 @@ export function createOperationsInTransaction(tx, scope, inputs, {
     await requireCreatedOrPendingClass(tx, scope)
     if (!Array.isArray(inputs) || inputs.length === 0) throw new TypeError('至少需要一筆操作')
 
+    if (inputs.some(({ type }) => type !== CLASS_STATUS_OPERATION)) await requireClassWrite(tx, scope)
+
     const counters = tx.objectStore('queueCounters')
     const counter = await requestResult(counters.get([accountId, classId]))
     let sequence = counter?.lastSeq ?? 0
@@ -267,7 +311,9 @@ export function createOperationsInTransaction(tx, scope, inputs, {
     const relations = tx.objectStore('queuedTargets')
     const saved = []
     let batchId = null
-    for (const { type, payload, expect, expectTarget, targets = [] } of inputs) {
+    for (const { type, payload, expect, expectTarget, targets = [], classStatusRevision } of inputs) {
+      const classExpect = type === CLASS_STATUS_OPERATION && classStatusRevision !== undefined
+        ? await checkedClassStatusVersion(tx, scope, payload.status, classStatusRevision) : undefined
       const opId = randomUUID()
       if (typeof opId !== 'string' || !UUID_V4.test(opId)) throw new TypeError('操作編號須為第 4 版小寫 UUID')
       if (inputs.length > 1) batchId ??= opId
@@ -278,7 +324,9 @@ export function createOperationsInTransaction(tx, scope, inputs, {
         status: 'queued',
         ...(scope.clearGeneration && { clearGeneration: scope.clearGeneration }),
       }
-      if (expect === 'auto') {
+      if (classExpect) {
+        operation.expect = classExpect
+      } else if (expect === 'auto') {
         operation.expect = await resolveExpectInTransaction(tx, scope, expectTarget)
       } else if (expect !== undefined) {
         operation.expect = structuredClone(expect)
@@ -421,13 +469,13 @@ export function removeOperation(db, scope, opId, attention) {
 export function saveDraftInTransaction(tx, scope, draftId, draft) {
   return writeClassDataInTransaction(tx, scope, async () => {
     const [accountId, classId] = classKey(scope)
-    await requireCreatedOrPendingClass(tx, scope)
+    await requireClassWrite(tx, scope)
     await requestResult(tx.objectStore(DRAFT_STORE).put({ accountId, classId, draftId, draft }))
   })
 }
 
 export function saveDraft(db, scope, draftId, draft) {
-  return runStorageTransaction(db, [LOGIN_STORE, CLASS_STATE_STORE, DRAFT_STORE], 'readwrite', tx =>
+  return runStorageTransaction(db, [LOGIN_STORE, ...CLASS_WRITE_STORES, DRAFT_STORE], 'readwrite', tx =>
     saveDraftInTransaction(tx, scope, draftId, draft),
   )
 }
@@ -441,9 +489,9 @@ export function getDraft(db, scope, draftId) {
   return runStorageTransaction(db, DRAFT_STORE, 'readonly', tx => getDraftInTransaction(tx, scope, draftId))
 }
 
-export function deleteDraftInTransaction(tx, scope, draftId) {
+export function deleteDraftInTransaction(tx, scope, draftId, { explicitDiscard = false } = {}) {
   return writeClassDataInTransaction(tx, scope, async () => {
-    if (tx.objectStoreNames.contains(CLASS_STATE_STORE)) await requireCreatedOrPendingClass(tx, scope)
+    if (!explicitDiscard && tx.objectStoreNames.contains(CLASS_STATE_STORE)) await requireCreatedOrPendingClass(tx, scope)
     return requestResult(tx.objectStore(DRAFT_STORE).delete([...classKey(scope), draftId]))
   })
 }

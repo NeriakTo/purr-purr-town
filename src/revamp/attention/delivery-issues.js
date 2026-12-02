@@ -73,9 +73,10 @@ export function deliveryIssue(operation, code, fallback = '系統無法處理這
   const staleSetting = code === 'STALE_STATE' && settingName
   return {
     opId: operation.op_id, studentId: student_id, taskId: task_id,
-    operation: settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
+    operation: operation.type === 'class.set_status' ? (operation.payload.status === 'archived' ? '封存這個班' : '取消封存') : settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
       (typeof title === 'string' ? title : '班級操作')),
     reason: code === 'STALE_STATE' && Object.hasOwn(correctionRoundActions, operation.type) ? '訂正狀態已更新。' :
+      code === 'STALE_STATE' && operation.type === 'class.set_status' ? '班級狀態已更新，請重新確認' :
       code === 'STALE_STATE' && operation.type === 'task.update' ? '已有較新的紀錄' :
       code === 'STALE_STATE' && operation.type === 'seating.save' ? '座位表有更新，請回座位表確認' :
       code === 'STALE_STATE' && operation.type.startsWith('comment.') ? '評語有更新，請回評語助手確認' :

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { enterClass } from '../app/entry-page.js'
 import { dialogStack } from '../app/dialog-stack.js'
@@ -6,11 +6,13 @@ import { useAppState } from '../app/use-app.js'
 import { ClearLocalClassButton } from '../settings/ClearLocalClass.jsx'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsByEntity } from '../data/confirmed-data.js'
-import { listLocalClasses } from '../read/read-queries.js'
+import { listClassStatesInTransaction } from '../read/read-storage.js'
+import { classNotCreated } from '../data/class-write-policy.js'
 import { createReadSync } from '../read/read-sync.js'
 import { withScopeLogin } from '../session/login-identity.js'
 import { getLocalSessionState } from '../session/session.js'
-import { getClassState, listUnavailableLocalClasses } from '../storage/queue-storage.js'
+import { CLASS_WRITE_STORES, getClassState, listUnavailableLocalClasses, readClassWritePolicyInTransaction, runStorageTransaction } from '../storage/queue-storage.js'
+import ClassArchiveMenu from './ClassArchiveMenu.jsx'
 import AuthForm from './AuthForm.jsx'
 import CreateVillageForm from './CreateVillage.jsx'
 import { openTeacherRelogin } from './open-relogin.js'
@@ -18,7 +20,7 @@ import { useOnline } from './use-online.js'
 import './teacher-entry.css'
 
 const LIST_ERROR = '無法取得村莊清單，請再試一次'
-const archived = item => item.value.status === 'archived'
+const archived = item => item.policy?.archived ?? item.value.status === 'archived'
 
 function openCreateVillage(db, login, returnFocus, onCreated) {
   const request = { pending: false }
@@ -35,29 +37,33 @@ function localCreationCard(state) {
   if (!classCreation || (classCreation.listed && (state.listedOnServer === false || state.accessDenied))) return null
   return {
     classId, value: state.classSummary ?? classCreation.payload,
+    archiveDisabled: !classCreation.listed ? '班級建好之後才能封存' : '',
     needsConfirmation: !classCreation.listed && Boolean(classCreation.outcome),
     ...(!classCreation.listed && {
       count: classCreation.payload.student_count,
-      notCreated: state.notCreated,
+      notCreated: classNotCreated(state),
       pending: !classCreation.outcome,
       offlineCreation: classCreation.offline,
     }),
   }
 }
 
-async function selectableClasses(db, accountId, localOnly, localClassId) {
-  const states = await listLocalClasses(db, accountId)
-  if (!localOnly) return states.filter(item => item.listedOnServer === true && !item.accessDenied && item.classSummary)
-    .map(({ classId, classSummary: value }) => ({ classId, value }))
-
-  const candidates = states.filter(item => item.listedOnServer !== false && !item.accessDenied && !item.notCreated
-    && (!localClassId || item.classId === localClassId))
-  const cached = await Promise.all(candidates.map(async item => {
-    const scope = { accountId, classId: item.classId }
-    const [classRow] = await listConfirmedRowsByEntity(db, scope, 'class')
-    return classRow && { classId: item.classId, value: item.classSummary ?? classRow.value }
-  }))
-  return cached.filter(Boolean)
+function selectableClasses(db, accountId, localOnly, localClassId) {
+  return runStorageTransaction(db, [...CLASS_WRITE_STORES, 'queuedTargets'], 'readonly', async tx => {
+    const states = await listClassStatesInTransaction(tx, accountId)
+    const cards = await Promise.all(states.map(async state => {
+      const { classId, clearGeneration, classSummary } = state
+      const policy = await readClassWritePolicyInTransaction(tx, state, state)
+      const creation = localCreationCard(state)
+      if (localClassId && classId !== localClassId && !creation) return null
+      if (creation && !state.classCreation.listed) return { ...creation, clearGeneration, policy }
+      if (state.accessDenied || state.listedOnServer === false) return null
+      if (localOnly ? !policy.hasClassRow : state.listedOnServer !== true || !classSummary) return null
+      return { classId, clearGeneration, value: classSummary ?? policy.classValue, policy,
+        notCreated: classNotCreated(state), archiveDisabled: classNotCreated(state) ? '班級建好之後才能封存' : '' }
+    }))
+    return cards.filter(card => card?.value)
+  })
 }
 
 async function loadClasses({ db, login, expired, online, localClassId, signal }) {
@@ -87,7 +93,7 @@ async function loadClasses({ db, login, expired, online, localClassId, signal })
   return { kind: 'success', classes: await selectableClasses(db, accountId, false) }
 }
 
-function ClassCard({ item, onEnter }) {
+function ClassCard({ db, login, item, onEnter, focusHeading, refresh }) {
   const { classId, value } = item
   const name = value.alias || value.name
   return <article className="ppt-entry-card">
@@ -105,8 +111,10 @@ function ClassCard({ item, onEnter }) {
     {item.notCreated && <div>
       <strong>沒有建成</strong>
       <p>先停止新增，可以進去看與處理</p>
+      <p>要清掉，請進班到設定清除</p>
     </div>}
     <button className="ppt-button ppt-entry-primary" type="button" onClick={() => onEnter(classId, name)}>進入村莊</button>
+    <ClassArchiveMenu db={db} login={login} item={item} focusHeading={focusHeading} refresh={refresh} />
   </article>
 }
 
@@ -115,10 +123,10 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const online = useOnline()
   const { dataVersion } = useAppState()
   const [unavailable, setUnavailable] = useState([])
-  const [localCreations, setLocalCreations] = useState([])
   const [createdHere, setCreatedHere] = useState(null)
-  const [offlineClasses, setOfflineClasses] = useState(null)
+  const [cachedClasses, setCachedClasses] = useState(null)
   const pickerHeading = useRef(null)
+  const focusHeading = useCallback(() => pickerHeading.current?.focus({ preventScroll: true }), [])
   useLayoutEffect(() => {
     if (!focusPicker) return undefined
     const frame = requestAnimationFrame(() => {
@@ -154,16 +162,8 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
     return () => { live = false }
   }, [db, accountId, workspaceId, dataVersion, result])
 
-  useEffect(() => {
-    let live = true
-    listLocalClasses(db, accountId).then(
-      states => { if (live) setLocalCreations(states.map(localCreationCard).filter(Boolean).reverse()) },
-      () => { if (live) setLocalCreations([]) },
-    )
-    return () => { live = false }
-  }, [db, accountId, workspaceId, dataVersion, result])
-
-  const needsConfirmation = localCreations.some(item => item.needsConfirmation)
+  const classes = cachedClasses?.result === result ? cachedClasses.classes : result?.classes
+  const needsConfirmation = classes?.some(item => item.needsConfirmation)
   useEffect(() => {
     if (!online || localClassId || !needsConfirmation) return undefined
     const timer = window.setInterval(() => {
@@ -181,13 +181,18 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   }, [])
 
   useEffect(() => {
-    if (result?.kind !== 'offline') return undefined
+    if (!result?.classes) return undefined
     let live = true
-    selectableClasses(db, accountId, true).then(classes => {
-      if (live) setOfflineClasses({ result, classes })
+    selectableClasses(db, accountId, Boolean(localClassId || result.kind === 'offline'), localClassId).then(classes => {
+      if (live) setCachedClasses({ result, classes })
     }, () => {})
     return () => { live = false }
-  }, [db, accountId, result, dataVersion])
+  }, [db, accountId, localClassId, result, dataVersion])
+
+  const refreshStatus = useCallback(scope => {
+    getSyncRuntime()?.requestRead(scope)
+    if (online && !localClassId) setAttempt(value => value + 1)
+  }, [online, localClassId])
 
   async function openClass(classId, classroomName) {
     const entry = {}
@@ -212,11 +217,9 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
     }
   }
 
-  const classes = offlineClasses?.result === result ? offlineClasses.classes : result?.classes
-  const items = [...localCreations, ...(classes ?? []).filter(item => !localCreations.some(local => local.classId === item.classId))]
-    .filter(item => !unavailable.some(record => record.classId === item.classId))
-    .toSorted((a, b) => Number(b.classId === createdHere) - Number(a.classId === createdHere) ||
-      Number(archived(a)) - Number(archived(b)))
+  const items = (classes ?? []).filter(item => !unavailable.some(record => record.classId === item.classId))
+    .toSorted((a, b) => Number(archived(a)) - Number(archived(b)) ||
+      Number(b.classId === createdHere) - Number(a.classId === createdHere))
   const retry = () => setAttempt(value => value + 1)
   return <section className="ppt-entry-picker">
     <h2 ref={pickerHeading} tabIndex={-1}>選擇村莊</h2>
@@ -236,7 +239,8 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
     <div><button type="button" className="ppt-button ppt-entry-primary"
       onClick={event => openCreateVillage(db, login, event.currentTarget, setCreatedHere)}>＋ 建立新村莊</button></div>
     {(items.length > 0 || unavailable.length > 0) && <div className="ppt-entry-cards">
-      {items.map(item => <ClassCard key={item.classId} item={item} onEnter={openClass} />)}
+      {items.map(item => <ClassCard key={item.classId} db={db} login={login} item={item} onEnter={openClass}
+        focusHeading={focusHeading} refresh={refreshStatus} />)}
       {unavailable.map(({ classId, name, clearGeneration }) => <article className="ppt-entry-card" key={classId}>
         <h3>{name}</h3>
         <ClearLocalClassButton db={db} scope={{ accountId, classId, clearGeneration }} name={name} />

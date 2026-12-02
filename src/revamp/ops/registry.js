@@ -53,11 +53,12 @@ async function prepareInput(definition, input, scope, options) {
   const described = await definition.describeTargets({ type, payload, classId })
   return {
     scope: withScopeLogin({ accountId: scope.accountId, classId,
-      ...(definition.assignsClassId && { clearGeneration: 0 }) }, scope.login),
+      clearGeneration: definition.assignsClassId ? 0 : scope.clearGeneration }, scope.login),
     queueInput: {
       type,
       payload,
       expect,
+      ...(prepared.classStatusRevision !== undefined && { classStatusRevision: prepared.classStatusRevision }),
       expectTarget: Object.hasOwn(prepared, 'expectTarget') ? prepared.expectTarget : described.expectTarget,
       targets: Object.hasOwn(prepared, 'targets') ? prepared.targets : described.targets,
     },

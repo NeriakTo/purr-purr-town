@@ -33,9 +33,12 @@ function prepareClassInfo({ class_id, name, alias, teacher_name, school_year }) 
   return prepareClassChange(class_id, { name, alias, teacher_name, school_year })
 }
 
-function prepareClassStatus({ class_id, status }) {
+function prepareClassStatus({ class_id, status, class_rev }) {
   if (!CLASS_STATUSES.has(status)) throw new InvalidOperationInput('status', '班級狀態不合法')
-  return prepareClassChange(class_id, { status })
+  if (class_rev !== undefined && (!Number.isSafeInteger(class_rev) || class_rev <= 0)) {
+    throw new InvalidOperationInput('class_rev', '班級版本不合法')
+  }
+  return { ...prepareClassChange(class_id, { status }), classStatusRevision: class_rev }
 }
 
 function requireSeatNumber(seatNumber) {

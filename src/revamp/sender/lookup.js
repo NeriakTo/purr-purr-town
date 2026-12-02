@@ -35,7 +35,7 @@ function resultMetadata(action) {
 
 function earliestRead(current, proposed) {
   if (!current || (proposed?.readSinceSeq ?? Infinity) < (current.readSinceSeq ?? Infinity)) return proposed
-  return current
+  return proposed?.classStatus ? { ...current, classStatus: true } : current
 }
 
 function writeLookup({ db, receiptApplier, clock }, scope, actions) {
@@ -110,7 +110,7 @@ export async function lookupOperations(context, { accountId, classId, clearGener
       const written = await writeLookup(context, scope, actions)
 
       const creationLogin = written.creationChanged ? scope.login : null
-      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, creationLogin))
+      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, written.read.classStatus ? scope.login : creationLogin))
       if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const item of written.results) {
         if (item.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: item.op_id, outcome: item.outcome }, creationLogin))

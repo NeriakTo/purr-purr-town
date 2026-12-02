@@ -70,17 +70,17 @@ export function createSyncRuntime({
     }
   }
 
-  async function refreshCreationList(scope) {
+  async function refreshCreationList(scope, classStatus = false) {
     if (!active || onlineEvents?.navigator?.onLine === false) return
     const { db } = store.getState()
     const login = await getLocalLogin(db)
     if (scope.accountId !== login?.accountId || (scope.login && !sameWorkspace(scope.login, login))) return
     const state = await getClassState(db, scope)
     if ((scope.clearGeneration ?? 0) !== (state.clearGeneration ?? 0) ||
-        !state.classCreation?.outcome || state.classCreation.listed) return
+        (!classStatus && (!state.classCreation?.outcome || state.classCreation.listed))) return
     const requestScope = withScopeLogin({ ...scope }, login)
     const key = JSON.stringify([scope.accountId, scope.classId, scope.clearGeneration, login.workspaceId,
-      login.loggedInAt, state.classCreation.evidenceRevision])
+      login.loggedInAt, state.classCreation?.evidenceRevision, classStatus])
     if (creationListRequests.has(key)) return
     const sync = createReadSync({ db, transport: parts.requestContext.transport, now: clock.now })
     const task = sync.readClasses(scope.accountId, { scope: requestScope })
@@ -233,8 +233,12 @@ export function createSyncRuntime({
         current && login
     }
     async function onReadNeeded(scope) {
-      const login = scope.login ? await scopedEffect(scope) : previousLogin
-      if (login) read.onReadNeeded(withScopeLogin({ ...scope }, login))
+      const login = scope.login ? await scopedEffect(scope)
+        : active && scope.accountId === previousLogin?.accountId && previousLogin
+      if (!login) return
+      const bound = withScopeLogin({ ...scope }, login)
+      read.onReadNeeded(bound)
+      if (scope.classStatus) void refreshCreationList(bound, true)
     }
     async function onSettled(event) {
       if (event.login ? !await scopedEffect(event) : !await isCurrentClass(db, event)) return

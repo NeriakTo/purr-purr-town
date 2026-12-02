@@ -43,6 +43,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     async function send(route, body, readSequence = false) {
       // 增量起點與權杖一起讀取，避免拿先前通知或快取的值送出。
       let login
+      let statusRequest
       if (scope.classId && (route === 'state' || readSequence)) {
         const snapshot = await runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', async tx => ({
           login: await getLocalLoginInTransaction(tx),
@@ -51,7 +52,9 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         login = snapshot.login
         if (creationAwaitsServer(snapshot.state)) return { kind: 'creation_pending' }
         const { readSyncedSeq = 0 } = snapshot.state
-        if (route === 'class') route = readSyncedSeq === 0 ? 'state' : 'changes'
+        statusRequest = snapshot.state.classStatusReadRequired
+        if (route === 'class') route = readSyncedSeq === 0 || statusRequest || snapshot.state.classStatusConflict
+          ? 'state' : 'changes'
         if (route === 'changes') body.since_seq = readSyncedSeq
       } else {
         login = await getLocalLogin(db)
@@ -84,7 +87,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         await saveClassState(db, withScopeLogin({ ...scope }, login), { accessDenied: true })
         notify(onDataUpdated, scope)
       }
-      if (decoded.kind === 'body') return { ...decoded, route, login }
+      if (decoded.kind === 'body') return { ...decoded, route, login, statusRequest }
       if (route === 'classes' && decoded.kind === 'login_required') return { ...decoded, token: login.token }
       return decoded
     }
@@ -94,7 +97,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       : { kind: signal?.aborted || error?.code === 'STALE_CLASS' ? 'stopped' : 'storage_error' })
   }
 
-  async function followCursors(send, scope, body, signal) {
+  async function followCursors(send, scope, body, signal, statusRequest) {
     let pagesRead = 0
     for (const stream of streams) {
       const visited = new Set()
@@ -111,7 +114,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       }
     }
     if (signal?.aborted) return { kind: 'stopped' }
-    await completeFullRead(db, scope, body.class_seq)
+    await completeFullRead(db, scope, body.class_seq, body.rows, statusRequest)
   }
 
   function readClassFrom({ accountId, classId, clearGeneration, login }, route, signal) {
@@ -127,7 +130,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       const requestScope = withScopeLogin({ accountId, classId, clearGeneration }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null)
       await storeClassRead(db, requestScope, body, hasPages)
       if (hasPages) {
-        const failure = await followCursors(send, requestScope, body, signal)
+        const failure = await followCursors(send, requestScope, body, signal, response.statusRequest)
         if (failure) return failure
       }
       if (signal?.aborted) return { kind: 'stopped' }

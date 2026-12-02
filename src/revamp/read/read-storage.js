@@ -1,8 +1,9 @@
+import { confirmedClassStatus } from '../data/class-write-policy.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import { advanceReadSequenceInTransaction, applyReadRowsInTransaction } from '../data/confirmed-data.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, isCurrentClassInTransaction, requestResult, runStorageTransaction,
-  saveClassStateInTransaction, writeClassDataInTransaction,
+  saveClassStateInTransaction, serializeEntityKey, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 
 const STATE_STORES = ['localLogin', 'classState']
@@ -93,8 +94,10 @@ export function storeClassList(db, accountId, classes, readAt, login, signal, sn
       present.add(scope.classId)
       const creation = state.classCreation
       await storeClassObservation(tx, scope, state.clearedLocally ? 0 : item.class_seq, {
-        classSummary: item.value,
-        classSummaryRev: item.rev,
+        ...((item.rev > (state.classSummaryRev ?? 0) ||
+          (item.rev === state.classSummaryRev && item.class_seq >= (state.classSummarySeq ?? 0))) && {
+          classSummary: item.value, classSummaryRev: item.rev, classSummarySeq: item.class_seq,
+        }),
         last_export_at: item.last_export_at,
         listedOnServer: true,
         ...(state.accessDenied && { accessDenied: false }),
@@ -163,9 +166,29 @@ export function storeCursorRead(db, scope, { stream, items, class_seq }) {
   })
 }
 
-export function completeFullRead(db, scope, classSeq) {
-  return writeReadTransaction(db, STATE_STORES, scope, tx =>
-    completeReadInTransaction(tx, scope, classSeq))
+export function completeFullRead(db, scope, classSeq, rows = [], statusRequest) {
+  return writeReadTransaction(db, [...STATE_STORES, 'confirmedRows'], scope, async tx => {
+    await completeReadInTransaction(tx, scope, classSeq)
+    const state = await getClassStateInTransaction(tx, scope)
+    const pending = state.classStatusReadRequired
+    if (pending && (pending.id !== statusRequest?.id || classSeq < pending.minSeq)) return
+    const incoming = rows.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
+    if (!incoming || !['active', 'archived'].includes(incoming.value?.status)) return
+    const key = [scope.accountId, scope.classId, 'class', serializeEntityKey(incoming.key)]
+    const store = tx.objectStore('confirmedRows')
+    const row = await requestResult(store.get(key))
+    const knownRev = Math.max(row?.rev ?? 0, state.classSummaryRev ?? 0, state.classStatusConflict?.rev ?? 0)
+    if (incoming.rev < knownRev || classSeq < (state.classSummarySeq ?? 0)) return
+    if (confirmedClassStatus(state, row).conflict || pending || state.classStatusConflict) {
+      await requestResult(store.put({ ...row, value: incoming.value }))
+      await saveClassStateInTransaction(tx, scope, {
+        classSummary: state.classSummary && { ...state.classSummary, status: incoming.value.status },
+        classSummaryRev: state.classSummary && incoming.rev,
+        classSummarySeq: state.classSummary && classSeq,
+        classStatusConflict: undefined, classStatusReadRequired: undefined,
+      })
+    }
+  })
 }
 
 export function storeExportTime(db, scope, { class_seq, exported_at }) {

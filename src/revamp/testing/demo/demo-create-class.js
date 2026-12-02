@@ -2,6 +2,7 @@ import { appStore } from '../../app/app-store.js'
 import {
   applyReceiptInTransaction, listConfirmedRowsByEntity, observeSubmitSequenceInTransaction, RECEIPT_APPLY_STORES,
 } from '../../data/confirmed-data.js'
+import { CLASS_STATUS_OPERATION } from '../../data/class-write-policy.js'
 import { projectors } from '../../ops/index.js'
 import { listLocalClasses } from '../../read/read-queries.js'
 import { createReadSync } from '../../read/read-sync.js'
@@ -16,12 +17,16 @@ const applier = {
   observeSubmitSequence: observeSubmitSequenceInTransaction,
 }
 
-function fakeReceipt(operation) {
+function fakeReceipt(operation, state, row) {
+  const switching = operation.type === CLASS_STATUS_OPERATION
+  const rev = switching ? row.rev + 1 : 1
+  const changes = switching ? [{ entity: 'class', key: row.key, value: { status: operation.payload.status } }]
+    : projectors['class.create'](operation, () => null)
   return {
     op_id: operation.op_id, status: 'committed', code: 'OK', replayed: false,
-    class_seq: 1, committed_at: new Date().toISOString(),
-    changes: projectors['class.create'](operation, () => null).map(row => ({
-      ...row, prev_rev: 0, rev: 1, prev_basis_rev: 0, basis_rev: 1, last_op_id: operation.op_id,
+    class_seq: switching ? Math.max(state.appliedSeq, state.seenSeq) + 1 : 1, committed_at: new Date().toISOString(),
+    changes: changes.map(row => ({
+      ...row, prev_rev: rev - 1, rev, prev_basis_rev: rev - 1, basis_rev: rev, last_op_id: operation.op_id,
     })),
     warnings: [], result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
   }
@@ -38,10 +43,19 @@ export function observeDemoClassCreation(db, login) {
     const states = await listLocalClasses(db, login.accountId)
     for (const state of states) {
       if (!active || !sameWorkspace(login, await getLocalLogin(db))) return
-      if (!state.classCreation || state.classCreation.listed) continue
       const scope = withScopeLogin({ accountId: login.accountId, classId: state.classId,
         clearGeneration: state.clearGeneration }, login)
       const operations = await listOperations(db, scope)
+      const toggle = operations.find(op => op.type === CLASS_STATUS_OPERATION && op.status === 'queued')
+      if (toggle) {
+        const [row] = await listConfirmedRowsByEntity(db, scope, 'class')
+        if (row?.rev === toggle.expect?.rev) {
+          const receipt = fakeReceipt(toggle, state, row)
+          await writeReceipts(db, scope, { actions: [{ op_id: toggle.op_id, type: 'remove', receipt }] }, applier, Date.now)
+          appStore.notifyDataChanged()
+        }
+      }
+      if (!state.classCreation || state.classCreation.listed) continue
       const operation = operations.find(op => op.op_id === state.createOpId && op.status === 'queued')
       if (operation) {
         const receipt = fakeReceipt(operation)
@@ -52,14 +66,12 @@ export function observeDemoClassCreation(db, login) {
         db, now: Date.now,
         transport: { async send() {
           const rows = await listLocalClasses(db, login.accountId)
-          const classes = rows.filter(row => row.classCreation?.outcome === 'committed').map(row => ({
-            class_id: row.classId, class_seq: row.appliedSeq, rev: 1, last_export_at: null,
-            value: projectors['class.create'](row.classCreation, () => null)[0].value,
-          }))
-          const originalScope = { accountId: login.accountId, classId: originalClassId }
-          const [original] = await listConfirmedRowsByEntity(db, originalScope, 'class')
-          if (original) classes.push({ class_id: originalClassId, class_seq: 1, rev: original.rev,
-            last_export_at: null, value: original.value })
+          const eligible = rows.filter(row => row.classId === originalClassId || row.classCreation?.outcome === 'committed')
+          const classes = (await Promise.all(eligible.map(async state => {
+            const [row] = await listConfirmedRowsByEntity(db, state, 'class')
+            return row && { class_id: state.classId, class_seq: state.appliedSeq, rev: row.rev,
+              last_export_at: null, value: row.value }
+          }))).filter(Boolean)
           return { kind: 'http', status: 200, via: 'direct', bodyText: JSON.stringify({ classes }) }
         } },
       })
