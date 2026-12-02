@@ -93,9 +93,9 @@ export function storeClassList(db, accountId, classes, readAt, login, signal, sn
       const scope = { accountId, classId: item.class_id, clearGeneration: state.clearGeneration }
       present.add(scope.classId)
       const creation = state.classCreation
+      const previousRev = state.classSummaryRev ?? -1
       await storeClassObservation(tx, scope, state.clearedLocally ? 0 : item.class_seq, {
-        ...((item.rev > (state.classSummaryRev ?? 0) ||
-          (item.rev === state.classSummaryRev && item.class_seq >= (state.classSummarySeq ?? 0))) && {
+        ...((item.rev > previousRev || (item.rev === previousRev && item.class_seq >= (state.classSummarySeq ?? 0))) && {
           classSummary: item.value, classSummaryRev: item.rev, classSummarySeq: item.class_seq,
         }),
         last_export_at: item.last_export_at,
