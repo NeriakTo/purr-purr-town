@@ -52,7 +52,8 @@ async function readPassportRows(tx, scope) {
     listReadOperationsInTransaction(tx, scope),
   ])
   if (login?.accountId !== scope.accountId) return null
-  const { rows } = projectRows(confirmed, withLocalClassCreation(queue, state), projectors)
+  const projected = state.notCreated ? withLocalClassCreation(queue, state) : queue
+  const { rows } = projectRows(confirmed, projected, projectors)
   return { confirmed, rows: withTaskAssignments(rows, confirmed, queue, operations, state), queue, operations, attention, state,
     effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
 }

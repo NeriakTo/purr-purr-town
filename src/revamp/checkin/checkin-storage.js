@@ -28,7 +28,8 @@ async function readRows(tx, scope, exclude = new Set()) {
     getClassStateInTransaction(tx, scope),
   ])
   const operations = queue.filter(operation => !exclude.has(operation.op_id))
-  const { rows } = projectRows(confirmed, withLocalClassCreation(operations, state), projectors)
+  const projected = state.notCreated ? withLocalClassCreation(operations, state) : operations
+  const { rows } = projectRows(confirmed, projected, projectors)
   return { rows, confirmed, queue, state }
 }
 

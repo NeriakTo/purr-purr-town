@@ -131,7 +131,8 @@ export async function readSettingsInTransaction(tx, scope, omit = []) {
     if (undos.has(op_id)) pendingStock.add(JSON.parse(entityKey).product_id)
   }
   const confirmed = settingsSnapshot(rows)
-  const predicted = settingsSnapshot(projectRows(rows, withLocalClassCreation(operations, state), projectors).rows)
+  const projected = state.notCreated ? withLocalClassCreation(operations, state) : operations
+  const predicted = settingsSnapshot(projectRows(rows, projected, projectors).rows)
   const fresh = derived && derived.class_seq >= state.appliedSeq && derived.class_seq >= state.seenSeq
   return {
     confirmed, predicted, notCreated: state.notCreated, operations, pendingStock,

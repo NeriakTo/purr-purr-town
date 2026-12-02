@@ -35,11 +35,12 @@ export function readCommentData(db, scope) {
       requestResult(tx.objectStore('checkInDrafts').getAll(range)),
     ])
     if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
+    const operations = state.notCreated ? withLocalClassCreation(queued, state) : queued
     return {
       state, confirmed, queued, attention: attention.filter(({ operation }) => operation.type.startsWith('comment.')),
       assessmentAttention: attention.filter(({ operation }) => operation.type === saveAssessmentType),
       stream, drafts,
-      rows: projectRows(confirmed, withLocalClassCreation(queued, state), projectors).rows,
+      rows: projectRows(confirmed, operations, projectors).rows,
       knownMissing: knownMissingAt(state),
       classroomName: confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)?.value?.name ??
         state.classSummary?.name ?? '',
