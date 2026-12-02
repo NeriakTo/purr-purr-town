@@ -1,7 +1,8 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
-import { sameLogin } from '../session/login-identity.js'
+import { sameWorkspace } from '../session/login-identity.js'
+import { creationAwaitsServer, recordClassCreationAction } from '../storage/class-creation.js'
 import {
-  getLocalLoginInTransaction, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
+  getClassStateInTransaction, getLocalLoginInTransaction, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
   requestResult, runStorageTransaction, saveClassStateInTransaction, saveNeedsAttentionInTransaction, serializeEntityKey, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 
@@ -44,7 +45,7 @@ function readRequest(request) {
 
 export function requireAccount(login, accountId, expected) {
   const code = !login ? 'LOGIN_REQUIRED' : login.accountId !== accountId ? 'ACCOUNT_MISMATCH' :
-    expected && !sameLogin(login, expected) ? 'STALE_LOGIN' : null
+    expected && !sameWorkspace(login, expected) ? 'STALE_LOGIN' : null
   if (!code) return
   throw Object.assign(new Error('本機登入帳號已變更'), { code })
 }
@@ -140,6 +141,9 @@ export function markSending(db, scope, ids, now, signal) {
     requireAccount(login, scope.accountId, scope.login)
     if (!login.token || signal.aborted || !await isCurrentClassInTransaction(tx, scope)) return null
     const operations = await listOperationsInTransaction(tx, scope)
+    if (operations[0]?.type !== 'class.create' && creationAwaitsServer(await getClassStateInTransaction(tx, scope))) {
+      return { waitingForCreation: true }
+    }
     // 另一分頁可能在分批的同時移出項目或要求放棄，須重核要送的是原來的前綴。
     if (ids.some((id, index) => {
       const operation = operations[index]
@@ -296,10 +300,15 @@ export function writeReceipts(db, scope, decision, applier, now) {
     if (!await isCurrentClassInTransaction(tx, scope)) return { waiting, invalidIds }
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     let read
+    let creationChanged = false
     for (const action of decision.actions) {
       const operation = operations.get(action.op_id)
       if (!operation) continue
-      if (action.code === 'CLASS_FORBIDDEN') await saveClassStateInTransaction(tx, scope, { accessDenied: true })
+      const creation = await recordClassCreationAction(tx, scope, operation, action)
+      creationChanged ||= creation === true
+      if (creation === undefined && action.code === 'CLASS_FORBIDDEN') {
+        await saveClassStateInTransaction(tx, scope, { accessDenied: true })
+      }
       const removes = removalActions.has(action.type)
       // 取消意圖可能在送出後寫入。只有已保存的收據或確定無效的編號能取代這個意圖。
       if (operation.status === 'cancelling' && (!removes ||
@@ -341,7 +350,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     if (decision.submitClassSeq !== undefined) {
       await applier.observeSubmitSequence(tx, scope, decision.submitClassSeq)
     }
-    return { waiting, invalidIds, read }
+    return { waiting, invalidIds, read, creationChanged }
   })
 }
 

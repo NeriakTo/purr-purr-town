@@ -1,6 +1,7 @@
 import { withScopeLogin } from "../session/login-identity.js"
 import { chunkLookupIds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
+import { recordClassCreationAction } from '../storage/class-creation.js'
 import {
   getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
@@ -46,6 +47,7 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
     const results = []
     const receiptEvents = new Map()
     let read
+    let creationChanged = false
     for (const action of actions) {
       const { op_id: opId } = action
       const operation = operations.get(opId)
@@ -55,6 +57,11 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
         results.push(op_type === undefined ? missing(opId) : { ...missing(opId), op_type })
         continue
       }
+      if (operation.type === 'class.create' && action.receipt?.op_type != null && action.receipt.op_type !== operation.type) {
+        results.push({ op_id: opId, kind: 'undecided', ...metadata })
+        continue
+      }
+      if (await recordClassCreationAction(tx, scope, operation, action)) creationChanged = true
       if (!removalActions.has(action.type)) {
         const kind = action.type === 'undecided' ? 'undecided' : 'kept'
         results.push({ op_id: opId, kind, ...metadata })
@@ -76,13 +83,13 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
       const event = committedReceiptEvent(scope, operation, action.receipt)
       if (event) receiptEvents.set(opId, event)
     }
-    return { results, read, receiptEvents }
+    return { results, read, receiptEvents, creationChanged }
   })
 }
 
 export async function lookupOperations(context, { accountId, classId, clearGeneration, login }, opIds) {
   let scope = withScopeLogin({ accountId, classId, ...(clearGeneration && { clearGeneration }) }, login)
-  const { db, transport, markRequiresLogin, markClassRequiresLogin, onReadNeeded, onSettled, onReceipt } = context
+  const { db, transport, markRequiresLogin, markClassRequiresLogin, onReadNeeded, onSettled, onReceipt, onClassCreationChanged } = context
   const results = []
   try {
     for (const ids of chunkLookupIds(opIds)) {
@@ -102,9 +109,10 @@ export async function lookupOperations(context, { accountId, classId, clearGener
       await markExpiredRequest(markRequiresLogin, actions, batch.login.token, batch.login, scope, markClassRequiresLogin)
       const written = await writeLookup(context, scope, actions)
 
-      if (written.read) notify(onReadNeeded, written.read)
+      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, scope.login))
+      if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const item of written.results) {
-        if (item.outcome) notify(onSettled, { ...scope, op_id: item.op_id, outcome: item.outcome })
+        if (item.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: item.op_id, outcome: item.outcome }, scope.login))
         const event = written.receiptEvents.get(item.op_id)
         if (event) notify(onReceipt, event)
       }

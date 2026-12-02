@@ -69,7 +69,8 @@ function classState(head, now, accountStatus, wait) {
 
 export function createSender({
   db, transport, relayPassStore, locks, receiptApplier, clock = defaultClock,
-  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, onReceipt, markRequiresLogin, markClassRequiresLogin,
+  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, onReceipt, onClassCreationChanged,
+  markRequiresLogin, markClassRequiresLogin,
   isOnline = () => true,
 }) {
   let state = { hasLock: false, status: 'stopped', accountId: null, classes: [] }
@@ -152,15 +153,16 @@ export function createSender({
     if (view.status === 'waiting_cancel') {
       if (!isOnline() || head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
       const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, epoch)
-      const { read, retryAt, outcome, receiptEvent } = await sendCancellation(
+      const { read, retryAt, outcome, receiptEvent, creationChanged } = await sendCancellation(
         { db, transport, receiptApplier, clock, markRequiresLogin, markClassRequiresLogin, rememberWait }, scope, head.op_id, signal,
       )
       if (retryAt !== undefined) {
         waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt })
       }
-      if (read) notify(onReadNeeded, read)
-      if (outcome) notify(onSettled, { ...scope, op_id: head.op_id, outcome })
+      if (read) notify(onReadNeeded, withScopeLogin(read, scope.login))
+      if (outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: head.op_id, outcome }, scope.login))
       if (receiptEvent) notify(onReceipt, receiptEvent)
+      if (creationChanged) notify(onClassCreationChanged, scope)
       return true
     }
     if (view.status === 'sending') {
@@ -175,7 +177,7 @@ export function createSender({
       if (operation.status !== 'queued' || operation.nextAttemptAt > clock.now() || waits.has(operation.op_id)) break
       if (candidates.length && operation.sendIndividually) break
       candidates.push(operation)
-      if (operation.sendIndividually) break
+      if (operation.sendIndividually || operation.type === 'class.create') break
     }
     const { bodies, blocked } = splitSubmitBatches({ classId: scope.classId, operations: candidates, relayPass })
     const [bodyText] = bodies
@@ -187,6 +189,7 @@ export function createSender({
     const ids = JSON.parse(bodyText).ops.map(op => op.op_id)
     const marked = await markSending(db, scope, ids, clock.now, signal)
     if (!marked) return true
+    if (marked.waitingForCreation) return false
     if (marked.invalidOpId) {
       publishClass({ ...view, status: 'error', opId: marked.invalidOpId, reason: 'invalid_transition' })
       return false
@@ -221,7 +224,8 @@ export function createSender({
       if (written.invalidIds.length) {
         publishClass({ ...view, status: 'error', opId: written.invalidIds[0], reason: 'invalid_transition' })
       }
-      if (written.read) notify(onReadNeeded, written.read)
+      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, scope.login))
+      if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const event of events) notify(onReceipt, event)
     } catch (error) {
       if (accountChanged(error)) throw error

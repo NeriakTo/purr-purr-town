@@ -2,10 +2,11 @@ import { applyReceiptInTransaction, observeSubmitSequenceInTransaction, RECEIPT_
 import { createTransport } from '../net/transport.js'
 import { describeTargets } from '../ops/index.js'
 import { createReadCoordinator } from '../read/read-coordinator.js'
+import { createReadSync } from '../read/read-sync.js'
 import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
 import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
-import { getLocalLogin, isCurrentClass, withRequestClass } from '../storage/queue-storage.js'
+import { getClassState, getLocalLogin, isCurrentClass, withRequestClass } from '../storage/queue-storage.js'
 import { sameLogin, sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { connectDataChanges, connectOnlineEvents, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
@@ -44,8 +45,13 @@ export function createSyncRuntime({
   let previousScope
   let connectionReady
   let queriedToken
+  const creationListRequests = new Map()
   const isConnectionReady = () => connectionReady === true
-  const requestCurrentRead = () => requestRead(previousScope)
+  const requestCurrentRead = () => {
+    const scope = previousScope
+    if (scope) notify(refreshCreationList, scope)
+    return requestRead(scope)
+  }
   const polling = createForegroundPolling({
     clock, visibility, interval: foregroundPollMs,
     canRead: () => active && Boolean(previousScope) && previousScope.accountId === previousLogin?.accountId,
@@ -58,6 +64,38 @@ export function createSyncRuntime({
     if (active) {
       parts.sender.nudge()
       requestCurrentRead()
+    }
+  }
+
+  async function refreshCreationList(scope) {
+    if (!active || onlineEvents?.navigator?.onLine === false) return
+    const { db } = store.getState()
+    const login = await getLocalLogin(db)
+    if (scope.accountId !== login?.accountId || (scope.login && !sameWorkspace(scope.login, login))) return
+    const state = await getClassState(db, scope)
+    if ((scope.clearGeneration ?? 0) !== (state.clearGeneration ?? 0) ||
+        !state.classCreation?.outcome || state.classCreation.listed) return
+    const requestScope = withScopeLogin({ ...scope }, login)
+    const key = JSON.stringify([scope.accountId, scope.classId, scope.clearGeneration, login.workspaceId,
+      login.loggedInAt, state.classCreation.evidenceRevision])
+    if (creationListRequests.has(key)) return
+    const sync = createReadSync({ db, transport: parts.requestContext.transport, now: clock.now })
+    const task = sync.readClasses(scope.accountId, { scope: requestScope })
+    creationListRequests.set(key, task)
+    try {
+      const result = await task
+      if (result.kind !== 'success' || !sameWorkspace(login, await getLocalLogin(db)) ||
+          !await isCurrentClass(db, scope)) return
+      store.notifyDataChanged()
+      if (result.presentClassIds.includes(scope.classId)) {
+        parts.sender.wake()
+        if (previousScope?.classId === scope.classId && previousScope.accountId === scope.accountId) {
+          parts.read.wake(scope, login)
+          requestRead(requestScope)
+        }
+      }
+    } finally {
+      creationListRequests.delete(key)
     }
   }
 
@@ -184,11 +222,17 @@ export function createSyncRuntime({
         return checkReadSession(snapshot, db, transport)
       },
     })
-    function onReadNeeded(scope) {
-      if (active && scope.accountId === previousLogin?.accountId) read.onReadNeeded(withScopeLogin({ ...scope }, previousLogin))
+    async function scopedEffect(scope) {
+      const login = await getLocalLogin(db)
+      return active && scope.accountId === login?.accountId && (!scope.login || sameWorkspace(scope.login, login)) &&
+        await isCurrentClass(db, scope) && login
+    }
+    async function onReadNeeded(scope) {
+      const login = await scopedEffect(scope)
+      if (login) read.onReadNeeded(withScopeLogin({ ...scope }, login))
     }
     async function onSettled(event) {
-      if (!await isCurrentClass(db, event)) return
+      if (!await scopedEffect(event)) return
       const { accountId, classId, op_id, outcome } = event
       const result = Object.freeze({ accountId, classId, op_id, outcome })
       for (const listener of [...settledListeners]) notify(listener, result)
@@ -200,12 +244,17 @@ export function createSyncRuntime({
       return marked
     }
     async function onReceipt(event) {
-      if (!await isCurrentClass(db, event)) return
+      if (!await scopedEffect(event)) return
       for (const listener of [...receiptListeners]) notify(listener, event)
+    }
+    async function onClassCreationChanged(scope) {
+      if (!await scopedEffect(scope)) return
+      store.notifyDataChanged()
+      await refreshCreationList(scope)
     }
     const requestContext = Object.freeze({
       db, transport, clock, receiptApplier, markRequiresLogin,
-      markClassRequiresLogin: markRequiresLogin, onReadNeeded, onSettled, onReceipt,
+      markClassRequiresLogin: markRequiresLogin, onReadNeeded, onSettled, onReceipt, onClassCreationChanged,
     })
     const sender = createSender({
       ...requestContext, relayPassStore, locks,

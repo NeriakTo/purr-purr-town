@@ -1,4 +1,4 @@
-import { listOperationsInTransaction, runStorageTransaction, serializeEntityKey } from '../storage/queue-storage.js'
+import { getClassStateInTransaction, listOperationsInTransaction, runStorageTransaction, serializeEntityKey } from '../storage/queue-storage.js'
 import { listConfirmedRowsInTransaction } from './confirmed-data.js'
 
 function rowId(entity, entityKey) {
@@ -36,11 +36,17 @@ export function projectRows(confirmedRows, operations, projectors) {
 }
 
 export function readProjectedRows(db, scope, projectors) {
-  return runStorageTransaction(db, ['confirmedRows', 'queuedOps'], 'readonly', async tx => {
-    const [rows, operations] = await Promise.all([
+  return runStorageTransaction(db, ['confirmedRows', 'queuedOps', 'classState'], 'readonly', async tx => {
+    const [rows, operations, state] = await Promise.all([
       listConfirmedRowsInTransaction(tx, scope),
       listOperationsInTransaction(tx, scope),
+      getClassStateInTransaction(tx, scope),
     ])
-    return projectRows(rows, operations, projectors)
+    return projectRows(rows, withLocalClassCreation(operations, state), projectors)
   })
+}
+
+export function withLocalClassCreation(operations, { classCreation, createOpId }) {
+  if (!classCreation || operations.some(operation => operation.op_id === createOpId)) return operations
+  return [{ type: 'class.create', op_id: createOpId, payload: classCreation.payload, status: 'local' }, ...operations]
 }

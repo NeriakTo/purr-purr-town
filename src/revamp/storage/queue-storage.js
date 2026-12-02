@@ -222,9 +222,19 @@ async function requireClassGeneration(tx, scope) {
   }
 }
 
-async function requireCreatedOrPendingClass(tx, scope) {
+export async function requireCreatedOrPendingClass(tx, scope) {
   const state = await getClassStateInTransaction(tx, scope)
-  if (state.notCreated) throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
+  if (state.notCreated || state.classCreation?.outcome === 'blocked') {
+    throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
+  }
+}
+
+export async function requireUnusedClassInTransaction(tx, scope) {
+  for (const name of CLASS_DATA_STORES) {
+    if ((await classKeys(tx.objectStore(name), scope)).length) {
+      throw new StorageError('CLASS_ID_IN_USE', '這個班級編號已有本機資料')
+    }
+  }
 }
 
 export async function resolveExpectInTransaction(tx, scope, { entity, key }) {
@@ -432,9 +442,10 @@ export function getDraft(db, scope, draftId) {
 }
 
 export function deleteDraftInTransaction(tx, scope, draftId) {
-  return writeClassDataInTransaction(tx, scope, () =>
-    requestResult(tx.objectStore(DRAFT_STORE).delete([...classKey(scope), draftId])),
-  )
+  return writeClassDataInTransaction(tx, scope, async () => {
+    if (tx.objectStoreNames.contains(CLASS_STATE_STORE)) await requireCreatedOrPendingClass(tx, scope)
+    return requestResult(tx.objectStore(DRAFT_STORE).delete([...classKey(scope), draftId]))
+  })
 }
 
 export function deleteDraft(db, scope, draftId) {
@@ -493,7 +504,7 @@ function classKeys(store, scope) {
 async function savedClassName(tx, scope, state) {
   const [row] = await requestResult(tx.objectStore('confirmedRows').index('byClassEntity')
     .getAll([...classKey(scope), 'class'], 1))
-  const info = row?.value ?? state.classSummary
+  const info = row?.value ?? state.classSummary ?? state.classCreation?.payload
   if (info?.alias || info?.name) return info.alias || info.name
   const operations = await listOperationsInTransaction(tx, scope)
   const pending = operations.find(operation => operation.type === 'class.create')?.payload
@@ -517,6 +528,7 @@ export function listUnavailableLocalClasses(db, accountId) {
     const states = await requestResult(tx.objectStore(CLASS_STATE_STORE).index('byAccount').getAll(accountId))
     const items = []
     for (const state of states) {
+      if (state.classCreation && !state.classCreation.listed) continue
       if (!isUnavailable(state)) continue
       if (!await hasSavedClassData(tx, state, state)) continue
       const name = await savedClassName(tx, state, state)

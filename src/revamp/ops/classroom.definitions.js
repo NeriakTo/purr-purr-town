@@ -1,4 +1,6 @@
-import { saveClassStateInTransaction } from '../storage/queue-storage.js'
+import {
+  CLASS_DATA_STORES, getClassStateInTransaction, requireUnusedClassInTransaction, saveClassStateInTransaction,
+} from '../storage/queue-storage.js'
 import { noTargets } from './registry.js'
 import { InvalidOperationInput, newEntityId, requireId, requireText } from './validation.js'
 
@@ -110,6 +112,20 @@ export const definitions = [{
   project: projectClass,
   describeTargets: describeClass,
   requiresConnection: false,
-  afterSaveInTransaction: (tx, scope, operation) =>
-    saveClassStateInTransaction(tx, scope, { createOpId: operation.op_id }),
+  createStores: CLASS_DATA_STORES,
+  async checkInTransaction(tx, scope, payload, _prior, { validateClassSource }) {
+    await requireUnusedClassInTransaction(tx, scope)
+    if (!validateClassSource || payload.inherit_from_class_id == null) return
+    const source = await getClassStateInTransaction(tx, { accountId: scope.accountId, classId: payload.inherit_from_class_id })
+    if (!canInheritClass(source)) return { kind: 'source_unavailable' }
+  },
+  afterSaveInTransaction: (tx, scope, operation, { offline = false }) =>
+    saveClassStateInTransaction(tx, scope, {
+      createOpId: operation.op_id,
+      classCreation: { payload: operation.payload, offline },
+    }),
 }]
+
+export function canInheritClass(state) {
+  return state.listedOnServer === true && !state.accessDenied && !state.notCreated && state.classSummary
+}

@@ -5,6 +5,7 @@ import { useAppState, useDialogStack } from '../app/use-app.js'
 import StudentMode from '../student-mode/StudentMode.jsx'
 import { demoClassId } from './demo/demo-class.js'
 import { initialDemoEntry, observeDemoCancellation, observeDemoStudentMode } from './hooks/demo-class.js'
+import { observeDemoClassCreation } from './demo/demo-create-class.js'
 import { consumeDemoFault } from './demo/demo-v33.js'
 import { hasStudentFault, V33RenderFault } from './hooks/v33.js'
 import { installTestHooks } from './install.js'
@@ -37,6 +38,7 @@ export default function TestRoot({ renderTeacher }) {
   useEffect(observeDemoStudentMode, [])
   useEffect(observeDemoLogout, [])
   useEffect(() => observeDemoCancellation(db, scope), [db, scope])
+  useEffect(() => observeDemoClassCreation(db, login), [db, login])
   useEffect(() => {
     if (!initialDemoEntry) return undefined
     let active = true

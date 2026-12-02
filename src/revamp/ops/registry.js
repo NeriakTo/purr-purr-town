@@ -7,7 +7,7 @@
 import { splitSubmitBatches } from '../net/batches.js'
 import { withScopeLogin } from '../session/login-identity.js'
 import {
-  createOperations, createOperationsInTransaction, getClassStateInTransaction, runStorageTransaction,
+  createOperations, createOperationsInTransaction, requireCreatedOrPendingClass, runStorageTransaction,
   StorageError, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 import { InvalidOperationInput, requireId } from './validation.js'
@@ -52,7 +52,8 @@ async function prepareInput(definition, input, scope, options) {
   const { type } = definition
   const described = await definition.describeTargets({ type, payload, classId })
   return {
-    scope: withScopeLogin({ accountId: scope.accountId, classId }, scope.login),
+    scope: withScopeLogin({ accountId: scope.accountId, classId,
+      ...(definition.assignsClassId && { clearGeneration: 0 }) }, scope.login),
     queueInput: {
       type,
       payload,
@@ -76,9 +77,7 @@ async function prepareResult(definition, input, scope, options) {
 
 function checkClassInTransaction(tx, scope, check) {
   return writeClassDataInTransaction(tx, scope, async () => {
-    if ((await getClassStateInTransaction(tx, scope)).notCreated) {
-      throw new StorageError('CLASS_NOT_CREATED', '這個班沒有建成')
-    }
+    await requireCreatedOrPendingClass(tx, scope)
     return check()
   })
 }
@@ -91,7 +90,7 @@ function storageErrorResult(error) {
 }
 
 async function createWithTransaction(db, scope, queueInput, definition, options) {
-  const stores = [...CREATE_STORES, ...(options.extraStores ?? [])]
+  const stores = [...new Set([...CREATE_STORES, ...(definition.createStores ?? []), ...(options.extraStores ?? [])])]
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     if (definition.requiresConnection || definition.checkInTransaction || options.checkCreateInTransaction) {
       const problem = await checkClassInTransaction(tx, scope, () => {
@@ -102,14 +101,14 @@ async function createWithTransaction(db, scope, queueInput, definition, options)
             return { kind: 'connection_check_failed', error }
           }
         }
-        return definition.checkInTransaction?.(tx, scope, queueInput.payload)
+        return definition.checkInTransaction?.(tx, scope, queueInput.payload, undefined, options)
       })
       if (problem) return problem
       const callerProblem = await options.checkCreateInTransaction?.(tx, scope, queueInput.payload)
       if (callerProblem) return callerProblem
     }
     const [operation] = await createOperationsInTransaction(tx, scope, [queueInput], options)
-    await definition.afterSaveInTransaction?.(tx, scope, operation)
+    await definition.afterSaveInTransaction?.(tx, scope, operation, options)
     await options.afterCreateInTransaction?.(tx, scope, [operation])
     return { kind: 'created', operation }
   })

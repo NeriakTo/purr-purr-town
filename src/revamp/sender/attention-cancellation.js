@@ -1,5 +1,6 @@
-import { sameWorkspace } from "../session/login-identity.js"
+import { sameWorkspace, withScopeLogin } from "../session/login-identity.js"
 import { decideReceipts } from '../queue/receipts.js'
+import { recordClassCreationAction } from '../storage/class-creation.js'
 import {
   deleteNeedsAttentionInTransaction, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listNeedsAttentionInTransaction,
   runStorageTransaction, saveNeedsAttentionInTransaction,
@@ -17,6 +18,7 @@ async function findRecord(tx, scope, opId) {
 
 export async function retryAttentionCancellation({
   db, transport, receiptApplier, clock, markRequiresLogin, markClassRequiresLogin, onReadNeeded, onSettled, onReceipt,
+  onClassCreationChanged,
 }, { accountId, classId, clearGeneration, login: expected }, opId) {
   const scope = { accountId, classId, ...(clearGeneration && { clearGeneration }) }
   try {
@@ -41,18 +43,19 @@ export async function retryAttentionCancellation({
     if (!await isCurrentClass(db, scope)) return { kind: 'not_found' }
     await markExpiredRequest(markRequiresLogin, [action], pending.login.token, pending.login, scope, markClassRequiresLogin)
 
-    const { result: written, read, receiptEvent } = await runStorageTransaction(
+    const { result: written, read, receiptEvent, creationChanged } = await runStorageTransaction(
       db, settlementStores([...ATTENTION_STORES, ...receiptApplier.stores]), 'readwrite', async tx => {
         requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, pending.login)
         if (!await isCurrentClassInTransaction(tx, scope)) return { result: { kind: 'not_found' } }
         const record = await findRecord(tx, scope, opId)
         if (!record) return { result: { kind: 'not_found' } }
         if (!requiresCancellation(record.reason)) return { result: { kind: 'not_retryable', reason: record.reason } }
+        const creationChanged = await recordClassCreationAction(tx, scope, record.operation, action)
         const settled = await prepareSettlement(tx, scope, action, receiptApplier, clock.now, {
           cancelSource: record.cancelSource, originalCode: record.originalCode, retainRereadRejection: true,
         }, record.operation)
         const code = action.code ?? action.reason
-        if (!settled) return { result: { kind: 'kept', code } }
+        if (!settled) return { result: { kind: 'kept', code }, creationChanged }
         if (settled.attention) {
           await saveNeedsAttentionInTransaction(tx, scope, record.operation, { ...settled.attention, retriedCancellation: true })
         } else {
@@ -61,12 +64,14 @@ export async function retryAttentionCancellation({
         return {
           result: { kind: 'settled', code, outcome: settled.outcome }, read: settled.read,
           receiptEvent: committedReceiptEvent(scope, record.operation, action.receipt),
+          creationChanged,
         }
       },
     )
     if (read) notify(onReadNeeded, read)
     if (written.outcome) notify(onSettled, { ...scope, op_id: opId, outcome: written.outcome })
     if (receiptEvent) notify(onReceipt, receiptEvent)
+    if (creationChanged) notify(onClassCreationChanged, withScopeLogin({ ...scope }, pending.login))
     return written
   } catch (error) {
     return requestFailure(error)

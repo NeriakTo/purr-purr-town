@@ -8,15 +8,42 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsByEntity } from '../data/confirmed-data.js'
 import { listLocalClasses } from '../read/read-queries.js'
 import { createReadSync } from '../read/read-sync.js'
+import { withScopeLogin } from '../session/login-identity.js'
 import { getLocalSessionState } from '../session/session.js'
 import { getClassState, listUnavailableLocalClasses } from '../storage/queue-storage.js'
 import AuthForm from './AuthForm.jsx'
+import CreateVillageForm from './CreateVillage.jsx'
 import { openTeacherRelogin } from './open-relogin.js'
 import { useOnline } from './use-online.js'
 import './teacher-entry.css'
 
 const LIST_ERROR = '無法取得村莊清單，請再試一次'
 const archived = item => item.value.status === 'archived'
+
+function openCreateVillage(db, login, returnFocus, onCreated) {
+  const request = { pending: false }
+  const close = () => dialogStack.close(id)
+  const id = dialogStack.open({
+    title: '建立新村莊', key: 'create-village', size: 'S', returnFocus,
+    initialFocus: '[name="school_year"]', onRequestClose: () => { if (!request.pending) close() },
+    content: <CreateVillageForm db={db} login={login} close={close} request={request} onCreated={onCreated} />,
+  })
+}
+
+function localCreationCard(state) {
+  const { classCreation, classId } = state
+  if (!classCreation || (classCreation.listed && (state.listedOnServer === false || state.accessDenied))) return null
+  return {
+    classId, value: state.classSummary ?? classCreation.payload,
+    needsConfirmation: !classCreation.listed && Boolean(classCreation.outcome),
+    ...(!classCreation.listed && {
+      count: classCreation.payload.student_count,
+      notCreated: state.notCreated,
+      pending: !classCreation.outcome,
+      offlineCreation: classCreation.offline,
+    }),
+  }
+}
 
 async function selectableClasses(db, accountId, localOnly, localClassId) {
   const states = await listLocalClasses(db, accountId)
@@ -33,7 +60,8 @@ async function selectableClasses(db, accountId, localOnly, localClassId) {
   return cached.filter(Boolean)
 }
 
-async function loadClasses({ db, accountId, expired, online, localClassId, signal }) {
+async function loadClasses({ db, login, expired, online, localClassId, signal }) {
+  const { accountId } = login
   if (localClassId || !online) {
     return {
       kind: localClassId ? 'success' : 'offline',
@@ -45,7 +73,7 @@ async function loadClasses({ db, accountId, expired, online, localClassId, signa
   if (!context) return { kind: 'error' }
 
   const { transport, clock, markRequiresLogin } = context
-  const result = await createReadSync({ db, transport, now: clock.now }).readClasses(accountId, { signal })
+  const result = await createReadSync({ db, transport, now: clock.now }).readClasses(accountId, { signal, login })
   if (signal.aborted) return null
   if (result.kind === 'login_required') {
     await markRequiresLogin(result.token)
@@ -55,6 +83,7 @@ async function loadClasses({ db, accountId, expired, online, localClassId, signa
     return { kind: 'offline', classes: await selectableClasses(db, accountId, true) }
   }
   if (result.kind !== 'success') return { kind: 'error' }
+  appStore.notifyDataChanged()
   return { kind: 'success', classes: await selectableClasses(db, accountId, false) }
 }
 
@@ -68,15 +97,26 @@ function ClassCard({ item, onEnter }) {
       {value.teacher_name && <span>村長 {value.teacher_name}</span>}
     </div>}
     {archived(item) && <span className="ppt-entry-archived">已封存</span>}
+    {item.count != null && <span>{item.count} 位村民</span>}
+    {item.pending && <div>
+      <strong>尚未送出</strong>
+      {item.offlineCreation && <p>在這台裝置離線建的，連線後自動送出</p>}
+    </div>}
+    {item.notCreated && <div>
+      <strong>沒有建成</strong>
+      <p>先停止新增，可以進去看與處理</p>
+    </div>}
     <button className="ppt-button ppt-entry-primary" type="button" onClick={() => onEnter(classId, name)}>進入村莊</button>
   </article>
 }
 
 function ClassPicker({ db, login, localClassId, focusPicker }) {
-  const { accountId, token, loggedInAt, requiresLogin, expiresAt, firstRelayedAt } = login
+  const { accountId, token, loggedInAt, workspaceId, requiresLogin, expiresAt, firstRelayedAt } = login
   const online = useOnline()
   const { dataVersion } = useAppState()
   const [unavailable, setUnavailable] = useState([])
+  const [localCreations, setLocalCreations] = useState([])
+  const [createdHere, setCreatedHere] = useState(null)
   const [offlineClasses, setOfflineClasses] = useState(null)
   const pickerHeading = useRef(null)
   useLayoutEffect(() => {
@@ -90,17 +130,17 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const [loaded, setLoaded] = useState(null)
   const [failedEntry, setFailedEntry] = useState(null)
   const latestEntry = useRef(null)
-  useLayoutEffect(() => () => { latestEntry.current = null }, [accountId, token, loggedInAt])
+  useLayoutEffect(() => () => { latestEntry.current = null }, [accountId, loggedInAt, workspaceId])
 
-  const request = useMemo(() => ({
-    db, accountId, token, loggedInAt, requiresLogin, expiresAt, firstRelayedAt, online, localClassId, attempt,
-  }), [db, accountId, token, loggedInAt, requiresLogin, expiresAt, firstRelayedAt, online, localClassId, attempt])
+  const request = useMemo(() => ({ db, online, localClassId, attempt,
+    login: { accountId, token, loggedInAt, workspaceId, requiresLogin, expiresAt, firstRelayedAt },
+  }), [db, accountId, token, loggedInAt, workspaceId, requiresLogin, expiresAt, firstRelayedAt, online, localClassId, attempt])
   const result = loaded?.request === request ? loaded.result : null
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     const apply = result => { if (!signal.aborted) setLoaded({ request, result }) }
-    const expired = getLocalSessionState(request, Date.now()) === 'expired'
+    const expired = getLocalSessionState(request.login, Date.now()) === 'expired'
     loadClasses({ ...request, expired, signal }).then(apply, () => apply({ kind: 'error' }))
     return () => controller.abort()
   }, [request])
@@ -112,7 +152,33 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
       () => { if (live) setUnavailable([]) },
     )
     return () => { live = false }
-  }, [db, accountId, dataVersion, result])
+  }, [db, accountId, workspaceId, dataVersion, result])
+
+  useEffect(() => {
+    let live = true
+    listLocalClasses(db, accountId).then(
+      states => { if (live) setLocalCreations(states.map(localCreationCard).filter(Boolean).reverse()) },
+      () => { if (live) setLocalCreations([]) },
+    )
+    return () => { live = false }
+  }, [db, accountId, workspaceId, dataVersion, result])
+
+  const needsConfirmation = localCreations.some(item => item.needsConfirmation)
+  useEffect(() => {
+    if (!online || localClassId || !needsConfirmation) return undefined
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setAttempt(value => value + 1)
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [online, localClassId, needsConfirmation])
+
+  useEffect(() => {
+    const onReturn = () => {
+      if (!document.hidden) setAttempt(value => value + 1)
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    return () => document.removeEventListener('visibilitychange', onReturn)
+  }, [])
 
   useEffect(() => {
     if (result?.kind !== 'offline') return undefined
@@ -129,23 +195,28 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
     setFailedEntry(null)
     try {
       const scope = { accountId, classId }
-      const { listedOnServer, accessDenied, notCreated, clearGeneration } = await getClassState(db, scope)
+      const state = await getClassState(db, scope)
+      const { listedOnServer, accessDenied, notCreated, clearGeneration } = state
       const local = localClassId || result?.kind === 'offline'
-      const [classRow] = local ? await listConfirmedRowsByEntity(db, scope, 'class') : []
+      const creation = localCreationCard(state)
+      const [classRow] = local && !creation ? await listConfirmedRowsByEntity(db, scope, 'class') : []
       if (latestEntry.current !== entry) return
-      if (listedOnServer === false || accessDenied || (local && (notCreated || !classRow))) {
+      if (!creation && (listedOnServer === false || accessDenied || (state.clearedLocally && !listedOnServer) ||
+          (local && (notCreated || !classRow)))) {
         setAttempt(value => value + 1)
         return
       }
-      await enterClass({ ...scope, classroomName, clearGeneration })
+      await enterClass(withScopeLogin({ ...scope, classroomName, clearGeneration }, login))
     } catch {
       if (latestEntry.current === entry) setFailedEntry(request)
     }
   }
 
   const classes = offlineClasses?.result === result ? offlineClasses.classes : result?.classes
-  const items = classes?.filter(item => !unavailable.some(record => record.classId === item.classId))
-    .toSorted((a, b) => Number(archived(a)) - Number(archived(b)))
+  const items = [...localCreations, ...(classes ?? []).filter(item => !localCreations.some(local => local.classId === item.classId))]
+    .filter(item => !unavailable.some(record => record.classId === item.classId))
+    .toSorted((a, b) => Number(b.classId === createdHere) - Number(a.classId === createdHere) ||
+      Number(archived(a)) - Number(archived(b)))
   const retry = () => setAttempt(value => value + 1)
   return <section className="ppt-entry-picker">
     <h2 ref={pickerHeading} tabIndex={-1}>選擇村莊</h2>
@@ -155,15 +226,17 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
     {result?.kind === 'success' && !items.length && <p>還沒有村莊</p>}
     {result?.kind === 'offline' && <div className="ppt-entry-offline" role="status">
       <strong>離線</strong>
-      <span>{items.length ? '這台裝置存過的班' : '這台裝置沒有存過的班，請連線後再試'}</span>
+      <span>{items.length ? '這台裝置存過的班' : '這台裝置沒有存過的班'}</span>
       {online && <button type="button" className="ppt-button" onClick={retry}>重試</button>}
     </div>}
     {(result?.kind === 'error' || failedEntry === request) && <div className="ppt-entry-message" role="alert">
       <p>{LIST_ERROR}</p>
       <button type="button" className="ppt-button" onClick={retry}>重試</button>
     </div>}
-    {(items?.length > 0 || unavailable.length > 0) && <div className="ppt-entry-cards">
-      {items?.map(item => <ClassCard key={item.classId} item={item} onEnter={openClass} />)}
+    <div><button type="button" className="ppt-button ppt-entry-primary"
+      onClick={event => openCreateVillage(db, login, event.currentTarget, setCreatedHere)}>＋ 建立新村莊</button></div>
+    {(items.length > 0 || unavailable.length > 0) && <div className="ppt-entry-cards">
+      {items.map(item => <ClassCard key={item.classId} item={item} onEnter={openClass} />)}
       {unavailable.map(({ classId, name, clearGeneration }) => <article className="ppt-entry-card" key={classId}>
         <h3>{name}</h3>
         <ClearLocalClassButton db={db} scope={{ accountId, classId, clearGeneration }} name={name} />
@@ -178,7 +251,7 @@ export default function TeacherEntry({ db, login, localClassId, focusLogin, focu
       <h1>呼嚕嚕小鎮</h1>
       {login && <p>已登入：{login.teacherName}</p>}
     </header>
-    {login ? <ClassPicker key={login.accountId} db={db} login={login} localClassId={localClassId} focusPicker={focusPicker} />
+    {login ? <ClassPicker key={login.workspaceId ?? login.accountId} db={db} login={login} localClassId={localClassId} focusPicker={focusPicker} />
       : <section className="ppt-entry-login"><h2>登入</h2><AuthForm focusName={focusLogin} /></section>}
   </div>
 }

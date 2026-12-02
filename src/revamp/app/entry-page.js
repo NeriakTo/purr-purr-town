@@ -60,7 +60,8 @@ export const enterClass = createEnterClass({
   entryWait: appStore.entryWait,
   async authorize(db, scope, page) {
     const login = await getLocalLogin(db)
-    if (!login || login.accountId !== scope.accountId) return false
+    if (!login || login.accountId !== scope.accountId || (scope.login && !sameWorkspace(scope.login, login)) ||
+        !await isCurrentClass(db, scope)) return false
     const allowed = await ensurePinUnlocked({ db, scope: { ...scope, login, teacherName: login.teacherName },
       reason: scope.classroomName && page === PAGES.map ? scope.classroomName + '｜小鎮地圖' :
         page === PAGES.map ? '小鎮地圖' : scope.classroomName ?? '進入小鎮' })

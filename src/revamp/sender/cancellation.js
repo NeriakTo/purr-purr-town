@@ -1,6 +1,7 @@
 import { sameWorkspace, withScopeLogin } from "../session/login-identity.js"
 import { retryDelaySeconds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
+import { recordClassCreationAction } from '../storage/class-creation.js'
 import {
   getLocalLogin, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
   requestResult, runStorageTransaction, saveClassStateInTransaction, updateOperationInTransaction,
@@ -119,7 +120,10 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     const operation = await readOperation(tx, scope, sent.op_id)
     if (operation?.status !== 'cancelling' || operation.cancelAttempts !== sent.cancelAttempts) return {}
 
-    if (action.code === 'CLASS_FORBIDDEN') await saveClassStateInTransaction(tx, scope, { accessDenied: true })
+    const creation = await recordClassCreationAction(tx, scope, operation, action)
+    if (creation === undefined && action.code === 'CLASS_FORBIDDEN') {
+      await saveClassStateInTransaction(tx, scope, { accessDenied: true })
+    }
     if (action.type === 'keep_cancelling' || action.type === 'undecided') {
       const status = transition(operation, 'keep_cancelling')
       if (!status) return {}
@@ -130,7 +134,7 @@ function writeCancellation(db, scope, sent, action, applier, now) {
         cancelCode: cancelCode(action),
         nextAttemptAt: wait ? null : now() + (action.waitSeconds ?? retryDelaySeconds(sent.cancelAttempts)) * 1000,
       })
-      return updated && wait ? { wait } : {}
+      return { wait: updated && wait, creationChanged: creation === true }
     }
 
     if (!transition(operation, 'settled')) return {}
@@ -141,6 +145,7 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     const removed = await removeOperationInTransaction(tx, scope, sent.op_id, settled.attention)
     return removed ? {
       read: settled.read, outcome: settled.outcome, receiptEvent: committedReceiptEvent(scope, operation, action.receipt),
+      creationChanged: creation === true,
     } : {}
   })
 }

@@ -38,7 +38,7 @@
 }
 
 .ppt-entry-form { gap: 14px; }
-.ppt-entry-form input {
+.ppt-entry-form input, .ppt-entry-form select {
   min-width: 0;
   width: 100%;
   min-height: 44px;
@@ -50,6 +50,8 @@
   font: inherit;
   font-size: 16px;
 }
+
+.ppt-entry-form select { max-width: 100%; }
 
 .ppt-entry-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ppt-entry-form-actions > button { flex: 1 1 auto; }

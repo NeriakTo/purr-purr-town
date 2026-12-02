@@ -4,8 +4,9 @@ import {
 import {
   decodeReadResponse, invalidResponse, streams, validClasses, validClassRead, validCursorRead, validExport,
 } from './read-response.js'
+import { creationAwaitsServer } from '../storage/class-creation.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
-import { completeFullRead, listClassStatesInTransaction, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
+import { completeFullRead, startClassList, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
 
 const READ_PATH = '/api/v2/read/'
 function sameReadSession(previous, current) {
@@ -35,19 +36,20 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     throw new RangeError('游標頁數上限須為非負安全整數')
   }
 
-  function withRead(scope, work, signal) {
+  function withRead(scope, work, signal, classRequest = scope) {
     let sent = false
     let session = scope.login
 
     async function send(route, body, readSequence = false) {
       // 增量起點與權杖一起讀取，避免拿先前通知或快取的值送出。
       let login
-      if (readSequence) {
+      if (scope.classId && (route === 'state' || readSequence)) {
         const snapshot = await runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', async tx => ({
           login: await getLocalLoginInTransaction(tx),
           state: await getClassStateInTransaction(tx, scope),
         }))
         login = snapshot.login
+        if (creationAwaitsServer(snapshot.state)) return { kind: 'creation_pending' }
         const { readSyncedSeq = 0 } = snapshot.state
         if (route === 'class') route = readSyncedSeq === 0 ? 'state' : 'changes'
         if (route === 'changes') body.since_seq = readSyncedSeq
@@ -55,7 +57,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         login = await getLocalLogin(db)
       }
       if (signal?.aborted) return { kind: 'stopped' }
-      if (scope.classId && !await isCurrentClass(db, scope)) return { kind: 'stopped' }
+      if (classRequest?.classId && !await isCurrentClass(db, classRequest)) return { kind: 'stopped' }
       if ((!login && sent) || (login && login.accountId !== scope.accountId) ||
           (session && !sameReadSession(session, login))) return { kind: 'account_changed' }
       if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) {
@@ -66,14 +68,14 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       session = login
       sent = true
       try {
-        response = await transport.send(withRequestClass({ path: READ_PATH + route, token: login.token, bodyText: JSON.stringify(body) }, scope))
+        response = await transport.send(withRequestClass({ path: READ_PATH + route, token: login.token, bodyText: JSON.stringify(body) }, classRequest))
       } catch {
         response = { kind: 'lost' }
       }
       // 錯誤回應也可能在切換帳號後才抵達，不能拿來更新目前帳號的狀態。
       const current = await getLocalLogin(db)
       if (signal?.aborted) return { kind: 'stopped' }
-      if (scope.classId && !await isCurrentClass(db, scope)) return { kind: 'stopped' }
+      if (classRequest?.classId && !await isCurrentClass(db, classRequest)) return { kind: 'stopped' }
       if (!sameReadSession(login, current)) {
         return { kind: 'account_changed' }
       }
@@ -139,16 +141,23 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     readClass: (scope, { signal } = {}) => readClassFrom(scope, 'class', signal),
     readFull: scope => readClassFrom(scope, 'state'),
     readChanges: scope => readClassFrom(scope, 'changes'),
-    readClasses: (accountId, { signal } = {}) => withRead({ accountId }, async send => {
-      const generations = await runStorageTransaction(db, 'classState', 'readonly', async tx =>
-        new Map((await listClassStatesInTransaction(tx, accountId)).map(state => [state.classId, state.clearGeneration])))
-      const response = await send('classes', {})
-      if (response.kind !== 'body') return response
-      if (!validClasses(response.body)) return invalidResponse()
-      const result = await storeClassList(db, accountId, response.body.classes, now(), response.login, signal, generations)
-      if (!result) return { kind: signal?.aborted ? 'stopped' : 'account_changed' }
-      return { kind: 'success', mode: 'classes', ...result }
-    }, signal),
+    async readClasses(accountId, { signal, scope, login: expectedLogin } = {}) {
+      if (signal?.aborted) return { kind: 'stopped' }
+      try {
+        const { login, snapshots } = await startClassList(db, accountId, scope, expectedLogin, signal)
+        return withRead(withScopeLogin({ accountId }, scope?.login ?? expectedLogin ?? login), async send => {
+          if (scope && !await isCurrentClass(db, scope)) return { kind: 'stopped' }
+          const response = await send('classes', {})
+          if (response.kind !== 'body') return response
+          if (!validClasses(response.body)) return invalidResponse()
+          const result = await storeClassList(db, accountId, response.body.classes, now(), response.login, signal, snapshots, scope)
+          if (!result) return { kind: signal?.aborted ? 'stopped' : 'account_changed' }
+          return { kind: 'success', mode: 'classes', ...result }
+        }, signal, scope)
+      } catch {
+        return { kind: signal?.aborted ? 'stopped' : 'storage_error' }
+      }
+    },
     exportClass: ({ accountId, classId, clearGeneration }) => withRead({ accountId, classId, clearGeneration }, async send => {
       const response = await send('export', { class_id: classId })
       if (response.kind !== 'body') return response
