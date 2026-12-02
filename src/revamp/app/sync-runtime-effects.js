@@ -50,7 +50,7 @@ export function createForegroundPolling({ clock, visibility, interval, canRead, 
     throw new RangeError('定時重讀間隔須為計時器可接受的正整數毫秒')
   }
 
-  const isVisible = () => !visibility || visibility.visibilityState === 'visible'
+  const isVisible = () => !visibility || (visibility.visibilityState === 'visible' && !visibility.hidden)
   let visible = isVisible()
   let timer
 

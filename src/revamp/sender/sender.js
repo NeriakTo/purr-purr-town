@@ -312,7 +312,8 @@ export function createSender({
         }
       } catch (error) {
         if (accountChanged(error)) {
-          takenOverLogin = undefined
+          takenOverAccount = undefined
+          takenOverWorkspace = undefined
           continue
         }
         publish({ ...state, status: 'error', reason: 'queue_unavailable' })
