@@ -3,7 +3,7 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
@@ -13,22 +13,24 @@ import { rebaseSquadDraft, squadSnapshot } from './squad-model.js'
 
 const isGroupOperation = ({ type }) => type === 'group.assign_students' || type === 'group.save'
 
-async function readRoster(tx, scope) {
+async function readRoster(tx, scope, state) {
   const [confirmed, operations] = await Promise.all([
     listConfirmedRowsInTransaction(tx, scope), listOperationsInTransaction(tx, scope),
   ])
-  return { operations, snapshot: squadSnapshot(projectRows(confirmed, operations, projectors).rows) }
+  const queue = state ? withLocalClassCreation(operations, state) : operations
+  return { operations, snapshot: squadSnapshot(projectRows(confirmed, queue, projectors).rows) }
 }
 
 function readSquadData(db, scope) {
   return runStorageTransaction(db, ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'needsAttention'], 'readonly', async tx => {
     if ((await getLocalLoginInTransaction(tx))?.accountId !== scope.accountId) return undefined
-    const [{ operations, snapshot }, { notCreated }, attention] = await Promise.all([
-      readRoster(tx, scope), getClassStateInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
+    const state = await getClassStateInTransaction(tx, scope)
+    const [{ operations, snapshot }, attention] = await Promise.all([
+      readRoster(tx, scope, state), listNeedsAttentionInTransaction(tx, scope),
     ])
     const rejected = attention.filter(record => isGroupOperation(record.operation))
     return {
-      snapshot, notCreated, pending: operations.some(isGroupOperation),
+      snapshot, notCreated: state.notCreated, pending: operations.some(isGroupOperation),
       rejectedIds: new Set(rejected.map(record => record.operation.op_id)),
       staleIds: rejected.filter(record => record.code === 'STALE_STATE').map(record => record.operation.op_id),
     }

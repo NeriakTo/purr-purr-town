@@ -3,7 +3,7 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRows, listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
 import { createOperation, projectors } from '../ops/index.js'
 import { listReadOperations, listStudentTransactions } from '../read/read-queries.js'
@@ -19,6 +19,7 @@ const BOARD_PROJECTORS = Object.freeze({
   'announcement.save': projectors['announcement.save'],
   'announcement.remove': projectors['announcement.remove'],
 })
+const UNCREATED_BOARD_PROJECTORS = { ...BOARD_PROJECTORS, 'class.create': projectors['class.create'] }
 
 function dutyContext(rows, scope, date, board) {
   const duty = rows.find(row => row.entity === 'duty' && row.key.date === date && !row.incomplete)
@@ -45,7 +46,9 @@ async function readBoard(db, scope, date) {
       listNeedsAttentionInTransaction(tx, scope),
       getClassStateInTransaction(tx, scope),
     ]))
-  const { rows } = projectRows(confirmed, queue, BOARD_PROJECTORS)
+  const { rows } = state.notCreated
+    ? projectRows(confirmed, withLocalClassCreation(queue, state), UNCREATED_BOARD_PROJECTORS)
+    : projectRows(confirmed, queue, BOARD_PROJECTORS)
   const board = buildBoard(rows, date)
   const { eligibleRoster, historicalTarget } = dutyContext(confirmed, scope, date, board)
   const [operations, ...transactions] = await Promise.all([

@@ -3,7 +3,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { subscribeDataChanged, notifyDataChanged } from '../app/data-access.js'
 import { dialogStack } from '../app/dialog-stack.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { assessmentEntity, saveAssessmentType } from '../ops/comment-assessment.definitions.js'
 import { commentKey } from '../ops/comment.definitions.js'
@@ -39,7 +39,7 @@ export function readCommentData(db, scope) {
       state, confirmed, queued, attention: attention.filter(({ operation }) => operation.type.startsWith('comment.')),
       assessmentAttention: attention.filter(({ operation }) => operation.type === saveAssessmentType),
       stream, drafts,
-      rows: projectRows(confirmed, queued, projectors).rows,
+      rows: projectRows(confirmed, withLocalClassCreation(queued, state), projectors).rows,
       knownMissing: knownMissingAt(state),
       classroomName: confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)?.value?.name ??
         state.classSummary?.name ?? '',

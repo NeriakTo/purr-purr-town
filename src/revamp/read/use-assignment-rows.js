@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { markScopedReadError } from '../app/scoped-read-error.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { getClassStateInTransaction, listOperationsInTransaction, runStorageTransaction } from '../storage/queue-storage.js'
 import { listReadOperationsInTransaction } from './read-queries.js'
 import { withTaskAssignments } from './task-assignments.js'
@@ -17,7 +17,7 @@ function readRows(db, scope, projectors) {
       listReadOperationsInTransaction(tx, scope),
       getClassStateInTransaction(tx, scope),
     ])
-    const { rows } = projectRows(confirmed, queue, projectors)
+    const { rows } = projectRows(confirmed, withLocalClassCreation(queue, state), projectors)
     return { rows: withTaskAssignments(rows, confirmed, queue, operations, state) }
   })
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
@@ -30,7 +30,7 @@ export async function readOverviewInTransaction(tx, scope, excluded = new Set())
   ])
   if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
   const queue = allQueued.filter(operation => !excluded.has(operation.op_id))
-  const projected = projectRows(confirmedRows, queue, projectors)
+  const projected = projectRows(confirmedRows, withLocalClassCreation(queue, state), projectors)
   const confirmed = withTaskAssignments(confirmedRows, confirmedRows, [], operations, state)
   const rows = withTaskAssignments(projected.rows, confirmedRows, queue, operations, state)
   const knownMissing = Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq

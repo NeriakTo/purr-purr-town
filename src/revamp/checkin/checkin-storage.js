@@ -3,7 +3,7 @@ import {
 } from '../checkin-result/result-storage.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
@@ -27,7 +27,8 @@ async function readRows(tx, scope, exclude = new Set()) {
     listOperationsInTransaction(tx, scope),
     getClassStateInTransaction(tx, scope),
   ])
-  const { rows } = projectRows(confirmed, queue.filter(operation => !exclude.has(operation.op_id)), projectors)
+  const operations = queue.filter(operation => !exclude.has(operation.op_id))
+  const { rows } = projectRows(confirmed, withLocalClassCreation(operations, state), projectors)
   return { rows, confirmed, queue, state }
 }
 

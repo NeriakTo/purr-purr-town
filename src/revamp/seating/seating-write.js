@@ -1,5 +1,5 @@
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
@@ -49,7 +49,7 @@ async function readInTransaction(tx, scope, exclude) {
   ])
   if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
   const operations = exclude ? queued.filter(operation => operation.op_id !== exclude) : queued
-  const { rows } = projectRows(confirmed, operations, projectors)
+  const { rows } = projectRows(confirmed, withLocalClassCreation(operations, state), projectors)
   const classroom = rows.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
   const seating = rows.find(row => row.entity === 'seating' && row.key.class_id === scope.classId)
   const confirmedMissing = state.readSyncedSeq !== undefined && state.readSyncedSeq >= state.seenSeq

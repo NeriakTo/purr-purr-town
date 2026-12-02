@@ -1,5 +1,5 @@
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
 import { AGENT_LIMIT_DEFAULTS, newSettingKeys, schoolCommentClassKey, validNewSetting } from '../ops/settings.definitions.js'
 import {
@@ -131,7 +131,7 @@ export async function readSettingsInTransaction(tx, scope, omit = []) {
     if (undos.has(op_id)) pendingStock.add(JSON.parse(entityKey).product_id)
   }
   const confirmed = settingsSnapshot(rows)
-  const predicted = settingsSnapshot(projectRows(rows, operations, projectors).rows)
+  const predicted = settingsSnapshot(projectRows(rows, withLocalClassCreation(operations, state), projectors).rows)
   const fresh = derived && derived.class_seq >= state.appliedSeq && derived.class_seq >= state.seenSeq
   return {
     confirmed, predicted, notCreated: state.notCreated, operations, pendingStock,

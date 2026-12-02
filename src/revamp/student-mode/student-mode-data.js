@@ -3,7 +3,7 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsByEntityInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createSubmissionStatus, projectors } from '../ops/index.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
@@ -53,7 +53,7 @@ async function readInTransaction(tx, scope, modeId) {
     submissions.set(target, { opId: op.op_id })
     return true
   })
-  const { rows } = projectRows(confirmed, applicable, PROJECTORS)
+  const { rows } = projectRows(confirmed, withLocalClassCreation(applicable, state), PROJECTORS)
   return {
     rows: withTaskAssignments(rows, confirmed, applicable, operations, state), owned, mode, state, login, bases: mode.submissionBases,
     queue: queue.filter(op => op.type === SUBMISSION_TYPE && owned.has(op.op_id)),

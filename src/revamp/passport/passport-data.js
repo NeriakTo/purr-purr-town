@@ -4,7 +4,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { readCorrectionResults } from '../correction/correction-results.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
-import { projectRows } from '../data/predicted-data.js'
+import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
@@ -52,7 +52,7 @@ async function readPassportRows(tx, scope) {
     listReadOperationsInTransaction(tx, scope),
   ])
   if (login?.accountId !== scope.accountId) return null
-  const { rows } = projectRows(confirmed, queue, projectors)
+  const { rows } = projectRows(confirmed, withLocalClassCreation(queue, state), projectors)
   return { confirmed, rows: withTaskAssignments(rows, confirmed, queue, operations, state), queue, operations, attention, state,
     effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
 }
