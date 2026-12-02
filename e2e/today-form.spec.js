@@ -158,6 +158,11 @@ for (const width of [1180, 1440, 390]) {
       { label: '截止日', kind: 'date', value: nextDay(today), hint: null, name: '截止日', described: null },
       { label: '指派對象', kind: null, value: '全班 25 人', hint: null, name: null, described: null },
     ])
+    const assignment = page.getByRole('group', { name: '指派對象' })
+    const choose = assignment.getByRole('button', { name: '選部分', exact: true })
+    await expect(assignment.getByRole('button')).toHaveCount(1)
+    await expect(choose).toHaveAttribute('title', '改成只指派部分學生')
+    await expect(assignment.locator('[aria-pressed]')).toHaveCount(0)
     await expect(page.locator(`${FORM} select option`)).toHaveText([...DEFAULT_TASK_TYPES])
     await expect(page.locator(`${FORM} [placeholder]`)).toHaveCount(0)
     const formInner = await page.locator(FORM).evaluate(element => {
@@ -238,6 +243,8 @@ for (const width of [1180, 1440, 390]) {
     expect(await firstVillager(), '取消後第三欄第一張村民卡').toEqual(villagerBefore)
     await publish.click()
     expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', nextDay(today), '全班 24 人'])
+    await expect(assignment.getByRole('button')).toHaveCount(1)
+    await expect(choose).toBeVisible()
 
     expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent])), '頁首同步指示不變（沒有產生待送）').toEqual(syncBefore)
     expect(pageErrors).toEqual([])

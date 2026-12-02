@@ -5,6 +5,8 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
+import { listReadOperationsInTransaction } from '../read/read-queries.js'
+import { withTaskAssignments } from '../read/task-assignments.js'
 import {
   deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
   listOperationsInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError,
@@ -12,7 +14,7 @@ import {
 import { checkinModel, DEFAULT_MARK, newDraft, planCheckin, reconcileDraft } from './checkin-model.js'
 
 const DRAFT_STORE = 'checkInDrafts'
-const READ_STORES = ['confirmedRows', 'queuedOps', 'classState', 'localLogin']
+const READ_STORES = ['confirmedRows', 'queuedOps', 'classState', 'localLogin', 'readOperations']
 const STORES = [...READ_STORES, DRAFT_STORE]
 const idOf = taskId => JSON.stringify(['teacher-checkin', taskId])
 const options = { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() }
@@ -20,12 +22,21 @@ const options = { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID(
 async function readRows(tx, scope, exclude = new Set()) {
   const login = await getLocalLoginInTransaction(tx)
   if (login?.accountId !== scope.accountId) throw new StorageError('CHECKIN_SCOPE_CHANGED', '登入已變更')
-  const [rows, queue, state] = await Promise.all([
+  const [confirmed, queue, state] = await Promise.all([
     listConfirmedRowsInTransaction(tx, scope),
     listOperationsInTransaction(tx, scope),
     getClassStateInTransaction(tx, scope),
   ])
-  return { rows: projectRows(rows, queue.filter(operation => !exclude.has(operation.op_id)), projectors).rows, state }
+  const { rows } = projectRows(confirmed, queue.filter(operation => !exclude.has(operation.op_id)), projectors)
+  return { rows, confirmed, queue, state }
+}
+
+async function readAssignmentRows(tx, scope) {
+  const [{ rows, confirmed, queue, state }, operations] = await Promise.all([
+    readRows(tx, scope),
+    listReadOperationsInTransaction(tx, scope),
+  ])
+  return { rows: withTaskAssignments(rows, confirmed, queue, operations, state), state }
 }
 
 async function resolveStudentVersions(tx, scope, model, operations = []) {
@@ -42,7 +53,7 @@ export function readCheckin(db, scope, activeTask) {
   const stores = activeTask ? [...STORES, 'queuedTargets'] : STORES
   return runStorageTransaction(db, stores, 'readonly', async tx => {
     const [context, records] = await Promise.all([
-      readRows(tx, scope),
+      readAssignmentRows(tx, scope),
       requestResult(tx.objectStore(DRAFT_STORE).index('byClass').getAll([scope.accountId, scope.classId])),
     ])
     const drafts = new Map()
@@ -64,7 +75,7 @@ async function storeDraft(tx, scope, taskId, draft) {
 
 export function openDraft(db, scope, taskId, date, { firstOnly = false } = {}) {
   return runStorageTransaction(db, [...STORES, HISTORY_STORE], 'readwrite', async tx => {
-    const { rows, state } = await readRows(tx, scope)
+    const { rows, state } = await readAssignmentRows(tx, scope)
     const model = checkinModel(rows, taskId, date)
     const current = await getDraftInTransaction(tx, scope, idOf(taskId))
     if (state.notCreated || model.availability !== 'open') return { draft: current ?? newDraft(model), model }

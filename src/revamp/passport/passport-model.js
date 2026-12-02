@@ -1,5 +1,7 @@
-import { currencyOf, NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
+import { currencyOf } from '../plaza/plaza-model.js'
+import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
 import { taskName, taskTypesOf } from '../today/today-model.js'
+import { correctionRoundNumber } from '../ops/correction.definitions.js'
 
 export const STATUS = {
   pending: '待收', on_time: '準時', late: '遲交', missing: '缺交',
@@ -32,30 +34,33 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
   const restricted = new Set(effects.filter(effect => effect.status === 'legacy_unresolved' &&
     effect.student_id === studentId).map(effect => effect.task_id))
   const tasks = of('task').filter(row => !row.incomplete && row.value.voided !== true && row.value.due_on)
-    .map(({ key: { task_id: id }, value }) => {
+    .flatMap(task => {
+      const { key: { task_id: id }, value } = task
       const submission = submissions.get(id)
-      return {
+      const status = assignmentStatus(task, studentId, submission?.value)
+      if (!hasAssignedStatus(status)) return []
+      return [{
         id, title: taskName(value), date: value.due_on,
-        status: statusOf(submission?.value), restricted: restricted.has(id),
-        pending: Boolean(submission?.pendingOperations.length), incomplete: submission?.incomplete === true,
-      }
+        status, restricted: restricted.has(id),
+        pending: Boolean(submission?.pendingOperations?.length), incomplete: submission?.incomplete === true,
+      }]
     })
-  const checkinTask = tasks.find(task => task.id === taskId && task.status !== NOT_ASSIGNED)
+  const checkinTask = tasks.find(task => task.id === taskId)
   const correctionTasks = new Map(of('task').filter(row => !row.incomplete && !row.value.voided)
     .map(row => [row.key.task_id, taskName(row.value)]))
   const corrections = of('correction').filter(row => row.value.student_id === studentId && correctionTasks.has(row.value.task_id))
     .map(row => ({
       id: row.key.correction_id, studentId, taskId: row.value.task_id, title: correctionTasks.get(row.value.task_id),
-      number: row.value.round ?? 1, status: row.value.status, rev: row.rev, basisRev: row.basis_rev, incomplete: row.incomplete,
+      number: correctionRoundNumber(row, rows), status: row.value.status, rev: row.rev, basisRev: row.basis_rev, incomplete: row.incomplete,
       pendingOperations: row.pendingOperations ?? [],
     }))
   if (checkinTask) {
     const submission = submissions.get(taskId)
     checkinTask.version = JSON.stringify([submission?.rev, submission?.pendingOperations?.at(-1)?.op_id])
   }
-  const current = tasks.filter(task => task.date === date && task.status !== NOT_ASSIGNED)
+  const current = tasks.filter(task => task.date === date)
   const history = tasks.filter(task => task.date < today && task.date !== date &&
-    task.status !== NOT_ASSIGNED && !DONE.has(task.status)).sort((a, b) => b.date.localeCompare(a.date))
+    !DONE.has(task.status)).sort((a, b) => b.date.localeCompare(a.date))
   const groupKey = student.value.group_key
   const group = groupKey ? of('group').find(row => row.key.group_key === groupKey)?.value.name || groupKey + ' 小隊' : '待分配'
   const settings = of('setting')

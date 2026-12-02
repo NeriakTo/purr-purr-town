@@ -9,8 +9,8 @@ globalThis.React = React
 const h = React.createElement
 
 const probe = vi.hoisted(() => ({ projected: undefined, projectors: null }))
-vi.mock('../app/use-app.js', () => ({
-  useProjectedRows: projectors => {
+vi.mock('../read/use-assignment-rows.js', () => ({
+  useAssignmentRows: projectors => {
     probe.projectors = projectors
     return probe.projected
   },

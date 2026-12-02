@@ -59,6 +59,11 @@ function TaskPeople({ card, disabled, actions, batch, restrictedIds }) {
         })}
       </div>
     </section>)}
+    {card.unresolved?.length > 0 && <div className="ppt-task-overview__chips">
+      {card.unresolved.map(person => <OverviewButton key={person.id} disabled>
+        <span className="ppt-task-overview__seat">{person.seat}</span><span>{person.name}</span>
+      </OverviewButton>)}
+    </div>}
     {!card.voided && <OverviewButton onClick={() => actions?.showDay(card.due)}>前往該日期</OverviewButton>}
   </div>
 }
@@ -81,7 +86,7 @@ function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) 
       </div>
       {card.voided ? <span>已作廢</span> : <div className="ppt-task-overview__progress">
         <b>{card.done}/{card.total}</b>
-        <small>{card.remaining ? '剩 ' + card.remaining + ' 人' : '全員完成'}</small>
+        <small>{card.assignmentsLoading ? '載入中' : card.remaining ? '剩 ' + card.remaining + ' 人' : '全員完成'}</small>
       </div>}
       <div className="ppt-task-overview__actions">
         <OverviewButton disabled={!card.exportable} onClick={event => actions?.download(card, event.currentTarget)}>匯出</OverviewButton>
@@ -94,7 +99,7 @@ function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) 
           </>}
         <OverviewButton aria-expanded={expanded} onClick={expand}>{expanded ? '收起' : '展開'}</OverviewButton>
       </div>
-      {!card.voided && <progress max={card.total || 1} value={card.total ? card.done : 1}
+      {!card.voided && <progress max={card.total || 1} value={card.assignmentsLoading ? undefined : card.total ? card.done : 1}
         aria-label={card.done + '/' + card.total} />}
     </header>
     {card.queued && <small>待送</small>}

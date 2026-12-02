@@ -330,16 +330,16 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
   await tabTo(page, '.ppt-today__publish')
   expect(await focusStyle(page.locator('.ppt-today__publish'))).toEqual({ ...ring, shadow: want['box-shadow|0 4px 0 var(--ppt-button-primary-edge)'] })
   await page.keyboard.press('Enter')
-  await tabTo(page, '.ppt-today-form .ppt-today-btn:not(.ppt-today-btn--primary)')
-  expect(await focusStyle(page.locator('.ppt-today-form .ppt-today-btn').first()), '取消').toEqual(buttonRing)
+  await tabTo(page, '.ppt-today-form__actions .ppt-today-btn:not(.ppt-today-btn--primary)')
+  expect(await focusStyle(page.locator('.ppt-today-form').getByRole('button', { name: '取消', exact: true })), '取消').toEqual(buttonRing)
 })
 
 // 畫面文字的封閉清單：看得到的字、提示文字、按鈕名稱與替身視窗標題只能是這些，加上資料本身（作業名、任務類型、數字）。
 const FIXED = [
   '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '指派對象', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
-  '取消', '發布', '更多', '記訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
+  '選部分', '改回全班', '取消', '發布', '更多', '記訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
 ]
-const TITLES = ['投影模式', '待送']
+const TITLES = ['投影模式', '待送', '改成只指派部分學生']
 const DETAIL = /^截止今天｜待收 \d+｜完成 \d+\/\d+$/
 
 test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與替身視窗標題都在封閉清單裡（加上作業名、任務類型、數字），沒有說明句、預留字樣、圖例、版本名稱、規劃用語', async ({ page }) => {
@@ -348,7 +348,7 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   await page.locator('.ppt-today__publish').click()
   await page.locator(MORE).first().click()
   await expect(page.locator(MENU)).toHaveCount(1)
-  const collected = await page.locator(COL).evaluate(root => {
+  const collect = () => page.locator(COL).evaluate(root => {
     const texts = []
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     while (walker.nextNode()) if (walker.currentNode.textContent.trim()) texts.push(walker.currentNode.textContent.trim())
@@ -360,13 +360,25 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
       names: [...root.querySelectorAll('.ppt-today-card__name')].map(element => element.textContent),
     }
   })
+  const full = await collect()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '選部分', exact: true })).toHaveAttribute('title', '改成只指派部分學生')
+  await page.getByRole('button', { name: '選部分', exact: true }).click()
+  const partial = await collect()
+  await page.getByRole('button', { name: '改回全班', exact: true }).click()
+  const collected = {
+    ...full,
+    texts: [...full.texts, ...partial.texts],
+    titles: [...full.titles, ...partial.titles],
+    labels: [...full.labels, ...partial.labels],
+  }
   const names = new Set(collected.names)
   expect(names).toEqual(new Set(['數學習作 p.12', '國語習作 第 3 課', '社會習作 第 2 課']))
-  const allowed = text => FIXED.includes(text) || names.has(text) || DEFAULT_TASK_TYPES.includes(text) || DETAIL.test(text) || /^全班 \d+ 人$/.test(text)
+  const allowed = text => FIXED.includes(text) || names.has(text) || DEFAULT_TASK_TYPES.includes(text) || DETAIL.test(text) || /^(全班 \d+ 人|選了 \d+ 人|\d+)$/.test(text)
   expect(collected.texts.filter(text => !allowed(text))).toEqual([])
-  expect(collected.titles.filter(title => !TITLES.includes(title))).toEqual([])
+  expect(collected.titles.filter(title => !TITLES.includes(title) && !/^測試\d+$/.test(title))).toEqual([])
   for (const label of collected.labels) {
-    if (label === '投影模式') continue
+    if (label === '投影模式' || /^\d+ 號 測試\d+$/.test(label)) continue
     const match = /^(.+)，(截止今天｜待收 \d+｜完成 \d+\/\d+)(，待送)?$/.exec(label)
     expect(match, label).not.toBeNull()
     expect(names.has(match[1]), label).toBe(true)
@@ -374,7 +386,7 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   expect(collected.placeholders).toBe(0)
 
   // 替身視窗的標題
-  await page.keyboard.press('Escape')
+  if (await page.locator(MENU).count()) await page.keyboard.press('Escape')
   const dialogTitles = []
   for (const opener of [page.locator('.ppt-today__projection'), page.locator('.ppt-today-card__body').first()]) {
     await opener.click()

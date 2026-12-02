@@ -23,3 +23,16 @@ it('作業待送中，點收列與發布列顯示待送發布的作業名稱和�
   expect([lineOf(connection, checkin).action, lineOf(connection, publish).action])
     .toEqual(['數學習作 p.12 記準時', '數學習作 p.12'])
 })
+
+it.each([['correction.redo', '退回重訂'], ['correction.set_due', '改期限']])(
+  '%s 的面板由輪次識別學生、作業及版本回饋', (type, name) => {
+    const operation = { type, payload: { correction_id: '測試輪' } }
+    const connection = { operations: [], entities: {
+      correction: [{ key: { correction_id: '測試輪' }, value: { task_id: '作業', student_id: '學生', round: 2 } }],
+      task: [{ key: { task_id: '作業' }, value: { title: '測試作業', page_text: 'p.8' } }],
+      student: [{ key: { student_id: '學生' }, value: { name: '測試07', seat_number: 7 } }],
+    } }
+    expect(lineOf(connection, operation, 'STALE_STATE')).toMatchObject({
+      action: '測試作業 p.8 · ' + name, subject: '7 測試07', reason: '訂正狀態已更新。',
+    })
+  })

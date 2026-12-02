@@ -4,7 +4,7 @@ import { CANCEL, CONFIRM, UNDO } from './passport-correction.js'
 import { digits } from './passbook-model.js'
 
 const statusLabel = {
-  confirmed: '訂正完成', required: '要訂正', returned: '待看', cancelled: '已取消這一輪。',
+  confirmed: '訂正完成', required: '要訂正', returned: '待看', redo: '已退回', cancelled: '已取消這一輪。',
 }
 const savedLabel = {
   [CONFIRM]: '已記訂正完成。', [CANCEL]: '已取消這一輪。', [UNDO]: '已改為要訂正。',
@@ -19,7 +19,8 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
   const [menu, setMenu] = useState(false)
   const status = round.projectedStatus
   const current = status === 'confirmed' ? 'confirmed' : 'required'
-  const locked = disabled || round.incomplete || Boolean(round.pending) || status === 'cancelled'
+  const historical = status === 'cancelled' || status === 'redo'
+  const locked = disabled || round.incomplete || Boolean(round.pending) || historical
   const selected = !locked && draft?.status === round.status && draft.rev === round.rev &&
     draft.basisRev === round.basisRev && draft.opId === round.original?.op_id ? draft.selected : current
 
@@ -62,7 +63,7 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
             {round.pending && status === 'confirmed' ? '已訂正' : statusLabel[status]}
           </span>
         </p>
-        <label htmlFor={field}>改狀態</label>
+        {!historical && <><label htmlFor={field}>改狀態</label>
         <select id={field} value={selected} disabled={locked} onChange={event => setDraft({
           selected: event.currentTarget.value, status: round.status, rev: round.rev, basisRev: round.basisRev,
           opId: round.original?.op_id,
@@ -71,7 +72,7 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
           <option value="required">要訂正</option>
         </select>
         <button type="button" className="ppt-button ppt-button--primary"
-          disabled={locked || selected === current} onClick={save}>儲存狀態</button>
+          disabled={locked || selected === current} onClick={save}>儲存狀態</button></>}
       </>}
       <div role="status" className="ppt-passport-checkin__feedback">
         {round.pending ? <p>待送</p> : feedback?.outcome === 'committed' ?
@@ -80,7 +81,8 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
             {feedback.refunds.map((amount, index) => amount !== 0 && <p className="ppt-passport-checkin__refund" key={index}>
               {amount < 0 ? '存摺沖回原加的' : '存摺沖回原扣的'} {digits(Math.abs(amount))} 分。
             </p>)}
-          </> : (feedback?.failure || failed) && <p>沒存成{feedback?.failure && '，' + feedback.failure}</p>}
+          </> : (feedback?.failure || failed) ? <p>沒存成{feedback?.failure && '，' + feedback.failure}</p> :
+            status === 'cancelled' && <p>{statusLabel.cancelled}</p>}
       </div>
       {failed && <button type="button" className="ppt-button"
         onClick={event => onConflict(failed, round, event.currentTarget)}>這一筆撤不了</button>}

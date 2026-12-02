@@ -1,6 +1,6 @@
-import { blocksNewCorrection, isOpenCorrection } from '../ops/correction.definitions.js'
+import { blocksNewCorrection, correctionRoundNumber, isOpenCorrection } from '../ops/correction.definitions.js'
 import { STATUS } from '../passport/passport-model.js'
-import { NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
+import { assignmentStatus, hasAssignedStatus, UNKNOWN_ASSIGNMENT } from '../read/task-assignments.js'
 import { taskName } from '../today/today-model.js'
 
 const DONE = new Set(['on_time', 'late', 'makeup'])
@@ -34,16 +34,19 @@ export function submissionFor(index, task, person) {
 }
 
 export function correctionRows(rows) {
-  return of(rows, 'correction').filter(row => !row.incomplete).map(({ key, value, pendingOperations }) => ({
+  return of(rows, 'correction').filter(row => !row.incomplete).map(row => {
+    const { key, value, pendingOperations } = row
+    return {
     id: key.correction_id, taskId: value.task_id, studentId: value.student_id, status: value.status,
-    round: value.round ?? 1, due: value.due_on, overdue: value.overdue_on, note: value.note,
+    round: correctionRoundNumber(row, rows), due: value.due_on, overdue: value.overdue_on, note: value.note,
     pending: Boolean(pendingOperations?.length),
     open: blocksNewCorrection({ value, pendingOperations }),
-  }))
+    }
+  })
 }
 
 export function correctionLabel(status) {
-  return { required: '要訂正', returned: '已退回', confirmed: '訂正完成', cancelled: '已取消這一輪。' }[status]
+  return { required: '要訂正', returned: '待看', redo: '已退回', confirmed: '訂正完成', cancelled: '已取消這一輪。' }[status]
 }
 
 function compareTasks(a, b) {
@@ -55,14 +58,21 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
   const creations = new Map(queue.filter(op => op.type === 'task.create').map(op => [op.payload.task_id, op.op_id]))
   const restricted = new Set(effects.filter(effect => effect.status === 'legacy_unresolved')
     .map(effect => keyed(effect.task_id, effect.student_id)))
+  const legacyTasks = new Set(effects.map(effect => effect.task_id))
   const confirmedIds = new Set(of(confirmed, 'task').filter(row => !row.incomplete).map(row => row.key.task_id))
   return of(rows, 'task').filter(row => row.value.due_on && row.value.title).map(row => {
     const id = row.key.task_id
+    const unresolved = []
     const people = roster.flatMap(person => {
       const key = keyed(id, person.id)
       const submission = submissions.get(key)
-      const status = statusOf(submission?.value)
-      if (status === NOT_ASSIGNED) return []
+      const status = assignmentStatus(row, person.id, submission?.value)
+      if (status === UNKNOWN_ASSIGNMENT) {
+        unresolved.push(person)
+        // 村莊歷史在舊紀錄讀齊前仍可顯示座號，但停用處置。
+        if (legacyTasks.has(id)) return [{ ...person, status, version: null }]
+      }
+      if (!hasAssignedStatus(status)) return []
       const provenance = submission?.pendingOperations?.at(-1)?.op_id
       return [{
         ...person, status,
@@ -72,9 +82,10 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
       }]
     })
     const done = people.filter(person => DONE.has(person.status)).length
-    const total = people.filter(person => !EXCUSED.has(person.status)).length
+    const total = people.filter(person => hasAssignedStatus(person.status) && !EXCUSED.has(person.status)).length
     return {
-      id, people, done, total, remaining: total - done, title: taskName(row.value),
+      id, people, done, total, remaining: total - done, assignmentsLoading: unresolved.length > 0,
+      unresolved: row.incomplete ? unresolved : [], title: taskName(row.value),
       type: row.value.task_type, due: row.value.due_on, published: row.value.published_on,
       voided: row.value.voided === true, queued: Boolean(row.pendingOperations?.length),
       version: overviewVersion(row, false), exportable: confirmedIds.has(id),
@@ -100,6 +111,7 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   }))
   const latestRounds = new Map()
   for (const round of corrections) {
+    if (!round.open) continue
     const key = keyed(round.taskId, round.studentId)
     latestRounds.set(key, Math.max(latestRounds.get(key) ?? 0, round.round))
   }
@@ -111,7 +123,7 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   const incompleteByPerson = new Map(roster.map(person => [person.id, []]))
   for (const card of active) {
     for (const person of card.people) {
-      if (!DONE.has(person.status) && !EXCUSED.has(person.status)) {
+      if (hasAssignedStatus(person.status) && !DONE.has(person.status) && !EXCUSED.has(person.status)) {
         incompleteByPerson.get(person.id).push({ id: card.id, title: card.title, status: person.status })
       }
     }
@@ -130,7 +142,7 @@ export function filterTasks(overview, filter, taskType = filter) {
   switch (filter) {
     case 'all': return overview.active
     case 'unfinished': return overview.active.filter(card => card.remaining > 0)
-    case 'completed': return overview.active.filter(card => card.remaining === 0)
+    case 'completed': return overview.active.filter(card => card.remaining === 0 && !card.assignmentsLoading)
     case 'voided': return overview.voided
     default: return overview.active.filter(card => card.type === taskType)
   }

@@ -56,6 +56,21 @@ describe('護照訂正證據', () => {
     expect(rows(round.id)).toEqual([round.id, newer.id, open.id])
   })
 
+  it('復原退回待送時，新舊輪都鎖定，拒收後回確認狀態', () => {
+    const previous = { ...round, status: 'redo' }
+    const next = { ...round, id: 'round-2', number: 2, status: 'required' }
+    const redo = { type: 'correction.redo', op_id: 'redo-1',
+      payload: { correction_id: previous.id, next_correction_id: next.id } }
+    const revoking = { ...undo, payload: { target_op_id: redo.op_id } }
+    const state = { operations: [redo], queue: [revoking] }
+    const rows = data => passportCorrectionRows(data, [previous, next], { retained: new Set() })
+    expect(rows(state).map(item => [item.id, item.pending?.op_id]))
+      .toEqual([[previous.id, revoking.op_id], [next.id, revoking.op_id]])
+    expect(correctionPlan(state, model([next]), next, { type: CONFIRM })).toEqual({ kind: 'changed' })
+    expect(rows({ ...state, queue: [] }).map(item => [item.id, item.status, item.pending]))
+      .toEqual([[next.id, 'required', undefined]])
+  })
+
   it('寫入前比對輪次版本及待送，收據不足仍可用確知的原操作', () => {
     const base = { ...round, original }
     const plan = (data, fresh = round) => correctionPlan(data, model([fresh]), base, { type: UNDO })

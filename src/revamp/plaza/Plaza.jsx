@@ -6,7 +6,8 @@ import LineIcon from './LineIcon.jsx'
 import PlazaCounts from './PlazaCounts.jsx'
 import { openAddVillager, openPassport } from './plaza-entries.js'
 import { PLAZA_ICON } from './plaza-icons.js'
-import { NOT_ASSIGNED, plazaTaskIsQueued, plazaTaskStatus } from './plaza-model.js'
+import { hasAssignedStatus } from '../read/task-assignments.js'
+import { plazaTaskIsQueued, plazaTaskStatus } from './plaza-model.js'
 import { ratePercent } from '../work/completion-rate.js'
 import Squad from './Squad.jsx'
 import { usePlaza } from './use-plaza.js'
@@ -52,13 +53,13 @@ export default function Plaza({ round, overview } = {}) {
   }
   function resultSquad(squad) {
     const cards = squad.cards.map(resultCard)
-    const counted = cards.filter(({ taskStatus }) => ![NOT_ASSIGNED, 'leave', 'exempt'].includes(taskStatus)).length
+    const counted = cards.filter(({ taskStatus }) => hasAssignedStatus(taskStatus) && !['leave', 'exempt'].includes(taskStatus)).length
     const onTime = cards.filter(({ taskStatus }) => taskStatus === 'on_time').length
     const ratio = counted ? onTime / counted : 0
     return { ...squad, cards, ratio, percent: ratePercent(ratio), allOnTime: ratio === 1 }
   }
   const onOpenCard = task ? (card, opener) => openVillagerPassport(card, opener,
-    { taskId: card.taskStatus === NOT_ASSIGNED ? undefined : task.taskId }) : openPassport
+    { taskId: hasAssignedStatus(card.taskStatus) ? task.taskId : undefined }) : openPassport
   const missing = overview && !overview.hasRows
   return (
     <div ref={root} className="ppt-plaza" data-checkin-round={round?.roundId} data-task-overview={overview?.taskId}>

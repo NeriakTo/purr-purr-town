@@ -1,6 +1,7 @@
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
-import { createCorrectionBatch, hideCorrectionBatch, restoreCorrectionBatch } from './correction-results.js'
+import { createCorrectionBatch, hideCorrectionBatch, restoreCorrectionBatch, restoreRemoteRedo } from './correction-results.js'
+import { lookupPassportCorrectionReceipt } from '../passport/passport-data.js'
 
 export function isCurrentCorrectionClass(db, scope) {
   const current = appStore.getState()
@@ -37,8 +38,25 @@ export async function closeCorrectionResult(db, scope, id) {
   appStore.notifyDataChanged()
 }
 
+export async function undoHistoricalRedo(db, scope, evidence, title) {
+  if (evidence.local) return undoCorrectionResult(db, scope, evidence.operation.op_id)
+  const isCurrent = () => isCurrentCorrectionClass(db, scope)
+  const receipt = evidence.receipt ?? await lookupPassportCorrectionReceipt(db, scope, evidence.operation.op_id)
+  if (!isCurrent()) return 'stale'
+  const runtime = getSyncRuntime()
+  const result = await restoreRemoteRedo(db, scope, {
+    operation: evidence.operation, original: { kind: 'committed', receipt },
+  }, title, runtime?.operationOptions, isCurrent)
+  if (result === 'updated') {
+    runtime?.wake()
+    appStore.notifyDataChanged()
+  }
+  return result
+}
+
 export const correctionSendError = result => ({
+  stale: '訂正狀態已更新。',
   correction_open: '這位學生已有一輪訂正。',
   correction_not_open: '訂正狀態已更新。',
-  invalid_input: result.field === 'due_on' ? '請輸入有效日期。' : '備註格式有誤。',
+  invalid_input: ['due_on', 'next_due_on'].includes(result.field) ? '請輸入有效日期。' : '備註格式有誤。',
 }[result.kind] ?? '送出失敗，請再試一次。')

@@ -4,6 +4,7 @@ import {
   getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import { compareAttentionOrder } from './groups.js'
+import { correctionRoundActions } from '../ops/correction.definitions.js'
 
 const reasons = {
   RELAY_FORBIDDEN: '轉送服務未開放',
@@ -26,6 +27,7 @@ const reasons = {
 }
 
 const operations = {
+  ...correctionRoundActions,
   'submission.set_status': '作業點收',
   'legacy_effect.resolve': '這是舊版留下的紀錄',
   'submission.propose': '作業點收',
@@ -72,7 +74,8 @@ export function deliveryIssue(operation, code, fallback = '系統無法處理這
     opId: operation.op_id, studentId: student_id, taskId: task_id,
     operation: settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
       (typeof title === 'string' ? title : '班級操作')),
-    reason: code === 'STALE_STATE' && operation.type === 'seating.save' ? '座位表有更新，請回座位表確認' :
+    reason: code === 'STALE_STATE' && Object.hasOwn(correctionRoundActions, operation.type) ? '訂正狀態已更新。' :
+      code === 'STALE_STATE' && operation.type === 'seating.save' ? '座位表有更新，請回座位表確認' :
       code === 'STALE_STATE' && operation.type.startsWith('comment.') ? '評語有更新，請回評語助手確認' :
       staleSquad ? '小隊資料有更新，請回小隊管理確認' :
       staleSetting ? '設定資料有更新，請回村莊設定確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,

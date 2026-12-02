@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from 'vitest'
 import { classSnapshot } from './test-support/checks.js'
+import { submit } from './test-support/operations.js'
 import {
   addOverdueEffect, authorizeCorrectionAgent, changeRound, confirmedEvent, correctionRow, createRound,
   overdueEvent, returnRound, setEnrollment, setupCorrectionTask, submitAgentCorrection, taipeiDayOffset,
@@ -11,6 +12,7 @@ import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 import { correct, reverse, transactionFrom } from './test-support/transactions.js'
 import { rejectUndoWithoutChanges } from './test-support/undo-ledger.js'
 import { effectRow } from './test-support/undo-submissions.js'
+import { undo } from './test-support/undo.js'
 
 const finish = (client, target, action, rev, fields) =>
   commitOperation(client, changeRound(target, action, { rev }, fields))
@@ -158,6 +160,57 @@ describeDatabase('訂正確認、退回、取消與改期限', () => {
     await rejectUndoWithoutChanges(client, redo(2, used.correctionId), 'ID_CONFLICT')
     await rejectUndoWithoutChanges(client, redo(2, target.correctionId), 'ID_CONFLICT')
     await rejectUndoWithoutChanges(client, redo(1, used.correctionId), 'STALE_STATE')
+  })
+
+  test('OP-21 直接確認後可退回並復原原狀態，重送與歷史取消輪不重算點數', async () => {
+    const { client } = database()
+    const dueOn = await taipeiDayOffset(client, -1)
+    const target = await createRound(client, await setupCorrectionTask(client), { due_on: dueOn })
+    await saveEventRule(client, target.classId, confirmedEvent, 7)
+    await finish(client, target, 'confirm', 1)
+    const cancelled = await createRound(client, target)
+    await finish(client, cancelled, 'cancel', 1, { reverse_effects: false })
+    const next = { ...target, correctionId: randomUUID() }
+    const op = changeRound(target, 'redo', { rev: 2 }, { next_correction_id: next.correctionId, next_due_on: null })
+    const redo = await commitOperation(client, op)
+    expect(redo.changes).toMatchObject([
+      { key: { correction_id: target.correctionId }, prev_value: { status: 'confirmed' }, value: { status: 'redo' } },
+      { key: { correction_id: next.correctionId }, value: { status: 'required', round: 3, due_on: null } },
+    ])
+    expect(await commitOperation(client, op)).toMatchObject({ op_id: redo.op_id, class_seq: redo.class_seq, replayed: true })
+    const reverse = await commitOperation(client, undo(target.classId, redo.op_id))
+    expect(reverse.changes).toMatchObject([
+      { key: { correction_id: next.correctionId }, value: { status: 'cancelled' } },
+      { key: { correction_id: target.correctionId }, value: { status: 'confirmed' } },
+    ])
+    expect(await correctionRow(client, target)).toMatchObject({ due_on: dueOn, status: 'confirmed', round: 1 })
+    expect(await correctionRow(client, next)).toMatchObject({ status: 'cancelled', round: 3 })
+    expect(await balanceOf(client, target)).toBe(7)
+    for (const receipt of [redo, reverse]) {
+      expect(receipt.result).toMatchObject({ transactions: [], effects_added: [], effects_reversed: [] })
+    }
+  })
+
+  test.each(['required', 'confirmed'])('OP-21 拒絕前面已確認但後面有 %s 的輪', async status => {
+    const { client } = database()
+    const target = await firstRound(client)
+    await finish(client, target, 'confirm', 1)
+    const next = await createRound(client, target)
+    if (status === 'confirmed') await finish(client, next, 'confirm', 1)
+    await rejectUndoWithoutChanges(client, changeRound(target, 'redo', { rev: 2 },
+      { next_correction_id: randomUUID(), next_due_on: null }), 'INVALID_TRANSITION')
+  })
+
+  test('OP-21 兩條連線同時退回同一完成輪只成立一筆', async () => {
+    const { client, connect } = database()
+    const target = await firstRound(client)
+    await finish(client, target, 'confirm', 1)
+    const second = await connect()
+    const make = () => changeRound(target, 'redo', { rev: 2 }, { next_correction_id: randomUUID(), next_due_on: null })
+    const receipts = await Promise.all([submit(client, make()), submit(second, make())])
+    expect(receipts.map(row => row.status).sort()).toEqual(['committed', 'rejected'])
+    const { rows } = await client.query('SELECT status FROM ppt.corrections WHERE class_id = $1 ORDER BY round', [target.classId])
+    expect(rows).toEqual([{ status: 'redo' }, { status: 'required' }])
   })
 
   test.each([['required', true], ['returned', false]])(

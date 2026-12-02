@@ -4,7 +4,7 @@ import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows, readProjectedRows } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { defaultTaskAssigneeIds } from '../ops/task.definitions.js'
-import { listNeedsAttentionInTransaction, listOperationsInTransaction, StorageError } from '../storage/queue-storage.js'
+import { listNeedsAttentionInTransaction, listOperationsInTransaction, requestResult, StorageError } from '../storage/queue-storage.js'
 import { taskTypesOf } from './today-model.js'
 
 const TYPE = 'task.create'
@@ -15,8 +15,13 @@ function matchesTask(candidate, input) {
     (candidate.page_text ?? '') === (input.page_text ?? '')
 }
 
-function assigneesOf(rows) {
-  return defaultTaskAssigneeIds(rows.filter(row => row.entity === 'student' && row.key && row.value))
+function assigneesOf(rows, selectedIds) {
+  const eligible = defaultTaskAssigneeIds(rows.filter(row => row.entity === 'student' && row.key && row.value))
+  if (selectedIds === null) return eligible
+  if (!Array.isArray(selectedIds)) return []
+  const selected = new Set(selectedIds)
+  const ids = eligible.filter(id => selected.has(id))
+  return ids.length === selectedIds.length ? ids : []
 }
 
 export function validPublishDate(value) {
@@ -25,13 +30,13 @@ export function validPublishDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-export async function publishTask({ db, scope, input, knownTaskIds, isCurrent }) {
+export async function publishTask({ db, scope, input, selectedIds = null, knownTaskIds, isCurrent }) {
   const runtime = getSyncRuntime()
   try {
     const { rows } = await readProjectedRows(db, scope, projectors)
     if (!isCurrent()) return { kind: 'changed' }
 
-    const assigneeIds = assigneesOf(rows)
+    const assigneeIds = assigneesOf(rows, selectedIds)
     if (!assigneeIds.length || !taskTypesOf(rows).includes(input.task_type)) return { kind: 'changed' }
 
     const result = await createOperationBatch(db, scope, [{
@@ -59,9 +64,13 @@ export async function publishTask({ db, scope, input, knownTaskIds, isCurrent })
 
         // 名冊可能在第一次讀取後更新；核對實際要指派的名單再讓交易完成。
         const current = projectRows(confirmed, priorQueue, projectors).rows
-        const ids = assigneesOf(current)
+        const ids = assigneesOf(current, selectedIds)
         if (JSON.stringify(ids) !== JSON.stringify(assigneeIds) || !taskTypesOf(current).includes(input.task_type)) {
           throw new StorageError('PUBLISH_CHANGED', '班級發布資料已更新')
+        }
+        if (selectedIds === null) {
+          // 只供本機顯示。日後名冊異動不會改變發布時已核對的全班選擇。
+          await requestResult(tx.objectStore('queuedOps').put({ ...operation, publishForClass: true }))
         }
       },
     })

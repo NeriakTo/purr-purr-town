@@ -3,6 +3,9 @@ import { HISTORY_STORE, observeCheckinSettlement, readCheckinHistory, saveChecki
 import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { setupQueue, scope } from '../ops/ledger-test-support.js'
+import { buildPlaza } from '../plaza/plaza-model.js'
+import { storeCursorRead } from '../read/read-storage.js'
+import { withTaskAssignments } from '../read/task-assignments.js'
 import { CLASS_DATA_STORES, removeOperationInTransaction, requestResult, runStorageTransaction, serializeEntityKey, saveClassState, saveDeviceSetting, saveLocalLogin } from '../storage/queue-storage.js'
 import { checkinModel, planCheckin, reconcileDraft } from './checkin-model.js'
 import { discardDraft, openDraft, readCheckin, submitCheckin, updateDraft } from './checkin-storage.js'
@@ -38,6 +41,30 @@ const modelNow = async () => checkinModel((await readCheckin(queue.db, scope)).r
 const update = (draft, changes) => updateDraft(queue.db, scope, taskId, draft.generation, { ...draft, ...changes })
 const submit = (model, draft, plan = planCheckin(model, draft), operationOptions = queue.options) =>
   submitCheckin(queue.db, scope, model, draft.generation, plan, { operationOptions })
+
+it.each([
+  { label: '部分指派', complete: true, counted: 3, percent: 33 },
+  { label: '讀取未齊', complete: false, counted: 2, percent: 50 },
+])('小隊達成率與廣場一致（$label）', async ({ complete, counted, percent }) => {
+  const members = Array.from({ length: 6 }, (_, index) => student(index + 1, 'A'))
+  const rows = [task, ...members, submission(1, 'on_time'), submission(2)]
+  if (complete) rows.push(submission(3))
+  const operations = complete ? [{
+    op_id: '測試發布', class_seq: 3, type: 'task.create',
+    payload: { task_id: taskId, assignee_ids: [1, 2, 3].map(studentId) },
+  }] : []
+  const state = { seenSeq: 3, readSyncedSeq: complete ? 3 : 2 }
+  await queue.seed(...rows)
+  await storeCursorRead(queue.db, scope, { stream: 'operations', items: operations, class_seq: state.seenSeq })
+  await saveClassState(queue.db, scope, state)
+
+  const [plazaSquad] = buildPlaza({ rows: withTaskAssignments(rows, rows, [], operations, state), date }).squads
+  const expected = { done: 1, counted, percent }
+  expect(plazaSquad).toMatchObject(expected)
+  const { model } = await readCheckin(queue.db, scope, { taskId, date })
+  expect(model.groups.get('A')).toMatchObject(expected)
+  expect((await fresh()).model.groups.get('A')).toMatchObject(expected)
+})
 
 it('五種資料分開，只有確定有效、未被更動也沒有排隊的待收會自動準時', async () => {
   await seed(4)

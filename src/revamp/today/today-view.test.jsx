@@ -15,6 +15,12 @@ vi.mock('../app/use-app.js', () => ({
     return probe.projected
   },
 }))
+vi.mock('../read/use-assignment-rows.js', () => ({
+  useAssignmentRows: projectors => {
+    probe.projectors = projectors
+    return probe.projected
+  },
+}))
 vi.mock('../map/today.js', async importOriginal => ({ ...await importOriginal(), useDeviceDate: () => '2026/11/25' }))
 
 const TODAY = '2026-11-25'

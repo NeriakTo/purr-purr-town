@@ -1,4 +1,7 @@
 import { ratePercent } from '../work/completion-rate.js'
+import { assignmentStatus, hasAssignedStatus, NOT_ASSIGNED } from '../read/task-assignments.js'
+
+export { NOT_ASSIGNED }
 
 // 村民廣場要顯示的每一個值（純函式，不讀資料庫、不碰畫面）。
 // 輸入整班的列（預估結果的列，形狀照讀取格式的版本列；pendingOperations 是還沒送到的變更）與日期 YYYY-MM-DD。
@@ -10,15 +13,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 const FLAG_CODE = /^[a-f]$/i
 const DEPARTED = new Set(['transferred', 'archived'])
 
-// 不參與（assignment_active 為 false）：這一份對這位村民當成沒有，不進任何統計。
-export const NOT_ASSIGNED = 'not-assigned'
-
-// 繳交狀態。「沒有繳交列」只在這裡判斷：當成還沒點收，所以算未完成、也算待收。
-// 之後若改成「沒有繳交列不算」，只改這個函式（頁首的達成率在 work/completion-rate.js，要另外改）。
+// 舊資料讀法。需要辨認發布範圍的畫面用 assignmentStatus。
 export function statusOf(submission) {
-  if (submission === undefined || submission === null) return 'pending'
-  if (submission.assignment_active === false) return NOT_ASSIGNED
-  return submission.status
+  return assignmentStatus(undefined, undefined, submission)
 }
 
 // 新班的貨幣預設（同 server/db-v2/sql/377-class-create-defaults.sql 的 currency）。
@@ -52,8 +49,9 @@ export function balanceBadge(balance, currency) {
 }
 
 const pairKey = (taskId, studentId) => JSON.stringify([taskId, studentId])
-export function plazaTaskStatus({ liveTaskIds, submissions }, taskId, studentId) {
-  return liveTaskIds.has(taskId) ? statusOf(submissions.get(pairKey(taskId, studentId))) : NOT_ASSIGNED
+export function plazaTaskStatus({ tasks, submissions }, taskId, studentId) {
+  const task = tasks.get(taskId)
+  return task ? assignmentStatus(task, studentId, submissions.get(pairKey(taskId, studentId))) : NOT_ASSIGNED
 }
 
 export function plazaTaskIsQueued({ queuedSubmissions }, taskId, studentId) {
@@ -72,8 +70,8 @@ function bySeat(left, right) {
 // 一位村民在今天那幾份作業的狀態（不參與的那一份拿掉）。
 function todayStatuses(studentId, dueTasks, submissions) {
   return dueTasks
-    .map(task => statusOf(submissions.get(pairKey(task.key.task_id, studentId))))
-    .filter(status => status !== NOT_ASSIGNED)
+    .map(task => assignmentStatus(task, studentId, submissions.get(pairKey(task.key.task_id, studentId))))
+    .filter(hasAssignedStatus)
 }
 
 function progressOf(statuses) {
@@ -103,7 +101,7 @@ export function buildPlaza({ rows, date, today = date }) {
   const of = entity => rows.filter(row => row.entity === entity && row.value && row.key)
   const students = of('student').sort(bySeat)
   const liveTasks = of('task').filter(task => task.value.voided !== true && typeof task.value.due_on === 'string')
-  const liveTaskIds = new Set(liveTasks.map(row => row.key.task_id))
+  const tasks = new Map(liveTasks.map(row => [row.key.task_id, row]))
   const dueTasks = liveTasks.filter(task => task.value.due_on === date)
   const pastTasks = liveTasks.filter(task => task.value.due_on < today)
   const submissionRows = of('submission')
@@ -121,9 +119,10 @@ export function buildPlaza({ rows, date, today = date }) {
     const { name = '', seat_number: seat = null, avatar = null, enrollment_status: enrollment } = student.value
     const enrolled = enrollment === 'enrolled'
     const overdue = enrolled && pastTasks.some(task => {
-      const status = statusOf(submissions.get(pairKey(task.key.task_id, id)))
-      return status !== NOT_ASSIGNED && !DONE.has(status)
+      const status = assignmentStatus(task, id, submissions.get(pairKey(task.key.task_id, id)))
+      return hasAssignedStatus(status) && !DONE.has(status)
     })
+    const statuses = enrolled ? todayStatuses(id, dueTasks, submissions) : []
     const card = {
       studentId: id,
       seat,
@@ -133,7 +132,7 @@ export function buildPlaza({ rows, date, today = date }) {
       title: seat === null ? name : `${seat}號 ${name}`,
       inactive: !enrolled,
       markers: { overdue, homeStudy: enrollment === 'home_study', pending: queued.has(id) },
-      progress: enrolled && hasTasks ? progressOf(todayStatuses(id, dueTasks, submissions)) : null,
+      progress: statuses.length ? progressOf(statuses) : null,
       balance: balanceBadge(balances.get(id), currency),
     }
     return { ...card, label: cardLabel(card) }
@@ -183,7 +182,7 @@ export function buildPlaza({ rows, date, today = date }) {
   const outsideSquadCard = student => cardOf(student, 'none')
   return {
     hasTasks,
-    taskStatuses: { liveTaskIds, submissions, queuedSubmissions },
+    taskStatuses: { tasks, submissions, queuedSubmissions },
     counts,
     squads,
     unassigned: enrolled.filter(student => !hasGroup(student.value.group_key)).map(outsideSquadCard),

@@ -1,6 +1,6 @@
 import { downloadSpreadsheet } from '../export/spreadsheet.js'
 import { STATUS } from '../passport/passport-model.js'
-import { NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
+import { assignmentStatus, hasAssignedStatus, NOT_ASSIGNED } from '../read/task-assignments.js'
 import { taskName } from '../today/today-model.js'
 import { correctionLabel, correctionRows, rosterOf, submissionFor, submissionRows } from './task-overview-model.js'
 
@@ -27,14 +27,14 @@ export function taskWorkbook(confirmed, taskId, classroom) {
   const roster = rosterOf(confirmed).filter(person => !person.incomplete)
   const styles = roster.map(person => {
     const submission = submissionFor(submissions, taskId, person.id)
-    return submission?.incomplete ? null : statusOf(submission?.value)
+    return submission?.incomplete ? null : assignmentStatus(task, person.id, submission?.value)
   })
   const rows = roster.map((person, index) => {
     const round = latest.get(person.id)
     const status = styles[index]
     return [
       person.seat, person.name, status === NOT_ASSIGNED ? '沒有這份作業' : (STATUS[status] ?? ''),
-      round ? '第 ' + round.round + ' 輪 ' + correctionLabel(round.status) : '',
+      round && hasAssignedStatus(status) ? '第 ' + round.round + ' 輪 ' + correctionLabel(round.status) : '',
     ]
   })
   return {

@@ -221,6 +221,65 @@
   color: var(--ppt-danger);
 }
 
+.ppt-correction-round {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.ppt-correction-round-actions {
+  display: contents;
+}
+
+.ppt-correction-round .ppt-button,
+.ppt-correction-round-form .ppt-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.ppt-correction-round-actions [role="menu"] {
+  display: grid;
+  grid-column: 1 / -1;
+  justify-self: end;
+  padding: 4px;
+  background: var(--ppt-card);
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+}
+
+.ppt-correction-history,
+.ppt-correction-ended > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.ppt-correction-history h4,
+.ppt-correction-round-form p {
+  margin: 0;
+}
+
+.ppt-correction-ended {
+  padding: 6px;
+  border: 1px solid var(--ppt-v4-line);
+  border-radius: var(--ppt-r-2);
+}
+
+.ppt-correction-ended > .ppt-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.ppt-correction-round-form input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.ppt-correction-round-form .ppt-nested-actions {
+  flex-wrap: wrap;
+}
+
 @media (max-width: 340px) {
   .ppt-correction-seats {
     grid-template-columns: repeat(4, minmax(44px, 1fr));
