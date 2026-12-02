@@ -127,6 +127,47 @@
   text-overflow: ellipsis;
 }
 
+.ppt-comments__tabs {
+  display: flex;
+  gap: 8px;
+  padding: 6px 12px 8px 44px;
+}
+
+.ppt-comments__assessment {
+  display: grid;
+  gap: 12px;
+  padding: 10px 12px 14px 44px;
+}
+
+.ppt-comments__assessment :is(.ppt-comments__preset, .ppt-comments__issue) {
+  justify-self: start;
+}
+
+.ppt-comments__behavior {
+  display: grid;
+  min-inline-size: 0;
+  gap: 6px;
+  border: 1px solid var(--ppt-line);
+  border-radius: var(--ppt-r-2);
+  padding: 8px;
+}
+
+.ppt-comments__rating {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9rem;
+  align-items: center;
+  gap: 8px;
+}
+
+.ppt-comments__rating select {
+  width: 100%;
+}
+
+.ppt-comments__assessment-text {
+  display: grid;
+  gap: 6px;
+}
+
 .ppt-comments__fields {
   display: grid;
   gap: 12px;
@@ -220,5 +261,20 @@
 
   .ppt-comments__fields {
     padding-inline: 0;
+  }
+
+  .ppt-comments__tabs,
+  .ppt-comments__assessment {
+    padding-inline: 8px;
+  }
+
+  .ppt-comments__tabs > [role="tab"] {
+    flex: 1 1 0;
+    padding-inline: 2px;
+  }
+
+  .ppt-comments__rating {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
 }
