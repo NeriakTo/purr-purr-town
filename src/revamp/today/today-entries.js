@@ -3,6 +3,7 @@ import { appStore, PAGES } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import Projection from '../projection/Projection.jsx'
 import { openTaskVoid } from '../task-overview/open-task-void.js'
+import EditTaskForm from './EditTaskForm.jsx'
 import RecordCorrection from './RecordCorrection.jsx'
 
 // card 來自 buildTodayTasks，opener 是操作入口。視窗關閉後共用視窗負責還焦點。
@@ -46,7 +47,33 @@ export function openRecordCorrection(card, opener) {
 
 // 「更多」的編輯：共用視窗預設寬度。
 export function openEditTask(card, opener) {
-  return openDialog({ title: '編輯', returnFocus: opener })
+  const { db, scope } = appStore.getState()
+  let writing = false
+  function beginWrite() {
+    if (writing) return false
+    writing = true
+    return true
+  }
+  const finishWrite = () => { writing = false }
+  function restoreFallback(moved) {
+    if (!card.focusAfterEdit) return
+    requestAnimationFrame(() => {
+      if (!dialogStack.getStack().length && (moved || !opener.isConnected)) card.focusAfterEdit()
+    })
+  }
+  const id = openDialog({
+    title: '編輯', returnFocus: opener, initialFocus: '[data-task-edit-title]',
+    onRequestClose(close) {
+      if (writing) return
+      close()
+      restoreFallback(false)
+    },
+    content: createElement(EditTaskForm, { db, scope, card, beginWrite, finishWrite, close(moved) {
+      closeDialog(id)
+      restoreFallback(moved)
+    } }),
+  })
+  return id
 }
 
 // 「更多」在 S 級視窗顯示共用作廢確認。

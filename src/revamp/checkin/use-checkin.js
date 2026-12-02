@@ -386,5 +386,6 @@ export function useCheckin() {
     readError: Boolean(data?.error), notice, announcements,
     drafts: data?.snapshot?.drafts, voided, heading, section, open, leave, leaveForView, mark, choose, discard, discardFromMenu, complete,
     taskAvailability: taskId => data?.snapshot && checkinTaskAvailability(data.snapshot.rows, taskId),
+    taskRow: taskId => data?.snapshot?.rows.find(row => row.entity === 'task' && row.key.task_id === taskId && !row.incomplete),
   }
 }

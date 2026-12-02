@@ -152,7 +152,7 @@ export default function CheckinPlaza({ controller }) {
           <span className="ppt-checkin-head__plaza"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</span>
           <div><h2 ref={heading} tabIndex={-1}>點收：{model.title || active.title}</h2>
           <p>{model.availability === 'voided' ? '已作廢｜草稿只能捨棄' :
-            `截止 ${month}/${day}｜全班`}</p></div>
+            [`截止 ${month}/${day}`, model.assignment].filter(Boolean).join('｜')}</p></div>
         </div>
         <button type="button" className="ppt-button ppt-checkin-button" disabled={busy} onClick={controller.leave}>離開</button>
       </header>

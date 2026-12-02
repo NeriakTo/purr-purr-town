@@ -4,7 +4,7 @@ import { createUndoOperations, canUndoOperationType } from '../ops/undo.js'
 import { retryAttentionCancellation } from '../sender/attention-cancellation.js'
 import { CANCEL_ALREADY_SETTLED, requestCancellation, retryCancellation } from '../sender/cancellation.js'
 import { lookupOperations } from '../sender/lookup.js'
-import { requestResult, saveNeedsAttentionInTransaction, StorageError } from '../storage/queue-storage.js'
+import { requestResult, runStorageTransaction, saveNeedsAttentionInTransaction, StorageError, writeClassDataInTransaction } from '../storage/queue-storage.js'
 import { acknowledgeAttention, reapplyAttention } from './attention.js'
 
 export function activeConnection(db, scope) {
@@ -65,7 +65,7 @@ async function applyDecision(db, scope, decision, runtime) {
       const result = await reapplyAttention({ ...context, isActive: () => activeConnection(db, scope) },
         scope, members.map(item => item.op_id), members)
       if (result.kind === 'reapplied') runtime?.wake()
-      return result.kind === 'reapplied'
+      return result.kind === 'reapplied' || result.kind === 'acknowledged'
     }
     case 'retryCancellation': {
       const context = runtime?.getRequestContext()
@@ -83,6 +83,13 @@ async function applyDecision(db, scope, decision, runtime) {
 export async function decideConnection(db, scope, decision) {
   if (!activeConnection(db, scope)) return false
   const result = await applyDecision(db, scope, decision, getSyncRuntime())
+  if (decision.members?.some(record => record.operation.type === 'task.update')) {
+    return runStorageTransaction(db, ['localLogin', 'classState'], 'readonly',
+      tx => writeClassDataInTransaction(tx, scope, () => {
+        if (activeConnection(db, scope)) appStore.notifyDataChanged()
+        return result
+      })).catch(() => false)
+  }
   if (activeConnection(db, scope)) appStore.notifyDataChanged()
   return result
 }

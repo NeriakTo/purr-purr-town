@@ -9,6 +9,7 @@ import { PLAZA_ICON } from './plaza-icons.js'
 import { hasAssignedStatus } from '../read/task-assignments.js'
 import { plazaTaskIsQueued, plazaTaskStatus } from './plaza-model.js'
 import { ratePercent } from '../work/completion-rate.js'
+import { taskName } from '../today/today-model.js'
 import Squad from './Squad.jsx'
 import { usePlaza } from './use-plaza.js'
 import VillagerCard from './VillagerCard.jsx'
@@ -36,7 +37,8 @@ function Unassigned({ cards, onOpenCard, showAdd }) {
 }
 
 export default function Plaza({ round, overview } = {}) {
-  const plaza = usePlaza()
+  const plaza = usePlaza(overview?.taskId)
+  const currentTask = overview && plaza?.taskStatuses.tasks.get(overview.taskId)
   const task = overview ?? round
   const date = task?.date?.slice(5).split('-').map(Number).join('/')
   const root = useRef(null)
@@ -65,8 +67,8 @@ export default function Plaza({ round, overview } = {}) {
     <div ref={root} className="ppt-plaza" data-checkin-round={round?.roundId} data-task-overview={overview?.taskId}>
       <div className="ppt-plaza__title">
         <h2 className="ppt-plaza__heading"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
-        {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{task.title}</strong>
-          {date && <span>{overview && '截止 '}{date}｜全班</span>}</div> :
+        {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{currentTask ? taskName(currentTask.value) : task.title}</strong>
+          {date && <span>{overview ? [`截止 ${date}`, plaza?.assignment].filter(Boolean).join('｜') : `${date}｜全班`}</span>}</div> :
           plaza !== undefined && <PlazaCounts counts={plaza.counts} />}
         {overview && <button type="button" className="ppt-button" onClick={overview.close}>關掉</button>}
       </div>

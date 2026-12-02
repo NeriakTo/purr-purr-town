@@ -163,6 +163,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
         <DiscardCheckinDraftMenuContext.Provider value={canDiscard ? checkin.discardFromMenu : null}>
           <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])}
             card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true),
+              focusAfterEdit: () => publishRef.current?.focus({ preventScroll: true }),
               onVoidRecorded: record => {
                 setVoidResult(record)
                 requestAnimationFrame(() => {

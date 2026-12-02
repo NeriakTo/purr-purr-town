@@ -8,7 +8,7 @@ import { MORE_ITEMS } from './today-entries.js'
 // Tab 關閉後從「更多」接著往下走；點選單外、視窗改變大小時關閉（捲動卡片清單由使用的畫面關）。
 // 選了一項：先關選單，再開那一項的視窗，視窗關閉後焦點回到「更多」。
 const GAP = 4
-const MENU_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"]:not(:disabled)'
+const MENU_ITEMS = '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)'
 
 export default function MoreMenu({ card, opener, onClose, trackingOpen, trackingAvailable, onToggleTracking }) {
   const menuRef = useRef(null)
@@ -72,6 +72,7 @@ export default function MoreMenu({ card, opener, onClose, trackingOpen, tracking
           type="button"
           role="menuitem"
           tabIndex={-1}
+          disabled={item.key === 'edit' && !card.edit}
           className={`ppt-button ppt-button--flat ppt-today-menu__item${item.key === 'void' ? ' ppt-button--caution' : ''}`}
           onClick={() => {
             onClose()

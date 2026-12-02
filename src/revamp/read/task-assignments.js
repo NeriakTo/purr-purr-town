@@ -19,6 +19,33 @@ export function assignmentStatus(task, studentId, submission) {
   return 'pending'
 }
 
+export function assignmentSummary(rows, task) {
+  if (!task || task.incomplete) return ''
+  const students = rows.filter(row => row.entity === 'student')
+  if (students.some(row => row.incomplete && !row.value?.enrollment_status)) return ''
+  const roster = students.filter(row => row.value?.enrollment_status === 'enrolled')
+  if (!roster.length) return ''
+  const submissions = new Map(rows.filter(row => row.entity === 'submission' && row.key.task_id === task.key.task_id)
+    .map(row => [row.key.student_id, row]))
+  const assigned = new Set(task.assignmentEvidence?.assignees)
+  for (const [id, row] of submissions) {
+    if (row.incomplete || row.value?.assignment_active === false) assigned.delete(id)
+    else if (hasAssignedStatus(assignmentStatus(task, id, row.value))) assigned.add(id)
+  }
+  let all = true
+  for (const row of roster) {
+    const id = row.key.student_id
+    const submission = submissions.get(id)
+    if (row.incomplete || submission?.incomplete) return ''
+    if (assigned.has(id)) continue
+    const status = assignmentStatus(task, id, submission?.value)
+    if (hasAssignedStatus(status)) assigned.add(id)
+    else if (status === NOT_ASSIGNED) all = false
+    else return ''
+  }
+  return all ? '全班' : `選了 ${assigned.size} 人`
+}
+
 export function withTaskAssignments(rows, confirmed, queue, operations, state) {
   const readComplete = Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
   const publications = new Map()

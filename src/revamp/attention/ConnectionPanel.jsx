@@ -1,10 +1,12 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
+import { runStorageTransaction, writeClassDataInTransaction } from '../storage/queue-storage.js'
+import { TASK_EDIT_LABELS } from '../today/edit-task.js'
 import { activeConnection, canRestore, decideConnection } from './connection-actions.js'
 import { ConnectionSnapshot } from './connection-context.js'
-import { actorTime, attentionSections, lineOf, pendingStatus, statusText } from './connection-model.js'
+import { actorTime, attentionSections, lineOf, pendingStatus, rowOf, statusText, timeText } from './connection-model.js'
 import { connectionUndoEvidence, showConnectionUndo } from './connection-undo.js'
 import RelayPassDialog from './RelayPassDialog.jsx'
 import './sync-notices.css'
@@ -116,6 +118,44 @@ function Conflict({ connection, group }) {
   </>
 }
 
+function TaskEditConflict({ record, accountId }) {
+  const { value, actor, committed_at } = record.current
+  const name = (typeof actor?.name === 'string' && actor.name.trim() && actor.name !== actor.id && actor.name) ||
+    (actor?.kind === 'teacher' && (actor.id === accountId ? '你自己' : '老師'))
+  const time = timeText(committed_at)
+  const payload = record.operation.payload
+  const fields = Object.entries(TASK_EDIT_LABELS).filter(([key]) => Object.hasOwn(payload, key))
+  const fieldText = field => field == null || field === '' ? '空白' : field
+  return <>
+    <table className="ppt-connection__queue">
+      <thead><tr><td /><th scope="col">這次想改</th><th scope="col">目前值</th></tr></thead>
+      <tbody>{fields.map(([key, label]) => <tr key={key}>
+        <th scope="row">{label}</th><td>{fieldText(payload[key])}</td><td>{fieldText(value[key])}</td>
+      </tr>)}</tbody>
+    </table>
+    {name && <p><span>修改人</span> <span>{name}</span></p>}
+    {time && <p><span>時間</span> <time dateTime={committed_at}>{time}</time></p>}
+  </>
+}
+
+function useTaskConflictRead(connection, db, scope) {
+  const requested = useRef(new Set())
+  useEffect(() => {
+    if (!connection || !activeConnection(db, scope)) return
+    const pending = connection.groups.map(group => group.latest).filter(record => {
+      if (record.operation.type !== 'task.update' || record.code !== 'STALE_STATE' || requested.current.has(record.op_id)) return false
+      const task = rowOf(connection, 'task', 'task_id', record.operation.payload.task_id)
+      return (task?.rev ?? 0) < record.current?.rev
+    })
+    if (!pending.length) return
+    for (const record of pending) requested.current.add(record.op_id)
+    void runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', tx =>
+      writeClassDataInTransaction(tx, scope, () => {
+        if (activeConnection(db, scope)) getSyncRuntime()?.requestRead(scope)
+      })).catch(() => {})
+  }, [connection, db, scope])
+}
+
 function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
   const { group, line } = item
   const { latest: record, members, actions } = group
@@ -132,7 +172,9 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
           ? '程式問題：放棄的回覆是程式錯誤，內容保留' : '程式問題：這一筆送不出去，請回報維護者')
         : record.retriedCancellation ? `再試放棄被拒絕：${line.reason}，這一筆沒有成立` : line.reason}</p>
     {record.reason === 'CANCEL_CLASS_FORBIDDEN' && <ClearClassGuidance connection={connection} />}
-    {reapply && <Conflict connection={connection} group={group} />}
+    {reapply && (record.operation.type === 'task.update'
+      ? <TaskEditConflict record={record} accountId={scope.accountId} />
+      : <Conflict connection={connection} group={group} />)}
     {programmerError && <Diagnostic operation={record.operation} />}
     <div className="ppt-connection__actions">
       {reapply && <Action disabled={disabled} onClick={() => decide({ action: 'reapply', members })}>仍要改</Action>}
@@ -180,6 +222,7 @@ export default function ConnectionPanel({ db, scope }) {
   const activeDecisions = useRef(new Set())
   const [busy, setBusy] = useState(new Set())
   const [error, setError] = useState(false)
+  useTaskConflictRead(summary?.connection, db, scope)
   if (summary === undefined || !activeConnection(db, scope)) return <p role="status">載入中</p>
   if (!summary?.connection) return <p role="status">目前無法讀取連線與待送</p>
 
