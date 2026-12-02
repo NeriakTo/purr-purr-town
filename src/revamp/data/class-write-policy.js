@@ -33,11 +33,12 @@ export function confirmedClassStatus(state, row) {
 export function classWritePolicy(state, row, operations) {
   const evidence = confirmedClassStatus(state, row)
   const pending = operations.find(operation => operation.type === CLASS_STATUS_OPERATION)
+  const statusChangePending = evidence.rev && pending
   const archived = evidence.status === 'archived' || (!evidence.rev && !evidence.conflict &&
     (state.classSummary?.status ?? row?.value?.status) === 'archived')
   const code = classNotCreated(state) ? 'CLASS_NOT_CREATED'
     : archived ? 'CLASS_ARCHIVED'
-      : (evidence.rev && pending?.payload.status === 'archived') ? 'CLASS_ARCHIVING'
-        : evidence.conflict || state.classStatusReadRequired ? 'CLASS_STATUS_REFRESH' : undefined
+      : statusChangePending?.payload.status === 'archived' ? 'CLASS_ARCHIVING'
+        : statusChangePending || evidence.conflict || state.classStatusReadRequired ? 'CLASS_STATUS_REFRESH' : undefined
   return { ...evidence, archived, pending, readRequired: Boolean(state.classStatusReadRequired) || evidence.conflict === true, code, reason: classWriteMessages[code] }
 }

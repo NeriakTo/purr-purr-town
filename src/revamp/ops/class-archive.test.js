@@ -69,6 +69,32 @@ it.each([
   expect(await listOperations(f.db, scope)).toEqual(original)
 })
 
+it('取消封存待送時，較新的現用班級證據仍須等原件結案才能恢復寫入', async () => {
+  await summary(8, 'archived')
+  const target = { ...scope, login: await getLocalLogin(f.db), clearGeneration: 0 }
+  const { operation } = await command(f.db, target, 'active', 8)
+  expect(operation.expect).toEqual({ rev: 8 })
+  await summary(9, 'active')
+  expect(await readClassWritePolicy(f.db, target)).toMatchObject({ status: 'active', rev: 9, code: 'CLASS_STATUS_REFRESH' })
+  const input = { task_id: '測試任務', student_id: '測試01', status: 'on_time' }
+  expect(await createOperation(f.peer, target, 'submission.set_status', input, options)).toMatchObject({
+    kind: 'storage_error', code: 'CLASS_STATUS_REFRESH',
+  })
+  await expect(saveDraft(f.peer, target, '測試稿', {})).rejects.toMatchObject({ code: 'CLASS_STATUS_REFRESH' })
+  expect(await listOperations(f.db, target)).toEqual([operation])
+  await writeReceipts(f.db, target, { submitClassSeq: 9, actions: [{
+    type: 'remove', op_id: operation.op_id, receipt: {
+      op_id: operation.op_id, status: 'rejected', code: 'STALE_STATE', receipt_id: '測試收據', class_seq: null,
+      current: { entity: 'class', key: { class_id: scope.classId }, rev: 9, value: { status: 'active' } },
+    },
+  }] }, f.context.receiptApplier, Date.now)
+  expect(await listOperations(f.db, target)).toEqual([])
+  expect(await readClassWritePolicy(f.db, target)).toMatchObject({ status: 'active', rev: 9, code: undefined })
+  expect(await createOperation(f.peer, target, 'submission.set_status', input, options)).toMatchObject({
+    kind: 'created', operation: { client_seq: 2 },
+  })
+})
+
 it.each(['archived', 'notCreated'])('%s 只允許明確捨棄同登入與班級代次的草稿', async state => {
   const task = '測試作業'
   const id = JSON.stringify(['teacher-checkin', task])
