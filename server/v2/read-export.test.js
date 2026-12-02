@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { changeRound, requireRound } from '../db-v2/test-support/correction-rounds.js'
 import { addImportedDeduction, addImportedEffect, addImportedSubmission, addImportedTask } from '../db-v2/test-support/legacy-effects.js'
 import { adjustment, classSequence } from '../db-v2/test-support/operations.js'
 import { assignJob, runPayroll, saveJob } from '../db-v2/test-support/payroll.js'
-import { saveRule } from '../db-v2/test-support/schoolwork.js'
+import { createTask, operation, saveRule } from '../db-v2/test-support/schoolwork.js'
 import { createTestSession } from './test-support/fixtures.js'
 import { testClassReadBoundaries, testReadIsolation } from './test-support/read-boundaries.js'
 import { commitReadOperation } from './test-support/read-entities.js'
@@ -165,6 +167,46 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('整班備份與最後匯出
     expect(prior.statusCode).toBe(200)
     expect(prior.json().exported_at).toBe(readTestTime)
     expect(await lastExportAt(context)).toBe(newerTime)
+  })
+
+  test('退回、改期、清空與復原後，班級備份保留兩輪版本及原作業日期', async () => {
+    const context = fixture()
+    const { client, teacher, target } = context
+    const write = op => commitReadOperation(client, op, teacher)
+    const task = createTask(target.classId)
+    await write(task)
+    const following = { ...target, taskId: task.payload.task_id }
+    const original = requireRound(following, { due_on: '2027-01-04' })
+    const round = { ...following, correctionId: original.payload.correction_id }
+    await write(original)
+    await write(changeRound(round, 'confirm', { rev: 1 }))
+    const originalDue = task.payload.due_on
+    const dump = async () => {
+      const { rows } = await readJson(context, 'export')
+      expect(rows.find(row => row.entity === 'task' && row.key.task_id === following.taskId).value.due_on).toBe(originalDue)
+      return rows.filter(row => row.entity === 'correction' && row.value.task_id === following.taskId)
+        .sort((a, b) => a.value.round - b.value.round)
+    }
+    const nextId = randomUUID()
+    const redo = changeRound(round, 'redo', { rev: 2 }, { next_correction_id: nextId, next_due_on: '2027-01-08' })
+    await write(redo)
+    expect(await dump()).toMatchObject([
+      { key: { correction_id: round.correctionId }, rev: 3, value: { round: 1, status: 'redo', due_on: '2027-01-04' } },
+      { key: { correction_id: nextId }, rev: 1, value: { round: 2, status: 'required', due_on: '2027-01-08' } },
+    ])
+    // 在改期使復原受阻之前先驗復原，然後退回同一原輪驗改期及清空。
+    await write(operation(target.classId, 'op.undo', { target_op_id: redo.op_id }))
+    expect(await dump()).toMatchObject([
+      { rev: 4, value: { round: 1, status: 'confirmed', due_on: '2027-01-04' } },
+      { rev: 2, value: { round: 2, status: 'cancelled', due_on: '2027-01-08' } },
+    ])
+    const thirdId = randomUUID()
+    await write(changeRound(round, 'redo', { rev: 4 }, { next_correction_id: thirdId }))
+    const thirdRound = { ...round, correctionId: thirdId }
+    await write(changeRound(thirdRound, 'set_due', { rev: 1 }, { due_on: '2027-01-10' }))
+    expect((await dump())[2]).toMatchObject({ rev: 2, value: { round: 3, due_on: '2027-01-10' } })
+    await write(changeRound(thirdRound, 'set_due', { rev: 2 }, { due_on: null }))
+    expect((await dump())[2]).toMatchObject({ rev: 3, value: { round: 3, status: 'required', due_on: null } })
   })
 
   test('30 位學生與 1,200 筆交易的匯出量測包含全部交易', async () => {

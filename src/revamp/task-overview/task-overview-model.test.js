@@ -51,6 +51,15 @@ it('學生只列未完成及現行訂正，歷史訂正保留輪次與終態', (
   expect(overview.ended[0]).toMatchObject({ id: '舊輪', round: 1, status: 'confirmed', title: '測試作業' })
 })
 
+it('復原退回後已取消的新輪留在歷史，恢復的待看輪回到進行中', () => {
+  const restored = [...rows.slice(0, -2), correction('舊輪', '4', 'returned', 1),
+    correction('新輪', '4', 'cancelled', 2)]
+  const overview = buildTaskOverview({ confirmed: restored, rows: restored })
+  expect(overview.ongoing.map(round => round.id)).toEqual(['舊輪'])
+  expect(overview.ended.map(round => round.id)).toEqual(['新輪'])
+  expect(overview.students.find(person => person.seat === 4).corrections.map(round => round.id)).toEqual(['舊輪'])
+})
+
 it('Excel 只讀確認列，按座號排序，保留不參與與最新確認訂正', () => {
   const workbook = taskWorkbook(rows, '測試作業', '測試班')
   expect(workbook.filename).toContain('測試班')
@@ -62,6 +71,21 @@ it('Excel 只讀確認列，按座號排序，保留不參與與最新確認訂�
     [4, '測試04', '待收', '第 2 輪 要訂正'],
   ])
   expect(taskWorkbook(rows, '只有待送', '測試班')).toBeNull()
+})
+
+it('訂正退回及復原前後，Excel 仍取最大確認輪次，待送只出現在進行中', () => {
+  const base = rows.slice(0, -2)
+  const original = correction('原輪', '4', 'confirmed', 1)
+  const newer = correction('次輪', '4', 'required', 2)
+  const confirmed = [...base, original]
+  const projected = [...base, { ...original, value: { ...original.value, status: 'redo' } },
+    { ...newer, pendingOperations: [{ op_id: '待送退回' }] }]
+  expect(buildTaskOverview({ confirmed, rows: projected }).ongoing[0]).toMatchObject({ id: '次輪', pending: true })
+  const excel = data => taskWorkbook(data, '測試作業', '測試班').rows.at(-1)
+  expect(excel(confirmed)).toEqual([4, '測試04', '待收', '第 1 輪 訂正完成'])
+  expect(excel(projected)).toEqual([4, '測試04', '待收', '第 2 輪 要訂正'])
+  expect(excel([...confirmed, { ...newer, value: { ...newer.value, status: 'cancelled' } }]))
+    .toEqual([4, '測試04', '待收', '第 2 輪 已取消這一輪。'])
 })
 
 it('舊扣分、真缺列與版本不全彼此獨立', () => {

@@ -13,7 +13,7 @@ const task = page => page.locator('.ppt-today-card').filter({ hasText: title })
 const tracking = page => page.locator('.ppt-correction-tracking')
 const result = page => tracking(page).locator('.ppt-correction-result')
 const toggle = (page, seat) => tracking(page).getByRole('button', {
-  name: new RegExp('^' + String(seat).padStart(2, '0') + ' .*(要訂正|已訂正)$'),
+  name: new RegExp('^' + String(seat).padStart(2, '0') + ' .*(要訂正|待看|已訂正)$'),
 })
 const inspect = (page, scope) => page.evaluate(scope => window.__pptTest.studentMode.inspect(scope), scope)
 test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
@@ -30,6 +30,7 @@ async function wire(context) {
   let seq = 1
   let unavailable = false
   let blockedOnUndo = null
+  let undoCurrent = null
   let rejectOnConfirm = null
   let dropSubmit = false
   let dropCancel = false
@@ -38,6 +39,8 @@ async function wire(context) {
   const rounds = new Map()
   const previous = new Map()
   const saved = new Map()
+  const redos = new Map()
+  const rejections = new Map()
   const outcome = { noop: false, transactions: [], effects_added: [], effects_reversed: [] }
   const makeReceipt = (op, status, code, fields) => ({
     op_id: op.op_id, replayed: false, status, code, changes: [], result: outcome, warnings: [],
@@ -48,6 +51,47 @@ async function wire(context) {
     const reference = previous.get(op.payload.target_op_id)
     const id = op.payload.correction_id ?? reference?.id
     const prior = rounds.get(id)
+    if (rejections.get(op.type)) {
+      const code = rejections.get(op.type)
+      const current = code === 'STALE_STATE' ? { rev: prior.rev + 1, value: prior.value } : undefined
+      return makeReceipt(op, 'rejected', code, { current })
+    }
+    if (['correction.redo', 'correction.set_due', 'correction.cancel'].includes(op.type) ||
+        (op.type === 'op.undo' && redos.has(op.payload.target_op_id))) {
+      function update(key, value) {
+        const old = rounds.get(key)
+        const row = { entity: 'correction', key: { correction_id: key },
+          rev: (old?.rev ?? 0) + 1, last_op_id: op.op_id, value: { ...old?.value, ...value } }
+        rounds.set(key, row)
+        return { ...row, prev_rev: old?.rev ?? 0, prev_value: old?.value ?? null }
+      }
+      let changes
+      if (op.type === 'correction.redo') {
+        const related = [...rounds.values()].filter(row => row.value.student_id === prior.value.student_id &&
+          row.value.task_id === prior.value.task_id)
+        changes = [update(id, { status: 'redo' }), update(op.payload.next_correction_id, {
+          task_id: prior.value.task_id, student_id: prior.value.student_id,
+          round: Math.max(...related.map(row => row.value.round)) + 1, status: 'required',
+          due_on: op.payload.next_due_on, overdue_on: null, note: null,
+        })]
+        redos.set(op.op_id, changes)
+      } else if (op.type === 'op.undo') {
+        const [old, next] = redos.get(op.payload.target_op_id)
+        if (rounds.get(old.key.correction_id).value.student_id === blockedOnUndo) {
+          return makeReceipt(op, 'rejected', 'UNDO_CONFLICT', { current: undoCurrent ?? {
+            reason: 'basis_changed', correction_id: next.key.correction_id, rev: 2,
+            value: { status: 'required' }, actor: { name: '測試老師' }, committed_at: time,
+          } })
+        }
+        changes = [update(next.key.correction_id, { status: 'cancelled' }),
+          update(old.key.correction_id, old.prev_value)]
+      } else if (op.type === 'correction.set_due') {
+        changes = prior.value.due_on === op.payload.due_on ? [] : [update(id, { due_on: op.payload.due_on })]
+      } else changes = [update(id, { status: 'cancelled' })]
+      const receipt = makeReceipt(op, 'committed', 'OK', { changes, result: { ...outcome, noop: !changes.length } })
+      saved.set(op.op_id, receipt)
+      return receipt
+    }
     const { correction_id: _id, ...payload } = op.payload
     const value = op.type === 'correction.require' ? { ...payload, round: 1, status: 'required' } :
       { ...prior.value, status: op.type === 'correction.confirm' ? 'confirmed' : reference.before }
@@ -86,6 +130,7 @@ async function wire(context) {
       })
     }
     if (unavailable) return route.abort()
+    if (path.endsWith("/ops/lookup")) return reply({ results: body.op_ids.map(id => saved.get(id)).filter(Boolean) })
     if (path.endsWith('/ops/cancel')) {
       cancellations.push(body.op_id)
       if (dropCancel) {
@@ -108,9 +153,15 @@ async function wire(context) {
   return {
     operations,
     cancellations,
+    receipt: id => saved.get(id),
+    reject: (type, code) => rejections.set(type, code),
     seed: row => rounds.set(row.key.correction_id, row),
+    applyFromPeer: apply,
     unavailable: value => { unavailable = value },
-    blockUndo: seat => { blockedOnUndo = studentIdOf(seat) },
+    blockUndo: (seat, current) => {
+      blockedOnUndo = studentIdOf(seat)
+      undoCurrent = current
+    },
     rejectConfirm: seat => { rejectOnConfirm = studentIdOf(seat) },
     dropResponses: () => { dropSubmit = true; dropCancel = true },
   }
@@ -334,7 +385,7 @@ test.describe('訂正受控接線', () => {
     await screenshot(page, '04-已記訂正結果列')
     await button(result(page), '關掉').click()
     await expect(result(page)).toHaveCount(0)
-    await expect(toggle(page, 16)).toContainText('要訂正')
+    await expect(toggle(page, 16)).toContainText('待看')
     await screenshot(page, '02-訂正追蹤')
 
     for (const seat of [2, 7, 11]) await toggle(page, seat).click()
@@ -432,3 +483,471 @@ test('示範站用既有待送入口走記訂正和收訂正，顯示本機結�
   await expect(result(page).getByText('已成立 0 筆')).toBeVisible()
   expect((await inspect(page, DEMO_REVIEW_SCOPE)).queue.map(op => op.type)).toEqual(['correction.require', 'correction.confirm'])
 })
+
+const roundMore = (page, seat, round = 1) => tracking(page).getByRole('button', {
+  name: new RegExp('更多.*' + String(seat).padStart(2, '0') + '.*第 ' + round + ' 輪'),
+})
+
+async function roundAction(page, seat, action, round) {
+  await roundMore(page, seat, round).click()
+  await expect(page.getByRole('menuitem', { name: '復原「已交回」' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: action, exact: true }).click()
+  return page.getByRole('dialog', { name: action, exact: true })
+}
+
+test.describe('訂正退回與改期', () => {
+  for (const [width, nextDue] of [[1180, '2026-12-15'], [820, ''], [390, '2026-12-16']]) {
+    test(`${width} 寬走一次收件、退回、改期及清空`, async ({ page, context }) => {
+      const server = await wire(context)
+      await page.setViewportSize({ width, height: 820 })
+      const taskId = await start(page, server)
+      await add(page, [2], { due: '2026-12-04', note: '測試備註' })
+      await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+      await toggle(page, 2).click()
+      expect(server.operations.map(op => op.type)).toEqual(['correction.require'])
+      await button(tracking(page), '送出 1 人').click()
+      await expect(result(page).getByText('訂正完成', { exact: true })).toBeVisible()
+      const opener = roundMore(page, 2)
+      await expect(opener).toBeVisible()
+      await opener.focus()
+      await page.keyboard.press('Space')
+      await expect(page.getByRole('menuitem', { name: '退回重訂', exact: true })).toBeFocused()
+      await page.keyboard.press('Enter')
+      const redo = page.getByRole('dialog', { name: '退回重訂', exact: true })
+      const nextDate = redo.getByLabel('下一輪期限（可空白）')
+      await expect(nextDate).toBeFocused()
+      await expect(nextDate).toHaveValue('')
+      await page.keyboard.press('Escape')
+      await expect(redo).toHaveCount(0)
+      await expect(opener).toBeFocused()
+      expect(server.operations.map(op => op.type)).toEqual(['correction.require', 'correction.confirm'])
+      await roundAction(page, 2, '退回重訂')
+      if (nextDue) await nextDate.fill(nextDue)
+      await screenshot(page, `L12-${width}-退回`)
+      await button(redo, '退回重訂').click()
+      await expect(result(page).getByText('退回重訂', { exact: true })).toBeVisible()
+      await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+      const [recorded, , sent] = server.operations
+      expect(server.operations.map(op => op.type)).toEqual(['correction.require', 'correction.confirm', 'correction.redo'])
+      expect(sent).toMatchObject({ expect: { rev: 2 },
+        payload: { correction_id: recorded.payload.correction_id, next_due_on: nextDue || null } })
+      expect(Object.keys(sent.payload).sort()).toEqual(['correction_id', 'next_correction_id', 'next_due_on'])
+      const nextId = sent.payload.next_correction_id
+      expect(server.receipt(sent.op_id).changes).toMatchObject([
+        { key: { correction_id: recorded.payload.correction_id }, value: { status: 'redo', due_on: '2026-12-04' } },
+        { key: { correction_id: nextId }, value: { task_id: taskId, student_id: studentIdOf(2),
+          round: 2, status: 'required', due_on: nextDue || null, note: null, overdue_on: null } },
+      ])
+      await expect(tracking(page).getByText('已退回', { exact: true })).toBeVisible()
+      const due = await roundAction(page, 2, '改期限', 2)
+      const date = due.getByLabel('期限（可空白）', { exact: true })
+      await expect(date).toHaveValue(nextDue)
+      await expect(date).toBeFocused()
+      await date.fill('2026-12-20')
+      await screenshot(page, `L12-${width}-改期`)
+      await button(due, '儲存變更').click()
+      await expect(result(page).getByText('改期限', { exact: true })).toBeVisible()
+      await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+      expect(server.operations.at(-1)).toMatchObject({ type: 'correction.set_due', expect: { rev: 1 },
+        payload: { correction_id: nextId, due_on: '2026-12-20' } })
+      await roundAction(page, 2, '改期限', 2)
+      await expect(date).toHaveValue('2026-12-20')
+      await button(due, '清空期限').click()
+      expect(server.operations).toHaveLength(4)
+      await expect(date).toHaveValue('')
+      await button(due, '儲存變更').click()
+      await expect.poll(() => server.operations.length).toBe(5)
+      await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+      expect(server.operations.at(-1)).toMatchObject({ type: 'correction.set_due', expect: { rev: 2 },
+        payload: { correction_id: nextId, due_on: null } })
+      await expect(button(result(page), '復原')).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
+      const targets = [roundMore(page, 2, 2)]
+      await roundAction(page, 2, '改期限', 2)
+      await expect(date).toHaveValue('')
+      targets.push(date, button(due, '清空期限'), button(due, '取消'), button(due, '儲存變更'))
+      for (const target of targets) {
+        const bounds = await target.boundingBox()
+        expect(bounds.width).toBeGreaterThanOrEqual(44)
+        expect(bounds.height).toBeGreaterThanOrEqual(44)
+      }
+      await button(due, '取消').click()
+      expect(server.operations).toHaveLength(5)
+    })
+  }
+
+  test('舊交回可退回，關掉結果後仍以原證據復原兩輪', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 7)
+    await openTracking(page)
+    await expect(toggle(page, 7)).toContainText('待看')
+    const redo = await roundAction(page, 7, '退回重訂')
+    await expect(redo.getByText(/第 1 輪，已交回/)).toBeVisible()
+    await button(redo, '退回重訂').click()
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    await button(result(page), '關掉').click()
+    await expect(result(page)).toHaveCount(0)
+    await page.reload()
+    await page.waitForFunction(() => Boolean(window.__pptTest?.workPage))
+    await page.evaluate(async scope => {
+      await window.__pptTest.studentMode.selectClass(scope)
+      window.__pptTest.shell.navigate('work')
+    }, DEMO_SCOPE)
+    await openTracking(page)
+    await button(tracking(page), '復原退回重訂').click()
+    await expect(result(page).getByText('已復原 1 筆')).toBeVisible()
+    const [original, undo] = server.operations
+    expect(undo).toMatchObject({ type: 'op.undo', payload: { target_op_id: original.op_id } })
+    expect(server.receipt(undo.op_id).changes).toMatchObject([
+      { key: { correction_id: original.payload.next_correction_id }, value: { status: 'cancelled' } },
+      { key: { correction_id: original.payload.correction_id }, value: { status: 'returned' } },
+    ])
+    await expect(toggle(page, 7)).toContainText('待看')
+    const cancelled = tracking(page).locator(`[data-tracking-round="${original.payload.next_correction_id}"]`)
+    await expect(cancelled).toContainText('已取消')
+    await button(cancelled, '7 號 測試07').click()
+    const passport = page.getByRole('dialog', { name: '7 號 測試07', exact: true })
+    const history = passport.locator(`[data-correction-id="${original.payload.next_correction_id}"]`)
+    await expect(history).toHaveAttribute('data-correction-status', 'cancelled')
+    await expect(history.getByRole('status')).toHaveText('已取消這一輪。')
+    await expect(history.getByLabel('改狀態')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(button(cancelled, '7 號 測試07')).toBeFocused()
+    const again = await roundAction(page, 7, '退回重訂')
+    await button(again, '退回重訂').click()
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    const last = server.operations.at(-1)
+    expect(last.payload.correction_id).toBe(original.payload.correction_id)
+    expect(server.receipt(last.op_id).changes[1].value.round).toBe(3)
+    await button(result(page), '關掉').click()
+    await button(tracking(page), '復原退回重訂').click()
+    await expect(result(page).getByText('已復原 1 筆')).toBeVisible()
+    expect(server.operations.at(-1).payload.target_op_id).toBe(last.op_id)
+  })
+
+  test('同一姓名與座號在兩份作業出現，才用所開作業的輪次改期限', async ({ page, context }) => {
+    const server = await wire(context)
+    const first = await start(page, server, 7, [{ title: '測試作業2', seat: 7 }])
+    const secondCard = page.locator('.ppt-today-card').filter({ hasText: '測試作業2' })
+    await button(secondCard, '更多').click()
+    await page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true }).click()
+    const opener = tracking(page).getByRole('button', { name: /更多.*07.*測試作業2.*第 1 輪/ })
+    await opener.focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: '退回重訂' })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByRole('menuitem', { name: '改期限' })).toBeFocused()
+    await page.keyboard.press('Space')
+    const dialog = page.getByRole('dialog', { name: '改期限' })
+    await expect(dialog.getByText('測試作業2', { exact: true })).toBeVisible()
+    const date = dialog.getByLabel('期限（可空白）', { exact: true })
+    await expect(date).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(button(dialog, '清空期限')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(date).toBeFocused()
+    await date.fill('2026-12-20')
+    await button(dialog, '儲存變更').click()
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    expect(server.operations).toHaveLength(1)
+    const [sent] = server.operations
+    expect(server.receipt(sent.op_id).changes[0].value).toMatchObject({
+      student_id: studentIdOf(7), due_on: '2026-12-20',
+    })
+    expect(server.receipt(sent.op_id).changes[0].value.task_id).not.toBe(first)
+  })
+
+  test('退回已成立但送出與取消回應遺失，重整只補一次兩輪復原', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 7)
+    await openTracking(page)
+    server.dropResponses()
+    const redo = await roundAction(page, 7, '退回重訂')
+    await button(redo, '退回重訂').click()
+    await expect.poll(() => server.operations.length).toBe(1)
+    const [original] = server.operations
+    await expect(result(page).getByText('退回重訂待送')).toBeVisible()
+    await button(result(page), '復原退回重訂').click()
+    await expect.poll(() => server.cancellations.length).toBe(1)
+    await page.reload()
+    await page.waitForFunction(() => Boolean(window.__pptTest?.workPage))
+    await page.evaluate(async scope => {
+      await window.__pptTest.studentMode.selectClass(scope)
+      window.__pptTest.shell.navigate('work')
+      dispatchEvent(new Event('online'))
+    }, DEMO_SCOPE)
+    await openTracking(page)
+    await expect(result(page).getByText('已復原 1 筆')).toBeVisible({ timeout: 12_000 })
+    expect(server.cancellations).toEqual([original.op_id, original.op_id])
+    expect(server.operations.map(op => op.type)).toEqual(['correction.redo', 'op.undo'])
+    expect(server.operations[1].payload.target_op_id).toBe(original.op_id)
+    expect(server.receipt(server.operations[1].op_id).changes.map(change => change.key.correction_id))
+      .toEqual([original.payload.next_correction_id, original.payload.correction_id])
+    await expect.poll(async () => (await inspect(page)).queue).toEqual([])
+    await expect(toggle(page, 7)).toContainText('待看')
+  })
+
+  test('退回復原受阻可定位現行輪或開取消確認，導航零寫入', async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 7)
+    await openTracking(page)
+    const redo = await roundAction(page, 7, '退回重訂')
+    await button(redo, '退回重訂').click()
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    server.blockUndo(7)
+    await button(result(page), '復原退回重訂').click()
+    const trigger = result(page).getByRole('button', { name: /這一筆撤不了$/ })
+    await trigger.click()
+    const issue = page.getByRole('alertdialog', { name: '這一筆撤不了' })
+    await expect(issue.getByText('後來被改過，原本的動作是訂正')).toBeVisible()
+    await expect(issue.getByText(/測試老師/)).toBeVisible()
+    await expect(button(issue, '退回重訂')).toHaveCount(0)
+    await button(issue, '關掉').click()
+    await expect(trigger).toBeFocused()
+    await trigger.click()
+    await button(issue, '取消再記一輪').click()
+    const cancel = page.getByRole('alertdialog', { name: '退回這一輪已扣的分？' })
+    await expect(cancel).toBeVisible()
+    await button(cancel, '取消').click()
+    expect(server.operations.map(op => op.type)).toEqual(['correction.redo', 'op.undo'])
+    await expect(toggle(page, 7)).toContainText('要訂正')
+    await page.locator('[data-sync-kind]').click()
+    const panel = page.getByRole('dialog', { name: '連線與待送', exact: true })
+    const panelTrigger = button(panel, '這一筆撤不了')
+    await panelTrigger.click()
+    await expect(issue.getByText('後來被改過，原本的動作是訂正')).toBeVisible()
+    await expect(issue.getByText(/測試老師/)).toBeVisible()
+    await expect(button(issue, '取消再記一輪')).toBeVisible()
+    await button(issue, '關掉').click()
+    await expect(panelTrigger).toBeFocused()
+    expect(server.operations.map(op => op.type)).toEqual(['correction.redo', 'op.undo'])
+  })
+
+  for (const choice of ['退分', '不退分', '取消', 'Esc']) {
+    test(`從訂正追蹤取消這一輪選擇 ${choice}`, async ({ page, context }) => {
+      const server = await wire(context)
+      await start(page, server, 7)
+      await openTracking(page)
+      await roundAction(page, 7, '取消這一輪')
+      const dialog = page.getByRole('alertdialog', { name: '退回這一輪已扣的分？' })
+      await expect(dialog).toBeVisible()
+      if (choice === 'Esc') await page.keyboard.press('Escape')
+      else await button(dialog, choice).click()
+      await expect(dialog).toHaveCount(0)
+      if (choice === '退分' || choice === '不退分') {
+        await expect.poll(() => server.operations.length).toBe(1)
+        expect(server.operations[0]).toMatchObject({
+          type: 'correction.cancel', payload: { reverse_effects: choice === '退分' },
+        })
+      } else {
+        expect(server.operations).toEqual([])
+        expect((await inspect(page)).queue).toEqual([])
+        await expect(roundMore(page, 7)).toBeFocused()
+      }
+    })
+  }
+
+  for (const [type, label, submit, code] of [
+    ['correction.redo', '退回重訂', '退回重訂', 'INVALID_TRANSITION'],
+    ['correction.set_due', '改期限', '儲存變更', 'STALE_STATE'],
+  ]) {
+    test(`${label} 離線入列並鎖定，復線拒收只留一筆需處理`, async ({ page, context }) => {
+      const server = await wire(context)
+      await start(page, server, 7)
+      await openTracking(page)
+      await context.setOffline(true)
+      server.unavailable(true)
+      const form = await roundAction(page, 7, label)
+      await form.locator('input[type=date]').fill('2026-12-20')
+      await button(form, submit).click()
+      await expect(result(page).getByText(label + '待送')).toBeVisible()
+      const [queued] = (await inspect(page)).queue
+      expect(queued.type).toBe(type)
+      await expect(type === 'correction.redo' ? roundMore(page, 7, 2) : toggle(page, 7)).toBeDisabled()
+      server.reject(type, code)
+      server.unavailable(false)
+      await context.setOffline(false)
+      await expect(result(page).getByText(/需要處理/)).toBeVisible()
+      await expect(toggle(page, 7)).toBeEnabled()
+      expect(server.operations.map(op => op.op_id)).toEqual([queued.op_id])
+      expect((await inspect(page)).attention).toMatchObject([{ op_id: queued.op_id, reason: code }])
+      await page.locator('[data-sync-kind]').click()
+      const panel = page.getByRole('dialog', { name: '連線與待送', exact: true })
+      await expect(panel.getByRole('heading', { name: '需要處理 1 則', exact: true })).toBeVisible()
+      const detail = panel.locator('.ppt-delivery-details').filter({ hasText: '測試07' })
+      await expect(detail).toContainText('測試作業1')
+      await expect(detail).toContainText(label)
+      if (code === 'STALE_STATE') await expect(detail).toContainText('訂正狀態已更新。')
+      await expect(button(detail, '仍要改')).toHaveCount(0)
+      await button(detail, '知道了').click()
+      await expect.poll(async () => (await inspect(page)).attention).toEqual([])
+      expect(server.operations.map(op => op.op_id)).toEqual([queued.op_id])
+    })
+  }
+})
+
+test('普通示範冷開可退回及清空並重載確認，沒有後端請求', async ({ page }) => {
+  const requests = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url())
+  })
+  const card = page.locator('.ppt-today-card').filter({ hasText: '數學習作 p.12' })
+  async function open() {
+    const entry = button(page.locator('.ppt-map-topbar'), '進入小鎮')
+    if (await entry.isVisible()) await entry.click()
+    await expect(card).toBeVisible()
+    await button(card, '更多').click()
+    await page.getByRole('menuitemcheckbox', { name: '訂正追蹤' }).click()
+  }
+  await page.goto('./?demo=1')
+  await expect(button(page.locator('.ppt-map-topbar'), '進入小鎮')).toBeVisible()
+  await open()
+  const redo = await roundAction(page, 7, '退回重訂')
+  await redo.getByLabel('下一輪期限（可空白）').fill('2026-12-20')
+  await button(redo, '退回重訂').click()
+  await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+  const due = await roundAction(page, 7, '改期限', 2)
+  const date = due.getByLabel('期限（可空白）', { exact: true })
+  await expect(date).toHaveValue('2026-12-20')
+  await button(due, '清空期限').click()
+  await button(due, '儲存變更').click()
+  await expect(result(page).getByText('改期限', { exact: true })).toBeVisible()
+  await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+  await page.reload()
+  await expect(button(page.locator('.ppt-map-topbar'), '進入小鎮')).toBeVisible()
+  await open()
+  await expect(tracking(page).getByText('已退回', { exact: true })).toBeVisible()
+  await roundAction(page, 7, '改期限', 2)
+  await expect(date).toHaveValue('')
+  expect((await inspect(page)).queue).toEqual([])
+  expect(requests).toEqual([])
+})
+
+test('跨頁退回先成立，本機拒收後仍可用對方原收據復原', async ({ page, context }) => {
+  const server = await wire(context)
+  await start(page, server, 7)
+  await openTracking(page)
+  const redo = await roundAction(page, 7, '退回重訂')
+  server.reject('correction.redo', 'INVALID_TRANSITION')
+  await button(redo, '退回重訂').click()
+  await expect(result(page).getByText('需要處理')).toBeVisible()
+  const [rejected] = server.operations
+  const peerOp = { ...rejected, op_id: randomUUID(), payload: {
+    ...rejected.payload, next_correction_id: randomUUID(),
+  } }
+  server.reject('correction.redo', null)
+  const receipt = server.applyFromPeer(peerOp)
+  await page.evaluate(({ changes, peerOp, seq }) => window.__pptTest.board.loadConfirmed({
+    rows: changes, operations: [{ ...peerOp, class_seq: seq }], class_seq: seq,
+  }), { changes: receipt.changes, peerOp, seq: receipt.class_seq })
+  await button(result(page), '關掉').click()
+  await expect(tracking(page).getByText('已退回', { exact: true })).toBeVisible()
+  await button(tracking(page), '復原退回重訂').click({ timeout: 5000 })
+  await expect(result(page).getByText('已復原 1 筆')).toBeVisible()
+  expect(server.operations.map(op => [op.type, op.payload.target_op_id]))
+    .toEqual([['correction.redo', undefined], ['op.undo', peerOp.op_id]])
+  await expect(toggle(page, 7)).toContainText('待看')
+})
+
+for (const [type, action, submit] of [
+  ['correction.redo', '退回重訂', '退回重訂'],
+  ['correction.set_due', '改期限', '儲存變更'],
+]) {
+  test(`${action} 離線重整後沿原編號成立，待送時無法接續更改`, async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 7)
+    await openTracking(page)
+    const form = await roundAction(page, 7, action)
+    await form.locator('input[type=date]').fill('2026-12-20')
+    server.unavailable(true)
+    await context.setOffline(true)
+    await button(form, submit).click()
+    await expect(result(page).getByText(action + '待送')).toBeVisible()
+    const [queued] = (await inspect(page)).queue
+    const wasRedo = type === 'correction.redo'
+    expect(queued.type).toBe(type)
+    // 保持後端斷線，讓瀏覽器能讀取本機前端頁面。
+    await context.setOffline(false)
+    await page.reload()
+    await page.waitForFunction(() => Boolean(window.__pptTest?.workPage))
+    await page.evaluate(async scope => {
+      await window.__pptTest.studentMode.selectClass(scope)
+      window.__pptTest.shell.navigate('work')
+    }, DEMO_SCOPE)
+    await openTracking(page)
+    await expect(result(page).getByText(action + '待送')).toBeVisible()
+    const seat = roundMore(page, 7, wasRedo ? 2 : 1)
+    await expect(seat).toBeDisabled()
+    expect((await inspect(page)).queue.map(op => op.op_id)).toEqual([queued.op_id])
+    expect(server.operations).toEqual([])
+    server.unavailable(false)
+    await page.evaluate(() => dispatchEvent(new Event('online')))
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible({ timeout: 12_000 })
+    expect(server.operations.map(op => op.op_id)).toEqual([queued.op_id])
+    expect(server.receipt(queued.op_id).changes.at(-1).value.due_on).toBe('2026-12-20')
+    await expect(seat).toBeEnabled()
+    await expect.poll(async () => (await inspect(page)).queue).toEqual([])
+  })
+}
+
+test('另一分頁先改輪次版本及切班時，未送出的改期表單零寫入', async ({ page, context }) => {
+  const server = await wire(context)
+  const taskId = await start(page, server, 7)
+  await openTracking(page)
+  const form = await roundAction(page, 7, '改期限')
+  const correctionId = await toggle(page, 7).locator('..').getAttribute('data-tracking-round')
+  const date = form.getByLabel('期限（可空白）', { exact: true })
+  await date.fill('2026-12-20')
+  const external = sampleRound(taskId, 7, 'returned')
+  external.key.correction_id = correctionId
+  external.value.due_on = '2026-12-28'
+  external.rev = 2
+  server.seed(external)
+  await page.evaluate(row => window.__pptTest.board.loadConfirmed({ rows: [row], class_seq: 2 }), external)
+  await button(form, '儲存變更').click()
+  await expect(form.getByRole('alert')).toHaveText('訂正狀態已更新。')
+  await expect(date).toHaveValue('2026-12-20')
+  expect((await inspect(page)).queue).toEqual([])
+  expect(server.operations).toEqual([])
+  await page.keyboard.press('Escape')
+  await roundAction(page, 7, '改期限')
+  await expect(date).toHaveValue('2026-12-28')
+  await page.evaluate(scope => window.__pptTest.board.enterScope(scope),
+    { ...DEMO_SCOPE, classId: 'b4c91230-3a45-4e3f-b894-d265901ac8be' })
+  await expect(form).toHaveCount(0)
+  expect((await inspect(page, DEMO_SCOPE)).queue).toEqual([])
+  expect(server.operations).toEqual([])
+})
+
+for (const canViewRound of [true, false]) {
+  test(`另有開輪擋住復原：${canViewRound ? '看輪次定位到原列' : '沒有可用路只顯示目前不能回復'}`, async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 7)
+    await openTracking(page)
+    const redo = await roundAction(page, 7, '退回重訂')
+    await button(redo, '退回重訂').click()
+    await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
+    const target = server.operations[0].payload.next_correction_id
+    server.blockUndo(7, {
+      reason: 'open_round_exists', correction_id: canViewRound ? target : randomUUID(),
+      value: { status: 'required' }, actor: { name: '測試老師' }, committed_at: new Date().toISOString(),
+    })
+    await button(result(page), '復原退回重訂').click()
+    const trigger = result(page).getByRole('button', { name: /這一筆撤不了$/ })
+    await trigger.click()
+    const issue = page.getByRole('alertdialog', { name: '這一筆撤不了' })
+    await expect(issue.getByText('另有一輪訂正還沒結束')).toBeVisible()
+    await expect(issue.getByText(/測試老師/)).toBeVisible()
+    if (canViewRound) {
+      await button(issue, '看輪次').click()
+      await expect(tracking(page).locator(`[data-tracking-round="${target}"]`)).toBeFocused()
+    } else {
+      await expect(issue.getByText('目前不能回復')).toBeVisible()
+      await expect(button(issue, '看輪次')).toHaveCount(0)
+      await button(issue, '不復原').click()
+      await expect(trigger).toBeFocused()
+    }
+    expect(server.operations.map(op => op.type)).toEqual(['correction.redo', 'op.undo'])
+    await expect(toggle(page, 7)).toContainText('要訂正')
+  })
+}
