@@ -1367,3 +1367,41 @@ test('正式登出保留尚未補建的點收復原，同帳重新登入後接�
     releaseSubmit.release()
   }
 })
+
+for (const [stateName, state, reason] of [
+  ['未建成', { notCreated: true }, '這個班還沒建成，復原只會放棄還沒送出的'],
+  ['已封存', { classSummary: { status: 'archived' }, classSummaryRev: 8 }, '這個班已封存，只能放棄還沒送出的'],
+]) {
+  test(`${stateName} 點收混合結果只放棄，取消競態保留成立收據`, async ({ page, context }) => {
+    const api = await backend(context, true)
+    try {
+      await work(page, true)
+      const handoff = await finish(page)
+      const [first, second, raced, ...remaining] = handoff.operationIds
+      await expect(footer(page)).toContainText('1 筆已成立')
+      await expect(footer(page)).toContainText('23 筆待送')
+      await expect.poll(() => api.retryArrived).toBe(true)
+      await page.evaluate(state => window.__pptTest.studentMode.setClassState(state), state)
+      await expect(footer(page)).toContainText(reason)
+      const action = await confirmDialog(page)
+      await expect(compact(page)).toContainText(reason)
+      await expect(compact(page)).toContainText('已成立的 0 筆各送一筆復原。')
+      await expect(compact(page)).toContainText('還沒送出的 23 筆放棄。')
+      await action.click()
+      await expect.poll(async () => (await inspect(page)).queue.map(op => op.status)).toEqual(Array(23).fill('cancelling'))
+      api.retryHeld.release()
+      await expect.poll(async () => (await inspect(page)).queue.length, { timeout: 25000 }).toBe(0)
+      expect(api.cancelled.slice().sort()).toEqual([raced, ...remaining].sort())
+      expect(api.receipts.get(first).status).toBe('committed')
+      expect(api.receipts.get(second).status).toBe('rejected')
+      expect(api.receipts.get(raced).status).toBe('committed')
+      expect(api.submitted.filter(op => op.type === 'op.undo')).toEqual([])
+      const history = await storage(page, 'checkInHistory', 'get', [DEMO_SCOPE.accountId, DEMO_SCOPE.classId])
+      const row = history.rows.find(row => row.opId === raced)
+      expect(row).toMatchObject({ abandonRequested: true, abandonOnly: true, original: { phase: 'committed' } })
+      expect(row.undo).toBeUndefined()
+    } finally {
+      api.retryHeld.release()
+    }
+  })
+}

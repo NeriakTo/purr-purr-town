@@ -267,3 +267,38 @@ test('離線封存與取消封存重整後照原編號送出，遺失回應重�
   expect(new Set(attempts.map(op => op.op_id)).size).toBe(2)
   expect(requests.filter(entry => entry.path.endsWith('/logout'))).toEqual([])
 })
+
+for (const width of [1180, 820, 390]) {
+  test(`${width} 長班名及無有效版本卡，外點與鍵盤都不會送件`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const name = '測試班' + 'CLASSROOM'.repeat(42)
+    const item = { ...active, rev: 0, value: { ...active.value, alias: name } }
+    const requests = await intercept(context, async ({ route, path, body }) => {
+      if (path.endsWith('/read/state') && body.class_id === item.class_id) {
+        await route.abort()
+        return true
+      }
+      if (!path.endsWith('/classes')) return false
+      await route.fulfill({ json: { classes: [archived, item] } })
+      return true
+    })
+    await boot(page)
+    await signIn(page)
+    const target = card(page, name)
+    const opener = target.getByRole('button', { name: /^更多/ })
+    await expect(target.getByRole('heading')).toHaveText(name)
+    await opener.press('Space')
+    const action = command(page, '封存這個班')
+    await expect(action).toBeFocused()
+    await expect(action).toBeDisabled()
+    await expect(action).toHaveAccessibleDescription('班級狀態暫時讀不到')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await target.getByRole('heading').click()
+    await expect(action).toHaveCount(0)
+    await expect(opener).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    expect(await queue(page)).toEqual([])
+    expect(requests.filter(request => request.path.endsWith('/ops'))).toEqual([])
+  })
+}
