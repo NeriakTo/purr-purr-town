@@ -688,3 +688,91 @@ test('從歷史快取回到原老師文件時先檢查保存模式', async ({ br
     await context.close()
   }
 })
+
+async function watchRootVisibility(page) {
+  await page.evaluate(() => {
+    window.rootVisibilityChanges = []
+    new MutationObserver(records => {
+      for (const record of records) window.rootVisibilityChanges.push(record.oldValue)
+    }).observe(document.getElementById('root'), { attributeFilter: ['hidden'], attributeOldValue: true })
+  })
+}
+
+function changeVisibility(page, state, hidden = state === 'hidden') {
+  return page.evaluate(({ state, hidden }) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, { state, hidden })
+}
+
+test('老師地圖分頁切回可見時保留原畫布且全程可見', async ({ page, context }) => {
+  await intercept(context)
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.clock.setFixedTime(day)
+  await page.goto('./')
+  await page.waitForFunction(() => Boolean(window.__pptTest?.demoClass))
+  await page.evaluate(() => window.__pptTest.mapPage.selectLiveIsland())
+  await page.evaluate(() => window.__pptTest.demoClass.enter())
+  const canvas = page.locator('.ppt-map-island')
+  await expect(canvas).toBeVisible()
+  const original = await canvas.elementHandle()
+  await watchRootVisibility(page)
+
+  await changeVisibility(page, 'hidden')
+  await changeVisibility(page, 'visible')
+
+  expect(await page.evaluate(() => window.rootVisibilityChanges)).toEqual([])
+  await expect(canvas).toBeVisible()
+  expect(await canvas.evaluate((node, initial) => node === initial, original)).toBe(true)
+})
+
+test('老師工作頁收到 popstate 時保留開啟的村民護照且全程可見', async ({ page, context }) => {
+  await intercept(context)
+  await demoWork(page)
+  await openCard(page)
+  await watchRootVisibility(page)
+
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+
+  await expect(passport(page)).toBeVisible()
+  expect(await page.evaluate(() => window.rootVisibilityChanges)).toEqual([])
+})
+
+test('老師分頁漏收跨分頁通知時切回可見會進入學生點收', async ({ page, context }) => {
+  await intercept(context)
+  await page.addInitScript(() => {
+    window.missedStudentModeNotifications = 0
+    const listen = BroadcastChannel.prototype.addEventListener
+    BroadcastChannel.prototype.addEventListener = function (type, handler, options) {
+      if (type !== 'message' || this.name !== 'ppt-revamp-data-changed') return listen.call(this, type, handler, options)
+      return listen.call(this, type, event => {
+        if (window.holdNotifications) window.missedStudentModeNotifications++
+        else handler(event)
+      }, options)
+    }
+    window.studentModeReads = 0
+    const transaction = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function (stores, ...args) {
+      if (Array.isArray(stores) && stores.includes('deviceSettings') && args[0] === 'readonly') window.studentModeReads++
+      return transaction.call(this, stores, ...args)
+    }
+  })
+  await demoWork(page)
+  const other = await context.newPage()
+  await demoWork(other)
+  await watchRootVisibility(page)
+  await page.evaluate(() => { window.holdNotifications = true })
+  await changeVisibility(page, 'hidden')
+  await enter(other)
+  await expect.poll(() => page.evaluate(() => window.missedStudentModeNotifications)).toBeGreaterThan(0)
+  await expect(page.locator('[data-page="work"]')).toBeVisible()
+
+  const readsWhileHidden = await page.evaluate(() => window.studentModeReads)
+  await changeVisibility(page, 'visible', true)
+  expect(await page.evaluate(() => window.studentModeReads)).toBe(readsWhileHidden)
+  await changeVisibility(page, 'visible')
+
+  await noTeacher(page)
+  expect(await page.evaluate(() => window.rootVisibilityChanges)).toEqual([])
+})
