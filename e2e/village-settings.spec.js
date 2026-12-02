@@ -123,7 +123,10 @@ for (const width of [1180, 390]) {
       '一般設定', '職務設定', '行為規範', '商店設定', '貨幣設定', '自動化設定', '雲端同步', '評語設定',
     ])
     await expect(dialog.getByRole('heading', { name: '一般設定', exact: true })).toBeVisible()
-    await expect(dialog.getByText(/備份|清除此班級本地資料|管理村莊的各項設定/)).toHaveCount(0)
+    await expect(dialog.getByText(/備份|管理村莊的各項設定/)).toHaveCount(0)
+    const clear = button(dialog.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料')
+    await expect(clear).toHaveCount(1)
+    await expect(clear).toBeVisible()
     await expect(dialog.getByLabel('新任務類型')).not.toHaveAttribute('placeholder')
     await tabs(dialog, '一般設定').focus()
     await page.keyboard.press('End')
