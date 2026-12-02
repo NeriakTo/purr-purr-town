@@ -10,7 +10,7 @@ export default function TeacherRoot(options) {
 }
 
 function TeacherWorkspace({ localClassId, preparingEntry = false }) {
-  const { status, db, login, scope } = useAppState()
+  const { status, db, login, scope, logoutVersion } = useAppState()
   const [pageHost, setPageHost] = useState(null)
   // 沿用班務頁面區和視窗層，離班關窗時焦點仍有同一個落點。
   useLayoutEffect(() => {
@@ -26,6 +26,7 @@ function TeacherWorkspace({ localClassId, preparingEntry = false }) {
 
   return <>
     <App />
-    {pageHost && showEntry && createPortal(<TeacherEntry db={db} login={login} localClassId={localClassId} />, pageHost)}
+    {pageHost && showEntry && createPortal(<TeacherEntry db={db} login={login} localClassId={localClassId}
+      focusLogin={logoutVersion > 0} />, pageHost)}
   </>
 }

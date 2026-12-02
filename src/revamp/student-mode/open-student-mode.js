@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { readPinAccess } from '../pin/pin-gate.js'
+import { sameLogin, withScopeLogin } from '../session/login-identity.js'
 import { AccountExitDialog, EntryDialog, ExitDialog } from './StudentModeDialogs.jsx'
 import { sameScope } from './student-mode-model.js'
 import { readMode } from './student-mode-session.js'
@@ -34,11 +35,12 @@ export async function openStudentEntry(opener) {
   } catch {
     // 確認框使用既有本機儲存錯誤字句。
   }
-  if (!opener.isConnected || !sameScope(scope, appStore.getCurrentClass())) return
+  if (!opener.isConnected || !sameScope(scope, appStore.getCurrentClass()) ||
+      !sameLogin(login, appStore.getState().login)) return
   openStudentDialog({
     key: 'student-mode-entry', title: pin?.status === 'unset' ? '先設一組老師密碼' : '進入學生點收？',
     opener, initialFocus: pin?.status === 'unset' ? '[name="pin"]' : undefined,
-    render: life => createElement(EntryDialog, { db, scope, expected, pin, ...life }),
+    render: life => createElement(EntryDialog, { db, scope: withScopeLogin({ ...scope }, login), expected, pin, ...life }),
   })
 }
 

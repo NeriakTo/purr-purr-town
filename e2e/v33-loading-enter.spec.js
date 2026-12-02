@@ -10,7 +10,7 @@ for (const width of [1180, 390]) {
     await page.clock.setFixedTime(DEMO_DAY)
     await boot(page, { path: './?demo=1' })
     await saveTestPin(page)
-    await pinButton(pinHeader(page), '鎖上').click()
+    await pinButton(pinHeader(page), '已解鎖').click()
     const writes = await trackWrites(page)
     const before = await snapshot(page)
     await page.evaluate(installReadGate, { kind: 'entry' })

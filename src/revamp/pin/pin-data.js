@@ -3,6 +3,7 @@ import { PIN_ITERATIONS, validPinVerifier } from '../../../server/v2/auth/pin-fo
 
 export const PIN_SETTING = 'teacherPin'
 export const PIN_FAILURES = 'teacherPinFailures'
+export const PIN_PERMISSION = 'teacherPinPermission'
 export const UNSET_PIN = Object.freeze({ status: 'unset' })
 
 export function parsePin({ pin } = {}) {
@@ -10,6 +11,16 @@ export function parsePin({ pin } = {}) {
   if (pin?.status !== 'set' || !validPinVerifier(pin)) return null
   const { salt, hash, iterations } = pin
   return { status: 'set', salt, hash, iterations }
+}
+
+export function pinPermission(login, epoch, salt) {
+  const { accountId, workspaceId, loggedInAt } = login
+  return { accountId, workspaceId, loggedInAt: workspaceId ? undefined : loggedInAt, epoch, salt }
+}
+
+export function pinPermissionMatches(permission, login) {
+  return permission?.accountId === login.accountId && permission.workspaceId === login.workspaceId &&
+    (login.workspaceId || permission.loggedInAt === login.loggedInAt)
 }
 
 export function pinState(verifier, unlocked = false) {

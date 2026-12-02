@@ -271,7 +271,7 @@ test('訂正沿一輪送出、結束保留輪次，舊輪開護照', async ({ pa
 test('已鎖班仍可操作且離班關巢狀框', async ({ page }) => {
   await enter(page, { demo: true })
   await saveTestPin(page)
-  await button(page.locator('.ppt-work-topbar'), '鎖上').click()
+  await button(page.locator('.ppt-work-topbar'), '已解鎖').click()
   const root = await open(page)
   const card = root.locator('[data-task-overview-card]').filter({ has: button(page, '作廢') }).first()
   await voidDialog(root, card)

@@ -17,10 +17,11 @@ export function committedReceiptEvent(scope, operation, receipt) {
 
 const expiredCodes = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED'])
 
-export async function markExpiredRequest(markRequiresLogin, actions, token) {
+export async function markExpiredRequest(markRequiresLogin, actions, token, login) {
   if (!markRequiresLogin || !actions.some(action => expiredCodes.has(action.code))) return
   try {
-    await markRequiresLogin(token)
+    if (login?.workspaceId) await markRequiresLogin(token, login)
+    else await markRequiresLogin(token)
   } catch {
     // 登入紀錄寫入失敗仍須照原回應處置。
   }
@@ -37,6 +38,7 @@ export async function sendOperationRequest(transport, path, token, bodyText) {
 export function requestFailure(error) {
   switch (error?.code) {
     case 'ACCOUNT_MISMATCH': return { kind: 'account_mismatch' }
+    case 'STALE_LOGIN': return { kind: 'account_mismatch' }
     case 'LOGIN_REQUIRED': return { kind: 'login_required' }
     default: return { kind: 'storage_error' }
   }

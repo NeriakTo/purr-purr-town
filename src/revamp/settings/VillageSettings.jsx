@@ -17,6 +17,7 @@ import { BehaviorSettings } from './BehaviorSettings.jsx'
 import { CommentSettings } from './CommentSettings.jsx'
 import { CurrencySettings } from './CurrencySettings.jsx'
 import { ShopSettings } from './ShopSettings.jsx'
+import { SyncSettings } from './SyncSettings.jsx'
 import './settings.css'
 
 // 後續工作包只需在原順序加入各自的內容元件。
@@ -28,6 +29,7 @@ const available = {
   shop: { label: '商店設定', Panel: ShopSettings },
   currency: { label: '貨幣設定', Panel: CurrencySettings },
   automation: { label: '自動化設定', Panel: AutomationSettings },
+  sync: { label: '雲端同步', Panel: SyncSettings },
   comments: { label: '評語設定', Panel: CommentSettings },
 }
 const visibleTabs = tabOrder.filter(id => Object.hasOwn(available, id))
@@ -99,13 +101,13 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
     </div>
     {visibleTabs.map(id => <div key={id} className="ppt-settings__scroll" id={prefix + 'panel-' + id} role="tabpanel"
       aria-labelledby={prefix + id} hidden={selected !== id}>
-      {selected === id && <>
+      {selected === id && (id === 'sync' ? <SyncSettings /> : <>
         {readFailed && <p role="alert">無法讀取村莊設定，請再試一次</p>}
         {notCreated && <p role="alert">這個班沒有建成，不能再記</p>}
         {!panels && !readFailed && <p role="status">載入中</p>}
         {panels && <Panel {...panels[id]} disabled={disabled} />}
         {id === 'general' && pin}
-      </>}
+      </>)}
     </div>)}
     <footer className="ppt-settings__footer">
       <div className="ppt-settings__messages">
@@ -113,7 +115,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
         {pending && <p role="status">待送</p>}
       </div>
       <button type="button" className="ppt-button" onClick={close}>取消</button>
-      <button type="button" className="ppt-button ppt-settings__primary" onClick={save} disabled={disabled || !canSave}>儲存設定</button>
+      <button type="button" className="ppt-button ppt-settings__primary" onClick={save} disabled={selected === 'sync' || disabled || !canSave}>儲存設定</button>
     </footer>
   </div>
 }

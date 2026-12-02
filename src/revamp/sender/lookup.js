@@ -1,3 +1,4 @@
+import { withScopeLogin } from "../session/login-identity.js"
 import { chunkLookupIds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
 import {
@@ -15,8 +16,9 @@ function readBatch(db, scope, ids) {
     const login = await getLocalLoginInTransaction(tx)
     const denied = requireRequestLogin(login, scope.accountId)
     if (denied) return denied
+    if (scope.login) requireAccount(login, scope.accountId, scope.login)
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
-    return { token: login.token, items: ids.filter(id => operations.has(id)).map(id => queueDecisionItem(operations.get(id))) }
+    return { login, items: ids.filter(id => operations.has(id)).map(id => queueDecisionItem(operations.get(id))) }
   })
 }
 
@@ -37,7 +39,7 @@ function earliestRead(current, proposed) {
 function writeLookup({ db, receiptApplier, clock }, scope, actions) {
   const stores = [...new Set([...SETTLE_STORES, ...receiptApplier.stores])]
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     const results = []
     const receiptEvents = new Map()
@@ -76,14 +78,15 @@ function writeLookup({ db, receiptApplier, clock }, scope, actions) {
   })
 }
 
-export async function lookupOperations(context, { accountId, classId }, opIds) {
-  const scope = { accountId, classId }
+export async function lookupOperations(context, { accountId, classId, login }, opIds) {
+  let scope = withScopeLogin({ accountId, classId }, login)
   const { db, transport, markRequiresLogin, onReadNeeded, onSettled, onReceipt } = context
   const results = []
   try {
     for (const ids of chunkLookupIds(opIds)) {
       const batch = await readBatch(db, scope, ids)
       if (!batch.items) return { ...batch, results }
+      scope = withScopeLogin({ accountId, classId }, batch.login)
       if (!batch.items.length) {
         results.push(...ids.map(missing))
         continue
@@ -91,9 +94,9 @@ export async function lookupOperations(context, { accountId, classId }, opIds) {
 
       const requested = batch.items.map(item => item.op_id)
       const bodyText = JSON.stringify({ class_id: scope.classId, op_ids: requested })
-      const result = await sendOperationRequest(transport, LOOKUP_PATH, batch.token, bodyText)
+      const result = await sendOperationRequest(transport, LOOKUP_PATH, batch.login.token, bodyText)
       const { actions } = decideReceipts({ endpoint: 'lookup', items: batch.items, single: false, result })
-      await markExpiredRequest(markRequiresLogin, actions, batch.token)
+      await markExpiredRequest(markRequiresLogin, actions, batch.login.token, batch.login)
       const written = await writeLookup(context, scope, actions)
 
       if (written.read) notify(onReadNeeded, written.read)

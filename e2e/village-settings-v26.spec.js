@@ -105,7 +105,8 @@ for (const [width, height] of [[1180, 820], [390, 844]]) {
     await page.setViewportSize({ width, height })
     await setup(page)
     const dialog = await open(page)
-    await expect(dialog.getByRole('tab', { name: '雲端同步' })).toHaveCount(0)
+    await expect(dialog.getByRole('tab', { name: '雲端同步' })).toHaveCount(1)
+    await expect(dialog.getByRole('tab').nth(6)).toHaveText('雲端同步')
     for (const tab of ['行為規範', '商店設定', '貨幣設定', '自動化設定', '評語設定']) {
       await show(dialog, tab)
       await expect(panel(dialog)).toBeVisible()

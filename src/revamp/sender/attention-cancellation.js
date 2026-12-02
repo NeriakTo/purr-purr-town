@@ -1,3 +1,4 @@
+import { sameWorkspace } from "../session/login-identity.js"
 import { decideReceipts } from '../queue/receipts.js'
 import {
   deleteNeedsAttentionInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
@@ -16,30 +17,31 @@ async function findRecord(tx, scope, opId) {
 
 export async function retryAttentionCancellation({
   db, transport, receiptApplier, clock, markRequiresLogin, onReadNeeded, onSettled, onReceipt,
-}, { accountId, classId }, opId) {
+}, { accountId, classId, login: expected }, opId) {
   const scope = { accountId, classId }
   try {
     const pending = await runStorageTransaction(db, ATTENTION_STORES, 'readonly', async tx => {
       const login = await getLocalLoginInTransaction(tx)
       const denied = requireRequestLogin(login, scope.accountId)
       if (denied) return denied
+      if (expected && !sameWorkspace(expected, login)) return { kind: "account_mismatch" }
       const record = await findRecord(tx, scope, opId)
       if (!record) return { kind: 'not_found' }
       if (!requiresCancellation(record.reason)) return { kind: 'not_retryable', reason: record.reason }
-      return { token: login.token, record }
+      return { login, record }
     })
     if (!pending.record) return pending
 
     const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
-    const result = await sendOperationRequest(transport, CANCEL_PATH, pending.token, bodyText)
+    const result = await sendOperationRequest(transport, CANCEL_PATH, pending.login.token, bodyText)
     const { actions: [action] } = decideReceipts({
       endpoint: 'cancel', single: true, result, items: [queueDecisionItem(pending.record.operation)],
     })
-    await markExpiredRequest(markRequiresLogin, [action], pending.token)
+    await markExpiredRequest(markRequiresLogin, [action], pending.login.token, pending.login)
 
     const { result: written, read, receiptEvent } = await runStorageTransaction(
       db, settlementStores([...ATTENTION_STORES, ...receiptApplier.stores]), 'readwrite', async tx => {
-        requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+        requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, pending.login)
         const record = await findRecord(tx, scope, opId)
         if (!record) return { result: { kind: 'not_found' } }
         if (!requiresCancellation(record.reason)) return { result: { kind: 'not_retryable', reason: record.reason } }

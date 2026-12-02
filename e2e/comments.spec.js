@@ -47,7 +47,7 @@ for (const width of [1180, 390, 1440]) {
     await expect(observation).toHaveValue('測試舊學期')
     await page.keyboard.press('Escape')
     await expect(root).toHaveCount(0)
-    await expect(entryOf(page)).toBeFocused()
+    await expect(width === 390 ? button(page, '功能選單') : entryOf(page)).toBeFocused()
   })
 }
 
@@ -55,7 +55,7 @@ for (const width of [1180, 390]) {
   test(`${width} PIN 錯誤與解鎖，鎖上後關閉且未離焦草稿不入列`, async ({ page }) => {
     await enter(page, { width, demo: true })
     await saveTestPin(page)
-    await button(page.locator('.ppt-work-topbar'), '鎖上').click()
+    await button(page.locator('.ppt-work-topbar'), '已解鎖').click()
     await clickCommentEntry(page)
     await expect(pinPrompt(page)).toBeVisible()
     await expect(dialogOf(page)).toHaveCount(0)
@@ -69,11 +69,10 @@ for (const width of [1180, 390]) {
     await root.getByLabel('觀察紀錄', { exact: true }).fill('測試不應送出')
     const other = await page.context().newPage()
     await other.goto(page.url())
-    await expect(pinPrompt(other)).toBeVisible()
-    await typeTestPin(other)
+    await expect(pinPrompt(other)).toHaveCount(0)
     await expect(other.locator('[data-page="map"]')).toBeVisible()
     await other.evaluate(() => window.__pptTest.shell.navigate('work'))
-    await button(other.locator('.ppt-work-topbar'), '鎖上').click()
+    await button(other.locator('.ppt-work-topbar'), '已解鎖').click()
     await expect(root).toHaveCount(0)
     expect((await inspect(page)).queue).toHaveLength(0)
     await other.close()

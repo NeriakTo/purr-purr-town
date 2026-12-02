@@ -3,7 +3,7 @@ import { RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { scope, setupQueue } from '../ops/ledger-test-support.js'
 import { storeCursorRead } from '../read/read-storage.js'
 import { registerSettlementObserver, writeReceipts } from '../sender/sender-storage.js'
-import { deleteNeedsAttention, listOperationsInTransaction, runStorageTransaction, saveClassState,
+import { deleteNeedsAttention, listOperationsInTransaction, runStorageTransaction, saveClassState, saveLocalLogin,
   saveNeedsAttention } from '../storage/queue-storage.js'
 import { confirmCheckinResult, queueAutomaticCheckinUndos } from './result-actions.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
@@ -289,4 +289,35 @@ it('遠端確認交易發現同一繳交列已有待送時整批回滾', async (
     .toBe('stale')
   expect((await queue.list()).map(op => op.op_id)).toEqual([existing])
   expect(runtime.wake).not.toHaveBeenCalled()
+})
+
+
+it('舊工作階段排定的自動點收復原不寫入同帳新登入', async () => {
+  const { db } = queue
+  const oldLogin = { accountId: scope.accountId, workspaceId: '原工作階段' }
+  await saveLocalLogin(db, oldLogin)
+  const opId = await original('1')
+  await seed(opId)
+  expect(await confirm(await confirmation())).toBe('updated')
+  await settle(opId, 'committed')
+
+  const transaction = db.transaction.bind(db)
+  let relogin
+  const spy = vi.spyOn(db, 'transaction').mockImplementation((stores, mode, ...options) => {
+    const tx = transaction(stores, mode, ...options)
+    if (mode === 'readonly' && Array.isArray(stores) && stores.includes(HISTORY_STORE) && !relogin) {
+      relogin = saveLocalLogin(db, { ...oldLogin, workspaceId: '新工作階段' })
+    }
+    return tx
+  })
+  try {
+    expect(await queueAutomaticCheckinUndos(db, scope.accountId, runtime)).toBe(false)
+    await relogin
+    expect(await queue.list()).toEqual([])
+    expect(runtime.wake).toHaveBeenCalledOnce()
+  } finally {
+    spy.mockRestore()
+  }
+  expect(await queueAutomaticCheckinUndos(db, scope.accountId, runtime)).toBe(true)
+  expect(await queue.list()).toMatchObject([{ type: 'op.undo', payload: { target_op_id: opId } }])
 })

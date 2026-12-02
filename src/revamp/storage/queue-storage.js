@@ -1,4 +1,7 @@
 import { openDatabase } from './idb.js'
+import { HISTORY_STORE } from '../checkin-result/history-record.js'
+import { unfinishedClassDataCount } from './class-data-retention.js'
+import { sameWorkspace } from '../session/login-identity.js'
 
 const DATABASE_NAME = 'ppt-revamp'
 const CLASS_KEY = ['accountId', 'classId']
@@ -21,7 +24,7 @@ const INITIAL_CLASS_STATE = { notCreated: false, seenSeq: 0, appliedSeq: 0 }
 
 export const CLASS_DATA_STORES = Object.freeze([
   CLASS_STATE_STORE, 'queueCounters', QUEUE_STORE, 'queuedTargets', ATTENTION_STORE, DRAFT_STORE,
-  'checkInHistory', 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState',
+  HISTORY_STORE, 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState',
 ])
 
 // 新版依序追加步驟，保留既有的待送與草稿。
@@ -47,7 +50,7 @@ export const STORAGE_MIGRATIONS = Object.freeze([
     attention.createIndex('byClassReason', [...CLASS_KEY, 'reason'])
     attention.createIndex('byClass', CLASS_KEY)
     db.createObjectStore(DRAFT_STORE, { keyPath: DRAFT_KEY }).createIndex('byClass', CLASS_KEY)
-    db.createObjectStore('checkInHistory', { keyPath: CLASS_KEY })
+    db.createObjectStore(HISTORY_STORE, { keyPath: CLASS_KEY })
     db.createObjectStore('confirmedRows', { keyPath: TARGET_KEY })
       .createIndex('byClassEntity', [...CLASS_KEY, 'entity'])
     db.createObjectStore('readOperations', { keyPath: [...CLASS_KEY, 'op_id'] })
@@ -168,18 +171,19 @@ export function getLocalLogin(db) {
   return runStorageTransaction(db, LOGIN_STORE, 'readonly', getLocalLoginInTransaction)
 }
 
-async function requireLogin(tx, accountId) {
+async function requireLogin(tx, { accountId, login: expected }) {
   if (!tx.objectStoreNames.contains(LOGIN_STORE)) {
     throw new StorageError('TRANSACTION_SCOPE_MISMATCH', `班級資料的寫入交易須涵蓋 ${LOGIN_STORE} 儲存區`)
   }
   const login = await getLocalLoginInTransaction(tx)
   if (!login) throw new StorageError('LOGIN_REQUIRED', '本機沒有登入紀錄')
   if (login.accountId !== accountId) throw new StorageError('ACCOUNT_MISMATCH', '本機登入帳號與操作帳號不符')
+  if (expected && !sameWorkspace(expected, login)) throw new StorageError('STALE_LOGIN', '本機登入已變更')
 }
 
 export function writeClassDataInTransaction(tx, scope, work) {
   return writeInTransaction(tx, async () => {
-    await requireLogin(tx, scope.accountId)
+    await requireLogin(tx, scope)
     return work()
   })
 }
@@ -433,12 +437,35 @@ export function deleteLocalLogin(db) {
   return runStorageTransaction(db, LOGIN_STORE, 'readwrite', deleteLocalLoginInTransaction)
 }
 
+export async function countUnfinishedClassData(tx, scope) {
+  const { all, accountId, classId } = scope
+  const scoped = typeof accountId === 'string' && accountId && typeof classId === 'string' && classId
+  if (all === true ? accountId !== undefined || classId !== undefined : !scoped) {
+    throw new TypeError('須明確指定全裝置或完整帳號及班級')
+  }
+  const [operations, attention, drafts] = await Promise.all([QUEUE_STORE, ATTENTION_STORE, DRAFT_STORE].map(name => {
+    const store = tx.objectStore(name)
+    return requestResult(all === true ? store.getAll() : store.index('byClass').getAll(classKey(scope)))
+  }))
+  const history = tx.objectStore(HISTORY_STORE)
+  const histories = await requestResult(history.getAll(all === true ? undefined : classKey(scope)))
+  return unfinishedClassDataCount(operations, attention, drafts, histories)
+}
+
+export function clearDeviceClassDataInTransaction(tx) {
+  return Promise.all(CLASS_DATA_STORES.map(name => requestResult(tx.objectStore(name).clear())))
+}
+
 export function getDeviceSettingInTransaction(tx, name) {
   return requestResult(tx.objectStore(DEVICE_SETTINGS_STORE).get(name))
 }
 
 export function getDeviceSetting(db, name) {
   return runStorageTransaction(db, DEVICE_SETTINGS_STORE, 'readonly', tx => getDeviceSettingInTransaction(tx, name))
+}
+
+export function deleteDeviceSettingInTransaction(tx, name) {
+  return writeInTransaction(tx, () => requestResult(tx.objectStore(DEVICE_SETTINGS_STORE).delete(name)))
 }
 
 export function saveDeviceSettingInTransaction(tx, name, value) {

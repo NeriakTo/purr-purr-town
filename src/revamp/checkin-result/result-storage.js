@@ -8,8 +8,9 @@ import { formatDeviceDate, machineDate } from '../map/today.js'
 import { describeTransaction, pendingTransactionChanges } from '../ops/ledger-state.js'
 import { taskName } from '../today/today-model.js'
 import { applyResultSettlement } from './result-evidence.js'
+import { awaitingAutomaticUndo, historyRounds, HISTORY_STORE } from './history-record.js'
 
-export const HISTORY_STORE = 'checkInHistory'
+export { HISTORY_STORE } from './history-record.js'
 export const RESULT_STORES = [
   'localLogin', HISTORY_STORE, 'queuedOps', 'classState', 'needsAttention', 'confirmedRows', 'readOperations', 'readTransactions',
 ]
@@ -18,13 +19,6 @@ const HISTORY_LIMIT = 30
 
 export function checkinRoundIsFromDay(round, day) {
   return Number.isFinite(round?.createdAt) && machineDate(formatDeviceDate(new Date(round.createdAt))) === day
-}
-
-export function historyRounds(record) {
-  if (!record) return []
-  // 舊紀錄的班級鍵與最近寫入的一輪保留原欄位，其餘作業放在同一筆。
-  const { otherRounds = [], ...latest } = record
-  return [latest, ...otherRounds]
 }
 
 export async function getHistory(tx, scope) {
@@ -84,12 +78,6 @@ export async function saveCheckinHistory(tx, scope, model, operations, { skipped
   const retainedRoundIds = new Set([next.roundId, ...previousRounds.filter(round => !round.hidden).map(round => round.roundId)])
   return putHistory(tx, [next, ...previousRounds
     .map(round => round.hidden ? round : { ...round, hidden: true })], retainedRoundIds)
-}
-
-export function awaitingAutomaticUndo(row) {
-  return row.abandonRequested && !row.undo &&
-    (!row.original || row.original.phase === 'committed' ||
-      row.original.phase === 'undecided')
 }
 
 export async function observeCheckinSettlement(tx, event) {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { pinButton, pinHeader, pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
+import { pinButton, pinHeader, pinPrompt, saveTestPin } from './pin-fixture.js'
 import { BASE, CLASS_B, DEMO_DAY, LOCAL_ERROR, boot, installReadGate, releaseRead, shot, snapshot, trackWrites, unchanged } from './v33-fixture.js'
 
 const entry = page => page.locator('.ppt-today__projection')
@@ -145,21 +145,19 @@ for (const width of [1180, 390]) {
     await saveTestPin(page)
     const other = await page.context().newPage()
     await other.clock.setFixedTime(DEMO_DAY)
-    await other.goto(page.url())
-    await expect(pinPrompt(other)).toBeVisible()
-    await typeTestPin(other)
+    await boot(other, { path: page.url() })
     await expect(pinPrompt(other)).toHaveCount(0)
-    await other.evaluate(() => window.__pptTest.shell.navigate('work'))
     const writes = await trackWrites(page)
     const before = await snapshot(page)
     await open(page)
     const task = tomorrow(page).getByRole('button', { name: '測試01' })
     await task.click()
-    await pinButton(pinHeader(other), '鎖上').click()
+    await pinButton(pinHeader(other), '已解鎖').click()
     await expect(dialog(page)).toBeVisible()
     await expect(task).toHaveAttribute('aria-pressed', 'true')
     await close(page).click()
-    await expect(pinHeader(page).getByRole('status').filter({ hasText: /^已鎖上$/ })).toBeVisible()
+    await expect(pinButton(pinHeader(page), '已鎖上')).toBeVisible()
+    await unchanged(page, before, writes)
     await open(page)
     await expect(task).toHaveAttribute('aria-pressed', 'false')
     await shot(page, 'p3-已鎖', dialog(page))
