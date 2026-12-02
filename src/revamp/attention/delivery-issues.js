@@ -21,12 +21,15 @@ const reasons = {
   TX_ALREADY_REVERSED: '原交易已沖回',
   TX_NOT_REVERSIBLE: '這一筆扣分現在不能連結，請重新選擇。',
   LEGACY_EFFECT_UNRESOLVED: '這筆作業有尚未處理的舊扣分。',
+  CONFIRMATION_NOT_PENDING: '這筆提議已經處理，請查看目前的紀錄',
 }
 
 const operations = {
   'submission.set_status': '作業點收',
   'legacy_effect.resolve': '這是舊版留下的紀錄',
   'submission.propose': '繳交提議',
+  'confirmation.confirm': '確認',
+  'confirmation.reject': '駁回',
   'op.undo': '復原操作',
   'points.adjust': '調整點數',
   'shop.purchase': '購買商品',

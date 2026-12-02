@@ -1,0 +1,111 @@
+.ppt-dialog__body:has(> .ppt-confirmation) {
+  display: flex;
+  overflow: hidden;
+  padding-block: 12px;
+}
+
+.ppt-confirmation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  height: min(32rem, calc(100dvh - 8rem));
+}
+
+.ppt-confirmation__tab {
+  border-bottom: 3px solid var(--ppt-ocean);
+}
+
+.ppt-confirmation__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin-top: 8px;
+  padding: 0 4px 4px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-confirmation__team,
+.ppt-confirmation__source {
+  margin-block: 10px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-3);
+  background: var(--ppt-card);
+}
+
+.ppt-confirmation__team > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+
+.ppt-confirmation__team h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ppt-confirmation__scope {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.ppt-confirmation__scope > span { white-space: nowrap; }
+
+.ppt-confirmation__team ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ppt-confirmation__row {
+  display: grid;
+  grid-template-columns: minmax(5ch, .65fr) minmax(8ch, 1fr) minmax(9ch, auto) auto;
+  align-items: center;
+  gap: 6px 10px;
+  border-top: 1px solid var(--ppt-line-2);
+  padding: 8px;
+}
+.ppt-confirmation__row[data-earlier] { border: 1px dashed var(--ppt-line-2); }
+.ppt-confirmation__row[data-located] { box-shadow: inset 0 0 0 2px var(--ppt-ocean); }
+.ppt-confirmation__row small { display: block; }
+.ppt-confirmation__row .ppt-confirmation__earlier {
+  display: inline-block;
+  padding-inline: 4px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: 4px;
+  color: var(--ppt-muted);
+}
+.ppt-confirmation__state > svg { vertical-align: -.2em; margin-inline-end: 4px; }
+.ppt-confirmation__actions { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.ppt-confirmation .ppt-button {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+.ppt-confirmation__primary {
+  background: var(--ppt-ocean);
+  color: white;
+}
+.ppt-confirmation__primary:hover:not(:disabled) {
+  background: var(--ppt-ocean-press);
+  color: white;
+}
+.ppt-confirmation__reason { grid-column: 1 / -1; margin: 0; }
+.ppt-confirmation__source { padding: 8px; }
+.ppt-confirmation__marks label {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px;
+  gap: 4px;
+}
+
+@media (max-width: 650px) {
+  .ppt-dialog__body:has(> .ppt-confirmation) { padding-inline: 8px; }
+  .ppt-confirmation__row { grid-template-columns: minmax(0, .6fr) minmax(0, 1fr); }
+  .ppt-confirmation__actions { grid-column: 1 / -1; }
+  .ppt-confirmation__scope { flex-basis: 100%; order: 2; }
+  .ppt-confirmation__team > header > button { margin-inline-start: auto; }
+}

@@ -33,9 +33,7 @@ function ClassChrome({ summary }) {
   return (
     <>
       <header className="ppt-header">
-        {typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__
-          ? <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />
-          : <Header classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />}
+        <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />
       </header>
       <div className="ppt-banners">
         <SyncNotices summary={summary} onOpenConnection={openConnectionFrom} />

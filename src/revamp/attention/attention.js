@@ -36,13 +36,14 @@ export async function readAttentionGroups({ db, describeTargets }, scope) {
   return groupAttention(await describeAttention(snapshot.records, describeTargets))
 }
 
-async function acknowledge({ db, isActive = () => true }, scope, select) {
+async function acknowledge({ db, isActive = () => true, extraStores = [], verify }, scope, select) {
   try {
-    return await runStorageTransaction(db, ATTENTION_STORES, 'readwrite', async tx => {
+    return await runStorageTransaction(db, [...ATTENTION_STORES, ...extraStores], 'readwrite', async tx => {
       const snapshot = await readAuthorized(tx, scope)
       if (!snapshot.records) return snapshot
       const choice = select(snapshot.records)
       if (!choice.selected) return choice
+      if (verify && !await verify(tx, scope, choice.selected)) return { kind: 'attention_changed' }
       if (!isActive()) return { kind: 'attention_changed' }
       await deleteRecords(tx, scope, choice.selected)
       if (!isActive()) throw new StorageError('ATTENTION_CHANGED', '待處理班級已變更')

@@ -4,7 +4,7 @@ import { countOtherAccountsInTransaction, requestResult } from '../storage/queue
 
 export const CONNECTION_STORES = ['confirmedRows', 'readOperations', 'readTransactions', 'classState', 'deviceSettings']
 
-const displayEntities = ['student', 'task', 'class', 'submission', 'correction', 'inventory_item']
+const displayEntities = ['student', 'task', 'class', 'submission', 'correction', 'inventory_item', 'group', 'confirmation']
 
 export async function readConnectionDetails(tx, scope, operations, records) {
   const prefix = [scope.accountId, scope.classId]

@@ -1,4 +1,5 @@
 import { STATUSES } from '../checkin/checkin-model.js'
+import { confirmationSource } from '../confirmation/confirmation-model.js'
 import { formatMonthDay } from '../status/sync-rules.js'
 import { taskName } from '../today/today-model.js'
 import { deliveryIssue } from './delivery-issues.js'
@@ -16,10 +17,14 @@ export function rowOf(connection, entity, key, id) {
 
 export function lineOf(connection, operation, code) {
   const base = deliveryIssue(operation, code)
-  const student = base.studentId && rowOf(connection, 'student', 'student_id', base.studentId)
-  const task = base.taskId && rowOf(connection, 'task', 'task_id', base.taskId)
+  const target = (operation.type === 'confirmation.confirm' || operation.type === 'confirmation.reject') &&
+    rowOf(connection, 'confirmation', 'confirmation_id', operation.payload.confirmation_id)?.value
+  const studentId = base.studentId ?? target?.student_id
+  const taskId = base.taskId ?? target?.task_id
+  const student = studentId && rowOf(connection, 'student', 'student_id', studentId)
+  const task = taskId && rowOf(connection, 'task', 'task_id', taskId)
   const description = student ? [student.value.seat_number, student.value.name].filter(value => value != null).join(' ')
-    : base.studentId ? '學生資料已無法顯示' : '全班'
+    : studentId ? '學生資料已無法顯示' : '全班'
   const pending = connection.operations.includes(operation)
   const pendingPublish = pending && base.taskId && !task && operation.type === 'submission.set_status'
     ? connection.operations.find(item => item.type === 'task.create' && item.payload?.task_id === base.taskId) : null
@@ -94,8 +99,9 @@ export function attentionSections(connection) {
     const line = lineOf(connection, latest.operation, latest.code)
     const isProposal = latest.operation.type === 'submission.propose'
     const proposal = isProposal ? proposalReason(latest, line) : null
-    const item = { group, line, proposal }
-    if (actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
+    const source = confirmationSource(latest, connection.entities, members)
+    const item = { group, line, proposal, source }
+    if (source || actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
       standalone.push(item)
       continue
     }

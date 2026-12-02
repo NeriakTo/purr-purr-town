@@ -14,7 +14,7 @@ function BellIcon() {
   )
 }
 
-export default function Bell({ model, onTarget }) {
+export default function Bell({ model, onTarget, onOpenChange, onOutside, onTriggerBlur }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const trigger = useRef(null)
@@ -47,7 +47,10 @@ export default function Bell({ model, onTarget }) {
     if (!open) return undefined
     function onOutside(event) {
       if (dialogStack.getStack().length) return
-      if (!trigger.current.contains(event.target) && !panel.current.contains(event.target)) setOpen(false)
+      if (!trigger.current.contains(event.target) && !panel.current.contains(event.target)) {
+        setOpen(false)
+        onOutside?.()
+      }
     }
     function onEscape(event) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || dialogStack.getStack().length) return
@@ -61,14 +64,15 @@ export default function Bell({ model, onTarget }) {
       document.removeEventListener('pointerdown', onOutside)
       window.removeEventListener('keydown', onEscape)
     }
-  }, [open])
+  }, [open, onOutside])
 
   return (
     <>
       <button type="button" ref={trigger} className="ppt-bell__trigger" aria-expanded={open} aria-controls={id}
-        title={label} aria-label={label} onClick={() => {
+        title={label} aria-label={label} onBlur={onTriggerBlur} onClick={() => {
           if (open) trigger.current?.focus({ preventScroll: true })
           setOpen(!open)
+          onOpenChange?.(!open)
         }}>
         <BellIcon />
         {model.badge && <span className="ppt-bell__badge" aria-hidden="true">{model.badge}</span>}
