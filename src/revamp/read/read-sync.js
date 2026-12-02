@@ -6,7 +6,9 @@ import {
 } from './read-response.js'
 import { creationAwaitsServer } from '../storage/class-creation.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
-import { completeFullRead, startClassList, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
+import {
+  completeFullRead, startClassList, storeClassList, storeClassRead, storeCursorRead, storeExportForbidden, storeExportTime,
+} from './read-storage.js'
 
 const READ_PATH = '/api/v2/read/'
 function sameReadSession(previous, current) {
@@ -44,12 +46,14 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       // 增量起點與權杖一起讀取，避免拿先前通知或快取的值送出。
       let login
       let statusRequest
-      if (scope.classId && (route === 'state' || readSequence)) {
+      const exporting = route === 'export'
+      if (scope.classId && (exporting || route === 'state' || readSequence)) {
         const snapshot = await runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', async tx => ({
           login: await getLocalLoginInTransaction(tx),
           state: await getClassStateInTransaction(tx, scope),
-        }))
+        }), { signal: exporting ? signal : undefined })
         login = snapshot.login
+        if (exporting && (snapshot.state.clearGeneration ?? 0) !== (scope.clearGeneration ?? 0)) return { kind: 'stopped' }
         if (creationAwaitsServer(snapshot.state)) return { kind: 'creation_pending' }
         const { readSyncedSeq = 0 } = snapshot.state
         statusRequest = snapshot.state.classStatusReadRequired
@@ -60,7 +64,8 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         login = await getLocalLogin(db)
       }
       if (signal?.aborted) return { kind: 'stopped' }
-      if (classRequest?.classId && !await isCurrentClass(db, classRequest)) return { kind: 'stopped' }
+      if (!exporting && classRequest?.classId && !await isCurrentClass(db, classRequest)) return { kind: 'stopped' }
+      if (signal?.aborted) return { kind: 'stopped' }
       if ((!login && sent) || (login && login.accountId !== scope.accountId) ||
           (session && !sameReadSession(session, login))) return { kind: 'account_changed' }
       if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) {
@@ -79,12 +84,19 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       const current = await getLocalLogin(db)
       if (signal?.aborted) return { kind: 'stopped' }
       if (classRequest?.classId && !await isCurrentClass(db, classRequest)) return { kind: 'stopped' }
+      if (signal?.aborted) return { kind: 'stopped' }
       if (!sameReadSession(login, current)) {
         return { kind: 'account_changed' }
       }
       const decoded = decodeReadResponse(response)
       if (scope.classId && decoded.kind === 'class_forbidden') {
-        await saveClassState(db, withScopeLogin({ ...scope }, login), { accessDenied: true })
+        if (route === 'export') {
+          const bound = withScopeLogin({ ...scope }, scope.login ?? login)
+          await storeExportForbidden(db, bound, signal)
+          if (signal?.aborted) return { kind: 'stopped' }
+        } else {
+          await saveClassState(db, withScopeLogin({ ...scope }, login), { accessDenied: true })
+        }
         notify(onDataUpdated, scope)
       }
       if (decoded.kind === 'body') return { ...decoded, route, login, statusRequest }
@@ -154,7 +166,8 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
           const response = await send('classes', {})
           if (response.kind !== 'body') return response
           if (!validClasses(response.body)) return invalidResponse()
-          const result = await storeClassList(db, accountId, response.body.classes, now(), response.login, signal, snapshots, scope)
+          const { classes, server_time } = response.body
+          const result = await storeClassList(db, accountId, classes, now(), response.login, signal, snapshots, scope, server_time)
           if (!result) return { kind: signal?.aborted ? 'stopped' : 'account_changed' }
           return { kind: 'success', mode: 'classes', ...result }
         }, signal, scope)
@@ -162,12 +175,16 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         return { kind: signal?.aborted ? 'stopped' : 'storage_error' }
       }
     },
-    exportClass: ({ accountId, classId, clearGeneration }) => withRead({ accountId, classId, clearGeneration }, async send => {
-      const response = await send('export', { class_id: classId })
-      if (response.kind !== 'body') return response
-      if (!validExport(response.body, classId)) return invalidResponse()
-      await storeExportTime(db, withScopeLogin({ accountId, classId, clearGeneration }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null), response.body)
-      return { kind: 'success', mode: 'export', backup: response.body }
-    }),
+    exportClass({ accountId, classId, clearGeneration, login }, { signal } = {}) {
+      const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
+      return withRead(scope, async send => {
+        const response = await send('export', { class_id: classId })
+        if (response.kind !== 'body') return response
+        if (!validExport(response.body, classId)) return invalidResponse()
+        const bound = withScopeLogin({ ...scope }, scope.login ?? response.login)
+        await storeExportTime(db, bound, response.body, signal)
+        return signal?.aborted ? { kind: 'stopped' } : { kind: 'success', mode: 'export', backup: response.body }
+      }, signal)
+    },
   }
 }

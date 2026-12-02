@@ -195,6 +195,11 @@ export function seedDemoClass(db, { now, withSettings = false, withSeating = fal
     const seenSeq = Math.max(state?.seenSeq ?? 0, 1)
     const appliedSeq = Math.max(state?.appliedSeq ?? 0, 1)
     await saveClassStateInTransaction(tx, scope, { notCreated: false, seenSeq, appliedSeq,
+      ...(withSettings && {
+        listedOnServer: true,
+        classesServerTime: new Date(Math.max(now, Date.parse(state.classesServerTime) || 0)).toISOString(),
+        last_export_at: state.last_export_at ?? null,
+      }),
       ...(state.clearGeneration && { clearedLocally: false }) })
     await applyReadRowsInTransaction(tx, scope, [
       ...DEMO_ROWS, ...(withSettings ? demoSettingsRows : []), ...(withSeating ? [demoSeating] : []),

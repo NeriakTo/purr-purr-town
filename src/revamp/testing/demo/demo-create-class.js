@@ -10,6 +10,7 @@ import { writeReceipts } from '../../sender/sender-storage.js'
 import { sameWorkspace, withScopeLogin } from '../../session/login-identity.js'
 import { getLocalLogin, listOperations } from '../../storage/queue-storage.js'
 import { demoClassId } from './demo-class.js'
+import { demoServerTime } from './demo-backup.js'
 
 const applier = {
   stores: RECEIPT_APPLY_STORES,
@@ -70,9 +71,9 @@ export function observeDemoClassCreation(db, login) {
           const classes = (await Promise.all(eligible.map(async state => {
             const [row] = await listConfirmedRowsByEntity(db, state, 'class')
             return row && { class_id: state.classId, class_seq: state.appliedSeq, rev: row.rev,
-              last_export_at: null, value: row.value }
+              last_export_at: state.last_export_at ?? null, value: row.value }
           }))).filter(Boolean)
-          return { kind: 'http', status: 200, via: 'direct', bodyText: JSON.stringify({ classes }) }
+          return { kind: 'http', status: 200, via: 'direct', bodyText: JSON.stringify({ classes, server_time: demoServerTime() }) }
         } },
       })
       if ((await sync.readClasses(login.accountId, { scope })).kind === 'success') appStore.notifyDataChanged()

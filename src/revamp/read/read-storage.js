@@ -10,12 +10,15 @@ const STATE_STORES = ['localLogin', 'classState']
 const FULL_READ_STORES = [...STATE_STORES, 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState']
 const STREAM_STORES = { operations: 'readOperations', transactions: 'readTransactions' }
 
-export function writeReadTransaction(db, stores, scope, work) {
+export function writeReadTransaction(db, stores, scope, work, signal) {
   return runStorageTransaction(db, stores, 'readwrite', tx =>
-    writeClassDataInTransaction(tx, scope, () => work(tx)))
+    writeClassDataInTransaction(tx, scope, () => {
+      signal?.throwIfAborted()
+      return work(tx)
+    }), { signal })
 }
 
-function latestExportTime(current, incoming) {
+function latestTime(current, incoming) {
   const previousMs = Date.parse(current)
   const incomingMs = Date.parse(incoming)
   return Number.isFinite(incomingMs) && (!Number.isFinite(previousMs) || incomingMs > previousMs)
@@ -26,7 +29,7 @@ function latestExportTime(current, incoming) {
 async function storeClassObservation(tx, scope, classSeq, patch) {
   const { seenSeq, last_export_at } = await getClassStateInTransaction(tx, scope)
   if (patch && Object.hasOwn(patch, 'last_export_at')) {
-    patch = { ...patch, last_export_at: latestExportTime(last_export_at, patch.last_export_at) }
+    patch = { ...patch, last_export_at: latestTime(last_export_at, patch.last_export_at) }
   }
   if (patch || classSeq > seenSeq) {
     await saveClassStateInTransaction(tx, scope, { ...patch, seenSeq: Math.max(seenSeq, classSeq) })
@@ -77,7 +80,8 @@ async function missingCreation(tx, state, { order, revision }) {
   }
 }
 
-export function storeClassList(db, accountId, classes, readAt, login, signal, snapshots, triggerScope) {
+export function storeClassList(db, accountId, classes, readAt, login, signal, snapshots, triggerScope, serverTime) {
+  const hasServerTime = typeof serverTime === 'string' && Number.isFinite(Date.parse(serverTime))
   return runStorageTransaction(db, [...STATE_STORES, 'queuedOps'], 'readwrite', async tx => {
     if (!sameWorkspace(await getLocalLoginInTransaction(tx), login) ||
         (triggerScope && !await isCurrentClassInTransaction(tx, triggerScope))) return null
@@ -99,6 +103,7 @@ export function storeClassList(db, accountId, classes, readAt, login, signal, sn
           classSummary: item.value, classSummaryRev: item.rev, classSummarySeq: item.class_seq,
         }),
         last_export_at: item.last_export_at,
+        ...(hasServerTime && { classesServerTime: latestTime(state.classesServerTime, serverTime) }),
         listedOnServer: true,
         ...(state.accessDenied && { accessDenied: false }),
         ...(creation && { notCreated: false, classCreation: {
@@ -192,7 +197,12 @@ export function completeFullRead(db, scope, classSeq, rows = [], statusRequest) 
   })
 }
 
-export function storeExportTime(db, scope, { class_seq, exported_at }) {
+export function storeExportTime(db, scope, { class_seq, exported_at }, signal) {
   return writeReadTransaction(db, STATE_STORES, scope, tx =>
-    storeClassObservation(tx, scope, class_seq, { last_export_at: exported_at }))
+    storeClassObservation(tx, scope, class_seq, { last_export_at: exported_at }), signal)
+}
+
+export function storeExportForbidden(db, scope, signal) {
+  return writeReadTransaction(db, STATE_STORES, scope, tx =>
+    saveClassStateInTransaction(tx, scope, { accessDenied: true }), signal)
 }

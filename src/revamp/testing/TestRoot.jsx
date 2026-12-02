@@ -2,7 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { LoadingScreen } from '../app/LoadingScreen.jsx'
 import { useAppState, useDialogStack } from '../app/use-app.js'
+import { BackupTransportContext } from '../settings/backup-transport.js'
 import StudentMode from '../student-mode/StudentMode.jsx'
+import { createBackupTransport } from './demo/demo-backup.js'
 import { demoClassId } from './demo/demo-class.js'
 import { initialDemoEntry, observeDemoCancellation, observeDemoStudentMode } from './hooks/demo-class.js'
 import { observeDemoClassCreation } from './demo/demo-create-class.js'
@@ -47,8 +49,8 @@ export default function TestRoot({ renderTeacher }) {
   }, [])
   if (demoFault || (open && hasStudentFault())) return <V33RenderFault />
   if (open) return <StudentMode scope={open} onExit={studentModeMount.onExit} />
-  return <>
+  return <BackupTransportContext.Provider value={createBackupTransport}>
     {renderTeacher({ preparingEntry, localClassId: demoClassId(login) })}
     {preparingEntry && status === 'ready' && !scope && !enteringClass && !hasDialogs && <LoadingScreen />}
-  </>
+  </BackupTransportContext.Provider>
 }

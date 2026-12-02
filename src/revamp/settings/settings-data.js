@@ -3,6 +3,7 @@ import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
 import { AGENT_LIMIT_DEFAULTS, newSettingKeys, schoolCommentClassKey, validNewSetting } from '../ops/settings.definitions.js'
+import { canExportClass, waitsForClassConfirmation } from '../read/backup-availability.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
@@ -132,12 +133,18 @@ export async function readSettingsInTransaction(tx, scope, omit = []) {
     if (undos.has(op_id)) pendingStock.add(JSON.parse(entityKey).product_id)
   }
   const confirmed = settingsSnapshot(rows)
+  const info = confirmed.byAddress.get('class')?.value ?? state.classSummary
+  const backupName = [info?.alias, info?.name].find(value => typeof value === 'string' && value.trim())
   const projected = withLocalClassCreation(operations, state)
   const predicted = settingsSnapshot(projectRows(rows, projected, projectors).rows)
   const fresh = derived && derived.class_seq >= state.appliedSeq && derived.class_seq >= state.seenSeq
   return {
     confirmed, predicted, notCreated: state.notCreated, operations, pendingStock,
     writeReason: classWritePolicy(state, rows.find(row => row.entity === 'class'), operations).reason,
+    backup: {
+      available: canExportClass(state), awaitsConfirmation: waitsForClassConfirmation(state),
+      lastExportAt: state.last_export_at, name: backupName?.trim() || scope.classId,
+    },
     payroll: fresh ? derived.payroll : [],
     pendingJobs: operations.some(isPayrollInput),
     pendingSettings: operations.some(isSettingsOperation),

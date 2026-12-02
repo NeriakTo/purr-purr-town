@@ -8,6 +8,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsByEntity } from '../data/confirmed-data.js'
 import { listClassStatesInTransaction } from '../read/read-storage.js'
 import { classNotCreated } from '../data/class-write-policy.js'
+import { showBackupReminder } from '../read/backup-availability.js'
 import { createReadSync } from '../read/read-sync.js'
 import { withScopeLogin } from '../session/login-identity.js'
 import { getLocalSessionState } from '../session/session.js'
@@ -60,6 +61,7 @@ function selectableClasses(db, accountId, localOnly, localClassId) {
       if (state.accessDenied || state.listedOnServer === false) return null
       if (localOnly ? !policy.hasClassRow : state.listedOnServer !== true || !classSummary) return null
       return { classId, clearGeneration, value: classSummary ?? policy.classValue, policy,
+        backupReminder: showBackupReminder(state),
         notCreated: classNotCreated(state), archiveDisabled: classNotCreated(state) ? '班級建好之後才能封存' : '' }
     }))
     return cards.filter(card => card?.value)
@@ -103,6 +105,7 @@ function ClassCard({ db, login, item, onEnter, focusHeading, refresh }) {
       {value.teacher_name && <span>村長 {value.teacher_name}</span>}
     </div>}
     {archived(item) && <span className="ppt-entry-archived">已封存</span>}
+    {item.backupReminder && <span>逾 7 天未備份</span>}
     {item.count != null && <span>{item.count} 位村民</span>}
     {item.pending && <div>
       <strong>尚未送出</strong>

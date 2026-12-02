@@ -11,6 +11,7 @@ import { jobAddress, productAddress, readSettings, ruleAddress, settingsAddress 
 import { exportConfirmedJobs } from './settings-export.js'
 import { changeDraft, draftOperations, rebaseDraft, writeSettings } from './settings-write.js'
 import { ClearLocalClassSection } from './ClearLocalClass.jsx'
+import { ClassBackup } from './ClassBackup.jsx'
 import { GeneralSettings } from './GeneralSettings.jsx'
 import { JobSettings } from './JobSettings.jsx'
 import { AutomationSettings } from './AutomationSettings.jsx'
@@ -43,7 +44,7 @@ function inferSemester() {
   return year + (month >= 2 && month <= 7 ? '-2' : '-1')
 }
 
-export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, writeReason, canSave, busy, pin, clearSection }) {
+export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, writeReason, canSave, busy, pin, backup, clearSection }) {
   const [selected, setSelected] = useState('general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
@@ -107,8 +108,10 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
         {(writeReason || notCreated) && <p role="alert">{writeReason || '這個班沒有建成，不能再記'}</p>}
         {!panels && !readFailed && <p role="status">載入中</p>}
         {panels && <Panel {...panels[id]} disabled={disabled} />}
-        {id === 'general' && <>{pin}{clearSection}</>}
+        {id === 'general' && pin}
       </>)}
+      {id === 'general' && backup}
+      {id === 'general' && selected === id && clearSection}
     </div>)}
     <footer className="ppt-settings__footer">
       <div className="ppt-settings__messages">
@@ -167,6 +170,11 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     return appStore.subscribe(checkScope)
   }, [scopeIsCurrent, parent])
   useEffect(() => { void refresh() }, [dataVersion, refresh])
+  useEffect(() => {
+    const onReturn = () => { if (!document.hidden && isActive()) void refresh() }
+    document.addEventListener('visibilitychange', onReturn)
+    return () => document.removeEventListener('visibilitychange', onReturn)
+  }, [isActive, refresh])
 
   useEffect(() => {
     const generation = entryWrite.current
@@ -326,7 +334,9 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     })
   }
 
-  return <VillageSettings pin={pin} clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
+  return <VillageSettings pin={pin}
+    backup={<ClassBackup db={db} scope={scope} metadata={data?.backup} isActive={isActive} readFailed={readFailed} />}
+    clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
     general: {
       info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
       schoolClass: valueOf(schoolCommentClassKey), schoolClassLocked: entryOf(schoolCommentClassKey)?.incomplete,
