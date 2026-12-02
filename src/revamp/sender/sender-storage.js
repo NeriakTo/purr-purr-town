@@ -1,12 +1,12 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
 import { sameLogin } from '../session/login-identity.js'
 import {
-  getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction,
-  requestResult, runStorageTransaction, saveNeedsAttentionInTransaction, serializeEntityKey, updateOperationInTransaction,
+  getLocalLoginInTransaction, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
+  requestResult, runStorageTransaction, saveClassStateInTransaction, saveNeedsAttentionInTransaction, serializeEntityKey, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 
 const QUEUE_STORE = 'queuedOps'
-export const QUEUE_WRITE_STORES = ['localLogin', QUEUE_STORE]
+export const QUEUE_WRITE_STORES = ['localLogin', QUEUE_STORE, 'classState']
 export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAttention']
 const baseSettlementStoreCount = SETTLE_STORES.length
 export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
@@ -18,7 +18,7 @@ let settlementObserver
 export function registerSettlementObserver(observer) {
   settlementObserver = observer
   // 查詢未決也沿用這份結案交易範圍。
-  SETTLE_STORES.splice(baseSettlementStoreCount, Infinity, ...(observer?.stores ?? []))
+  SETTLE_STORES.splice(baseSettlementStoreCount, Infinity, ...(observer?.stores ?? []).filter(store => !QUEUE_WRITE_STORES.includes(store)))
 }
 
 export function settlementStores(stores) {
@@ -70,8 +70,8 @@ export async function retireStudentProposalQueue(db, accountId, operations, expe
     let updated = false
     for (const operation of await readAccountOperations(tx, accountId)) {
       if (operation.cancelSource === RETIRED_STUDENT_PROPOSAL) continue
-      const { classId, op_id: id, type, payload } = operation
-      const scope = { classId, accountId }
+      const { classId, clearGeneration, op_id: id, type, payload } = operation
+      const scope = { classId, accountId, clearGeneration }
       if (type !== 'submission.propose') {
         if (!decisionTypes.has(type)) continue
         const key = serializeEntityKey({ confirmation_id: payload.confirmation_id })
@@ -97,7 +97,7 @@ export function recoverOperations(db, accountId, classId, now, expected) {
       : await listOperationsInTransaction(tx, { accountId, classId })
     for (const operation of operations) {
       if (classId === undefined && operation.status === 'paused') {
-        await updateOperationInTransaction(tx, { accountId, classId: operation.classId }, operation.op_id, {
+        await updateOperationInTransaction(tx, { accountId, classId: operation.classId, clearGeneration: operation.clearGeneration }, operation.op_id, {
           status: transition(operation, 'resume'), nextAttemptAt: 0,
         })
         continue
@@ -105,7 +105,7 @@ export function recoverOperations(db, accountId, classId, now, expected) {
       if (operation.status !== 'sending') continue
       const status = transition(operation, 'takeover')
       if (!status) return false
-      const scope = { accountId, classId: operation.classId }
+      const scope = { accountId, classId: operation.classId, clearGeneration: operation.clearGeneration }
       const patch = { status }
       if (classId !== undefined) {
         patch.nextAttemptAt = now() + retryDelaySeconds(operation.attempts ?? 0) * 1000
@@ -128,7 +128,7 @@ export function releaseConnectionBackoff(db, accountId, expected) {
       const { status, classId, op_id, lastCode, cancelCode, nextAttemptAt } = operation
       const code = status === 'cancelling' ? cancelCode : lastCode
       if ((status === 'queued' || status === 'cancelling') && nextAttemptAt > 0 && RECONNECT_CODES.has(code)) {
-        await updateOperationInTransaction(tx, { accountId, classId }, op_id, { nextAttemptAt: 0 })
+        await updateOperationInTransaction(tx, { accountId, classId, clearGeneration: operation.clearGeneration }, op_id, { nextAttemptAt: 0 })
       }
     }
   })
@@ -138,7 +138,7 @@ export function markSending(db, scope, ids, now, signal) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
     const login = await getLocalLoginInTransaction(tx)
     requireAccount(login, scope.accountId, scope.login)
-    if (!login.token || signal.aborted) return null
+    if (!login.token || signal.aborted || !await isCurrentClassInTransaction(tx, scope)) return null
     const operations = await listOperationsInTransaction(tx, scope)
     // 另一分頁可能在分批的同時移出項目或要求放棄，須重核要送的是原來的前綴。
     if (ids.some((id, index) => {
@@ -291,13 +291,15 @@ export function writeReceipts(db, scope, decision, applier, now) {
   const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
-    const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     const waiting = []
     const invalidIds = []
+    if (!await isCurrentClassInTransaction(tx, scope)) return { waiting, invalidIds }
+    const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     let read
     for (const action of decision.actions) {
       const operation = operations.get(action.op_id)
       if (!operation) continue
+      if (action.code === 'CLASS_FORBIDDEN') await saveClassStateInTransaction(tx, scope, { accessDenied: true })
       const removes = removalActions.has(action.type)
       // 取消意圖可能在送出後寫入。只有已保存的收據或確定無效的編號能取代這個意圖。
       if (operation.status === 'cancelling' && (!removes ||

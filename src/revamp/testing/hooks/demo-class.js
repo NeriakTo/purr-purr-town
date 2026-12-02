@@ -4,7 +4,7 @@ import { enableDemoPin } from '../../pin/pin-gate.js'
 import { applyReadRowsInTransaction, listConfirmedRowsByEntityInTransaction } from '../../data/confirmed-data.js'
 import { observeSettlement, SETTLE_STORES } from '../../sender/sender-storage.js'
 import {
-  createOperations, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
+  createOperations, getClassState, getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
   removeOperationInTransaction, runStorageTransaction,
   saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
@@ -35,7 +35,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
-  await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo, withSchoolCommentClass: demo })
+  const scope = await seedDemoClass(db, { now: Date.now(), withSettings: demo, withSeating: demo, withSchoolCommentClass: demo })
   if (demo && today) await seedDemoToday(db)
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
@@ -47,11 +47,11 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
     const current = appStore.getCurrentClass()
     if (previousLogin?.accountId !== DEMO_SCOPE.accountId ||
         current?.classId !== DEMO_SCOPE.classId || current.accountId !== DEMO_SCOPE.accountId) {
-      await enterClass({ ...DEMO_SCOPE, classroomName: '測試班' })
+      await enterClass({ ...(scope ?? DEMO_SCOPE), classroomName: '測試班' })
     }
     if (projection) appStore.navigateTo('work')
   } else {
-    appStore.setCurrentClass(DEMO_SCOPE)
+    appStore.setCurrentClass(scope ?? DEMO_SCOPE)
   }
   return DEMO_SCOPE
 }
@@ -163,8 +163,9 @@ export function observeDemoCancellation(db, scope) {
 
 async function seedDemoToday(db) {
   const date = reviewDeviceDay(Date.now())
-  return runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', async tx => {
+  return runStorageTransaction(db, ['localLogin', 'classState', 'confirmedRows'], 'readwrite', async tx => {
     if ((await getLocalLoginInTransaction(tx))?.accountId !== DEMO_SCOPE.accountId) return false
+    if ((await getClassStateInTransaction(tx, DEMO_SCOPE)).clearedLocally) return false
     const tasks = await listConfirmedRowsByEntityInTransaction(tx, DEMO_SCOPE, 'task')
     if (todayTasks(tasks, date).length) return false
     const rows = buildTaskRows({
@@ -173,7 +174,8 @@ async function seedDemoToday(db) {
       tasks: [{ title: '數學習作 p.12' }, { title: '國語習作 第 3 課' }],
       newId: () => globalThis.crypto.randomUUID(),
     })
-    await applyReadRowsInTransaction(tx, DEMO_SCOPE, rows)
+    const { clearGeneration } = await getClassStateInTransaction(tx, DEMO_SCOPE)
+    await applyReadRowsInTransaction(tx, { ...DEMO_SCOPE, clearGeneration }, rows)
     return true
   })
 }
@@ -207,6 +209,9 @@ export function create() {
     initialDemoEntry = appStore.whenDatabaseReady().then(async db => {
       const { usable, record } = await readMode(db)
       if (usable && record.status === 'active') return
+      const login = await getLocalLogin(db)
+      const classId = demoClassId(login)
+      if (classId && (await getClassState(db, { accountId: login.accountId, classId })).clearedLocally) return
       await open({ today: !scenario && !globalThis.__pptTestSkipDefaultDemoTasks,
         taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
         comments: scenario === 'comments', projection: scenario === 'v33-projection' })

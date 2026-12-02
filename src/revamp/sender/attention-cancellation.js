@@ -1,14 +1,14 @@
 import { sameWorkspace } from "../session/login-identity.js"
 import { decideReceipts } from '../queue/receipts.js'
 import {
-  deleteNeedsAttentionInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
+  deleteNeedsAttentionInTransaction, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listNeedsAttentionInTransaction,
   runStorageTransaction, saveNeedsAttentionInTransaction,
 } from '../storage/queue-storage.js'
 import { CANCEL_PATH, requiresCancellation } from './cancellation.js'
 import { committedReceiptEvent, markExpiredRequest, notify, requestFailure, requireRequestLogin, sendOperationRequest } from './request-effects.js'
 import { prepareSettlement, queueDecisionItem, requireAccount, settlementStores } from './sender-storage.js'
 
-const ATTENTION_STORES = ['localLogin', 'needsAttention']
+const ATTENTION_STORES = ['localLogin', 'needsAttention', 'classState']
 
 async function findRecord(tx, scope, opId) {
   const records = await listNeedsAttentionInTransaction(tx, scope)
@@ -16,15 +16,16 @@ async function findRecord(tx, scope, opId) {
 }
 
 export async function retryAttentionCancellation({
-  db, transport, receiptApplier, clock, markRequiresLogin, onReadNeeded, onSettled, onReceipt,
-}, { accountId, classId, login: expected }, opId) {
-  const scope = { accountId, classId }
+  db, transport, receiptApplier, clock, markRequiresLogin, markClassRequiresLogin, onReadNeeded, onSettled, onReceipt,
+}, { accountId, classId, clearGeneration, login: expected }, opId) {
+  const scope = { accountId, classId, ...(clearGeneration && { clearGeneration }) }
   try {
     const pending = await runStorageTransaction(db, ATTENTION_STORES, 'readonly', async tx => {
       const login = await getLocalLoginInTransaction(tx)
       const denied = requireRequestLogin(login, scope.accountId)
       if (denied) return denied
       if (expected && !sameWorkspace(expected, login)) return { kind: "account_mismatch" }
+      if (!await isCurrentClassInTransaction(tx, scope)) return { kind: 'not_found' }
       const record = await findRecord(tx, scope, opId)
       if (!record) return { kind: 'not_found' }
       if (!requiresCancellation(record.reason)) return { kind: 'not_retryable', reason: record.reason }
@@ -33,15 +34,17 @@ export async function retryAttentionCancellation({
     if (!pending.record) return pending
 
     const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
-    const result = await sendOperationRequest(transport, CANCEL_PATH, pending.login.token, bodyText)
+    const result = await sendOperationRequest(transport, CANCEL_PATH, pending.login.token, bodyText, scope)
     const { actions: [action] } = decideReceipts({
       endpoint: 'cancel', single: true, result, items: [queueDecisionItem(pending.record.operation)],
     })
-    await markExpiredRequest(markRequiresLogin, [action], pending.login.token, pending.login)
+    if (!await isCurrentClass(db, scope)) return { kind: 'not_found' }
+    await markExpiredRequest(markRequiresLogin, [action], pending.login.token, pending.login, scope, markClassRequiresLogin)
 
     const { result: written, read, receiptEvent } = await runStorageTransaction(
       db, settlementStores([...ATTENTION_STORES, ...receiptApplier.stores]), 'readwrite', async tx => {
         requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, pending.login)
+        if (!await isCurrentClassInTransaction(tx, scope)) return { result: { kind: 'not_found' } }
         const record = await findRecord(tx, scope, opId)
         if (!record) return { result: { kind: 'not_found' } }
         if (!requiresCancellation(record.reason)) return { result: { kind: 'not_retryable', reason: record.reason } }

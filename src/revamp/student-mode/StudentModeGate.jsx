@@ -58,7 +58,8 @@ export default function StudentModeGate({ children }) {
         if (onlyIfChanged && previous && !changed && usable === previous.usable && !readFailed) return
         const invalid = active && !usable
         const resume = changed && previous && record?.status === 'exited'
-        const lost = invalid || (changed && previous && record?.status === 'invalid')
+        const lost = invalid || (changed && previous && record?.status === 'invalid' &&
+          (!record.cleared || sameScope(record, appStore.getCurrentClass())))
         const adopt = active && usable && (changed || !previous?.usable)
         const align = active && usable &&
           (!sameScope(record, appStore.getCurrentClass()) || appStore.getCurrentPage() !== PAGES.work)

@@ -3,7 +3,7 @@ import { decideReceipts } from '../queue/receipts.js'
 import { getLocalSessionState } from '../session/session.js'
 import { withScopeLogin } from '../session/login-identity.js'
 import {
-  getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+  getLocalLogin, getLocalLoginInTransaction, isCurrentClass, runStorageTransaction, withRequestClass,
 } from '../storage/queue-storage.js'
 import {
   accountChanged, markSending, readAccountOperations, recoverOperations, releaseConnectionBackoff,
@@ -69,7 +69,7 @@ function classState(head, now, accountStatus, wait) {
 
 export function createSender({
   db, transport, relayPassStore, locks, receiptApplier, clock = defaultClock,
-  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, onReceipt, markRequiresLogin,
+  idlePollMs = DEFAULT_IDLE_POLL_MS, onReadNeeded, onStateChange, onSettled, onReceipt, markRequiresLogin, markClassRequiresLogin,
   isOnline = () => true,
 }) {
   let state = { hasLock: false, status: 'stopped', accountId: null, classes: [] }
@@ -153,7 +153,7 @@ export function createSender({
       if (!isOnline() || head.nextAttemptAt > clock.now() || waits.has(head.op_id)) return false
       const rememberWait = (wait, token) => recordWaits(waits, [wait], { token }, relayPass, epoch)
       const { read, retryAt, outcome, receiptEvent } = await sendCancellation(
-        { db, transport, receiptApplier, clock, markRequiresLogin, rememberWait }, scope, head.op_id, signal,
+        { db, transport, receiptApplier, clock, markRequiresLogin, markClassRequiresLogin, rememberWait }, scope, head.op_id, signal,
       )
       if (retryAt !== undefined) {
         waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt })
@@ -196,15 +196,15 @@ export function createSender({
     try {
       const login = await getLocalLogin(db)
       requireAccount(login, scope.accountId, scope.login)
-      if (waitingForLogin(login, clock.now()) || signal.aborted) return true
+      if (waitingForLogin(login, clock.now()) || signal.aborted || !await isCurrentClass(db, scope)) return true
       publishClass({ classId: scope.classId, status: 'sending', opId: head.op_id })
       if (signal.aborted) return false
-      const result = await transport.send({ path: SUBMIT_PATH, token: login.token, bodyText })
+      const result = await transport.send(withRequestClass({ path: SUBMIT_PATH, token: login.token, bodyText }, scope))
 
       const { items: sent } = marked
       const decision = decideReceipts({ endpoint: 'submit', items: sent, single: sent.length === 1, result })
-      if (signal.aborted) return false
-      await markExpiredRequest(markRequiresLogin, decision.actions, login.token, login)
+      if (signal.aborted || !await isCurrentClass(db, scope)) return false
+      await markExpiredRequest(markRequiresLogin, decision.actions, login.token, login, scope, markClassRequiresLogin)
       if (signal.aborted) return false
       const events = []
       const applier = onReceipt ? {
@@ -302,7 +302,8 @@ export function createSender({
             if (signal.aborted || waits.has(null)) break
             if (view.nextAttemptAt != null) deadline = Math.min(deadline, view.nextAttemptAt)
             const items = classes.get(view.classId)
-            const scope = withScopeLogin({ accountId, classId: view.classId }, login)
+            const { clearGeneration } = items[0]
+            const scope = withScopeLogin({ accountId, classId: view.classId, ...(clearGeneration && { clearGeneration }) }, login)
             const progress = await processClass({
               scope, head: items[0], items, view, relayPass, waits, signal, epoch,
             })

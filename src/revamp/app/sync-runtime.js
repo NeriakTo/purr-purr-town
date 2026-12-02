@@ -5,7 +5,7 @@ import { createReadCoordinator } from '../read/read-coordinator.js'
 import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
 import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
-import { getLocalLogin } from '../storage/queue-storage.js'
+import { getLocalLogin, isCurrentClass, withRequestClass } from '../storage/queue-storage.js'
 import { sameLogin, sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { connectDataChanges, connectOnlineEvents, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
@@ -68,8 +68,10 @@ export function createSyncRuntime({
     if (changed && !ready && reread) requestCurrentRead()
   }
 
-  async function checkReadSession({ accountId, status: readStatus, result }, db, transport) {
-    if (!active || readStatus !== 'paused' || result?.kind !== 'login_required') return
+  async function checkReadSession(scope, db, transport) {
+    const { accountId, status: readStatus, result } = scope
+    if (!active || readStatus !== 'paused' || result?.kind !== 'login_required' ||
+        (scope.classId && !await isCurrentClass(db, scope))) return
     const current = await getLocalLogin(db)
     if (current?.accountId !== accountId || current.requiresLogin || !isToken(current.token) ||
         queriedToken === current.token) return
@@ -83,10 +85,10 @@ export function createSyncRuntime({
             return { kind: 'lost', via: 'direct', reason: 'invalid_request' }
           }
           queriedToken = request.token
-          return transport.send(request)
+          return transport.send(withRequestClass(request, scope))
         },
       },
-    })
+    }, { expected: current, scope })
     if (outcome.kind === 'requires_login') store.notifyDataChanged()
   }
 
@@ -116,7 +118,7 @@ export function createSyncRuntime({
         if (!isToken(request.token) || signal.aborted) return stopped
         return reader.send(request)
       },
-      verifyLogin: scope => checkReadSession({ accountId: scope.accountId, status: 'paused',
+      verifyLogin: scope => checkReadSession({ ...scope, status: 'paused',
         result: { kind: 'login_required' } }, db, transport),
     }
   }
@@ -151,7 +153,15 @@ export function createSyncRuntime({
         }
         const expected = request.token ? await getLocalLogin(db) : null
         if (request.token && expected?.token !== request.token) return { kind: 'lost', reason: 'invalid_request' }
-        const isCurrent = request.token && (() => getLocalLogin(db).then(current => sameLogin(expected, current), () => false))
+        const scope = request.classScope
+        const isCurrent = request.token && (async () => {
+          try {
+            return sameLogin(expected, await getLocalLogin(db)) && (!scope || await isCurrentClass(db, scope))
+          } catch {
+            return false
+          }
+        })
+        if (scope && !await isCurrent()) return { kind: 'lost', reason: 'invalid_request' }
         const result = await trackedTransport.send(request, expected, isCurrent ? { isCurrent } : undefined)
         if (isCurrent && !await isCurrent()) return result
         observeConnection(result, ready => {
@@ -162,8 +172,11 @@ export function createSyncRuntime({
     })
     const read = createReadCoordinator({
       db, transport, ...clock,
-      onDataUpdated: store.notifyDataChanged,
-      onStateChange(readState) {
+      async onDataUpdated(event) {
+        if (await isCurrentClass(db, event)) store.notifyDataChanged()
+      },
+      async onStateChange(readState) {
+        if (!await isCurrentClass(db, readState)) return
         const snapshot = Object.freeze({
           ...readState, result: readState.result && Object.freeze(readState.result),
         })
@@ -174,21 +187,26 @@ export function createSyncRuntime({
     function onReadNeeded(scope) {
       if (active && scope.accountId === previousLogin?.accountId) read.onReadNeeded(withScopeLogin({ ...scope }, previousLogin))
     }
-    function onSettled(event) {
+    async function onSettled(event) {
+      if (!await isCurrentClass(db, event)) return
       const { accountId, classId, op_id, outcome } = event
       const result = Object.freeze({ accountId, classId, op_id, outcome })
       for (const listener of [...settledListeners]) notify(listener, result)
       store.notifyDataChanged()
     }
-    async function markRequiresLogin(token, expected) {
-      const marked = await markSessionRequiresLogin({ db }, token, expected)
+    async function markRequiresLogin(token, expected, scope) {
+      const marked = await markSessionRequiresLogin({ db }, token, expected, scope)
       if (marked) store.notifyDataChanged()
       return marked
     }
-    function onReceipt(event) {
+    async function onReceipt(event) {
+      if (!await isCurrentClass(db, event)) return
       for (const listener of [...receiptListeners]) notify(listener, event)
     }
-    const requestContext = Object.freeze({ db, transport, clock, receiptApplier, markRequiresLogin, onReadNeeded, onSettled, onReceipt })
+    const requestContext = Object.freeze({
+      db, transport, clock, receiptApplier, markRequiresLogin,
+      markClassRequiresLogin: markRequiresLogin, onReadNeeded, onSettled, onReceipt,
+    })
     const sender = createSender({
       ...requestContext, relayPassStore, locks,
       isOnline: () => onlineEvents?.navigator?.onLine !== false,
@@ -279,6 +297,10 @@ export function createSyncRuntime({
     if (started) return
     started = true
     publishDataChange = connectDataChanges(store, openChannel, dataChangeFallback)
+    onlineEvents?.addEventListener('pageshow', event => {
+      if (event.persisted) void recheckLogin()
+    })
+    polling.start()
     if (!backendOrigin) {
       report('未設定新版同步的後端位址')
       return
@@ -291,10 +313,6 @@ export function createSyncRuntime({
       },
       onOffline: () => updateConnection(false, false),
     })
-    onlineEvents?.addEventListener("pageshow", event => {
-      if (event.persisted) void recheckLogin()
-    })
-    polling.start()
     store.subscribe(reconcile)
     reconcile()
   }

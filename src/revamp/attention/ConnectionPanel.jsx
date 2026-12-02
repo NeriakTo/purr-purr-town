@@ -28,6 +28,15 @@ function Diagnostic({ operation }) {
   </details>
 }
 
+function ClearClassGuidance({ connection }) {
+  const info = connection.entities.class?.find(row => row.value?.name)?.value
+  const name = info?.alias || info?.name
+  return <>
+    {name && <p>要移除這台裝置上的資料，請到{name}的「一般設定」選「清除此班級本地資料」</p>}
+    <p>已離開班級時，可從「選擇村莊」清除</p>
+  </>
+}
+
 function QueueTable({ summary, decide, busy, relogin, openPass }) {
   const { connection, offline } = summary
   const head = connection.operations[0]
@@ -50,6 +59,7 @@ function QueueTable({ summary, decide, busy, relogin, openPass }) {
               {status.lookup ? <Action disabled={offline || busy.has(id)}
                 onClick={() => decide({ action: 'lookup', operation, offline })}>{status.text}</Action> : <span>{status.text}</span>}
               {status.detail && <p>{status.detail}</p>}
+              {operation.cancelCode === 'CLASS_FORBIDDEN' && <ClearClassGuidance connection={connection} />}
               {blocked && <p>卡在這裡{summary.wait > 0 && <>，後面還有 {summary.wait} 筆在等它</>}</p>}
               {status.relogin && <ReloginAction offline={offline} relogin={relogin} />}
               {status.relayPass && <Action onClick={event => openPass(event.currentTarget)}>輸入通行碼</Action>}
@@ -121,6 +131,7 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
         : programmerError ? (record.operation.cancelSource
           ? '程式問題：放棄的回覆是程式錯誤，內容保留' : '程式問題：這一筆送不出去，請回報維護者')
         : record.retriedCancellation ? `再試放棄被拒絕：${line.reason}，這一筆沒有成立` : line.reason}</p>
+    {record.reason === 'CANCEL_CLASS_FORBIDDEN' && <ClearClassGuidance connection={connection} />}
     {reapply && <Conflict connection={connection} group={group} />}
     {programmerError && <Diagnostic operation={record.operation} />}
     <div className="ppt-connection__actions">

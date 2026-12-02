@@ -10,6 +10,7 @@ import { canAssign } from './payroll-preview.js'
 import { jobAddress, productAddress, readSettings, ruleAddress, settingsAddress } from './settings-data.js'
 import { exportConfirmedJobs } from './settings-export.js'
 import { changeDraft, draftOperations, rebaseDraft, writeSettings } from './settings-write.js'
+import { ClearLocalClassSection } from './ClearLocalClass.jsx'
 import { GeneralSettings } from './GeneralSettings.jsx'
 import { JobSettings } from './JobSettings.jsx'
 import { AutomationSettings } from './AutomationSettings.jsx'
@@ -42,7 +43,7 @@ function inferSemester() {
   return year + (month >= 2 && month <= 7 ? '-2' : '-1')
 }
 
-export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin }) {
+export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin, clearSection }) {
   const [selected, setSelected] = useState('general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
@@ -106,7 +107,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
         {notCreated && <p role="alert">這個班沒有建成，不能再記</p>}
         {!panels && !readFailed && <p role="status">載入中</p>}
         {panels && <Panel {...panels[id]} disabled={disabled} />}
-        {id === 'general' && pin}
+        {id === 'general' && <>{pin}{clearSection}</>}
       </>)}
     </div>)}
     <footer className="ppt-settings__footer">
@@ -325,7 +326,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     })
   }
 
-  return <VillageSettings pin={pin} panels={snapshot && {
+  return <VillageSettings pin={pin} clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
     general: {
       info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
       schoolClass: valueOf(schoolCommentClassKey), schoolClassLocked: entryOf(schoolCommentClassKey)?.incomplete,

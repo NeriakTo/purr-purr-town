@@ -2,8 +2,8 @@ import { sameWorkspace, withScopeLogin } from "../session/login-identity.js"
 import { retryDelaySeconds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
 import {
-  getLocalLogin, getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction,
-  requestResult, runStorageTransaction, updateOperationInTransaction,
+  getLocalLogin, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
+  requestResult, runStorageTransaction, saveClassStateInTransaction, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 import {
   accountChanged, CANCEL_ALREADY_SETTLED, CANCEL_SOURCE_PROGRAMMER_ERROR, prepareSettlement, QUEUE_WRITE_STORES,
@@ -26,7 +26,8 @@ function cancellationSource(operation) {
 
 async function readOperation(tx, scope, opId) {
   const operation = await requestResult(tx.objectStore('queuedOps').get(opId))
-  if (operation?.accountId === scope.accountId && operation.classId === scope.classId) return operation
+  if (operation?.accountId === scope.accountId && operation.classId === scope.classId &&
+      (operation.clearGeneration ?? 0) === (scope.clearGeneration ?? 0)) return operation
 }
 
 async function changeCancellation({ db, wake }, scope, opId, stores, change) {
@@ -86,7 +87,7 @@ function markCancelAttempt(db, scope, opId, now, signal) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
     const login = await getLocalLoginInTransaction(tx)
     requireAccount(login, scope.accountId, scope.login)
-    if (!login.token || signal.aborted) return
+    if (!login.token || signal.aborted || !await isCurrentClassInTransaction(tx, scope)) return
     const [head] = await listOperationsInTransaction(tx, scope)
     if (head?.op_id !== opId || head.status !== 'cancelling' || head.nextAttemptAt > now()) return
     return updateOperationInTransaction(tx, scope, opId, { cancelAttempts: (head.cancelAttempts ?? 0) + 1 })
@@ -118,6 +119,7 @@ function writeCancellation(db, scope, sent, action, applier, now) {
     const operation = await readOperation(tx, scope, sent.op_id)
     if (operation?.status !== 'cancelling' || operation.cancelAttempts !== sent.cancelAttempts) return {}
 
+    if (action.code === 'CLASS_FORBIDDEN') await saveClassStateInTransaction(tx, scope, { accessDenied: true })
     if (action.type === 'keep_cancelling' || action.type === 'undecided') {
       const status = transition(operation, 'keep_cancelling')
       if (!status) return {}
@@ -156,17 +158,17 @@ function deferCancellation(db, scope, sent, action, retryAt) {
 }
 
 export async function sendCancellation({
-  db, transport, receiptApplier, clock, markRequiresLogin, rememberWait,
+  db, transport, receiptApplier, clock, markRequiresLogin, markClassRequiresLogin, rememberWait,
 }, scope, opId, signal) {
   const sent = await markCancelAttempt(db, scope, opId, clock.now, signal)
   if (!sent || signal.aborted) return {}
   const login = await getLocalLogin(db)
   requireAccount(login, scope.accountId, scope.login)
-  if (!login.token || signal.aborted) return {}
+  if (!login.token || signal.aborted || !await isCurrentClass(db, scope)) return {}
 
   const requestScope = withScopeLogin({ ...scope }, login)
   const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
-  const result = await sendOperationRequest(transport, CANCEL_PATH, login.token, bodyText)
+  const result = await sendOperationRequest(transport, CANCEL_PATH, login.token, bodyText, requestScope)
   const { actions: [action] } = decideReceipts({
     endpoint: 'cancel', single: true, result,
     items: [{
@@ -174,9 +176,9 @@ export async function sendCancellation({
       internalErrors: sent.consecutiveInternalErrors ?? 0, attempts: sent.cancelAttempts,
     }],
   })
-  if (signal.aborted) return {}
+  if (signal.aborted || !await isCurrentClass(db, scope)) return {}
   requireAccount(await getLocalLogin(db), scope.accountId, login)
-  await markExpiredRequest(markRequiresLogin, [action], login.token, login)
+  await markExpiredRequest(markRequiresLogin, [action], login.token, login, requestScope, markClassRequiresLogin)
   if (signal.aborted) return {}
   try {
     const written = await writeCancellation(db, requestScope, sent, action, receiptApplier, clock.now)

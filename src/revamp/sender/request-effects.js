@@ -1,3 +1,5 @@
+import { withRequestClass } from '../storage/queue-storage.js'
+
 export function notify(callback, value) {
   try {
     // 通知是交易完成後的副作用，呼叫端出錯不能讓已提交的回應再寫一次。
@@ -17,19 +19,20 @@ export function committedReceiptEvent(scope, operation, receipt) {
 
 const expiredCodes = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED'])
 
-export async function markExpiredRequest(markRequiresLogin, actions, token, login) {
+export async function markExpiredRequest(markRequiresLogin, actions, token, login, scope, markClassRequiresLogin) {
   if (!markRequiresLogin || !actions.some(action => expiredCodes.has(action.code))) return
   try {
-    if (login?.workspaceId) await markRequiresLogin(token, login)
+    if (markClassRequiresLogin) await markClassRequiresLogin(token, login, scope)
+    else if (login?.workspaceId) await markRequiresLogin(token, login)
     else await markRequiresLogin(token)
   } catch {
     // 登入紀錄寫入失敗仍須照原回應處置。
   }
 }
 
-export async function sendOperationRequest(transport, path, token, bodyText) {
+export async function sendOperationRequest(transport, path, token, bodyText, scope) {
   try {
-    return await transport.send({ path, token, bodyText })
+    return await transport.send(withRequestClass({ path, token, bodyText }, scope))
   } catch {
     return { kind: 'lost', reason: 'fetch_failed' }
   }

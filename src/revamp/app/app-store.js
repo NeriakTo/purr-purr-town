@@ -1,4 +1,4 @@
-import { getLocalLogin, openQueueDatabase } from '../storage/queue-storage.js'
+import { getLocalLogin, isCurrentClass, openQueueDatabase } from '../storage/queue-storage.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { dialogStack } from './dialog-stack.js'
 
@@ -29,7 +29,7 @@ function validateScope(scope, login) {
   if (typeof accountId !== 'string' || !accountId || typeof classId !== 'string' || !classId) {
     throw new TypeError('目前班級需要非空字串的 accountId 與 classId')
   }
-  return Object.freeze(withScopeLogin({ accountId, classId }, login?.accountId === accountId ? login : null))
+  return Object.freeze(withScopeLogin({ accountId, classId, ...(scope.clearGeneration && { clearGeneration: scope.clearGeneration }) }, login?.accountId === accountId ? login : null))
 }
 
 function validateSyncInputs(patch) {
@@ -53,6 +53,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     syncInputs: DEFAULT_SYNC_INPUTS,
     dataVersion: 0,
     logoutVersion: 0,
+    classClearVersion: 0,
     reloginAction: noop,
   })
   const listeners = new Set()
@@ -60,6 +61,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
   let opening = null
   let loginReads = 0
   let entryToken = null
+  let focusedClearVersion = 0
 
   function setState(patch) {
     const changed = Object.entries(patch).some(([key, value]) => !Object.is(state[key], value))
@@ -81,12 +83,24 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     isCurrent: token => entryToken === token,
   }
 
+  function leaveClearedClass(scope) {
+    if (state.scope !== scope) return
+    dialogStack.clear()
+    entryToken = null
+    setState({ scope: null, page: DEFAULT_PAGE, enteringClass: false, classClearVersion: state.classClearVersion + 1 })
+  }
+
   // 登入紀錄會被其他動作改掉（到期、重新登入），每次資料變更都重讀；只採用最後一次讀到的。
   async function refreshLogin(db, startup = false) {
     const read = ++loginReads
     try {
-      const login = (await readLogin(db)) ?? null
+      const scope = state.scope
+      const [loginRecord, classCurrent] = scope
+        ? await Promise.all([readLogin(db), isCurrentClass(db, scope)])
+        : [await readLogin(db), true]
+      const login = loginRecord ?? null
       if (read !== loginReads) return
+      if (!classCurrent) leaveClearedClass(scope)
       const patch = { login }
       const workspaceChanged = state.login?.accountId !== login?.accountId ||
         ((state.login?.workspaceId || login?.workspaceId) && state.login && !sameWorkspace(state.login, login))
@@ -155,6 +169,16 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
     start,
     whenDatabaseReady: start,
     entryWait,
+    consumeClassClearFocus() {
+      if (focusedClearVersion === state.classClearVersion) return false
+      focusedClearVersion = state.classClearVersion
+      return true
+    },
+    finishClassClear(scope) {
+      if (scope) leaveClearedClass(scope)
+      else if (!state.scope) setState({ classClearVersion: state.classClearVersion + 1 })
+      notifyDataChanged()
+    },
     finishLogout(expected) {
       if (sameWorkspace(expected, state.login)) {
         loginReads++

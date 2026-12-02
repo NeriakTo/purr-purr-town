@@ -41,22 +41,42 @@ function draftOperations({ draftId, draft }) {
   return null
 }
 
-export function unfinishedClassDataCount(operations, attention, drafts, histories) {
-  const represented = new Set()
-  const add = ({ accountId, classId }, opId) => represented.add(JSON.stringify([accountId, classId, opId]))
-  for (const row of [...operations, ...attention]) add(row, row.op_id)
-  let withoutOperation = 0
-  for (const row of drafts) {
-    const pending = draftOperations(row)
-    if (pending === null) withoutOperation++
-    else for (const opId of pending) add(row, opId)
+export function summarizeUnfinishedClassData(operations, attention, drafts, histories) {
+  const items = new Map()
+  const add = ({ accountId, classId }, kind, id, identity = 'operation') => {
+    const key = JSON.stringify([accountId, classId, identity, id])
+    if (!items.has(key)) items.set(key, kind)
+  }
+  for (const row of operations) add(row, 'queue', row.op_id)
+  for (const row of attention) add(row, 'attention', row.op_id)
+  const pendingDrafts = drafts.map(row => [row, draftOperations(row)])
+  for (const [row, pending] of pendingDrafts) {
+    if (pending !== null) continue
+    const taskId = row.draft?.taskId
+    if (text(taskId) && row.draft.generation && row.draftId === JSON.stringify(['teacher-checkin', taskId])) {
+      add(row, 'checkin', row.draftId, 'draft')
+    }
+  }
+  for (const [row, pending] of pendingDrafts) {
+    for (const opId of pending ?? []) add(row, 'restore', opId)
   }
   for (const record of histories) {
     for (const round of historyRounds(record)) {
       for (const row of [...(round.rows ?? []), ...(round.outstanding ?? [])]) {
-        if (awaitingAutomaticUndo(row)) add(record, row.opId)
+        if (awaitingAutomaticUndo(row)) add(record, 'restore', row.opId)
       }
     }
   }
-  return represented.size + withoutOperation
+  for (const [row, pending] of pendingDrafts) {
+    if (pending === null) add(row, 'other', row.draftId, 'draft')
+  }
+  const counts = { queue: 0, attention: 0, checkin: 0, restore: 0, other: 0 }
+  for (const kind of items.values()) counts[kind]++
+  return {
+    ...counts, total: items.size,
+    members: [...items].sort(([a], [b]) => a < b ? -1 : Number(a > b)),
+    inFlight: operations.some(row => row.status === 'sending' || row.status === 'cancelling'),
+    forbidden: operations.some(row => row.cancelCode === 'CLASS_FORBIDDEN') ||
+      attention.some(row => row.reason === 'CANCEL_CLASS_FORBIDDEN'),
+  }
 }

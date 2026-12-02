@@ -77,6 +77,11 @@ export function createDialogStack() {
     open,
     close,
     closeTree,
+    setTitle(id, title) {
+      if (stack.some(entry => entry.id === id && entry.title !== title)) {
+        setStack(stack.map(entry => entry.id === id ? Object.freeze({ ...entry, title }) : entry))
+      }
+    },
     clear() {
       pendingFocus = null
       if (stack.length) setStack([])

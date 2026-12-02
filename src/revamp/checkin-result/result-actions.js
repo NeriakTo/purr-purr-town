@@ -137,7 +137,7 @@ export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
     const items = [...round.rows.map(row => ({ ...row, taskId: round.taskId })), ...(round.outstanding ?? [])]
       .filter(awaitingCreation)
     if (!items.length) continue
-    const scope = withScopeLogin({ accountId, classId: round.classId }, login)
+    const scope = withScopeLogin({ accountId, classId: round.classId, clearGeneration: round.clearGeneration }, login)
     const result = await createUndoOperations(db, scope, itemsFor(items), {
       ...(runtime?.operationOptions ?? options), extraStores: [HISTORY_STORE],
       async afterCreateInTransaction(tx, scope, operations) {

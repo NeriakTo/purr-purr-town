@@ -4,7 +4,7 @@ import { parsePin, PIN_SETTING, readPin, verifyPin } from '../pin/pin-data.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import {
   getAccountSetting, getAccountSettingInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction,
-  getLocalLoginInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveDeviceSettingInTransaction,
+  getLocalLoginInTransaction, isCurrentClassInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveDeviceSettingInTransaction,
 } from '../storage/queue-storage.js'
 import { sameScope } from './student-mode-model.js'
 import { modeKey } from './mode-key.js'
@@ -24,7 +24,7 @@ export function studentClassAvailable(state) {
 
 async function available(tx, scope, login) {
   if (!scope || scope.accountId !== login?.accountId) return false
-  return studentClassAvailable(await getClassStateInTransaction(tx, scope))
+  return await isCurrentClassInTransaction(tx, scope) && studentClassAvailable(await getClassStateInTransaction(tx, scope))
 }
 
 export async function readMode(db) {

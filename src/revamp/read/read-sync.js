@@ -1,11 +1,11 @@
 import {
-  getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+  getClassStateInTransaction, isCurrentClass, getLocalLogin, getLocalLoginInTransaction, runStorageTransaction, saveClassState, withRequestClass,
 } from '../storage/queue-storage.js'
 import {
   decodeReadResponse, invalidResponse, streams, validClasses, validClassRead, validCursorRead, validExport,
 } from './read-response.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
-import { completeFullRead, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
+import { completeFullRead, listClassStatesInTransaction, storeClassList, storeClassRead, storeCursorRead, storeExportTime } from './read-storage.js'
 
 const READ_PATH = '/api/v2/read/'
 function sameReadSession(previous, current) {
@@ -55,6 +55,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
         login = await getLocalLogin(db)
       }
       if (signal?.aborted) return { kind: 'stopped' }
+      if (scope.classId && !await isCurrentClass(db, scope)) return { kind: 'stopped' }
       if ((!login && sent) || (login && login.accountId !== scope.accountId) ||
           (session && !sameReadSession(session, login))) return { kind: 'account_changed' }
       if (typeof login?.token !== 'string' || !login.token || login.requiresLogin) {
@@ -65,17 +66,22 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       session = login
       sent = true
       try {
-        response = await transport.send({ path: READ_PATH + route, token: login.token, bodyText: JSON.stringify(body) })
+        response = await transport.send(withRequestClass({ path: READ_PATH + route, token: login.token, bodyText: JSON.stringify(body) }, scope))
       } catch {
         response = { kind: 'lost' }
       }
       // 錯誤回應也可能在切換帳號後才抵達，不能拿來更新目前帳號的狀態。
       const current = await getLocalLogin(db)
       if (signal?.aborted) return { kind: 'stopped' }
+      if (scope.classId && !await isCurrentClass(db, scope)) return { kind: 'stopped' }
       if (!sameReadSession(login, current)) {
         return { kind: 'account_changed' }
       }
       const decoded = decodeReadResponse(response)
+      if (scope.classId && decoded.kind === 'class_forbidden') {
+        await saveClassState(db, withScopeLogin({ ...scope }, login), { accessDenied: true })
+        notify(onDataUpdated, scope)
+      }
       if (decoded.kind === 'body') return { ...decoded, route, login }
       if (route === 'classes' && decoded.kind === 'login_required') return { ...decoded, token: login.token }
       return decoded
@@ -83,7 +89,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
 
     return work(send).catch(error => ['ACCOUNT_MISMATCH', 'LOGIN_REQUIRED', 'STALE_LOGIN'].includes(error?.code)
       ? { kind: 'account_changed' }
-      : { kind: signal?.aborted ? 'stopped' : 'storage_error' })
+      : { kind: signal?.aborted || error?.code === 'STALE_CLASS' ? 'stopped' : 'storage_error' })
   }
 
   async function followCursors(send, scope, body, signal) {
@@ -106,8 +112,8 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     await completeFullRead(db, scope, body.class_seq)
   }
 
-  function readClassFrom({ accountId, classId, login }, route, signal) {
-    const scope = withScopeLogin({ accountId, classId }, login)
+  function readClassFrom({ accountId, classId, clearGeneration, login }, route, signal) {
+    const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
     return withRead(scope, async send => {
       const response = await send(route, { class_id: classId }, route !== 'state')
       if (response.kind !== 'body') return response
@@ -116,7 +122,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       const hasPages = response.route === 'state' || body.full
       if (!validClassRead(body, hasPages)) return invalidResponse()
 
-      const requestScope = withScopeLogin({ accountId, classId }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null)
+      const requestScope = withScopeLogin({ accountId, classId, clearGeneration }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null)
       await storeClassRead(db, requestScope, body, hasPages)
       if (hasPages) {
         const failure = await followCursors(send, requestScope, body, signal)
@@ -124,7 +130,7 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
       }
       if (signal?.aborted) return { kind: 'stopped' }
       const mode = hasPages ? 'full' : 'incremental'
-      notify(onDataUpdated, { accountId, classId, mode })
+      notify(onDataUpdated, { accountId, classId, mode, ...(clearGeneration && { clearGeneration }) })
       return { kind: 'success', mode, classSeq: body.class_seq }
     }, signal)
   }
@@ -134,18 +140,20 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     readFull: scope => readClassFrom(scope, 'state'),
     readChanges: scope => readClassFrom(scope, 'changes'),
     readClasses: (accountId, { signal } = {}) => withRead({ accountId }, async send => {
+      const generations = await runStorageTransaction(db, 'classState', 'readonly', async tx =>
+        new Map((await listClassStatesInTransaction(tx, accountId)).map(state => [state.classId, state.clearGeneration])))
       const response = await send('classes', {})
       if (response.kind !== 'body') return response
       if (!validClasses(response.body)) return invalidResponse()
-      const result = await storeClassList(db, accountId, response.body.classes, now(), response.login, signal)
+      const result = await storeClassList(db, accountId, response.body.classes, now(), response.login, signal, generations)
       if (!result) return { kind: signal?.aborted ? 'stopped' : 'account_changed' }
       return { kind: 'success', mode: 'classes', ...result }
     }, signal),
-    exportClass: ({ accountId, classId }) => withRead({ accountId, classId }, async send => {
+    exportClass: ({ accountId, classId, clearGeneration }) => withRead({ accountId, classId, clearGeneration }, async send => {
       const response = await send('export', { class_id: classId })
       if (response.kind !== 'body') return response
       if (!validExport(response.body, classId)) return invalidResponse()
-      await storeExportTime(db, withScopeLogin({ accountId, classId }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null), response.body)
+      await storeExportTime(db, withScopeLogin({ accountId, classId, clearGeneration }, response.login?.loggedInAt != null || response.login?.workspaceId ? response.login : null), response.body)
       return { kind: 'success', mode: 'export', backup: response.body }
     }),
   }

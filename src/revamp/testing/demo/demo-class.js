@@ -172,14 +172,14 @@ export async function seedDemoPin(tx, accountId) {
   }
 }
 
-async function seedSchoolCommentClass(tx) {
-  const { accountId, classId } = DEMO_SCOPE
+async function seedSchoolCommentClass(tx, scope) {
+  const { accountId, classId } = scope
   const row = demoSetting(schoolCommentClassKey, { grade: 3, classNum: 12 })
   const address = [accountId, classId, row.entity, serializeEntityKey(row.key)]
   if (await requestResult(tx.objectStore('confirmedRows').get(address))) return
-  const pending = await listOperationsInTransaction(tx, DEMO_SCOPE)
+  const pending = await listOperationsInTransaction(tx, scope)
   if (pending.some(op => op.type === 'setting.set' && op.payload.key === schoolCommentClassKey)) return
-  await applyReadRowsInTransaction(tx, DEMO_SCOPE, [row])
+  await applyReadRowsInTransaction(tx, scope, [row])
 }
 
 export function seedDemoClass(db, { now, withSettings = false, withSeating = false, withSchoolCommentClass = false }) {
@@ -190,14 +190,17 @@ export function seedDemoClass(db, { now, withSettings = false, withSeating = fal
     const login = await getLocalLoginInTransaction(tx)
     if (demoClassId(login) !== DEMO_SCOPE.classId) await saveLocalLoginInTransaction(tx, buildDemoLogin(now))
     await seedDemoPin(tx, DEMO_ACCOUNT_ID)
-    const state = withSettings ? await getClassStateInTransaction(tx, DEMO_SCOPE) : null
+    const state = await getClassStateInTransaction(tx, DEMO_SCOPE)
+    const scope = { ...DEMO_SCOPE, ...(state.clearGeneration && { clearGeneration: state.clearGeneration }) }
     const seenSeq = Math.max(state?.seenSeq ?? 0, 1)
     const appliedSeq = Math.max(state?.appliedSeq ?? 0, 1)
-    await saveClassStateInTransaction(tx, DEMO_SCOPE, { notCreated: false, seenSeq, appliedSeq })
-    await applyReadRowsInTransaction(tx, DEMO_SCOPE, [
+    await saveClassStateInTransaction(tx, scope, { notCreated: false, seenSeq, appliedSeq,
+      ...(state.clearGeneration && { clearedLocally: false }) })
+    await applyReadRowsInTransaction(tx, scope, [
       ...DEMO_ROWS, ...(withSettings ? demoSettingsRows : []), ...(withSeating ? [demoSeating] : []),
     ])
-    if (withSchoolCommentClass) await seedSchoolCommentClass(tx)
+    if (withSchoolCommentClass) await seedSchoolCommentClass(tx, scope)
     if (withSettings) await seedDemoPayroll(tx, now, Math.max(seenSeq, appliedSeq))
+    return scope
   })
 }

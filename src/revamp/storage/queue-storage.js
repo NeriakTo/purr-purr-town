@@ -1,6 +1,8 @@
 import { openDatabase } from './idb.js'
 import { HISTORY_STORE } from '../checkin-result/history-record.js'
-import { unfinishedClassDataCount } from './class-data-retention.js'
+import { summarizeUnfinishedClassData } from './class-data-retention.js'
+import { parsePin, PIN_PERMISSION, PIN_SETTING, pinPermissionMatches } from '../pin/pin-data.js'
+import { modeKey } from '../student-mode/mode-key.js'
 import { sameWorkspace } from '../session/login-identity.js'
 
 const DATABASE_NAME = 'ppt-revamp'
@@ -184,6 +186,7 @@ async function requireLogin(tx, { accountId, login: expected }) {
 export function writeClassDataInTransaction(tx, scope, work) {
   return writeInTransaction(tx, async () => {
     await requireLogin(tx, scope)
+    if (scope.classId && tx.objectStoreNames.contains(CLASS_STATE_STORE)) await requireClassGeneration(tx, scope)
     return work()
   })
 }
@@ -196,6 +199,27 @@ export async function getClassStateInTransaction(tx, scope) {
 
 export function getClassState(db, scope) {
   return runStorageTransaction(db, CLASS_STATE_STORE, 'readonly', tx => getClassStateInTransaction(tx, scope))
+}
+
+export async function isCurrentClassInTransaction(tx, scope) {
+  const { clearGeneration = 0 } = await getClassStateInTransaction(tx, scope)
+  return clearGeneration === (scope.clearGeneration ?? 0)
+}
+
+export function isCurrentClass(db, scope) {
+  return runStorageTransaction(db, CLASS_STATE_STORE, 'readonly', tx => isCurrentClassInTransaction(tx, scope))
+}
+
+// 傳輸層只用於請求前後核對本機工作階段，班級世代不寫入信封。
+export function withRequestClass(request, scope) {
+  if (scope?.classId) Object.defineProperty(request, 'classScope', { value: scope })
+  return request
+}
+
+async function requireClassGeneration(tx, scope) {
+  if (!await isCurrentClassInTransaction(tx, scope)) {
+    throw new StorageError('STALE_CLASS', '這個班在這台裝置上的資料已清除')
+  }
 }
 
 async function requireCreatedOrPendingClass(tx, scope) {
@@ -242,6 +266,7 @@ export function createOperationsInTransaction(tx, scope, inputs, {
         accountId, classId, op_id: opId, v: 1, batch_id: batchId, client_seq: ++sequence,
         createdAt, client_time: new Date(createdAt).toISOString(), type, payload: structuredClone(payload),
         status: 'queued',
+        ...(scope.clearGeneration && { clearGeneration: scope.clearGeneration }),
       }
       if (expect === 'auto') {
         operation.expect = await resolveExpectInTransaction(tx, scope, expectTarget)
@@ -437,7 +462,7 @@ export function deleteLocalLogin(db) {
   return runStorageTransaction(db, LOGIN_STORE, 'readwrite', deleteLocalLoginInTransaction)
 }
 
-export async function countUnfinishedClassData(tx, scope) {
+async function summarizeUnfinishedInTransaction(tx, scope) {
   const { all, accountId, classId } = scope
   const scoped = typeof accountId === 'string' && accountId && typeof classId === 'string' && classId
   if (all === true ? accountId !== undefined || classId !== undefined : !scoped) {
@@ -449,7 +474,104 @@ export async function countUnfinishedClassData(tx, scope) {
   }))
   const history = tx.objectStore(HISTORY_STORE)
   const histories = await requestResult(history.getAll(all === true ? undefined : classKey(scope)))
-  return unfinishedClassDataCount(operations, attention, drafts, histories)
+  return summarizeUnfinishedClassData(operations, attention, drafts, histories)
+}
+
+export async function countUnfinishedClassData(tx, scope) {
+  return (await summarizeUnfinishedInTransaction(tx, scope)).total
+}
+
+const CLEAR_STORES = [...CLASS_DATA_STORES, LOGIN_STORE, DEVICE_SETTINGS_STORE, ACCOUNT_SETTINGS_STORE]
+
+function classKeys(store, scope) {
+  const key = classKey(scope)
+  if (store.name === QUEUE_STORE) return requestResult(store.index('byClass').getAllKeys(key))
+  const query = store.keyPath.length === key.length ? key : IDBKeyRange.bound(key, [...key, []], false, true)
+  return requestResult(store.getAllKeys(query))
+}
+
+async function savedClassName(tx, scope, state) {
+  const [row] = await requestResult(tx.objectStore('confirmedRows').index('byClassEntity')
+    .getAll([...classKey(scope), 'class'], 1))
+  const info = row?.value ?? state.classSummary
+  if (info?.alias || info?.name) return info.alias || info.name
+  const operations = await listOperationsInTransaction(tx, scope)
+  const pending = operations.find(operation => operation.type === 'class.create')?.payload
+  return pending?.alias || pending?.name
+}
+
+async function hasSavedClassData(tx, scope, state) {
+  if (!state.clearedLocally && (state.notCreated || state.readSyncedSeq || state.appliedSeq)) return true
+  for (const name of CLASS_DATA_STORES) {
+    if (name !== CLASS_STATE_STORE && (await classKeys(tx.objectStore(name), scope)).length) return true
+  }
+  return false
+}
+
+function isUnavailable(state) {
+  return state.listedOnServer === false || state.accessDenied || (state.notCreated && state.listedOnServer !== true)
+}
+
+export function listUnavailableLocalClasses(db, accountId) {
+  return runStorageTransaction(db, CLASS_DATA_STORES, 'readonly', async tx => {
+    const states = await requestResult(tx.objectStore(CLASS_STATE_STORE).index('byAccount').getAll(accountId))
+    const items = []
+    for (const state of states) {
+      if (!isUnavailable(state)) continue
+      if (!await hasSavedClassData(tx, state, state)) continue
+      const name = await savedClassName(tx, state, state)
+      if (name) items.push({ name, classId: state.classId, clearGeneration: state.clearGeneration })
+    }
+    return items
+  })
+}
+
+async function readClearSnapshot(tx, scope) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (login?.accountId !== scope.accountId || (scope.login && !sameWorkspace(login, scope.login))) return null
+  if (!await isCurrentClassInTransaction(tx, scope)) return null
+
+  const pin = parsePin({ pin: await getAccountSettingInTransaction(tx, scope.accountId, PIN_SETTING) })
+  const stored = await getDeviceSettingInTransaction(tx, PIN_PERMISSION)
+  const permission = pinPermissionMatches(stored, login) ? stored : null
+  if (pin?.status !== 'unset' && !(pin?.salt && permission?.epoch && permission.salt === pin.salt)) return null
+
+  const state = await getClassStateInTransaction(tx, scope)
+  if (scope.unavailable && (!isUnavailable(state) || !await hasSavedClassData(tx, scope, state))) return null
+  const name = await savedClassName(tx, scope, state)
+  if (!name) throw new StorageError('CLASS_NAME_UNAVAILABLE', '無法讀取這個班的班名')
+  const summary = await summarizeUnfinishedInTransaction(tx, scope)
+  return { name, summary, login, pin, permission: stored }
+}
+
+export function readLocalClassClear(db, scope) {
+  return runStorageTransaction(db, CLEAR_STORES, 'readonly', tx => readClearSnapshot(tx, scope))
+}
+
+export function clearLocalClass(db, scope, expected, isActive = () => true) {
+  return runStorageTransaction(db, CLEAR_STORES, 'readwrite', async tx => {
+    const current = await readClearSnapshot(tx, scope)
+    if (!current || !isActive() || !sameWorkspace(expected.login, current.login) ||
+        JSON.stringify(expected.pin) !== JSON.stringify(current.pin) ||
+        JSON.stringify(expected.permission) !== JSON.stringify(current.permission)) return { kind: 'stale' }
+    if (expected.name !== current.name || JSON.stringify(expected.summary) !== JSON.stringify(current.summary)) {
+      return { kind: 'changed', snapshot: current }
+    }
+
+    const mode = await getDeviceSettingInTransaction(tx, modeKey)
+    if (mode?.status === 'active' && belongsToScope(mode, scope)) {
+      await saveDeviceSettingInTransaction(tx, modeKey, { accountId: mode.accountId, classId: mode.classId,
+        id: mode.id, status: 'invalid', cleared: true })
+    }
+    for (const name of CLASS_DATA_STORES) {
+      const store = tx.objectStore(name)
+      for (const key of await classKeys(store, scope)) await requestResult(store.delete(key))
+    }
+    const [accountId, classId] = classKey(scope)
+    const clearGeneration = (scope.clearGeneration ?? 0) + 1
+    await requestResult(tx.objectStore(CLASS_STATE_STORE).put({ accountId, classId, clearGeneration, clearedLocally: true }))
+    return { kind: 'cleared' }
+  })
 }
 
 export function clearDeviceClassDataInTransaction(tx) {

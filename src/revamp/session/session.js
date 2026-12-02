@@ -3,7 +3,7 @@ import { sameLogin } from './login-identity.js'
 import {
   CLASS_DATA_STORES, clearDeviceClassDataInTransaction, countUnfinishedClassData,
   deleteDeviceSettingInTransaction, deleteLocalLoginInTransaction, getDeviceSetting, getDeviceSettingInTransaction,
-  getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
+  getLocalLogin, getLocalLoginInTransaction, isCurrentClassInTransaction, runStorageTransaction,
   saveAccountSettingInTransaction,
   saveDeviceSetting, saveDeviceSettingInTransaction, saveLocalLoginInTransaction,
 } from '../storage/queue-storage.js'
@@ -163,11 +163,14 @@ export async function login({ db, transport, clock }, { name, passcode }, { expe
   return { kind: 'success', accountId: record.accountId, teacherName: record.teacherName }
 }
 
-async function updateMatchingLogin(db, token, update, pin, expected) {
-  const stores = pin ? ['localLogin', 'accountSettings'] : 'localLogin'
+async function updateMatchingLogin(db, token, update, pin, expected, scope) {
+  const stores = ['localLogin']
+  if (pin) stores.push('accountSettings')
+  if (scope?.classId) stores.push('classState')
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     const current = await getLocalLoginInTransaction(tx)
     if (!current || current.token !== token || (expected && !sameLogin(current, expected))) return false
+    if (scope?.classId && !await isCurrentClassInTransaction(tx, scope)) return false
     const patch = update(current)
     if (patch) await saveLocalLoginInTransaction(tx, { ...current, ...patch })
     if (pin) await saveAccountSettingInTransaction(tx, current.accountId, PIN_SETTING, pin)
@@ -175,12 +178,12 @@ async function updateMatchingLogin(db, token, update, pin, expected) {
   })
 }
 
-export function markSessionRequiresLogin({ db }, token, expected) {
+export function markSessionRequiresLogin({ db }, token, expected, scope) {
   if (!isTokenOrMarker(token)) return Promise.resolve(false)
-  return updateMatchingLogin(db, token, current => current.requiresLogin ? null : { requiresLogin: true }, null, expected)
+  return updateMatchingLogin(db, token, current => current.requiresLogin ? null : { requiresLogin: true }, null, expected, scope)
 }
 
-export async function querySession({ db, transport, clock }, { expected } = {}) {
+export async function querySession({ db, transport, clock }, { expected, scope } = {}) {
   let current
   try {
     current = await getLocalLogin(db)
@@ -197,7 +200,7 @@ export async function querySession({ db, transport, clock }, { expected } = {}) 
   const authCode = kind === 'gas_error' ? response.code : status === 401 ? backendCode : undefined
   try {
     if (authCode === 'AUTH_REQUIRED' || authCode === 'AUTH_EXPIRED') {
-      const applied = await markSessionRequiresLogin({ db }, token, current)
+      const applied = await markSessionRequiresLogin({ db }, token, current, scope)
       return applied ? { kind: 'requires_login', code: authCode } : { kind: 'stale_session' }
     }
     if (status === 429 && backendCode === 'RATE_LIMITED') return rateLimitResult(body.error, false)
@@ -207,7 +210,7 @@ export async function querySession({ db, transport, clock }, { expected } = {}) 
     const pin = parsePin(body)
     const applied = await updateMatchingLogin(db, token, () => ({
       expiresAt: body.expires_at, requiresLogin: false,
-    }), pin, current)
+    }), pin, current, scope)
     if (applied && pin) announcePinChange({ accountId })
     return applied ? { kind: 'success', checkedAt: clock.now() } : { kind: 'stale_session' }
   } catch {
@@ -276,7 +279,7 @@ export function trackRelaySession({ db, transport, clock }) {
           !(result.kind === 'lost' && NOT_SENT.has(result.reason))) {
         try {
           await updateMatchingLogin(db, token, current =>
-            current.firstRelayedAt == null ? { firstRelayedAt: sentAt } : null, null, expected,
+            current.firstRelayedAt == null ? { firstRelayedAt: sentAt } : null, null, expected, request.classScope,
           )
         } catch {
           // 儲存失敗時仍交回原連線結果，伺服器會判定權杖效期。

@@ -29,6 +29,7 @@ export function createReadCoordinator({
     return {
       accountId: scope.accountId,
       classId: scope.classId,
+      ...(entry?.scope.clearGeneration && { clearGeneration: entry.scope.clearGeneration }),
       status: running ? entry?.status ?? 'idle' : 'stopped',
       pending: entry?.pending ?? false,
       retryAt: entry?.retryAt ?? null,
@@ -84,10 +85,16 @@ export function createReadCoordinator({
     }
   }
 
-  function requestRead({ accountId, classId, login }) {
-    const scope = withScopeLogin({ accountId, classId }, login)
+  function requestRead({ accountId, classId, clearGeneration, login }) {
+    const scope = withScopeLogin({ accountId, classId, clearGeneration }, login)
     const key = keyOf(scope)
     let entry = classes.get(key)
+    if (entry && (entry.scope.clearGeneration ?? 0) > (clearGeneration ?? 0)) return
+    if (entry && (entry.scope.clearGeneration ?? 0) < (clearGeneration ?? 0)) {
+      if (entry.timer !== undefined) clearTimeout(entry.timer)
+      entry.controller?.abort()
+      entry = undefined
+    }
     if (!entry) {
       entry = { scope, status: 'idle', pending: false, attempts: 0 }
       classes.set(key, entry)

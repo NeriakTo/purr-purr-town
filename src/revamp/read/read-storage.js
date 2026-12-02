@@ -36,28 +36,34 @@ export function listClassStatesInTransaction(tx, accountId) {
   return requestResult(tx.objectStore('classState').index('byAccount').getAll(accountId))
 }
 
-export function storeClassList(db, accountId, classes, readAt, login, signal) {
+export function storeClassList(db, accountId, classes, readAt, login, signal, generations) {
   return writeReadTransaction(db, STATE_STORES, { accountId }, async tx => {
     const current = await listClassStatesInTransaction(tx, accountId)
     if (!sameLogin(await getLocalLoginInTransaction(tx), login)) return null
     signal?.throwIfAborted()
+    const currentByClass = new Map(current.map(state => [state.classId, state]))
+    const fresh = state => !generations || (generations.get(state.classId) ?? 0) === (state.clearGeneration ?? 0)
     const present = new Set()
     for (const item of classes) {
-      const scope = { accountId, classId: item.class_id }
+      const state = currentByClass.get(item.class_id) ?? { classId: item.class_id }
+      if (!fresh(state)) continue
+      const scope = { accountId, classId: item.class_id, clearGeneration: state.clearGeneration }
       present.add(scope.classId)
-      await storeClassObservation(tx, scope, item.class_seq, {
+      await storeClassObservation(tx, scope, state.clearedLocally ? 0 : item.class_seq, {
         classSummary: item.value,
         classSummaryRev: item.rev,
         last_export_at: item.last_export_at,
         listedOnServer: true,
+        ...(state.accessDenied && { accessDenied: false }),
         classesReadAt: readAt,
       })
     }
     const missingClassIds = []
-    for (const { classId } of current) {
-      if (present.has(classId)) continue
+    for (const state of current) {
+      const { classId, clearGeneration } = state
+      if (!fresh(state) || present.has(classId)) continue
       missingClassIds.push(classId)
-      await saveClassStateInTransaction(tx, { accountId, classId }, {
+      await saveClassStateInTransaction(tx, { accountId, classId, clearGeneration }, {
         listedOnServer: false, classesReadAt: readAt,
       })
     }
@@ -95,7 +101,8 @@ export function storeClassRead(db, scope, body, hasPages) {
     await storeStream(tx, scope, 'transactions', hasPages ? body.transactions.items : body.transactions)
     await storeStream(tx, scope, 'operations', hasPages ? body.operations.items : body.operations)
     await storeDerivedState(tx, scope, body, hasPages)
-    if (hasPages) await storeClassObservation(tx, scope, body.class_seq)
+    if (hasPages) await storeClassObservation(tx, scope, body.class_seq,
+      scope.clearGeneration ? { clearedLocally: false } : undefined)
     else await completeReadInTransaction(tx, scope, body.class_seq)
   })
 }
