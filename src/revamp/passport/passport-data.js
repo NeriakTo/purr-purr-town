@@ -1,4 +1,4 @@
-import { classNotCreated, classWriteMessages, classWritePolicy } from '../data/class-write-policy.js'
+import { classNotCreated, classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -94,7 +94,7 @@ export async function lookupPassportCorrectionReceipt(db, scope, opId) {
   if (Array.isArray(results)) return results.find(receipt => receipt.op_id === opId)
 }
 
-export function usePassportData(db, scope, studentId) {
+export function usePassportData(db, scope, studentId, refresh) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   useEffect(() => {
@@ -105,7 +105,7 @@ export function usePassportData(db, scope, studentId) {
       () => { if (active) setData(null) },
     )
     return () => { active = false }
-  }, [db, scope, studentId, dataVersion])
+  }, [db, scope, studentId, dataVersion, refresh])
   return data
 }
 
@@ -154,7 +154,6 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
     ])
     if (!result || !isCurrent()) return { kind: 'changed' }
     if (result.writeReason) {
-      appStore.notifyDataChanged()
       return { kind: classNotCreated(result.state) ? 'not_created' : 'changed' }
     }
     const prepared = plan(includeCorrections ? { ...result, correctionBatches } : result)
@@ -193,7 +192,6 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
         },
       })
     if (resultOfWrite.kind === 'created') wake(runtime)
-    else if (classWriteMessages[resultOfWrite.code]) appStore.notifyDataChanged()
     return operationResult(resultOfWrite)
   }
   try {

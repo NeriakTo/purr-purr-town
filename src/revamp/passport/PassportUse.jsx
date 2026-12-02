@@ -6,10 +6,10 @@ import { usePassportData, usePassportOffline, usePassportSettlements, writePassp
 import { inventoryOutcome } from './passport-model.js'
 
 export default function PassportUse({ db, scope, studentId, item, setBlocked, close }) {
-  const data = usePassportData(db, scope, studentId)
-  const events = usePassportSettlements(scope)
   const [attempt, setAttempt] = useState(null)
   const [failure, setFailure] = useState(null)
+  const data = usePassportData(db, scope, studentId, failure)
+  const events = usePassportSettlements(scope)
   const [expired, setExpired] = useState(false)
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
