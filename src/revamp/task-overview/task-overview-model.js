@@ -55,6 +55,7 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
   const creations = new Map(queue.filter(op => op.type === 'task.create').map(op => [op.payload.task_id, op.op_id]))
   const restricted = new Set(effects.filter(effect => effect.status === 'legacy_unresolved')
     .map(effect => keyed(effect.task_id, effect.student_id)))
+  const legacyTasks = new Set(effects.map(effect => effect.task_id))
   const confirmedIds = new Set(of(confirmed, 'task').filter(row => !row.incomplete).map(row => row.key.task_id))
   return of(rows, 'task').filter(row => row.value.due_on && row.value.title).map(row => {
     const id = row.key.task_id
@@ -63,7 +64,11 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
       const key = keyed(id, person.id)
       const submission = submissions.get(key)
       const status = assignmentStatus(row, person.id, submission?.value)
-      if (status === UNKNOWN_ASSIGNMENT) unresolved.push(person)
+      if (status === UNKNOWN_ASSIGNMENT) {
+        unresolved.push(person)
+        // 村莊歷史在舊紀錄讀齊前仍可顯示座號，但停用處置。
+        if (legacyTasks.has(id)) return [{ ...person, status, version: null }]
+      }
       if (!hasAssignedStatus(status)) return []
       const provenance = submission?.pendingOperations?.at(-1)?.op_id
       return [{
@@ -74,7 +79,7 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
       }]
     })
     const done = people.filter(person => DONE.has(person.status)).length
-    const total = people.filter(person => !EXCUSED.has(person.status)).length
+    const total = people.filter(person => hasAssignedStatus(person.status) && !EXCUSED.has(person.status)).length
     return {
       id, people, done, total, remaining: total - done, assignmentsLoading: unresolved.length > 0,
       unresolved: row.incomplete ? unresolved : [], title: taskName(row.value),
@@ -114,7 +119,7 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   const incompleteByPerson = new Map(roster.map(person => [person.id, []]))
   for (const card of active) {
     for (const person of card.people) {
-      if (!DONE.has(person.status) && !EXCUSED.has(person.status)) {
+      if (hasAssignedStatus(person.status) && !DONE.has(person.status) && !EXCUSED.has(person.status)) {
         incompleteByPerson.get(person.id).push({ id: card.id, title: card.title, status: person.status })
       }
     }
