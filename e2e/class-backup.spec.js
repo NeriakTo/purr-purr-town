@@ -343,6 +343,13 @@ for (const action of ['關設定', '切班', 'PIN 再鎖', '登出', '同帳新�
       await expect(control).toBeVisible({ timeout: 1800 })
       const gate = release()
       const finished = release()
+      // 先隔離晚到匯出回應。新會話的清單可以自己更新時間，於競態斷言後再開放最新清單。
+      const listBeforeExport = model.items
+      model.extra = async ({ path, route }) => {
+        if (!path.endsWith('/read/classes')) return false
+        await route.fulfill({ json: { classes: listBeforeExport, server_time: model.time } })
+        return true
+      }
       model.export = async ({ route, body }) => {
         const snapshot = reply === '成功' ? model.record(body.class_id) : null
         await gate.promise
@@ -424,6 +431,7 @@ for (const action of ['關設定', '切班', 'PIN 再鎖', '登出', '同帳新�
         expect(currentLogin).toEqual(login)
         await expect(button(pinHeader(page), '已鎖上')).toBeVisible()
       }
+      model.extra = null
       if (reply === '成功' && (action === '切班' || action === '另一頁清除再選')) {
         await fromPicker(page)
         await expect(exact(card(page, name), reminder)).toHaveCount(0)
