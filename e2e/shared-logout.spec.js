@@ -399,3 +399,28 @@ for (const writeFirst of [true, false]) {
     expect(calls).toEqual([])
   })
 }
+
+
+for (const width of [390, 1180]) {
+  test(`${width} 學生點收確認框取消後回焦到原入口`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const verifier = await createPinVerifier('2468')
+    await intercept(context, async ({ path, route }) => {
+      if (!path.endsWith('/login')) return false
+      await route.fulfill({ json: { ...response(), pin: { status: 'set', ...verifier } } })
+      return true
+    })
+    await boot(page)
+    await signIn(page)
+    await work(page)
+    const menu = headerButton(page, '功能選單')
+    const student = headerButton(page, '學生點收')
+    if (width === 390) await menu.click()
+    await student.click()
+    const dialog = page.getByRole('alertdialog', { name: '進入學生點收？', exact: true })
+    await expect(dialog).toBeVisible()
+    if (width === 390) await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await button(dialog, '取消').click()
+    await expect(width === 390 ? menu : student).toBeFocused()
+  })
+}

@@ -250,3 +250,65 @@ it('失權與其他需要處理按原項目計數，同帳班復原依操作 ID 
   await logOut()
   expect((await counts())[CLASS_DATA_STORES.indexOf('needsAttention')]).toBe(2)
 })
+
+
+it.each(['rows', 'outstanding'])('點收歷史 %s 單獨保留待自動復原的原筆', async field => {
+  const row = { opId: operationId, taskId: '測試作業', abandonRequested: true, original: { phase: 'committed' } }
+  const record = { ...other, taskId: row.taskId, rows: [], [field]: [row] }
+  await put('checkInHistory', [record])
+  const count = options => runStorageTransaction(db, CLASS_DATA_STORES, 'readonly',
+    tx => countUnfinishedClassData(tx, options))
+  expect(await count({ all: true })).toBe(1)
+  expect(await count(other)).toBe(1)
+  expect(await count(scope)).toBe(0)
+  expect(await logOut()).toBe(true)
+  expect(await getLocalLogin(db)).toBeUndefined()
+  expect(await runStorageTransaction(db, 'checkInHistory', 'readonly',
+    tx => requestResult(tx.objectStore('checkInHistory').getAll()))).toEqual([record])
+})
+
+it('點收歷史已有復原操作時只計一次待送', async () => {
+  const undoId = '00000000-0000-4000-8000-000000000002'
+  await put('checkInHistory', [{ ...scope, rows: [{
+    opId: operationId, abandonRequested: true, original: { phase: 'committed' },
+    undo: { opId: undoId, phase: 'queued' },
+  }] }])
+  await put('queuedOps', [{ ...scope, op_id: undoId, client_seq: 1, status: 'queued',
+    type: 'op.undo', payload: { target_op_id: operationId } }])
+  const count = options => runStorageTransaction(db, CLASS_DATA_STORES, 'readonly',
+    tx => countUnfinishedClassData(tx, options))
+  expect(await count({ all: true })).toBe(1)
+  expect(await count(scope)).toBe(1)
+})
+
+it('登出先退出本機畫面，等舊權杖請求結束才回傳', async () => {
+  const app = createAppStore({ openDatabase: async () => db })
+  await app.start()
+  app.setCurrentClass(scope)
+  const remote = Promise.withResolvers()
+  const sent = Promise.withResolvers()
+  send.mockImplementation(request => {
+    sent.resolve(request)
+    return remote.promise
+  })
+  const finished = vi.fn()
+  const pending = logOut(login, current => app.finishLogout(current)).then(finished)
+  try {
+    expect(await sent.promise).toMatchObject({ path: '/api/v2/auth/logout', token: login.token })
+    expect(app.getState()).toMatchObject({ login: null, scope: null })
+    expect(finished).not.toHaveBeenCalled()
+    expect(await getLocalLogin(db)).toBeUndefined()
+    const next = { ...login, token: 'b'.repeat(64), workspaceId: '新工作階段' }
+    await saveLocalLogin(db, next)
+    await app.notifyDataChanged()
+    remote.resolve({ kind: 'http', status: 401, bodyText: '{}' })
+    await pending
+    expect(finished).toHaveBeenCalledExactlyOnceWith(true)
+    expect(await getLocalLogin(db)).toEqual(next)
+    expect(app.getState().login).toEqual(next)
+    expect(send).toHaveBeenCalledOnce()
+  } finally {
+    remote.resolve({ kind: 'lost' })
+    await pending
+  }
+})

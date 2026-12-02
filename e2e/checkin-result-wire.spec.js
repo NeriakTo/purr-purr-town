@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { loginButton, readLogin, renewedToken, response, signIn, storage, teacher } from './teacher-entry-fixture.js'
 
 const origin = process.env.PPT_BACKEND_ORIGIN
 const title = '測試作業' + 'CHECKIN'.repeat(17)
@@ -1278,4 +1279,91 @@ test('班級存取遭拒留住原件，工作畫面和地圖都不要求重新�
   await expect(dialog).toContainText('目前無法存取這個班級')
   await expect(dialog.getByRole('row').filter({ hasText: '目前無法存取這個班級' }).filter({ hasText: '卡在這裡' })
     .getByRole('button', { name: '放棄', exact: true })).toBeVisible()
+})
+
+
+test('正式登出保留尚未補建的點收復原，同帳重新登入後接續建立', async ({ page, context }) => {
+  await backend(context, false)
+  const submitted = deferred()
+  const releaseSubmit = deferred()
+  const date = new Date().toISOString()
+  let originalId
+  await page.route(`${origin}/api/v2/**`, async route => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON()
+    if (path.endsWith('/ops') && body.ops[0].type === 'submission.set_status') {
+      originalId = body.ops[0].op_id
+      submitted.release()
+      await releaseSubmit.waiting
+      return route.abort('connectionreset')
+    }
+    if (path.endsWith('/ops/cancel') && body.op_id === originalId) {
+      return route.fulfill({ json: { server_time: date, receipt: {
+        op_id: originalId, status: 'committed', code: 'OK', class_seq: 2, committed_at: date,
+        result: { noop: true, transactions: [], effects_added: [], effects_reversed: [] },
+        changes: [], warnings: [], replayed: false,
+      } } })
+    }
+    if (path.endsWith('/ops')) return route.abort('connectionreset')
+    if (path.endsWith('/logout')) return route.fulfill({ json: { ok: true } })
+    if (path.endsWith('/login')) {
+      return route.fulfill({ json: { ...response({ ...teacher, id: DEMO_SCOPE.accountId }, renewedToken),
+        server_time: date, expires_at: new Date(Date.parse(date) + 86_400_000).toISOString(),
+      } })
+    }
+    return route.fallback()
+  })
+
+  const history = () => storage(page, 'checkInHistory', 'get', [DEMO_SCOPE.accountId, DEMO_SCOPE.classId])
+  try {
+    await work(page, true)
+    await finish(page)
+    await submitted.waiting
+    await expect.poll(async () => (await inspect(page)).queue[0]?.status).toBe('sending')
+    await (await confirmDialog(page)).click()
+    await expect.poll(async () => (await history())?.rows[0]?.abandonRequested).toBe(true)
+    // 攔下一次自動建單交易的寫入，讓原收據可提交，且保留尚未建單的時間窗。
+    await page.evaluate(() => {
+      const add = IDBObjectStore.prototype.add
+      window.restoreCheckinUndoAdd = () => { IDBObjectStore.prototype.add = add }
+      IDBObjectStore.prototype.add = function (value) {
+        if (this.name === 'queuedOps' && value.type === 'op.undo') {
+          throw new DOMException('測試中斷自動補建', 'InvalidStateError')
+        }
+        return add.call(this, value)
+      }
+    })
+    releaseSubmit.release()
+    await expect.poll(async () => (await history())?.rows[0]?.original?.phase).toBe('committed')
+    await expect.poll(() => storage(page, 'queuedOps', 'getAll')).toEqual([])
+    // 先確認取消競態的提示已落地，再移去它，單獨驗證歷史中的復原意圖。
+    expect(await storage(page, 'needsAttention', 'getAll')).toMatchObject([
+      { op_id: originalId, reason: 'CANCEL_ALREADY_SETTLED' },
+    ])
+    await storage(page, 'needsAttention', 'delete', [DEMO_SCOPE.accountId, DEMO_SCOPE.classId, originalId])
+    expect(await storage(page, 'needsAttention', 'getAll')).toEqual([])
+    expect(await storage(page, 'checkInDrafts', 'getAll')).toEqual([])
+    const preserved = await history()
+    expect(preserved.rows[0]).toMatchObject({ opId: originalId, abandonRequested: true })
+    expect(preserved.rows[0].undo).toBeUndefined()
+
+    await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
+    const settings = page.getByRole('dialog', { name: '村莊設定', exact: true })
+    await settings.getByRole('tab', { name: '雲端同步', exact: true }).click()
+    await button(settings, '登出').click()
+    await expect(loginButton(page)).toBeVisible()
+    expect(await readLogin(page)).toBeUndefined()
+    expect(await history()).toEqual(preserved)
+
+    await page.evaluate(() => window.restoreCheckinUndoAdd())
+    await signIn(page)
+    await expect.poll(history).toMatchObject({ rows: [
+      { opId: originalId, undo: { automatic: true, phase: 'queued' } }, ...preserved.rows.slice(1),
+    ] })
+    expect(await storage(page, 'queuedOps', 'getAll')).toMatchObject([
+      { type: 'op.undo', payload: { target_op_id: originalId } },
+    ])
+  } finally {
+    releaseSubmit.release()
+  }
 })
