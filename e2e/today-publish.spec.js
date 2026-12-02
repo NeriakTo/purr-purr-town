@@ -602,6 +602,18 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
         value: { ...row.value, name: '測試26', seat_number: 26 } }])
     })
     await expect(task(page, '測試指定 p.1')).toContainText('完成 2/2')
+
+    await page.evaluate(row => window.__pptTest.studentMode.writeRows([{ ...row, rev: row.rev + 2 }]), pending)
+    await expect(task(page, '測試指定 p.1')).toContainText('待收 1｜完成 1/2')
+    const squad = page.locator('.ppt-plaza-squad').first()
+    const squadName = await squad.getByRole('heading').innerText()
+    const squadRate = squad.locator('.ppt-plaza-squad__pct')
+    await expect(squadRate).toHaveText('14%')
+    const squadPercent = await squadRate.innerText()
+    await task(page, '測試指定 p.1').click()
+    await expect(page.getByRole('heading', { name: '點收：測試指定 p.1' })).toBeFocused()
+    const checkinSquad = page.getByRole('region', { name: squadName, exact: true })
+    await expect(checkinSquad.locator('.ppt-checkin-area__rate')).toHaveText(squadPercent)
   } finally {
     backend.release()
   }
