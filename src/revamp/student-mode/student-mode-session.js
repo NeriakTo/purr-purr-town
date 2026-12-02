@@ -1,7 +1,7 @@
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { parsePin, PIN_SETTING, readPin, verifyPin } from '../pin/pin-data.js'
-import { sameLogin } from '../session/login-identity.js'
+import { sameWorkspace } from '../session/login-identity.js'
 import {
   getAccountSetting, getAccountSettingInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction,
   getLocalLoginInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveDeviceSettingInTransaction,
@@ -57,7 +57,7 @@ export async function startStudentMode(db, scope, expected, pin, signal) {
     const record = await getDeviceSettingInTransaction(tx, modeKey)
     if (record?.status === 'active' || record?.id !== expected?.id) return false
     const login = await getLocalLoginInTransaction(tx)
-    if ((scope.login && !sameLogin(scope.login, login)) || !await available(tx, scope, login) ||
+    if ((scope.login && !sameWorkspace(scope.login, login)) || !await available(tx, scope, login) ||
         !samePin(await currentPin(tx, scope), pin) ||
         !sameScope(scope, appStore.getCurrentClass())) return false
     signal.throwIfAborted()

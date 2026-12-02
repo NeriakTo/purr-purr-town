@@ -5,7 +5,9 @@ export function sameLogin(left, right) {
 
 export function sameWorkspace(left, right) {
   if (!left || !right || left.accountId !== right.accountId) return false
-  return left.workspaceId ? left.workspaceId === right.workspaceId : sameLogin(left, right)
+  if (left.workspaceId || right.workspaceId) return left.workspaceId === right.workspaceId
+  if (Number.isFinite(left.loggedInAt)) return left.loggedInAt === right.loggedInAt
+  return sameLogin(left, right)
 }
 
 export function withScopeLogin(scope, login) {

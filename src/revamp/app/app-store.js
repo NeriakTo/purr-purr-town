@@ -29,7 +29,7 @@ function validateScope(scope, login) {
   if (typeof accountId !== 'string' || !accountId || typeof classId !== 'string' || !classId) {
     throw new TypeError('目前班級需要非空字串的 accountId 與 classId')
   }
-  return Object.freeze(withScopeLogin({ accountId, classId }, login?.accountId === accountId && login.workspaceId ? login : null))
+  return Object.freeze(withScopeLogin({ accountId, classId }, login?.accountId === accountId ? login : null))
 }
 
 function validateSyncInputs(patch) {
