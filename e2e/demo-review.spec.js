@@ -92,6 +92,7 @@ test('兩分頁、重載及跨午夜保留原交易和點收草稿，隔天只�
 })
 
 test('只給 scenario 時不進班，明示舊網址與 enter() 都回舊空班', async ({ page }) => {
+  const defaultTitles = ['國語習作 第 3 課', '數學習作 p.12']
   await page.goto('./?scenario=review')
   await page.waitForFunction(() => Boolean(window.__pptTest))
   expect((await inspect(page)).rows).toEqual([])
@@ -102,10 +103,11 @@ test('只給 scenario 時不進班，明示舊網址與 enter() 都回舊空班'
   await page.goto('./?demo=1')
   await work(page)
   await expect(rate(page)).toHaveText('0%')
-  await expect(task(page)).toHaveCount(0)
+  await expect(task(page).locator('.ppt-today-card__name')).toHaveText(defaultTitles)
   const legacy = await inspect(page, DEMO_SCOPE)
   expect(legacy.transactions).toEqual([])
-  expect(legacy.rows.some(row => row.entity === 'task')).toBe(false)
+  expect(legacy.rows.filter(row => row.entity === 'task').map(row => row.value.title).sort())
+    .toEqual(defaultTitles)
   await page.goto(review)
   await work(page)
   await expect(rate(page)).toHaveText('20%')
