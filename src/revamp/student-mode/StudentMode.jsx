@@ -102,6 +102,8 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
   const rows = data?.rows
   const tasks = useMemo(() => todayTasks(rows ?? [], date), [rows, date])
   const roster = useMemo(() => memberGroups(rows ?? []), [rows])
+  const knownStudents = useMemo(() => new Set((rows ?? []).filter(row => row.entity === 'student' &&
+    !row.incomplete && row.key?.student_id).map(row => row.key.student_id)), [rows])
   const task = tasks.find(item => item.id === selection.task) ?? tasks[0]
   const team = roster.teams.find(item => item.id === selection.team) ?? null
   const groups = useMemo(() => team ? [team] : [...roster.teams, roster.ungrouped]
@@ -122,7 +124,7 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
       <div className="ppt-student-mode__scroll">
         <div className="ppt-student-mode__content">
           <TopBar name={classroom?.value?.name} date={deviceDate}
-            send={data && sendStatus(data.queue, summary, data.state.notCreated)} onExit={onExit} />
+            send={data && sendStatus(data.queue, summary, data.state.notCreated, knownStudents)} onExit={onExit} />
           <main className="ppt-student-mode__body">
             {empty && <p className="ppt-student-mode__empty">今天沒有要收的作業</p>}
             {available && (

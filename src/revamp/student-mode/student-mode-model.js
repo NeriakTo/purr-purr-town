@@ -96,13 +96,19 @@ export function pendingText(intent) {
   return RESULTS[intent][0] + '，待送'
 }
 
-export function sendStatus(queue, summary, notCreated) {
-  const count = queue.length
+export function sendStatus(queue, summary, notCreated, knownStudents) {
   if (notCreated) return { text: '這個班暫時不能點收，請交給老師', icon: 'warn' }
-  if (!count) return { text: '都送出了', icon: 'ok' }
+  if (!queue.length) return { text: '都送出了', icon: 'ok' }
   if (summary.offline) return { text: '離線，連線後自動送出', icon: 'ex' }
+  const students = new Set()
+  let unidentified = 0
+  for (const operation of queue) {
+    const student = operation.payload?.student_id
+    if (knownStudents?.has(student)) students.add(student)
+    else unidentified++
+  }
   const blocked = summary.login || summary.pause || summary.stuck || summary.wait
-  return { text: `還沒送出 ${count} 筆`, icon: blocked ? 'warn' : 'up' }
+  return { text: `還沒送出 ${students.size + unidentified} 位`, icon: blocked ? 'warn' : 'up' }
 }
 
 export function rejectionCard(record) {
