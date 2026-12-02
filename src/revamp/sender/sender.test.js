@@ -6,6 +6,7 @@ import {
 } from '../storage/queue-storage.js'
 import { splitSubmitBatches } from '../net/batches.js'
 import { createMemoryRelayPassStore } from '../net/transport.js'
+import cancelNew from '../../../docs/revamp/frontend-queue/samples/cancel-new.json'
 import committed from '../../../docs/revamp/frontend-queue/samples/submit-committed.json'
 import rejected from '../../../docs/revamp/frontend-queue/samples/submit-rejected.json'
 import { createSender, DEFAULT_IDLE_POLL_MS, SENDER_LOCK_NAME } from './sender.js'
@@ -207,15 +208,13 @@ it('升版放棄原提議與可辨識的待決處置，保留原收據、小野�
         rev: 1, value: { kind, status: 'pending' } }))))
 
   const preserved = { ...saved(inFlight.op_id), op_type: 'submission.propose', replayed: true }
-  const cancelled = op_id => ({ op_id, status: 'cancelled', code: 'CANCELLED',
-    class_seq: null, committed_at: null, changes: [], warnings: [], result: {} })
   const sent = []
   const f = setup({ transport: { send(input) {
     const body = JSON.parse(input.bodyText)
     sent.push([input.path, body])
     if (input.path === '/api/v2/ops/cancel') {
-      const receipt = body.op_id === inFlight.op_id ? preserved : cancelled(body.op_id)
-      return http({ receipt })
+      const receipt = body.op_id === inFlight.op_id ? preserved : { ...cancelNew.receipt, op_id: body.op_id }
+      return http({ ...cancelNew, receipt })
     }
     return submit(...body.ops.map(op => saved(op.op_id)))
   } } })
