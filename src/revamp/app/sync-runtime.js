@@ -6,7 +6,7 @@ import { notify } from '../sender/request-effects.js'
 import { createSender } from '../sender/sender.js'
 import { createIndexedDbRelayPassStore, markSessionRequiresLogin, querySession, trackRelaySession } from '../session/session.js'
 import { getLocalLogin } from '../storage/queue-storage.js'
-import { sameLogin, sameWorkspace } from '../session/login-identity.js'
+import { sameLogin, sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { connectDataChanges, connectOnlineEvents, createForegroundPolling, observeConnection } from './sync-runtime-effects.js'
 
 const receiptApplier = Object.freeze({
@@ -172,7 +172,7 @@ export function createSyncRuntime({
       },
     })
     function onReadNeeded(scope) {
-      if (active && scope.accountId === previousLogin?.accountId) read.onReadNeeded(scope)
+      if (active && scope.accountId === previousLogin?.accountId) read.onReadNeeded(withScopeLogin({ ...scope }, previousLogin))
     }
     function onSettled(event) {
       const { accountId, classId, op_id, outcome } = event
@@ -217,14 +217,14 @@ export function createSyncRuntime({
 
   function requestRead(scope) {
     if (!active || !scope || scope.accountId !== previousLogin?.accountId) return false
-    parts.read.requestRead(scope)
+    parts.read.requestRead(withScopeLogin({ ...scope }, scope.login ?? previousLogin))
     return true
   }
 
   function wake() {
     if (!active) return
     parts.sender.wake()
-    parts.read.wake()
+    parts.read.wake(undefined, previousLogin)
   }
 
   function reconcile() {

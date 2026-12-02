@@ -1,3 +1,4 @@
+import { withScopeLogin } from '../session/login-identity.js'
 import { retryDelaySeconds } from '../queue/queue-rules.js'
 import { createReadSync, notify } from './read-sync.js'
 
@@ -83,8 +84,8 @@ export function createReadCoordinator({
     }
   }
 
-  function requestRead({ accountId, classId }) {
-    const scope = { accountId, classId }
+  function requestRead({ accountId, classId, login }) {
+    const scope = withScopeLogin({ accountId, classId }, login)
     const key = keyOf(scope)
     let entry = classes.get(key)
     if (!entry) {
@@ -97,10 +98,11 @@ export function createReadCoordinator({
     publish(entry)
   }
 
-  function wake(scope) {
+  function wake(scope, login) {
     const entries = scope ? [classes.get(keyOf(scope))] : classes.values()
     for (const entry of entries) {
       if (entry?.status !== 'paused') continue
+      if (login?.accountId === entry.scope.accountId) entry.scope = withScopeLogin({ ...entry.scope }, login)
       entry.status = 'idle'
       entry.pending = true
       pump(entry)
