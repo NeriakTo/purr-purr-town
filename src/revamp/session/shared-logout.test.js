@@ -241,7 +241,7 @@ it('失權與其他需要處理按原項目計數，同帳班復原依操作 ID 
   ])
   await put('checkInDrafts', [draft('village-history-restore', [{ op_id: operationId }], scope),
     draft('task-overview-restore', { [operationId]: '測試01' })])
-  const count = options => runStorageTransaction(db, ['queuedOps', 'needsAttention', 'checkInDrafts'], 'readonly',
+  const count = options => runStorageTransaction(db, CLASS_DATA_STORES, 'readonly',
     tx => countUnfinishedClassData(tx, options))
   expect(await count(scope)).toBe(2)
   expect(await count(other)).toBe(1)
