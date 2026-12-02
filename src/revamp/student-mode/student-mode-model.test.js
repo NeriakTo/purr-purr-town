@@ -85,13 +85,13 @@ describe('學生點收的卡片狀態', () => {
 
 describe('學生點收的頂列', () => {
   it.each([
-    [[], { offline: true, login: true }, false, '都送出了'],
-    [[mark('missing')], {}, false, '還沒送出 1 筆'],
-    [[mark('missing')], { offline: true }, false, '離線，連線後自動送出'],
-    [[mark('missing'), mark('late')], { stuck: 1 }, false, '還沒送出 2 筆，請交給老師'],
-    [[mark('missing')], { login: true }, false, '還沒送出 1 筆，請交給老師'],
-    [[], {}, true, '這個班暫時不能點收，請交給老師'],
-  ])('%j、%j 對應頂列', (queue, summary, notCreated, text) => {
-    expect(sendStatus(queue, summary, notCreated).text).toBe(text)
+    [[], { offline: true, login: true }, false, '都送出了', 'ok'],
+    [[mark('missing')], {}, false, '還沒送出 1 筆', 'up'],
+    [[mark('missing')], { offline: true }, false, '離線，連線後自動送出', 'ex'],
+    [[mark('missing'), mark('late')], { stuck: 1 }, false, '還沒送出 2 筆', 'warn'],
+    [[mark('missing')], { login: true }, false, '還沒送出 1 筆', 'warn'],
+    [[], {}, true, '這個班暫時不能點收，請交給老師', 'warn'],
+  ])('%j、%j 對應頂列', (queue, summary, notCreated, text, icon) => {
+    expect(sendStatus(queue, summary, notCreated)).toEqual({ text, icon })
   })
 })

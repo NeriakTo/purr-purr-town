@@ -97,9 +97,7 @@ export function sendStatus(queue, summary, notCreated) {
   if (!count) return { text: '都送出了', icon: 'ok' }
   if (summary.offline) return { text: '離線，連線後自動送出', icon: 'ex' }
   const blocked = summary.login || summary.pause || summary.stuck || summary.wait
-  return {
-    text: `還沒送出 ${count} 筆${blocked ? '，請交給老師' : ''}`, icon: blocked ? 'warn' : 'up',
-  }
+  return { text: `還沒送出 ${count} 筆`, icon: blocked ? 'warn' : 'up' }
 }
 
 export function rejectionCard(record) {
