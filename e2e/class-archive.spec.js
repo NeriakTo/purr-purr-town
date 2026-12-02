@@ -124,21 +124,29 @@ test('示範封存、重整及取消封存全程零後端請求', async ({ page,
 })
 
 test('離線封存與取消封存重整後照原編號送出，遺失回應重送原件', async ({ page, context }) => {
+  let browserOffline = false
   await page.addInitScript(() => {
     if (sessionStorage.getItem('archive-offline') === '1') {
       Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
     }
   })
-  const setOffline = offline => page.evaluate(value => {
-    if (value) sessionStorage.setItem('archive-offline', '1')
-    else sessionStorage.removeItem('archive-offline')
-    Object.defineProperty(navigator, 'onLine', { configurable: true, value: !value })
-    window.dispatchEvent(new Event(value ? 'offline' : 'online'))
-  }, offline)
+  async function setOffline(offline) {
+    browserOffline = offline
+    await page.evaluate(value => {
+      if (value) sessionStorage.setItem('archive-offline', '1')
+      else sessionStorage.removeItem('archive-offline')
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: !value })
+      window.dispatchEvent(new Event(value ? 'offline' : 'online'))
+    }, offline)
+  }
   let item = { ...active, rev: 8, class_seq: 8 }
   const receipts = new Map()
   const attempts = []
   const requests = await intercept(context, async ({ route, path, body }) => {
+    if (browserOffline) {
+      await route.abort('internetdisconnected')
+      return true
+    }
     if (path.endsWith('/classes')) {
       await route.fulfill({ json: { classes: [item] } })
       return true
@@ -183,6 +191,7 @@ test('離線封存與取消封存重整後照原編號送出，遺失回應重�
   const more = target.getByRole('button', { name: /^更多/ })
   for (const [label, status, rev] of [['封存這個班', 'archived', 8], ['取消封存', 'active', 9]]) {
     await setOffline(true)
+    await expect(page.getByText('這台裝置存過的班', { exact: true })).toBeVisible()
     await more.click()
     await command(page, label).click()
     await expect.poll(async () => (await queue(page)).map(op => op.expect)).toEqual([{ rev }])
@@ -194,6 +203,7 @@ test('離線封存與取消封存重整後照原編號送出，遺失回應重�
     await expect.poll(() => attempts.filter(op => op.op_id === saved.op_id).length, { timeout: 15_000 })
       .toBe(status === 'archived' ? 2 : 1)
     await expect.poll(() => queue(page)).toEqual([])
+    await expect(target.getByText('已封存', { exact: true })).toHaveCount(Number(status === 'archived'))
   }
   expect(attempts).toHaveLength(3)
   expect(attempts[0]).toEqual(attempts[1])
