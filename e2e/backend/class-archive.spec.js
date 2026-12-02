@@ -68,8 +68,7 @@ test('冷選班封存與取消封存使用真版次，原班務拒收保留且�
   const unarchive = await switchStatus('active', '取消封存', version + 1)
   await expect(card.getByText('已封存', { exact: true })).toHaveCount(0)
   await cardButton(page, name).click()
-  const mapEntry = button(page.getByRole('banner'), '進入小鎮')
-  if (await mapEntry.isVisible()) await mapEntry.click()
+  await button(page.getByRole('banner'), '進入小鎮').click()
   await expect(button(page, '發布新任務')).toBeEnabled()
 
   const [replay] = (await submit([blocked])).receipts

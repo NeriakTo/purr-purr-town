@@ -178,7 +178,7 @@ test('離線封存與取消封存重整後照原編號送出，遺失回應重�
   await signIn(page)
   await cardButton(page, active.value.alias).click()
   await expect.poll(async () => (await storage(page, 'confirmedRows', 'getAll')).some(row => row.entity === 'class')).toBe(true)
-  await back(page)
+  await back(page).click()
   const target = card(page, active.value.alias)
   const more = target.getByRole('button', { name: /^更多/ })
   for (const [label, status, rev] of [['封存這個班', 'archived', 8], ['取消封存', 'active', 9]]) {
