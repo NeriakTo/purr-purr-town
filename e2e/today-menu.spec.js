@@ -265,7 +265,14 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
         await expect(dialog.getByRole('radio', { name: '不退' })).toBeVisible()
         await expect(dialog.getByRole('button', { name: '作廢', exact: true })).toBeDisabled()
       } else {
-        expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+        await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
+        await expect(dialog.getByLabel('任務名稱', { exact: true })).toHaveValue('數學習作')
+        await expect(dialog.getByLabel('任務類型', { exact: true })).toHaveValue('作業')
+        await expect(dialog.getByLabel('頁碼', { exact: true })).toHaveValue('p.12')
+        await expect(dialog.getByLabel('截止日', { exact: true })).not.toHaveValue('')
+        await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeVisible()
+        await expect(dialog.getByRole('button', { name: '儲存變更', exact: true })).toBeVisible()
+        await expect(dialog.getByText('指派對象')).toHaveCount(0)
       }
       await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
       await page.keyboard.press('Escape')
@@ -406,6 +413,24 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
     await page.locator(MORE).first().click()
     await page.getByRole('menuitem', { name: item, exact: true }).click()
     dialogTitles.push(await page.locator('.ppt-dialog__title').textContent())
+    if (item === '編輯') {
+      const edit = page.getByRole('dialog', { name: '編輯', exact: true })
+      await expect(edit.getByRole('button', { name: '關閉', exact: true })).toBeVisible()
+      await expect(edit.getByText('寫座號，不寫姓名或綽號', { exact: true })).toHaveCount(2)
+      await expect(edit.getByLabel('頁碼', { exact: true })).toHaveAttribute('placeholder', '可空白')
+      await expect(edit.getByRole('button', { name: '取消', exact: true })).toBeVisible()
+      await expect(edit.getByRole('button', { name: '儲存變更', exact: true })).toBeVisible()
+      const portal = await edit.evaluate(node => ({
+        text: node.innerText, titles: [...node.querySelectorAll('[title]')].map(item => item.title),
+        labels: [...node.querySelectorAll('[aria-label]')].map(item => item.getAttribute('aria-label')),
+        placeholders: [...node.querySelectorAll('[placeholder]')].map(item => item.placeholder),
+      }))
+      expect(portal.text.split(/\n/).map(value => value.trim()).filter(Boolean)
+        .filter(value => ![...FIXED, ...DEFAULT_TASK_TYPES, '×', '儲存變更', '關閉'].includes(value))).toEqual([])
+      expect(portal.titles.filter(value => value !== '關閉')).toEqual([])
+      expect(portal.labels.filter(value => value !== '關閉')).toEqual([])
+      expect(portal.placeholders).toEqual(['可空白'])
+    }
     await page.keyboard.press('Escape')
   }
   expect(dialogTitles).toEqual(['投影模式', ...ITEMS])

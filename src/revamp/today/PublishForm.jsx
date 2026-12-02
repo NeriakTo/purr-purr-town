@@ -6,6 +6,7 @@ import { publishScopeKey, setPublishResult } from './publish-result.js'
 import { publishTask, validPublishDate } from './publish-task.js'
 import { nextDay, taskName } from './today-model.js'
 import AssignmentPicker from './AssignmentPicker.jsx'
+import Field from './TaskField.jsx'
 
 // 發布新任務的表單：在「發布新任務」正下方就地展開，只在第二欄。欄位依序是任務名稱、任務類型、頁碼、截止日、指派對象，
 // 每一欄標籤在上、輸入框整欄寬；底部靠右「取消」「發布」。
@@ -16,17 +17,6 @@ const FAILURE = {
   duplicate: '這份任務已有發布紀錄',
   changed: '班級資料已更新',
   save_failed: '存不進這台裝置',
-}
-
-function Field({ label, children }) {
-  return (
-    <div className="ppt-today-form__field">
-      <label className="ppt-today-form__control">
-        <span className="ppt-today-form__label">{label}</span>
-        {children}
-      </label>
-    </div>
-  )
 }
 
 export default function PublishForm(props) {

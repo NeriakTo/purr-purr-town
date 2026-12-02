@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useAssignmentRows } from '../read/use-assignment-rows.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { projectors } from '../ops/index.js'
+import { editSnapshot } from './edit-task.js'
 import { buildTodayTasks } from './today-model.js'
 
 // 今日任務讀整班的預估結果（老師剛改、還在待送的也算進去），依日誌條選取的日期計算。
@@ -14,7 +15,11 @@ export function useTodayTasks() {
     if (projected === undefined) return undefined
     const { rows } = projected
     const model = buildTodayTasks({ rows, date, today })
-    const knownTaskIds = rows.filter(row => row.entity === 'task' && row.rev !== null).map(row => row.key.task_id)
-    return { ...model, form: { ...model.form, knownTaskIds } }
+    const tasks = new Map(rows.filter(row => row.entity === 'task').map(row => [row.key.task_id, row]))
+    const knownTaskIds = [...tasks].filter(([, row]) => row.rev !== null).map(([id]) => id)
+    const cards = model.cards.map(card => ({
+      ...card, edit: editSnapshot(tasks.get(card.taskId)), taskTypes: model.form.taskTypes,
+    }))
+    return { ...model, cards, form: { ...model.form, knownTaskIds } }
   }, [projected, date, today])
 }

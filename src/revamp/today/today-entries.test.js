@@ -36,7 +36,7 @@ describe('今日任務的六個入口', () => {
       open(card, opener)
       expect(top()).toMatchObject({ title, size, key: null, returnFocus: opener,
         content: open === openRecordCorrection ? { type: RecordCorrection, props: { card } }
-          : open === openVoidTask ? { type: TaskVoidForm, props: { card } } : null,
+          : open === openVoidTask ? { type: TaskVoidForm, props: { card } } : { type: expect.any(Function), props: { card } },
       })
     }
   })

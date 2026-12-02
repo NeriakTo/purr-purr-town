@@ -1,4 +1,5 @@
 import { buildPlaza } from '../plaza/plaza-model.js'
+import { assignmentSummary } from '../read/task-assignments.js'
 import { taskName } from '../today/today-model.js'
 
 export const DEFAULT_MARK = 'missing'
@@ -77,7 +78,8 @@ export function checkinModel(rows, taskId, date) {
 
   const groups = new Map(buildPlaza({ rows: rows.filter(row => !row.incomplete), date }).squads.map(squad => [squad.code, squad]))
   return {
-    availability, taskId, date, title: taskName(task?.value), people, groups, penalty, latePenalty,
+    availability, taskId, date, title: taskName(task?.value), assignment: assignmentSummary(rows, task),
+    people, groups, penalty, latePenalty,
     version: JSON.stringify([availability, revision(task), penalty, latePenalty, people.map(person => [person.id, person.version])]),
   }
 }

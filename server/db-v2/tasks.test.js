@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from 'vitest'
 import { semesterAt } from '../migration/convert.js'
-import { addClass, submit } from './test-support/operations.js'
+import { addClass, adjustment, submit } from './test-support/operations.js'
 import { commitOperation, createTask, saveRule, updateTask } from './test-support/schoolwork.js'
 import { setStatus } from './test-support/submissions.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
@@ -11,7 +11,8 @@ async function unchangedByTaskUpdate(client, classId) {
     SELECT
       (SELECT jsonb_agg(to_jsonb(t) ORDER BY transaction_id) FROM ppt.transactions AS t WHERE class_id = $1) AS transactions,
       (SELECT jsonb_agg(to_jsonb(e) ORDER BY effect_id) FROM ppt.effects AS e WHERE class_id = $1) AS effects,
-      (SELECT jsonb_agg(to_jsonb(s) ORDER BY task_id, student_id) FROM ppt.submissions AS s WHERE class_id = $1) AS submissions
+      (SELECT jsonb_agg(to_jsonb(s) ORDER BY task_id, student_id) FROM ppt.submissions AS s WHERE class_id = $1) AS submissions,
+      (SELECT jsonb_agg(to_jsonb(a) ORDER BY student_id) FROM ppt.accounts AS a WHERE class_id = $1) AS accounts
   `, [classId])
   return rows[0]
 }
@@ -113,12 +114,18 @@ describeDatabase('OP-10 與 OP-11', () => {
 
   test('更新只列實際改動欄位，改期限不動繳交與帳目', async () => {
     const { client } = database()
-    const { classId, studentId } = await addClass(client)
+    const { classId, studentIds: [studentId, onTime] } = await addClass(client, { students: ['enrolled', 'enrolled'] })
     const create = createTask(classId, { page_text: '第 5 頁' })
     await commitOperation(client, create)
     const taskId = create.payload.task_id
     await commitOperation(client, saveRule(classId, { kind: 'event', event: 'submission.missing', amount: -5 }))
-    await commitOperation(client, setStatus({ classId, taskId, studentId }, 'missing'))
+    await commitOperation(client, saveRule(classId, { kind: 'event', event: 'daily_quest.complete', amount: 7 }))
+    const missed = await commitOperation(client, setStatus({ classId, taskId, studentId }, 'missing'))
+    const daily = await commitOperation(client, setStatus({ classId, taskId, studentId: onTime }, 'on_time'))
+    const added = await commitOperation(client, adjustment({ classId, studentId: onTime }, 9))
+    expect(missed.result.effects_added).toEqual([expect.objectContaining({ event: 'submission.missing', amount: -5 })])
+    expect(daily.result.effects_added).toEqual([expect.objectContaining({ event: 'daily_quest.complete', amount: 7 })])
+    expect(added.result.transactions).toHaveLength(1)
     const before = await unchangedByTaskUpdate(client, classId)
     const rename = updateTask(classId, taskId, { title: '改名作業', task_type: '作業' })
     const renamed = await commitOperation(client, rename)
@@ -126,10 +133,13 @@ describeDatabase('OP-10 與 OP-11', () => {
       entity: 'task', key: { task_id: taskId }, prev_rev: 1, rev: 2, last_op_id: rename.op_id,
       prev_value: { title: '測試作業' }, value: { title: '改名作業' },
     }])
-    const deadline = await commitOperation(client, updateTask(classId, taskId, {
+    const move = updateTask(classId, taskId, {
       due_on: '2026-11-23', page_text: null,
-    }, { after_op: rename.op_id }))
+    }, { after_op: rename.op_id })
+    const deadline = await commitOperation(client, move)
     expect(deadline.changes[0]).toMatchObject({ rev: 3, value: { due_on: '2026-11-23', page_text: null } })
+    expect(deadline.result).toMatchObject({ transactions: [], effects_added: [], effects_reversed: [] })
+    expect(await submit(client, move)).toEqual({ ...deadline, replayed: true })
     expect(await unchangedByTaskUpdate(client, classId)).toEqual(before)
     expect(await submit(client, updateTask(classId, taskId, { title: '改名作業' }))).toMatchObject({
       code: 'STALE_STATE', current: { rev: 3, value: { title: '改名作業', due_on: '2026-11-23' } },

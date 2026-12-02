@@ -1,7 +1,9 @@
 import {
   createOperationsInTransaction, deleteNeedsAttentionInTransaction, getLocalLoginInTransaction,
-  listNeedsAttentionInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, StorageError,
+  listNeedsAttentionInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction,
+  serializeEntityKey, StorageError, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
+import { changedTaskFields } from '../today/edit-task.js'
 import {
   canReapply, compareAttentionOrder, describeAttention, groupAttention,
 } from './groups.js'
@@ -9,6 +11,7 @@ import { requiresCancellation } from '../sender/cancellation.js'
 
 const ATTENTION_STORES = ['localLogin', 'needsAttention']
 const REAPPLY_STORES = [...ATTENTION_STORES, 'classState', 'queueCounters', 'queuedOps', 'queuedTargets', 'confirmedRows']
+const isTaskEdit = record => record.operation.type === 'task.update'
 
 async function readAuthorized(tx, scope) {
   const login = await getLocalLoginInTransaction(tx)
@@ -38,14 +41,16 @@ export async function readAttentionGroups({ db, describeTargets }, scope) {
 
 async function acknowledge({ db, isActive = () => true, extraStores = [], verify }, scope, select) {
   try {
-    return await runStorageTransaction(db, [...ATTENTION_STORES, ...extraStores], 'readwrite', async tx => {
+    return await runStorageTransaction(db, [...new Set([...ATTENTION_STORES, 'classState', ...extraStores])], 'readwrite', async tx => {
       const snapshot = await readAuthorized(tx, scope)
       if (!snapshot.records) return snapshot
       const choice = select(snapshot.records)
       if (!choice.selected) return choice
       if (verify && !await verify(tx, scope, choice.selected)) return { kind: 'attention_changed' }
       if (!isActive()) return { kind: 'attention_changed' }
-      await deleteRecords(tx, scope, choice.selected)
+      if (choice.selected.some(isTaskEdit)) {
+        await writeClassDataInTransaction(tx, scope, () => deleteRecords(tx, scope, choice.selected))
+      } else await deleteRecords(tx, scope, choice.selected)
       if (!isActive()) throw new StorageError('ATTENTION_CHANGED', '待處理班級已變更')
       return { kind: 'acknowledged', count: choice.selected.length }
     })
@@ -102,8 +107,23 @@ export async function reapplyAttention({ db, describeTargets, clock, isActive = 
 
       const resolved = await resolveExpectInTransaction(tx, scope, expectTarget)
       if (displayed && resolved.rev > record.current.rev) return { kind: 'attention_changed' }
-      const expect = resolved.after_op ? resolved : { rev: record.current.rev }
-      const { type, payload } = record.operation
+      let expect = resolved.after_op ? resolved : { rev: record.current.rev }
+      const { type } = record.operation
+      let { payload } = record.operation
+      if (isTaskEdit(record)) {
+        const key = [scope.accountId, scope.classId, expectTarget.entity, serializeEntityKey(expectTarget.key)]
+        const task = await requestResult(tx.objectStore('confirmedRows').get(key))
+        if (resolved.after_op || resolved.rev > record.current.rev || record.current.value?.voided ||
+            (task && (task.value === null || task.value?.voided))) return { kind: 'attention_changed' }
+        const changes = changedTaskFields(payload, record.current.value)
+        if (!Object.keys(changes).length) {
+          await writeClassDataInTransaction(tx, scope, () => deleteRecords(tx, scope, choice.selected))
+          if (!isActive()) throw new StorageError('ATTENTION_CHANGED', '待處理班級已變更')
+          return { kind: 'acknowledged', count: choice.selected.length }
+        }
+        expect = { rev: record.current.rev }
+        payload = { task_id: payload.task_id, ...changes }
+      }
       await deleteRecords(tx, scope, choice.selected)
       const [operation] = await createOperationsInTransaction(tx, scope, [{ type, payload, expect, targets }], { now: clock.now })
       if (displayed) await requestResult(tx.objectStore('queuedOps').put({ ...operation, reappliedAttention: true }))

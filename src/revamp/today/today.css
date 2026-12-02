@@ -140,6 +140,10 @@
   margin-top: 8px;
 }
 
+.ppt-today-form--edit {
+  margin: 0;
+}
+
 /* ---------- 任務卡清單：欄內捲動區（類別 ppt-work-scroll 由欄框決定伸縮）；下內距 2 留給最後一張卡的硬底陰影 ---------- */
 .ppt-today__list {
   margin: 0;

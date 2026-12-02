@@ -248,7 +248,16 @@ export function useTaskCheckin(checkin, localResult) {
     setSelected({ ...active, type: 'closed' })
     const opener = active.opener
     if (opener.isConnected) opener.focus()
+    else if (!document.querySelector('[data-ppt-dialog]')) document.querySelector('.ppt-today__publish')?.focus()
   }
+
+  const overviewId = active?.type === 'overview' ? active.card.taskId : null
+  const overviewRow = overviewId && checkin.taskRow(overviewId)
+  const overviewUnavailable = Boolean(overviewRow && (overviewRow.value?.voided || overviewRow.value?.due_on !== date))
+  const closeMovedOverview = useEffectEvent(() => closeOverview())
+  useEffect(() => {
+    if (overviewUnavailable) closeMovedOverview()
+  }, [overviewUnavailable])
 
   const local = pinned ? localResult.resultForTask(pinned.taskId) : localResult.snapshot
   const matchingLocal = pinned && local?.round.roundId !== pinned.roundId ? null : local
@@ -264,7 +273,7 @@ export function useTaskCheckin(checkin, localResult) {
     getSnapshot: () => cache.getSnapshot().get(pinned.roundId),
   } : null
   const visible = Boolean(snapshot && (pinned || (!active && localResult.visible)))
-  const overview = active?.type === 'overview' ? {
+  const overview = overviewId && !overviewUnavailable ? {
     taskId: active.card.taskId, title: active.card.title, date,
     hasRows: active.snapshot.hasRows || checkin.taskAvailability(active.card.taskId)?.hasRows,
     close: closeOverview,
