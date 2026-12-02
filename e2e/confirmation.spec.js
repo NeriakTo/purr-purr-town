@@ -284,6 +284,13 @@ for (const [next, width] of [['leave', 1180], ['late', 390], ['on_time', 1180]])
       await expect.poll(() => wire.row(taskId(1), 1).value.status).toBe(next)
       expect(operations(wire).at(-1).expect).toEqual({ rev: 2 })
       expect((await inspect(page)).attention).toHaveLength(2)
+      await page.keyboard.press('Escape')
+      await button(page.locator('[data-banner="issue"]'), '查看').click()
+      const firstIssue = connection(page).locator('.ppt-delivery-details').filter({ hasText: '測試01' })
+      await expect(firstIssue).toBeVisible()
+      await firstIssue.getByRole('button', { name: /^(不改了|知道了)$/ }).click()
+      await expect.poll(async () => (await inspect(page)).attention.map(item => item.operation.payload.student_id))
+        .toEqual([studentIdOf(2)])
     } finally {
       await learner.close()
     }

@@ -193,7 +193,7 @@ test('真護照回焦，別處直記更新版本與草稿，完成時不覆蓋',
   await expect(mark(page, 3)).toHaveAttribute('aria-pressed', 'false')
   await expect(mark(page, 2)).toHaveAccessibleName(/遲交/)
   await expect.poll(() => page.evaluate(() => window.__pptTest.checkin.events().map(event => event.kind).sort()))
-    .toEqual(['changed'])
+    .toEqual(['changed', 'changed'])
   await expect(page.locator('.ppt-bell__trigger')).toHaveCount(0)
   expect((await inspect(page)).queue).toEqual([])
   await action(page, '完成點收').click()

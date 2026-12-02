@@ -601,8 +601,7 @@ test('原班帳號退出沿原 OP-14 編號送出，待收據才結算', async (
   expect(settled.rows.find(row => row.entity === 'submission')).toMatchObject({ rev: 2, value: { status: 'missing' } })
   await openCard(page)
   await expect(taskRow(page, task)).toContainText('缺交')
-  await taskRow(page, task).getByLabel('改狀態').selectOption('on_time')
-  await button(taskRow(page, task), '儲存狀態').click()
+  await taskRow(page, task).locator('[data-ppt-status="on_time"]').click()
   await expect.poll(() => calls.filter(call => call.path.endsWith('/ops')).at(-1)?.body.ops[0]).toMatchObject({
     type: 'submission.set_status', payload: { task_id: task, student_id: student, status: 'on_time' }, expect: { rev: 2 },
   })
