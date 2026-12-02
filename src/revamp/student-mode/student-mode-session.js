@@ -35,6 +35,10 @@ export async function readMode(db) {
   })
 }
 
+export async function isStudentModeActiveInTransaction(tx) {
+  return (await getDeviceSettingInTransaction(tx, modeKey))?.status === 'active'
+}
+
 // 收到訊號的分頁要在同一儲存區重讀。交易還沒完成時，該讀取會等寫入或中止後才取資料。
 async function writeMode(tx, value) {
   if (!getSyncRuntime()?.signalDataChange()) throw new Error(STUDENT_STORAGE_ERROR)

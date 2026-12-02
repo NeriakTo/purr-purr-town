@@ -115,6 +115,9 @@ test('三個入口：卡片、「待確認」、「新增村民」用滑鼠、En
       if (entry.name === '村民卡') {
         await expect(dialog.getByRole('tab', { name: '任務' })).toBeVisible()
         await expect(dialog.getByRole('tab', { name: '編輯資料' })).toBeVisible()
+      } else if (entry.name === '待確認') {
+        await expect(dialog.getByRole('tab', { name: '學生點收 0' })).toBeVisible()
+        await expect(dialog.getByText('目前沒有待確認的學生提議')).toBeVisible()
       } else {
         expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
       }

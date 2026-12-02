@@ -14,7 +14,7 @@
       "bytes": 20876,
       "sha256": "2c6f807b5ad389a8fd825a82b35c5d6ff1d2dcd81ea82838a5d71551e1602146",
       "byteLimit": 23630,
-      "sceneSha256": "1c626c378a7d2f5b52eb10730e1436ca36f08ff70df66eac76012a97b6a967f9"
+      "sceneSha256": "41cfbda0c0c0c1f88e1e14552fa16a70735a7d361ff241fe0c3690e76bc6c38f"
     },
     {
       "file": "band-2x.webp",
@@ -25,7 +25,7 @@
       "bytes": 55826,
       "sha256": "650b50f310b700fac70e63acce3ae8692761d3f4eaa064e82dd01faad07dc59e",
       "byteLimit": 61676,
-      "sceneSha256": "1c626c378a7d2f5b52eb10730e1436ca36f08ff70df66eac76012a97b6a967f9"
+      "sceneSha256": "41cfbda0c0c0c1f88e1e14552fa16a70735a7d361ff241fe0c3690e76bc6c38f"
     },
     {
       "file": "island-1024-2x.webp",
@@ -36,7 +36,7 @@
       "bytes": 66344,
       "sha256": "116d47fb4e351f9abd70b4e039b7c88db0138c0b8070829266e05745a6b37249",
       "byteLimit": 68642,
-      "sceneSha256": "50e82bbd324c547adc1eaad540ad4c4dafa3efe6fa4c021a622b153a9ea7ad4c",
+      "sceneSha256": "d9df3e113e77034d058aa8994395591985d70748498c73445b1a72883c53ea16",
       "containerWidth": 1024,
       "innerFrame": [
         688,
@@ -52,7 +52,7 @@
       "bytes": 91794,
       "sha256": "38114398749c88c262bdd60b34dbb0654ba737adb6b8e51f67226a956fbeaa2a",
       "byteLimit": 92452,
-      "sceneSha256": "05be9607e6635966df3c754f4863f2af1c1cd36cf02d62df5c0b325b4e6e1139",
+      "sceneSha256": "60c10605179c63a4bfc24675f3118dea0632b8d2a203c906621589df676ba95f",
       "containerWidth": 1180,
       "innerFrame": [
         844,
@@ -68,7 +68,7 @@
       "bytes": 126794,
       "sha256": "58be7acd25ef0fbba616748107ba10a3c547d81c16c21cab06430bdd9905f89b",
       "byteLimit": 128116,
-      "sceneSha256": "9e93416e32f06046f7accc8a904e9de92c0cea16d2445d17233e4cffe3442804",
+      "sceneSha256": "0d430e3faea96df03d09923a390839e172bf4318fb282d87f8ae4de975473cdd",
       "containerWidth": 1440,
       "innerFrame": [
         1104,

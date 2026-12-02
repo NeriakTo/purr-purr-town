@@ -182,6 +182,11 @@ export function attentionForAction(action, now, reason = action.code) {
   return attention
 }
 
+function retainConfirmationRejection(action, operation) {
+  return action.code === 'CONFIRMATION_NOT_PENDING' &&
+    ['confirmation.confirm', 'confirmation.reject'].includes(operation?.type)
+}
+
 export function queueDecisionItem(operation) {
   return {
     op_id: operation.op_id, state: operation.status,
@@ -199,7 +204,7 @@ async function saveUndoReceipt(tx, scope, operation, receipt) {
 }
 
 export async function prepareSettlement(tx, scope, action, applier, now, cancellation, operation) {
-  const settled = await resolveSettlement(tx, scope, action, applier, now, cancellation)
+  const settled = await resolveSettlement(tx, scope, action, applier, now, cancellation, operation)
   if (settled) {
     await saveUndoReceipt(tx, scope, operation, action.receipt)
     await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
@@ -208,7 +213,7 @@ export async function prepareSettlement(tx, scope, action, applier, now, cancell
   return settled
 }
 
-async function resolveSettlement(tx, scope, action, applier, now, cancellation) {
+async function resolveSettlement(tx, scope, action, applier, now, cancellation, operation) {
   if (!removalActions.has(action.type)) return
   if (action.type === 'needs_attention') {
     return {
@@ -217,7 +222,7 @@ async function resolveSettlement(tx, scope, action, applier, now, cancellation) 
     }
   }
   if (action.type === 'remove_and_read') {
-    const attention = cancellation?.retainRereadRejection
+    const attention = cancellation?.retainRereadRejection || retainConfirmationRejection(action, operation)
       ? attentionForAction({ ...action, programmerError: false, current: action.receipt.current }, now)
       : undefined
     return { attention, read: { ...scope }, outcome: 'rejected' }
@@ -282,6 +287,8 @@ export function writeReceipts(db, scope, decision, applier, now) {
         }
       } else if (action.type === 'needs_attention') {
         attention = attentionForAction(action, now)
+      } else if (action.type === 'remove_and_read' && retainConfirmationRejection(action, operation)) {
+        attention = attentionForAction({ ...action, programmerError: false, current: action.receipt.current }, now)
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
       if (removed) {

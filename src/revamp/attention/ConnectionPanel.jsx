@@ -1,6 +1,7 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { openConfirmation } from '../confirmation/open-confirmation.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { activeConnection, canRestore, decideConnection } from './connection-actions.js'
 import { ConnectionSnapshot } from './connection-context.js'
@@ -107,7 +108,7 @@ function Conflict({ connection, group }) {
 }
 
 function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
-  const { group, line, proposal } = item
+  const { group, line, proposal, source } = item
   const { latest: record, members, count, actions } = group
   const reapply = actions.includes('reapply')
   const retryCancellation = actions.includes('retry_cancellation')
@@ -129,7 +130,9 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
       {reapply && <Action disabled={disabled} onClick={() => decide({ action: 'reapply', members })}>仍要改</Action>}
       {undo && <Action
         onClick={event => showConnectionUndo(db, scope, undo, event.currentTarget)}>這一筆撤不了</Action>}
-      {retryCancellation
+      {source
+        ? <Action disabled={disabled} onClick={event => openConfirmation(event.currentTarget, source)}>去待確認</Action>
+        : retryCancellation
         ? <Action disabled={offline || disabled}
           onClick={() => decide({ action: 'retryCancellation', record, offline })}>再試放棄</Action>
         : <Action disabled={disabled} onClick={() => decide({ action: 'acknowledge', members })}>{reapply ? '不改了' : '知道了'}</Action>}
@@ -143,7 +146,7 @@ function AttentionList({ summary, ...actions }) {
   const { standalone, sections } = attentionSections(connection)
   const render = item => <AttentionRow key={item.group.latest.op_id} item={item} connection={connection} offline={offline} {...actions} />
   return <section>
-    <h3>需要處理 {issues} 則</h3>
+    <h3 tabIndex={-1}>需要處理 {issues} 則</h3>
     {standalone.map(render)}
     {sections.map(({ title, items }, index) => {
       const eligible = items.filter(item => item.batchable)
@@ -174,6 +177,15 @@ export default function ConnectionPanel({ db, scope }) {
   const activeDecisions = useRef(new Set())
   const [busy, setBusy] = useState(new Set())
   const [error, setError] = useState(false)
+  const root = useRef(null)
+  const lastJump = useRef(null)
+  useLayoutEffect(() => {
+    if (lastJump.current && !lastJump.current.isConnected && document.activeElement === document.body &&
+        !root.current?.closest('[inert]')) {
+      (root.current?.querySelector('h3') ?? root.current?.closest('[role="dialog"]'))?.focus()
+      lastJump.current = null
+    }
+  })
   if (summary === undefined || !activeConnection(db, scope)) return <p role="status">載入中</p>
   if (!summary?.connection) return <p role="status">目前無法讀取連線與待送</p>
 
@@ -203,7 +215,9 @@ export default function ConnectionPanel({ db, scope }) {
       }} /> })
   }
 
-  return <div className="ppt-connection">
+  return <div className="ppt-connection" ref={root} onFocus={event => {
+    lastJump.current = event.target.textContent === '去待確認' ? event.target : null
+  }}>
     <p>{routeText(summary)}｜待送 {summary.q} 筆{summary.stuck > 0 && <>，卡住 {summary.stuck} 筆</>}｜需要處理 {summary.issues} 則</p>
     {summary.connection.otherAccounts > 0 &&
       <p>有 {summary.connection.otherAccounts} 筆是另一個帳號留下的，換回那個帳號才會送出</p>}
