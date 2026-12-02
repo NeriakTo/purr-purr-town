@@ -184,9 +184,11 @@ test('寫入失敗保留欄位且可重試，班未建成由本機交易擋下',
     window.failPublish = false
     await window.__pptTest.studentMode.setClassState({ notCreated: true })
   })
-  await submit(page).click()
   await expect(form(page).getByRole('alert')).toHaveText('這個班沒有建成，不能再記')
   await expect(submit(page)).toBeDisabled()
+  await expect(field(page, '任務名稱')).toHaveValue('測試寫入')
+  await expect(field(page, '頁碼')).toHaveValue('p.2')
+  await expect(field(page, '截止日')).toHaveValue('2026-11-28')
   expect((await inspect(page)).queue).toEqual([])
   await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: false }))
   await form(page).getByRole('button', { name: '取消' }).click()

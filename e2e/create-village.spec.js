@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { active, back, boot, button, cardButton, intercept, loginButton, origins, photo, readLogin, signIn, storage } from './teacher-entry-fixture.js'
+import { projectRows, withLocalClassCreation } from '../src/revamp/data/predicted-data.js'
+import { projectors } from '../src/revamp/ops/index.js'
+import { buildTodayTasks } from '../src/revamp/today/today-model.js'
 import { pinHeader } from './pin-fixture.js'
 
 test.use({ reducedMotion: 'reduce' })
@@ -97,7 +100,7 @@ async function openLocalVillage(page, { withTask = false, withDuty = false, pend
   }
   await cardButton(page, '測試班08').click()
   await button(page.getByRole('banner'), '進入小鎮').click()
-  return { scope, taskId }
+  return { scope, taskId, studentIds }
 }
 
 test('未建成班的村民廣場保留原建班名冊', async ({ page }) => {
@@ -109,32 +112,35 @@ test('未建成班的村民廣場保留原建班名冊', async ({ page }) => {
 })
 
 test('未建成班的指派對象保留原建班名冊', async ({ page }) => {
-  await openLocalVillage(page)
-  await button(page, '發布新任務').click()
-  const task = page.locator('.ppt-today-form')
-  await expect(task.getByText('全班 2 人', { exact: true })).toBeVisible()
-  await button(task, '選部分').click()
-  await expect(button(task, '1 號 1號村民')).toBeVisible()
-  await expect(button(task, '2 號 2號村民')).toBeVisible()
+  const { scope, studentIds } = await openLocalVillage(page)
+  await expect(button(page, '發布新任務')).toBeDisabled()
+  await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
+  await expect(page.locator('.ppt-today-form')).toHaveCount(0)
+  const state = await storage(page, 'classState', 'get', [scope.accountId, scope.classId])
+  const operations = await queue(page)
+  expect(operations).toEqual([])
+  const confirmed = (await storage(page, 'confirmedRows', 'getAll')).filter(row =>
+    row.accountId === scope.accountId && row.classId === scope.classId)
+  const { rows } = projectRows(confirmed, withLocalClassCreation(operations, state), projectors)
+  const { form } = buildTodayTasks({ rows, date: '2026-12-02' })
+  expect(form.assigneeCount).toBe(2)
+  expect(form.roster).toEqual(studentIds.map((id, index) => ({ id, seat: index + 1, name: `${index + 1}號村民` })))
 })
 
 test('未建成班的今日任務編輯會拒寫且保留原任務', async ({ page }) => {
   const { taskId } = await openLocalVillage(page, { withTask: true })
   const task = page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`)
   await button(task, '更多').click()
-  await page.getByRole('menuitem', { name: '編輯', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '編輯', exact: true })
-  await dialog.getByLabel('任務名稱', { exact: true }).fill('測試修改08')
-  await button(dialog, '儲存變更').click()
-  await expect(dialog.getByRole('alert')).toHaveText('這個班沒有建成，不能再記')
+  await expect(page.getByRole('menuitem', { name: '編輯', exact: true })).toBeDisabled()
+  await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
+  await expect(page.getByRole('dialog', { name: '編輯', exact: true })).toHaveCount(0)
   await expect(task).toContainText('測試原作業08')
   expect(await queue(page)).toEqual([])
 })
 
 test('未建成班的發布與新點收零入列', async ({ page }) => {
   const { taskId } = await openLocalVillage(page, { withTask: true })
-  const task = await publish(page, '測試不得發布08')
-  await expect(task.getByRole('alert')).toHaveText('這個班沒有建成，不能再記')
+  await expect(button(page, '發布新任務')).toBeDisabled()
   await expect(page.locator(`.ppt-today-card[data-ppt-task="${taskId}"] .ppt-today-card__body`)).toBeDisabled()
   await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
   await expect(button(page, '學生點收')).toBeDisabled()
@@ -145,17 +151,15 @@ test('未建成班的發布與新點收零入列', async ({ page }) => {
 test('未建成班的值日與訂正拒寫並保留既有提示', async ({ page }) => {
   const { taskId } = await openLocalVillage(page, { withTask: true, withDuty: true })
   const duty = page.locator('.ppt-board__duty')
-  await duty.getByRole('textbox', { name: '值日生座號' }).fill('1')
-  await button(duty, '確定').click()
-  await expect(duty.getByRole('alert')).toHaveText('值日名單沒有存')
+  await expect(duty.getByRole('textbox', { name: '值日生座號' })).toBeDisabled()
+  await expect(button(duty, '確定')).toBeDisabled()
+  await expect(button(duty, '發薪')).toBeDisabled()
+  await expect(duty).toContainText('這個班沒有建成，不能再記')
   expect(await queue(page)).toEqual([])
 
   await button(page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`), '更多').click()
-  await page.getByRole('menuitem', { name: '記訂正', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '記訂正', exact: true })
-  await button(dialog, '1 號 1號村民').click()
-  await button(dialog, '送出 1 人').click()
-  await expect(dialog.getByRole('alert')).toHaveText('送出失敗，請再試一次。')
+  await expect(page.getByRole('menuitem', { name: '記訂正', exact: true })).toBeDisabled()
+  await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
   expect(await queue(page)).toEqual([])
 })
 
@@ -210,12 +214,16 @@ test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   const previous = await queue(page)
   await markInAnotherTab(peer, scope)
   await student.click()
-  // 通知班級變更後，學生模式可能先清除舊頁，遮住原本的拒寫提示。
-  const rejected = screen.getByText('這個班暫時不能點收，請交給老師', { exact: true })
-  await expect.poll(async () => (await rejected.isVisible()) || (await student.isHidden())).toBe(true)
-  test.info().annotations.push({ type: '學生點收提示', description: await rejected.isVisible()
-    ? '這個班暫時不能點收，請交給老師'
-    : '舊頁已清除，未保留拒寫提示' })
+  expect(await queue(page)).toEqual(previous)
+  await page.evaluate(() => window.__pptTest.v33.refresh())
+  await expect(screen.getByText('這個班暫時不能點收，請交給老師', { exact: true })).toBeVisible()
+  await expect(screen.getByText('這個班沒有建成，不能再記', { exact: true })).toBeVisible()
+  await expect(student).toBeDisabled()
+  for (const name of ['準時', '遲交', '缺交', '收回']) {
+    await expect(screen.getByRole('radio', { name, exact: true })).toBeDisabled()
+  }
+  await button(screen, '退出').click()
+  await expect(page.getByRole('dialog', { name: '退出學生點收', exact: true })).toBeVisible()
   expect(await queue(page)).toEqual(previous)
 })
 
