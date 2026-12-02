@@ -3,7 +3,7 @@ import { LoadingScreen } from '../app/LoadingScreen.jsx'
 import { useAppState, useDialogStack } from '../app/use-app.js'
 import StudentMode from '../student-mode/StudentMode.jsx'
 import { demoClassId } from './demo/demo-class.js'
-import { initialDemoEntry, observeDemoCancellation, observeDemoStudentMode } from './hooks/demo-class.js'
+import { initialDemoEntry, observeDemoCancellation, observeDemoStudentMode, observeDemoStudentProposals } from './hooks/demo-class.js'
 import { consumeDemoFault } from './demo/demo-v33.js'
 import { hasStudentFault, V33RenderFault } from './hooks/v33.js'
 import { installTestHooks } from './install.js'
@@ -19,6 +19,7 @@ export default function TestRoot({ renderTeacher }) {
   const [preparingEntry, setPreparingEntry] = useState(Boolean(initialDemoEntry))
   useEffect(observeDemoStudentMode, [])
   useEffect(() => observeDemoCancellation(db, scope), [db, scope])
+  useEffect(() => observeDemoStudentProposals(db, scope), [db, scope])
   useEffect(() => {
     if (!initialDemoEntry) return undefined
     let active = true

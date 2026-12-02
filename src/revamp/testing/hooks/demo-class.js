@@ -8,8 +8,8 @@ import {
   removeOperationInTransaction, runStorageTransaction,
   saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
-import { sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
-import { readMode } from '../../student-mode/student-mode-session.js'
+import { pairKey, PROPOSAL_TYPE, sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
+import { isStudentModeActiveInTransaction, readMode } from '../../student-mode/student-mode-session.js'
 import { demoClassId, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
 import { seedDemoComments } from '../demo/demo-comments.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
@@ -183,6 +183,53 @@ export function observeDemoStudentMode() {
     if (saved) appStore.notifyDataChanged()
   }
   const refresh = () => { void seedToday().catch(reportDemoError) }
+  refresh()
+  return appStore.subscribeDataChanged(refresh)
+}
+
+export function observeDemoStudentProposals(db, scope) {
+  if (!db || !scope || !demoEnabled()) return undefined
+
+  async function settle() {
+    const { usable, record } = await readMode(db)
+    // 學生點收期間維持待送的示範。老師用 PIN 退出後才在本機形成待確認列。
+    if (!usable || record.status !== 'exited' || !sameScope(record, scope)) return
+    const changed = await runStorageTransaction(db, [...SETTLE_STORES, 'confirmedRows', 'deviceSettings'], 'readwrite', async tx => {
+      const login = await getLocalLoginInTransaction(tx)
+      if (login?.accountId !== scope.accountId || demoClassId(login) !== scope.classId ||
+          await isStudentModeActiveInTransaction(tx)) return false
+      const operations = (await listOperationsInTransaction(tx, scope))
+        .filter(op => op.type === PROPOSAL_TYPE && op.status === 'queued')
+      if (!operations.length) return false
+      const existing = await listConfirmedRowsByEntityInTransaction(tx, scope, 'confirmation')
+      const pending = new Map(existing.filter(row => row.value?.kind === 'leader_proposal' && row.value.status === 'pending')
+        .map(row => [pairKey(row.value), row]))
+      for (const { payload, op_id, client_time } of operations) {
+        const { task_id, student_id, proposed_status } = payload
+        const target = pairKey(payload)
+        const previous = pending.get(target)
+        const rows = []
+        if (previous) rows.push({ ...previous, rev: previous.rev + 1, value: {
+          ...previous.value, status: 'superseded', processed_op_id: op_id, processed_at: client_time,
+        } })
+        pending.delete(target)
+        if (proposed_status !== 'pending') {
+          const created = { entity: 'confirmation', key: { confirmation_id: op_id }, rev: 1, value: {
+            kind: 'leader_proposal', status: 'pending', task_id, student_id, proposed_status,
+            created_op_id: op_id, created_at: client_time, processed_op_id: null, processed_at: null, batch_id: null, held_reason: null,
+          } }
+          rows.push(created)
+          pending.set(target, created)
+        }
+        await applyReadRowsInTransaction(tx, scope, rows)
+        await removeOperationInTransaction(tx, scope, op_id)
+      }
+      return true
+    })
+    if (changed) appStore.notifyDataChanged()
+  }
+
+  const refresh = () => { void settle().catch(reportDemoError) }
   refresh()
   return appStore.subscribeDataChanged(refresh)
 }
