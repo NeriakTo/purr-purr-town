@@ -4,9 +4,15 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { applyReadRowsInTransaction, applyReceiptInTransaction, observeSubmitSequenceInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
 import { readProjectedRows } from '../data/predicted-data.js'
 import { createOperationBatch, describeTargets, projectors } from '../ops/index.js'
-import { createCorrectionBatch } from './correction-results.js'
+import * as undo from '../ops/undo.js'
+import { createCorrectionBatch, queueAutomaticCorrectionUndos, readCorrectionResults, restoreCorrectionBatch } from './correction-results.js'
 import { registerSettlementObserver, writeReceipts } from '../sender/sender-storage.js'
-import { listNeedsAttentionInTransaction, listOperations, openQueueDatabase, saveLocalLogin, runStorageTransaction } from '../storage/queue-storage.js'
+import { schoolworkSettlementObserver } from '../sender/schoolwork-settlement.js'
+import { withScopeLogin } from '../session/login-identity.js'
+import {
+  clearLocalClass, getClassState, listNeedsAttention, listNeedsAttentionInTransaction, listOperations, openQueueDatabase,
+  readLocalClassClear, saveAccountSetting, saveClassState, saveLocalLogin, runStorageTransaction,
+} from '../storage/queue-storage.js'
 
 const scope = { accountId: '測試帳號', classId: '測試班級' }
 const taskId = '測試作業1'
@@ -25,6 +31,7 @@ beforeEach(async () => {
 afterEach(() => {
   registerSettlementObserver()
   db.close()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 const rows = async () => (await readProjectedRows(db, scope, projectors)).rows
@@ -208,4 +215,83 @@ test('混合復原逐筆送撤銷或取消，重開後只補一筆，衝突不�
   ] })
   const { summarizeCorrectionBatch } = await import('./correction-model.js')
   expect(summarizeCorrectionBatch(batch)).toMatchObject({ restored: 1, conflicts: [batch.rows[1]], pending: 1 })
+})
+
+async function reselectCorrectionClass() {
+  const login = { accountId: scope.accountId, loggedInAt: options.now() }
+  const oldScope = withScopeLogin({ ...scope }, login)
+  await saveLocalLogin(db, login)
+  await saveAccountSetting(db, scope.accountId, 'teacherPin', { status: 'unset' })
+  await saveClassState(db, oldScope, { classSummary: { name: '測試班級' } })
+  expect(await clearLocalClass(db, oldScope, await readLocalClassClear(db, oldScope))).toEqual({ kind: 'cleared' })
+  const { clearGeneration } = await getClassState(db, scope)
+  expect(clearGeneration).toBe(1)
+  const current = withScopeLogin({ ...scope, clearGeneration }, login)
+  await saveClassState(db, current, { classSummary: { name: '測試班級' }, clearedLocally: false })
+  return { oldScope, current, login }
+}
+
+async function abandonCorrectionWithCommittedReceipt(current) {
+  const fields = input('測試01')
+  await runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx =>
+    applyReadRowsInTransaction(tx, current, [change(fields, 'returned', 1)]))
+  registerSettlementObserver(schoolworkSettlementObserver)
+  const result = await createCorrectionBatch(db, current, [item('confirm', fields)], taskId, options)
+  expect(result.kind).toBe('created')
+  const [operation] = result.operations
+  expect(await restoreCorrectionBatch(db, current, operation.op_id, options)).toBe('updated')
+  expect(await listOperations(db, current)).toMatchObject([{ op_id: operation.op_id, status: 'cancelling' }])
+  const original = receipt(operation, 'committed', [change(fields, 'confirmed', 2)], undefined, 2)
+  await writeReceipts(db, current, { actions: [{ op_id: operation.op_id, type: 'remove', receipt: original }] }, applier, options.now)
+  expect(await readCorrectionResults(db, current)).toMatchObject([
+    { rows: [{ original: { kind: 'committed' }, abandonRequested: true }] },
+  ])
+  return operation
+}
+
+test('清除並重選後，訂正放棄的原收據只以新代次補一筆復原', async () => {
+  const { oldScope, current } = await reselectCorrectionClass()
+  expect(await createCorrectionBatch(db, oldScope, [item('confirm', input('測試01'))], taskId, options))
+    .toMatchObject({ kind: 'storage_error', code: 'STALE_CLASS' })
+  const original = await abandonCorrectionWithCommittedReceipt(current)
+  const scan = () => queueAutomaticCorrectionUndos(db, scope.accountId, { operationOptions: options })
+  expect((await Promise.all([scan(), scan()])).sort()).toEqual([false, true])
+  expect(await scan()).toBe(false)
+  expect(await listOperations(db, current)).toMatchObject([
+    { type: 'op.undo', clearGeneration: current.clearGeneration, payload: { target_op_id: original.op_id } },
+  ])
+})
+
+test('訂正掃描後再清除，舊代次不能入列或寫回意圖', async () => {
+  const { current } = await reselectCorrectionClass()
+  await abandonCorrectionWithCommittedReceipt(current)
+  const snapshot = await readLocalClassClear(db, current)
+  const createUndo = undo.createUndoOperations
+  const attempt = vi.spyOn(undo, 'createUndoOperations').mockImplementationOnce(async (...args) => {
+    expect(await clearLocalClass(db, current, snapshot)).toEqual({ kind: 'cleared' })
+    return createUndo(...args)
+  })
+  expect(await queueAutomaticCorrectionUndos(db, scope.accountId, { operationOptions: options })).toBe(false)
+  expect(attempt).toHaveBeenCalledTimes(1)
+  expect(await attempt.mock.results[0].value).toMatchObject({ kind: 'storage_error', code: 'STALE_CLASS' })
+  expect(await getClassState(db, current)).toMatchObject({ clearGeneration: 2, clearedLocally: true })
+  expect(await listOperations(db, current)).toEqual([])
+  expect(await readCorrectionResults(db, current)).toEqual([])
+  expect(await listNeedsAttention(db, current)).toEqual([])
+})
+
+test('訂正掃描後同帳重新登入，舊登入的復原仍由 STALE_LOGIN 擋下', async () => {
+  const { current, login } = await reselectCorrectionClass()
+  await abandonCorrectionWithCommittedReceipt(current)
+  const originalResults = await readCorrectionResults(db, current)
+  const createUndo = undo.createUndoOperations
+  const attempt = vi.spyOn(undo, 'createUndoOperations').mockImplementationOnce(async (...args) => {
+    await saveLocalLogin(db, { ...login, loggedInAt: login.loggedInAt + 1 })
+    return createUndo(...args)
+  })
+  expect(await queueAutomaticCorrectionUndos(db, scope.accountId, { operationOptions: options })).toBe(false)
+  expect(attempt).toHaveBeenCalledTimes(1)
+  expect(await attempt.mock.results[0].value).toMatchObject({ kind: 'storage_error', code: 'STALE_LOGIN' })
+  expect(await listOperations(db, current)).toEqual([])
+  expect(await readCorrectionResults(db, current)).toEqual(originalResults)
 })
