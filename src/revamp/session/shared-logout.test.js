@@ -303,7 +303,7 @@ it('登出先退出本機畫面，等舊權杖請求結束才回傳', async () =
     await app.notifyDataChanged()
     remote.resolve({ kind: 'http', status: 401, bodyText: '{}' })
     await pending
-    expect(finished).toHaveBeenCalledExactlyOnceWith(true)
+    expect(finished.mock.calls).toEqual([[true]])
     expect(await getLocalLogin(db)).toEqual(next)
     expect(app.getState().login).toEqual(next)
     expect(send).toHaveBeenCalledOnce()
