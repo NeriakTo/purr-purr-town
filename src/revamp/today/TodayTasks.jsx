@@ -2,7 +2,6 @@ import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { Fragment, useCallback, useId, useRef, useState } from 'react'
 import { useProjectedRows } from '../app/use-app.js'
 import { describeResultRow } from '../checkin-result/result-model.js'
-import CheckinTaskRow from '../checkin/CheckinTaskRow.jsx'
 import { meaningfulCheckinDraft } from '../checkin/checkin-model.js'
 import CorrectionTracking from '../correction/CorrectionTracking.jsx'
 import { projectors } from '../ops/index.js'
@@ -34,6 +33,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const [menu, setMenu] = useState(null)
   const [trackingByTask, setTrackingByTask] = useState(new Map())
   const publishRef = useRef(null)
+  const headingRef = useRef(null)
   const formId = useId()
   const loaded = today !== undefined
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
@@ -69,7 +69,12 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
 
   function cancelForm() {
     setFormOpen(false)
-    publishRef.current?.focus()
+    focusAfterWrite()
+  }
+
+  function focusAfterWrite() {
+    const target = publishRef.current?.disabled ? headingRef.current : publishRef.current
+    target?.focus({ preventScroll: true })
   }
 
   function openTask(card, opener) {
@@ -104,7 +109,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   return (
     <>
       <div className="ppt-today__title">
-        <h2 className="ppt-today__heading">
+        <h2 className="ppt-today__heading" ref={headingRef} tabIndex={reason ? -1 : undefined}>
           <Icon src={TODAY_ICON.src} src2x={TODAY_ICON.src2x} size={TODAY_ICON.size} />今日任務
         </h2>
         <button
@@ -140,9 +145,9 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
       {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
           {today.cards.map(card => {
-            const Card = reason || checkin?.blocked || checkin?.readError ? CheckinTaskRow : TaskCard
             return <Fragment key={card.taskId}>
-              <Card card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
+              <TaskCard card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
+                disabled={Boolean(reason || checkin?.blocked || checkin?.readError)}
                 busy={taskCheckin?.loadingTask === card.taskId} onOpen={openTask} onToggleMenu={toggleMenu} />
               {trackingByTask.has(card.taskId) && <li hidden={!trackingByTask.get(card.taskId)}>
                 <CorrectionTracking taskId={card.taskId} rows={projected?.rows} />
@@ -165,12 +170,12 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
         <DiscardCheckinDraftMenuContext.Provider value={canDiscard ? checkin.discardFromMenu : null}>
           <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])}
             card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true),
-              focusAfterEdit: () => publishRef.current?.focus({ preventScroll: true }),
+              focusAfterEdit: focusAfterWrite,
               onVoidRecorded: record => {
                 setVoidResult(record)
                 requestAnimationFrame(() => {
                   if (!menu.opener.isConnected && !document.querySelector('[data-ppt-dialog]')) {
-                    publishRef.current?.focus({ preventScroll: true })
+                    focusAfterWrite()
                   }
                 })
               },
