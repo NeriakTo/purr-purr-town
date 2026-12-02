@@ -1,5 +1,6 @@
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { sameWorkspace } from '../session/login-identity.js'
 import { querySession, sameLogin, updateTeacherPin } from '../session/session.js'
 import {
   getAccountSetting, getAccountSettingInTransaction, getDeviceSettingInTransaction, getLocalLogin, getLocalLoginInTransaction,
@@ -53,7 +54,7 @@ async function refresh() {
     readAccess(tx, expected.accountId)).catch(() => ({ state: 'unknown' }))
   if (version !== refreshVersion) return
   const previous = snapshot
-  if (currentLogin && (!sameLogin(currentLogin, access.login) ||
+  if (currentLogin && (!sameWorkspace(currentLogin, access.login) ||
       ((previous === 'unlocked' || previous === 'unset') && ['locked', 'unknown'].includes(access.state)))) {
     notifyLocked(currentLogin.accountId)
   }
@@ -120,7 +121,7 @@ export async function readPinAccess(db, scope, { sync = false } = {}) {
   if (!db || !scope) return { state: 'unknown' }
   const read = () => runStorageTransaction(db, stores, 'readonly', tx => readAccess(tx, scope.accountId))
   const access = await read()
-  if (!access.login || (scope.login && !sameLogin(scope.login, access.login))) return { state: 'unknown' }
+  if (!access.login || (scope.login && !sameWorkspace(scope.login, access.login))) return { state: 'unknown' }
   if (access.pin || !sync) return access
   await syncMissingPin(db, scope.accountId, access.login)
   const checked = await read()
