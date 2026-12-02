@@ -201,7 +201,8 @@ export function create() {
     initialDemoEntry = appStore.whenDatabaseReady().then(async db => {
       const { usable, record } = await readMode(db)
       if (usable && record.status === 'active') return
-      await open({ today: !scenario, taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
+      await open({ today: !scenario && !globalThis.__pptTestSkipDefaultDemoTasks,
+        taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
         comments: scenario === 'comments', projection: scenario === 'v33-projection' })
     }).catch(reportDemoError)
   }
