@@ -111,6 +111,8 @@ for (const width of [1180, 390]) {
         await expect(menu).toBeFocused()
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await photo(page, '包5-390-設定關閉回焦')
+        await back(page).click()
+        await work(page)
         await button(page, '發布新任務').click()
         await expect(page.getByLabel('任務名稱', { exact: true })).toBeVisible()
         await photo(page, '包5-390-設定關閉後發布入口')
@@ -121,6 +123,8 @@ for (const width of [1180, 390]) {
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await page.keyboard.press('Escape')
         await expect(menu).toBeFocused()
+        await back(page).click()
+        await work(page, archived)
         await openSettings(page)
       }
       await sync(page).click()
