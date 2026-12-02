@@ -37,8 +37,10 @@ export function SyncSettings() {
         if (sameWorkspace(current, appStore.getState().login)) dialogStack.clear()
         appStore.finishLogout(current)
       } })
-      await appStore.notifyDataChanged()
-      if (!completed) runtime?.resume()
+      if (!completed) {
+        await appStore.notifyDataChanged()
+        runtime?.resume()
+      }
     } catch {
       if (sameLogin(appStore.getState().login, login)) {
         runtime?.resume()

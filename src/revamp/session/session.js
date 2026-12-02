@@ -256,7 +256,7 @@ export async function logout({ db, transport }, { expected, onCommitted } = {}) 
   if (!current) return false
   onCommitted?.(current)
   if (transport && isTokenOrMarker(current.token)) {
-    void sendAuthRequest(transport, { path: LOGOUT_PATH, token: current.token, bodyText: '{}' })
+    await sendAuthRequest(transport, { path: LOGOUT_PATH, token: current.token, bodyText: '{}' })
   }
   return true
 }
