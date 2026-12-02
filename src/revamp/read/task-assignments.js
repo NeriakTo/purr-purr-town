@@ -43,7 +43,9 @@ export function assignmentSummary(rows, task) {
     else if (status === NOT_ASSIGNED) all = false
     else return ''
   }
-  return all ? '全班' : `選了 ${assigned.size} 人`
+  if (all) return '全班'
+  const assignedCount = roster.filter(row => assigned.has(row.key.student_id)).length
+  return `選了 ${assignedCount} 人`
 }
 
 export function withTaskAssignments(rows, confirmed, queue, operations, state) {
