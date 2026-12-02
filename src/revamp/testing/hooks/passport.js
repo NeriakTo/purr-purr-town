@@ -33,11 +33,11 @@ export function create() {
       await saveNeedsAttention(db, scope, { ...operation, ...scope }, { code: receipt.code, receipt })
       appStore.notifyDataChanged()
     },
-    async lock() {
+    async lock({ notify = true } = {}) {
       const { db, scope } = appStore.getState()
       await runStorageTransaction(db, ['localLogin', 'classState'], 'readwrite', tx =>
         saveClassStateInTransaction(tx, scope, { notCreated: true }))
-      appStore.notifyDataChanged()
+      if (notify) appStore.notifyDataChanged()
     },
     showDay,
     avatarButton(card, correctionSample) {

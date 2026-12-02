@@ -342,7 +342,7 @@ test('任務七態、未裁決限制、歷史去重、批次請假及未建成�
   expect(batch.find(op => op.payload.task_id === 'language').expect).toEqual({ rev: 0 })
   await page.evaluate(() => window.__pptTest.passport.showDay('2026-11-05'))
   await button(passport(page), '批次請假').click()
-  await page.evaluate(() => window.__pptTest.passport.lock())
+  await page.evaluate(() => window.__pptTest.passport.lock({ notify: false }))
   await button(compact(page), '請假').click()
   await expect(passport(page).getByText('這個班沒有建成，不能再記')).toHaveCount(1)
   expect((await queue(page)).pending).toHaveLength(10)
