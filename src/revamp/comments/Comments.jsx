@@ -14,6 +14,8 @@ import { useAssessmentEditor } from './use-assessment-editor.js'
 import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
 import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
 import { exportComments, exportSchoolComments } from './comment-export.js'
+import { openCommentImport } from './open-comment-import.js'
+import { importReadiness } from './comment-import-plan.js'
 import { openCommentConflict } from './open-comment-conflict.js'
 import CommentFields from './CommentFields.jsx'
 import CommentStopped from './CommentStopped.jsx'
@@ -62,6 +64,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const focused = useRef({})
   const host = useRef(null)
   const batchButton = useRef(null)
+  const importFile = useRef(null)
+  const importButton = useRef(null)
   const active = useCallback(() => activeCommentClass(db, scope) &&
     dialogStack.getStack().some(entry => entry.id === parent()), [db, scope, parent])
   const refresh = useCallback(async () => {
@@ -274,6 +278,13 @@ export default function Comments({ db, scope, parent, registerSave }) {
     }
   }
 
+  async function importSelected(event) {
+    const file = event.currentTarget.files[0]
+    event.currentTarget.value = ''
+    if (!file || !await saveAll() || !active() || dialogStack.getStack().at(-1)?.id !== parent()) return
+    openCommentImport({ file, db, scope, parent, active, returnFocus: importButton.current, refresh })
+  }
+
   if (!model) return data === null ? <div className="ppt-comments__message">
     <p role="alert">讀取評語失敗</p><button className="ppt-button" type="button" onClick={() => void refresh()}>再試一次</button>
   </div> : null
@@ -282,6 +293,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const { progress } = generation
   const generationUnavailable = generation.disabled || offline || data.state.notCreated
   const batchAvailable = model.students.some(student => generationEligible(student, true))
+  const importBlocked = importReadiness(data)
   return <div className="ppt-comments" ref={host}>
     <div className="ppt-comments__toolbar">
       <label>學期<select value={semester} onChange={event => {
@@ -293,11 +305,16 @@ export default function Comments({ db, scope, parent, registerSave }) {
       </select></label>
       <div className="ppt-comments__exports">
         <button type="button" className="ppt-button ppt-button--primary" onClick={() => void download(true)}>匯出</button>
+        <input ref={importFile} type="file" hidden accept=".xlsx" onChange={event => void importSelected(event)} />
+        <button type="button" className="ppt-button" ref={importButton} disabled={Boolean(importBlocked)}
+          onClick={() => importFile.current.click()}>匯入學校檔</button>
         <button type="button" className="ppt-button" aria-expanded={showExportOptions}
           onClick={() => setShowExportOptions(open => !open)}>更多匯出選項</button>
         {showExportOptions && <button type="button" className="ppt-button ppt-comments__export-option"
           onClick={() => void download(false)}>匯出五欄評語</button>}
       </div>
+      {importBlocked && !data.state.notCreated &&
+        (model.students.length > 0 || importBlocked !== '尚無學生資料') && <p role="status">{importBlocked}</p>}
     </div>
     <div className="ppt-comments__stats">
       <span>已完成 {model.completed}/{model.students.length}</span><span>已填紀錄 {model.noted}</span><span>已鎖定 {model.locked}</span>

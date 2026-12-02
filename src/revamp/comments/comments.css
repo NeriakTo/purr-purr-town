@@ -59,7 +59,7 @@
 
 .ppt-comments__exports {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: auto auto auto;
   gap: 8px;
 }
 
@@ -243,7 +243,8 @@
   }
 
   .ppt-comments__exports {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px;
   }
 
   .ppt-comments__toolbar select {
