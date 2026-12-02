@@ -716,6 +716,7 @@ test('示範班冷開選部分發布，連線面板重整保留原操作，零�
   await page.setViewportSize({ width: 1180, height: 820 })
   await page.goto('./?demo=1')
   await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
+  await expect(opener(page)).toBeEnabled()
   await fillForm(page, '測試部分示範', '2026-11-28')
   await chooseSeats(page, [1, 3])
   await submit(page).click()
