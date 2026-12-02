@@ -113,6 +113,26 @@ test('未建成班的村民廣場保留原建班名冊', async ({ page }) => {
   await expect(plaza.getByText('2號村民', { exact: true })).toBeVisible()
 })
 
+test('建班受阻尚未標記未建成，廣場、值日及指派仍讀同一名冊', async ({ page }) => {
+  const { scope, studentIds } = await openLocalVillage(page, { withDuty: true })
+  const key = [scope.accountId, scope.classId]
+  const previous = await storage(page, 'classState', 'get', key)
+  await page.evaluate(({ scope, state, first }) => Promise.all([
+    window.__pptTest.studentMode.setClassState({
+      notCreated: false, classCreation: { ...state.classCreation, outcome: 'blocked' },
+    }, scope),
+    window.__pptTest.studentMode.writeRows([
+      { entity: 'duty', key: { date: '2026-12-02' }, rev: 1, value: { student_ids: [first] } },
+    ], scope),
+  ]), { scope, state: previous, first: studentIds[0] })
+  await expect(page.locator('.ppt-plaza-unassigned__count')).toHaveText('2 人')
+  await expect(page.locator('.ppt-board__duty').getByRole('listitem')).toContainText('1號村民')
+  const form = await page.evaluate(value => window.__pptTest.studentMode.assignmentRoster(value, '2026-12-02'), scope)
+  expect(form.assigneeCount).toBe(2)
+  expect(form.roster.map(student => student.id)).toEqual(studentIds)
+  expect(await queue(page)).toEqual([])
+})
+
 test('未建成班的指派對象保留原建班名冊', async ({ page }) => {
   const { scope, studentIds } = await openLocalVillage(page)
   await expect(button(page, '發布新任務')).toBeDisabled()

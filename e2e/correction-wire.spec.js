@@ -890,6 +890,31 @@ for (const [type, action, submit] of [
   })
 }
 
+for (const [state, reason] of [
+  [{ notCreated: true }, '這個班沒有建成，不能再記'],
+  [{ classSummary: { status: 'archived' }, classSummaryRev: 8 }, '這個班已封存，不能再記'],
+]) {
+  test(`${reason}時，已開改期保留日期及輪次證據`, async ({ page, context }) => {
+    const server = await wire(context)
+    await start(page, server, 7)
+    await openTracking(page)
+    const form = await roundAction(page, 7, '改期限')
+    const date = form.getByLabel('期限（可空白）', { exact: true })
+    await date.fill('2026-12-20')
+    const original = await inspect(page)
+    await page.evaluate(({ state, scope }) => window.__pptTest.studentMode.setClassState(state, scope), { state, scope: DEMO_SCOPE })
+    await expect(form.getByText(reason, { exact: true })).toBeVisible()
+    await expect(date).toHaveValue('2026-12-20')
+    await expect(date).toBeDisabled()
+    await expect(button(form, '儲存變更')).toBeDisabled()
+    await date.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(tracking(page)).toBeVisible()
+    expect((await inspect(page)).queue).toEqual(original.queue)
+    expect(server.operations).toEqual([])
+  })
+}
+
 test('另一分頁先改輪次版本及切班時，未送出的改期表單零寫入', async ({ page, context }) => {
   const server = await wire(context)
   const taskId = await start(page, server, 7)

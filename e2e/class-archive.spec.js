@@ -46,6 +46,7 @@ for (const width of [1180, 820, 390]) {
     const opener = target.getByRole('button', { name: /^更多/ })
     await opener.focus()
     const login = await readLogin(page)
+    const accountSettings = await storage(page, 'accountSettings', 'getAll')
     await page.keyboard.press('Enter')
     await expect(command(page, '封存這個班')).toBeFocused()
     await page.keyboard.press('ArrowDown')
@@ -82,6 +83,7 @@ for (const width of [1180, 820, 390]) {
     expect(requests.filter(request => request.path.endsWith('/ops')).map(request => request.body.ops[0].expect))
       .toEqual([{ rev: 8 }, { rev: 9 }])
     expect(await readLogin(page)).toEqual(login)
+    expect(await storage(page, 'accountSettings', 'getAll')).toEqual(accountSettings)
     expect(requests.filter(request => /\/(logout|pin)$/.test(request.path))).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await photo(page, `取消封存-${width}`)
@@ -121,6 +123,60 @@ test('示範封存、重整及取消封存全程零後端請求', async ({ page,
   await expect(opener).toBeVisible()
   expect(await queue(page)).toEqual([])
   expect(requests).toEqual([])
+})
+
+test('同帳雙頁各按一次只產生一筆封存，停用選單仍能讀取原因並還焦', async ({ page, context }) => {
+  const permit = Promise.withResolvers()
+  const item = { ...active, rev: 8, class_seq: 8 }
+  const requests = await intercept(context, async ({ route, path, body }) => {
+    if (path.endsWith('/classes')) {
+      await route.fulfill({ json: { classes: [item] } })
+      return true
+    }
+    if (!path.endsWith('/ops')) return false
+    await permit.promise
+    const opId = body.ops[0].op_id
+    await route.fulfill({ json: { class_seq: 9, server_time: new Date().toISOString(), receipts: [{
+      op_id: opId, status: 'committed', code: 'OK', class_seq: 9, committed_at: new Date().toISOString(),
+      replayed: false, warnings: [], result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+      changes: [{ entity: 'class', key: { class_id: item.class_id }, prev_rev: 8, rev: 9, value: { status: 'archived' } }],
+    }] } })
+    return true
+  })
+  try {
+    await boot(page)
+    await signIn(page)
+    const peer = await context.newPage()
+    await boot(peer)
+    const more = root => card(root, item.value.alias).getByRole('button', { name: /^更多/ })
+    for (const root of [page, peer]) {
+      await more(root).click()
+      await expect(command(root, '封存這個班')).toBeEnabled()
+    }
+    await Promise.all([page, peer].map(root => command(root, '封存這個班').press('Enter')))
+    await expect.poll(async () => (await queue(page)).length).toBe(1)
+    await expect.poll(() => requests.filter(item => item.path.endsWith('/ops')).length).toBe(1)
+    await expect(card(page, item.value.alias)).toContainText(/封存(待送|送出中)/)
+    await expect(card(peer, item.value.alias)).toContainText(/封存(待送|送出中)/)
+    if (await command(peer, '封存這個班').count() === 0) await more(peer).press('Space')
+    const disabled = command(peer, '封存這個班')
+    await expect(disabled).toBeDisabled()
+    await expect(disabled).toHaveAccessibleDescription('班級資料更新中，請稍候')
+    await disabled.press('ArrowDown')
+    await disabled.press('Enter')
+    await disabled.press('Escape')
+    await expect(more(peer)).toBeFocused()
+    await more(peer).press('Enter')
+    await peer.keyboard.press('Shift+Tab')
+    await expect(disabled).toHaveCount(0)
+    expect(await queue(page)).toHaveLength(1)
+    permit.resolve()
+    await expect.poll(() => queue(page)).toEqual([])
+    await expect(card(peer, item.value.alias).getByText('已封存', { exact: true })).toBeVisible()
+    expect(requests.filter(item => item.path.endsWith('/ops'))).toHaveLength(1)
+  } finally {
+    permit.resolve()
+  }
 })
 
 test('離線封存與取消封存重整後照原編號送出，遺失回應重送原件', async ({ page, context }) => {

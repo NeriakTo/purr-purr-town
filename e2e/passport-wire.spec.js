@@ -229,6 +229,31 @@ for (const [width, height] of SIZE.slice(0, 3)) {
   })
 }
 
+for (const [state, reason] of [
+  [{ notCreated: true }, '這個班沒有建成，不能再記'],
+  [{ classSummary: { status: 'archived' }, classSummaryRev: 8 }, '這個班已封存，不能再記'],
+]) {
+  test(`${reason}時已開核銷顯示班級原因，背包與存摺可查`, async ({ page, context }) => {
+    const backend = await contract(context)
+    await enter(page, { token })
+    await openCard(page)
+    await openUse(page, 'held-a')
+    const before = await queue(page)
+    await page.evaluate(change => window.__pptTest.studentMode.setClassState(change), state)
+    await expect(compact(page).getByText(reason, { exact: true })).toBeVisible()
+    await expect(button(compact(page), '核銷')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    if (await compact(page).isVisible()) await button(compact(page), '關掉').click()
+    await expect(itemButton(page, 'held-a')).toBeDisabled()
+    await tab(page, '存摺與操作').click()
+    await expect(passport(page).getByText(reason, { exact: true })).toBeVisible()
+    await expect(passport(page).getByLabel('金額', { exact: true })).toBeDisabled()
+    await expect(button(passport(page), '送出')).toBeDisabled()
+    expect(await queue(page)).toEqual(before)
+    expect(backend.submitted).toEqual([])
+  })
+}
+
 test('核銷讀取途中改成沒有建成，確定後才失效也無新增待送', async ({ page, context }) => {
   const backend = await contract(context)
   await enter(page, { token })
