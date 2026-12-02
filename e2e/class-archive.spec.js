@@ -191,11 +191,6 @@ test('離線封存與取消封存重整後照原編號送出，遺失回應重�
     await expect(target).toBeVisible()
     await expect.poll(async () => (await queue(page)).map(op => op.op_id)).toEqual([saved.op_id])
     await setOffline(false)
-    if (status === 'archived') {
-      await expect.poll(() => attempts.filter(op => op.op_id === saved.op_id)).toHaveLength(1)
-      await setOffline(true)
-      await setOffline(false)
-    }
     await expect.poll(() => attempts.filter(op => op.op_id === saved.op_id).length, { timeout: 15_000 })
       .toBe(status === 'archived' ? 2 : 1)
     await expect.poll(() => queue(page)).toEqual([])

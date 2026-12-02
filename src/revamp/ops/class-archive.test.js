@@ -3,20 +3,26 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createOperation } from './index.js'
 import { withLocalClassCreation } from '../data/predicted-data.js'
 import { applyReadRowsInTransaction } from '../data/confirmed-data.js'
-import { discardDraft } from '../checkin/checkin-storage.js'
+import { DEFAULT_MARK } from '../checkin/checkin-model.js'
+import { discardDraft, discardEmptyDraftWithHistory } from '../checkin/checkin-storage.js'
+import { HISTORY_STORE, saveCheckinHistory } from '../checkin-result/result-storage.js'
 import { completeFullRead } from '../read/read-storage.js'
 import { writeReceipts } from '../sender/sender-storage.js'
 import { fixture, scope } from '../sender/settlement-fixtures.test-helper.js'
-import { getDraft, getLocalLogin, listNeedsAttention, listOperations, readClassWritePolicy, runStorageTransaction, saveClassState, saveDraft, updateOperation } from '../storage/queue-storage.js'
+import { clearLocalClass, getClassState, getDraft, getLocalLogin, listNeedsAttention, listOperations, readClassWritePolicy, readLocalClassClear,
+  runStorageTransaction, saveAccountSetting, saveClassState, saveDraft, updateOperation } from '../storage/queue-storage.js'
 
 let f
-beforeEach(async () => { f = await fixture() })
+beforeEach(async () => {
+  f = await fixture()
+  await saveAccountSetting(f.db, scope.accountId, 'teacherPin', { status: 'unset' })
+})
 afterEach(async () => { await f.close() })
 const options = { now: Date.now, randomUUID: () => crypto.randomUUID() }
 const command = (db, target, status, revision) =>
   createOperation(db, target, 'class.set_status', { class_id: target.classId, status, class_rev: revision }, options)
 const summary = (rev, status) => saveClassState(f.db, scope, {
-  classSummaryRev: rev, listedOnServer: true, classSummary: { status },
+  classSummaryRev: rev, listedOnServer: true, classSummary: { name: '測試班01', status },
 })
 const confirmed = (rev, status) => runStorageTransaction(f.db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
   applyReadRowsInTransaction(tx, scope, [{ entity: 'class', key: { class_id: scope.classId }, rev, value: { status } }]))
@@ -69,6 +75,49 @@ it.each(['archived', 'notCreated'])('%s 只允許明確捨棄同登入與班級�
   await discardDraft(f.peer, { ...target, clearGeneration: 1 }, task, 'first')
   expect(await getDraft(f.db, scope, id)).toBeUndefined()
   expect(await listOperations(f.db, scope)).toEqual([])
+})
+
+it.each(['archived', 'notCreated'])('%s 離開點收時保留已有上一輪的空草稿，清除仍計入草稿', async status => {
+  const taskId = '測試作業'
+  const draftId = JSON.stringify(['teacher-checkin', taskId])
+  const draft = { generation: 'first', marks: new Map(), excludedGroups: new Set(), changes: new Map(), choice: DEFAULT_MARK }
+  await summary(8, 'active')
+  await saveDraft(f.db, scope, draftId, draft)
+  await runStorageTransaction(f.db, [HISTORY_STORE], 'readwrite', tx =>
+    saveCheckinHistory(tx, scope, { taskId, date: '2026-12-03', title: taskId, people: [{ id: '測試01', name: '測試01', seat: 1 }] }, [{
+      op_id: '測試輪次', createdAt: 123, payload: { student_id: '測試01', status: 'on_time' },
+    }]))
+  if (status === 'archived') await summary(9, 'archived')
+  else await saveClassState(f.db, scope, { notCreated: true })
+  const target = { ...scope, login: await getLocalLogin(f.db), clearGeneration: 0 }
+  expect(await discardEmptyDraftWithHistory(f.peer, target, taskId, draft.generation)).toBe(false)
+  expect(await getDraft(f.db, scope, draftId)).toEqual(draft)
+  const snapshot = await readLocalClassClear(f.db, target)
+  expect(snapshot.summary.total).toBe(1)
+  expect(await clearLocalClass(f.peer, target, snapshot)).toEqual({ kind: 'cleared' })
+  expect(await getDraft(f.db, { ...target, clearGeneration: 1 }, draftId)).toBeUndefined()
+})
+
+it.each([['active', 'archived'], ['archived', 'active']])('班級 %s 切到 %s 的晚到收據不可重建已清除班級', async (prior, next) => {
+  await summary(8, prior)
+  const target = { ...scope, login: await getLocalLogin(f.db), clearGeneration: 0 }
+  const { operation } = await command(f.db, target, next, 8)
+  await updateOperation(f.db, target, operation.op_id, { status: 'sending' })
+  const decision = { submitClassSeq: 9, actions: [{ type: 'remove', op_id: operation.op_id, receipt: {
+    op_id: operation.op_id, status: 'committed', code: 'OK', class_seq: 9,
+    result: { transactions: [], effects_added: [], effects_reversed: [] },
+    changes: [{ entity: 'class', key: { class_id: scope.classId }, prev_rev: 8, rev: 9, value: { status: next } }],
+  } }] }
+  const snapshot = await readLocalClassClear(f.db, target)
+  expect(await clearLocalClass(f.peer, target, snapshot)).toEqual({ kind: 'cleared' })
+  const current = { ...target, clearGeneration: 1 }
+  const cleared = await getClassState(f.db, current)
+  await writeReceipts(f.db, target, decision, f.context.receiptApplier, Date.now)
+  expect(await getClassState(f.db, current)).toEqual(cleared)
+  expect(await listOperations(f.db, current)).toEqual([])
+  const policy = await readClassWritePolicy(f.db, current)
+  expect(policy.rev).toBeUndefined()
+  expect(policy.pending).toBeUndefined()
 })
 
 const createOpId = 'test-create'
