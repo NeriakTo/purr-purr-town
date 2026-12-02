@@ -1,4 +1,4 @@
-import { parsePin, PIN_SETTING } from '../pin/pin-data.js'
+import { parsePin, PIN_PERMISSION, PIN_SETTING, pinPermission } from '../pin/pin-data.js'
 import { sameLogin } from './login-identity.js'
 import {
   CLASS_DATA_STORES, clearDeviceClassDataInTransaction, countUnfinishedClassData,
@@ -143,9 +143,10 @@ export async function login({ db, transport, clock }, { name, passcode }, { expe
       else if (expectedLogin?.workspaceId) record.workspaceId = expectedLogin.workspaceId
       const pin = parsePin(body)
       if (pin?.status === 'set') {
-        const epoch = globalThis.crypto.randomUUID()
-        record.pinLock = epoch
-        record.pinGrant = { salt: pin.salt, epoch }
+        const permission = pinPermission(record, globalThis.crypto.randomUUID(), pin.salt)
+        await saveDeviceSettingInTransaction(tx, PIN_PERMISSION, permission)
+      } else {
+        await deleteDeviceSettingInTransaction(tx, PIN_PERMISSION)
       }
       await saveLocalLoginInTransaction(tx, record)
       signal?.throwIfAborted()
@@ -248,6 +249,7 @@ export async function logout({ db, transport }, { expected, onCommitted } = {}) 
     if (await countUnfinishedClassData(tx, { all: true }) === 0) await clearDeviceClassDataInTransaction(tx)
     const mode = await getDeviceSettingInTransaction(tx, modeKey)
     if (mode?.accountId === login.accountId) await deleteDeviceSettingInTransaction(tx, modeKey)
+    await deleteDeviceSettingInTransaction(tx, PIN_PERMISSION)
     await deleteLocalLoginInTransaction(tx)
     return login
   })
