@@ -135,16 +135,6 @@
 }
 
 /* 鈴鐺的位置：空的時候不佔寬度、畫面上看不出來；放進鈴鐺後接在同步指示右邊 */
-.ppt-work-topbar__bell {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-
-.ppt-work-topbar__bell:empty {
-  display: none;
-}
-
 /* ---------- 白卡與十一顆鈕之間的小島空位：36 寬，留白 ---------- */
 .ppt-work-topbar__island {
   flex: 0 0 36px;
@@ -272,10 +262,6 @@
   .ppt-work-topbar__card {
     flex-wrap: wrap;
     padding: 4px 10px;
-  }
-
-  .ppt-work-topbar__card:has(.ppt-bell__trigger) .ppt-work-topbar__mid {
-    min-width: min-content;
   }
 
   .ppt-work-topbar__island {

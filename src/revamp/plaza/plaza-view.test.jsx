@@ -76,10 +76,10 @@ describe('村民廣場的畫面', () => {
     expect(count(html, /<button type="button" class="ppt-plaza-card"/g)).toBe(3)
     const first = html.match(/<button type="button" class="ppt-plaza-card"[^>]*data-ppt-student="s1"[^>]*>.*?<\/button>/)[0]
     expect(first).toContain('title="開村民護照"')
-    expect(first).toContain('aria-label="1號 測試01，欠交，待送，學生點收待確認，今天的作業完成數 1/1，餘額 1🍪"')
+    expect(first).toContain('aria-label="1號 測試01，欠交，待送，今天的作業完成數 1/1，餘額 1🍪"')
     expect(first).toContain('data-ppt-flag="a"')
     expect(first).toContain('<span class="ppt-plaza-card__seat">1</span>')
-    expect([...first.matchAll(/ppt-plaza-mark--(\w+)/g)].map(match => match[1])).toEqual(['overdue', 'pending', 'proposal'])
+    expect([...first.matchAll(/ppt-plaza-mark--(\w+)/g)].map(match => match[1])).toEqual(['overdue', 'pending'])
     expect(first).toContain('<span class="ppt-plaza-card__balance" title="餘額">1🍪</span>')
     expect(first).toMatch(/<span class="ppt-plaza-card__done ppt-plaza-card__done--all" title="今天的作業完成數"><svg /)
     expect(first).toContain('<span class="ppt-plaza-card__name">測試01</span>')
@@ -93,17 +93,17 @@ describe('村民廣場的畫面', () => {
     expect(third).toContain('data-ppt-flag="b"')
   })
 
-  it('標題列六格：讀到之後才有，依序是都完成、有遲交、未完成、整天請假、待收、待確認；只有「待確認」是按鈕', () => {
+  it('標題列五格：讀到之後才有，依序顯示都完成、有遲交、未完成、整天請假和待收', () => {
     expect(render(undefined)).not.toContain('ppt-plaza-tile')
     const html = render({ rows: ROWS, unprojectedOperations: [] })
     const tiles = [...html.matchAll(/<(span|button)[^>]*class="ppt-plaza-tile ppt-plaza-tile--(\w+)"[^>]*><span class="ppt-plaza-tile__number"><svg [^>]*>.*?<\/svg>(\d+)<\/span><span class="ppt-plaza-tile__label">([^<]+)<\/span><\/\1>/g)]
       .map(match => [match[1], match[2], Number(match[3]), match[4]])
     expect(tiles).toEqual([
       ['span', 'ok', 2, '都完成'], ['span', 'late', 0, '有遲交'], ['span', 'miss', 1, '未完成'],
-      ['span', 'leave', 0, '整天請假'], ['span', 'pend', 0, '待收'], ['button', 'prop', 1, '待確認'],
+      ['span', 'leave', 0, '整天請假'], ['span', 'pend', 0, '待收'],
     ])
-    expect(html).toMatch(/<button type="button" class="ppt-plaza-tile ppt-plaza-tile--prop"[^>]*title="開待確認視窗"/)
-    expect(count(html, /title="/g)).toBe(count(html, /title="(開村民護照|開待確認視窗|新增村民|欠交|在家自學|待送|學生點收待確認|今天的作業完成數|餘額)"/g))
+    expect(html).not.toContain("待確認")
+    expect(count(html, /title="/g)).toBe(count(html, /title="(開村民護照|新增村民|欠交|在家自學|待送|今天的作業完成數|餘額)"/g))
   })
 
   it('待分配：在學而且沒有小隊的村民，標題「待分配」加「N 人」，最後一格是「新增村民」；0 人時只有那一格', () => {

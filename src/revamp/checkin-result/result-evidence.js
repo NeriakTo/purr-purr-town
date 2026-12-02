@@ -38,7 +38,7 @@ export function applyResultSettlement(row, taskId, event) {
     const original = kind === 'committed'
       ? { phase: 'committed', receipt, ...receiptAmounts(receipt, taskId) }
       : kind === 'cancelled' ? { phase: 'cancelled' }
-        : rejectedOriginal(row, code, receipt, inAttention)
+        : rejectedOriginal(code, receipt, inAttention)
     return { ...row, original }
   }
   const undoneTarget = kind === 'committed' ? receipt?.result?.undo?.target_op_id : null
@@ -56,9 +56,8 @@ export function applyResultSettlement(row, taskId, event) {
   return { ...row, undo: { ...undo, phase: 'conflict' } }
 }
 
-function rejectedOriginal(row, code, receipt, inAttention) {
+function rejectedOriginal(code, receipt, inAttention) {
   if (!receipt || receipt.status !== 'rejected') return { phase: 'undecided', code }
-  const proposalConflict = row.automatic && code === 'STALE_STATE' && Boolean(receipt.current?.proposal?.confirmation_id)
-  const reason = proposalConflict ? '已有待確認的提議' : code === 'STALE_STATE' ? '資料已更新' : undefined
-  return { phase: 'rejected', code, receipt, inAttention, proposalConflict, reason }
+  const reason = code === 'STALE_STATE' ? '資料已更新' : undefined
+  return { phase: 'rejected', code, receipt, inAttention, reason }
 }

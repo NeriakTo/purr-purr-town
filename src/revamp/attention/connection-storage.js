@@ -20,7 +20,7 @@ export async function readConnectionDetails(tx, scope, operations, records) {
     requestResult(tx.objectStore('classState').get(prefix)),
   ])
   const originals = new Map(knownOperations.filter(Boolean).map(op => [op.op_id, op]))
-  const results = records.filter(record => record.reason === CANCEL_ALREADY_SETTLED)
+  const results = records.filter(record => record.reason === CANCEL_ALREADY_SETTLED && record.operation.type !== 'submission.propose')
   for (const record of results) originals.set(record.op_id, record.operation)
   const transactionStudents = new Set(undoRecords.flatMap(record => {
     const original = originals.get(record.operation.payload.target_op_id)

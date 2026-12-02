@@ -227,68 +227,52 @@ for (const width of [1440, 1180, 1163]) {
       for (const selector of [RATE, SYNC]) {
         expect(await page.locator(selector).evaluate(element => element.scrollWidth > element.clientWidth), selector).toBe(false)
       }
-      expect(await page.locator(`${CARD} ${BELL_SLOT}`).count(), '鈴鐺位置在白卡裡').toBe(1)
+      expect(await page.locator(`${CARD} ${BELL_SLOT}`).count(), '白卡沒有鈴鐺槽位').toBe(0)
     }
   })
 }
 
-const BELL_BUTTON = `${BELL_SLOT} > .ppt-bell__trigger`
-
-async function showBell(page) {
-  await page.evaluate(() => window.__pptTest.bell.seed({}))
-  await expect(page.locator(BELL_BUTTON)).toBeVisible()
-}
-
-test('鈴鐺位置：白卡裡同步指示右邊有一個空的容器，寬 0、沒有字', async ({ page }) => {
+test('同步指示仍位於頁首白卡，沒有鈴鐺槽位', async ({ page }) => {
   await openWorkPage(page, 1180)
   await seedWaitingConnection(page, 1)
-  await expect(page.locator(SYNC)).toBeVisible()
-  const slot = page.locator(`${CARD} ${BELL_SLOT}`)
-  await expect(slot).toHaveCount(1)
-  const info = await slot.evaluate(element => ({
-    width: element.getBoundingClientRect().width, text: element.textContent, afterSync: Boolean(element.previousElementSibling?.querySelector('[data-sync-kind]')),
-  }))
-  expect(info).toEqual({ width: 0, text: '', afterSync: true })
+  await expect(page.locator(`${CARD} ${SYNC}`)).toBeVisible()
+  await expect(page.locator(BELL_SLOT)).toHaveCount(0)
 })
 
 for (const width of [1440, 1180, 1163]) {
-  test(`鈴鐺位置（寬度 ${width}）：顯示實際 44×44 鈴鐺，頁首仍是一行、白卡 60、頁首 92；關閉清單後位置不變`, async ({ page }) => {
+  test(`頁首（寬度 ${width}）：同步操作和原按鈕保持同一列，開關連線面板後位置不變`, async ({ page }) => {
     await openWorkPage(page, width)
     await seedWaitingConnection(page, 1)
-    await showBell(page)
-    const bell = await box(page, BELL_BUTTON)
-    const sync = await box(page, SYNC)
-    expect([bell.width, bell.height]).toEqual([44, 44])
-    expect(bell.x).toBeGreaterThanOrEqual(sync.right)
-    const { card } = await expectOneRow(page)
-    expect(bell.right).toBeLessThanOrEqual(card.right)
-    expect((await box(page, NAME_COL)).width, '班名欄不小於 88').toBeGreaterThanOrEqual(88)
-
-    await page.locator(BELL_BUTTON).click()
-    await expect(page.getByRole('region', { name: '通知' })).toBeVisible()
-    await page.locator(BELL_BUTTON).click()
-    await expect(page.getByRole('region', { name: '通知' })).toBeHidden()
-    expect(await box(page, BELL_BUTTON)).toEqual(bell)
+    const sync = page.locator(SYNC)
+    await expect(sync).toBeVisible()
+    await expect(page.locator(BELL_SLOT)).toHaveCount(0)
+    await expectOneRow(page)
+    const before = await box(page, CARD)
+    await sync.click()
+    await expect(page.getByRole('dialog', { name: '連線與待送' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: '連線與待送' })).toBeHidden()
+    expect(await box(page, CARD)).toEqual(before)
   })
 }
+
+test('頁首（寬度 390）：無鈴鐺槽位、同步可達且不造成水平捲動', async ({ page }) => {
+  await openWorkPage(page, 390)
+  await expect(page.locator(SYNC)).toBeVisible()
+  await expect(page.locator(BELL_SLOT)).toHaveCount(0)
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+})
 
 async function horizontalOverflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 }
-
-test('鈴鐺位置（寬度 390）：顯示實際 44×44 鈴鐺不造成水平捲動', async ({ page }) => {
-  await openWorkPage(page, 390)
-  await showBell(page)
-  await expect(page.locator(BELL_BUTTON)).toBeVisible()
-  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
-})
 
 async function focusRing(page) {
   return page.evaluate(() => {
     const element = document.activeElement
     const style = getComputedStyle(element)
     return {
-      text: element.matches('.ppt-bell__trigger') ? element.getAttribute('aria-label') : element.textContent.trim(), inHeader: Boolean(element.closest('.ppt-work-topbar')),
+      text: element.textContent.trim(), inHeader: Boolean(element.closest('.ppt-work-topbar')),
       outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, boxShadow: style.boxShadow,
     }
   })
@@ -296,7 +280,7 @@ async function focusRing(page) {
 
 test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的焦點框，九顆鈕仍帶屋頂色窄條與硬底陰影，地圖鈕仍帶自己的硬底陰影', async ({ page }) => {
   await openWorkPage(page, 1180)
-  await showBell(page)
+  await expect(page.locator(BELL_SLOT)).toHaveCount(0)
   const resolved = await resolveVars(page, [
     ['outline-color', 'var(--ppt-focus-band-outer)'], ['color', 'var(--ppt-focus-band-inner)'], ['outline-color', 'var(--ppt-focus-outer)'],
     ['box-shadow', 'var(--ppt-v4-raised-shadow)'], ['box-shadow', 'var(--ppt-v4-sh-btn)'],
@@ -307,7 +291,7 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
   const raised = resolved['box-shadow|var(--ppt-v4-raised-shadow)']
   const shButton = resolved['box-shadow|var(--ppt-v4-sh-btn)']
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
-  const expected = ['地圖', '✓ 已同步', '通知，目前沒有要處理的事', ...BUTTON_NAMES]
+  const expected = ['地圖', '✓ 已同步', ...BUTTON_NAMES]
   const seen = []
   // 設定 PIN 的視窗曾把焦點帶到頁首中段。讓本案能從頁首第一顆鈕重新巡覽。
   await page.locator('body').evaluate(body => body.setAttribute('tabindex', '-1'))
@@ -320,14 +304,14 @@ test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的
     expect(ring.outlineWidth, ring.text).toBe('3px')
     expect(ring.outlineColor, ring.text).toBe(bandOuter)
     expect(ring.boxShadow.startsWith(`${bandInner} 0px 0px 0px 2px`), `${ring.text}：${ring.boxShadow}`).toBe(true)
-    const index = press - 3
+    const index = press - 2
     if (index >= 0 && index < 9) {
       const roof = resolved[`color|var(--ppt-roof-${FUNCTION_CODES[index]})`]
       expect(ring.boxShadow, `${ring.text} 的窄條`).toContain(`${roof} 0px -4px 0px 0px inset`)
       expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     }
     if (press === 0) expect(ring.boxShadow.endsWith(shButton), '地圖鈕的硬底陰影').toBe(true)
-    if (press >= 12) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
+    if (press >= 11) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
     seen.push(ring.text)
   }
   expect(seen).toEqual(expected)

@@ -193,13 +193,6 @@
   border-style: dashed;
 }
 
-.ppt-student-mode__card[data-card-state="sent"]:not([aria-disabled="true"]) {
-  --button-face: var(--ppt-prop-bg);
-  --button-edge: var(--ppt-prop-fg);
-  --button-base: var(--button-edge);
-  --button-ink: var(--ppt-prop-fg);
-}
-
 .ppt-student-mode__card:is([data-card-state="recorded"], [data-card-state="rejected"]) {
   /* 提示期間暫停操作，卡面保留警示樣式。 */
   --button-floor: 0 var(--button-travel) 0 var(--ppt-miss-fg);

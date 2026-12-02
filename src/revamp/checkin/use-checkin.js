@@ -281,16 +281,11 @@ export function useCheckin() {
   }
 
   function mark(person) {
-    edit((draft, session) => {
+    edit(draft => {
       const marks = new Map(draft.marks)
       if (marks.delete(person.id)) return { ...draft, marks }
-      if (person.status !== 'pending' || draft.changes.has(person.id) || draft.excludedGroups.has(person.groupId) ||
-          (draft.choice === 'on_time' && person.proposal !== 'on_time')) return draft
+      if (person.status !== 'pending' || person.queued || draft.changes.has(person.id) || draft.excludedGroups.has(person.groupId)) return draft
       marks.set(person.id, draft.choice)
-      if (person.proposal) {
-        emit(session, 'replaced', person, { status: person.status, proposal: person.proposal },
-          { status: draft.choice, proposal: null }, `${person.name} 原本有學生的提議，已由你取代`, person.version)
-      }
       return { ...draft, marks }
     })
   }

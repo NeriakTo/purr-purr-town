@@ -9,6 +9,8 @@ import { createMemoryRelayPassStore } from '../net/transport.js'
 import committed from '../../../docs/revamp/frontend-queue/samples/submit-committed.json'
 import rejected from '../../../docs/revamp/frontend-queue/samples/submit-rejected.json'
 import { createSender, DEFAULT_IDLE_POLL_MS, SENDER_LOCK_NAME } from './sender.js'
+import { RETIRED_STUDENT_PROPOSAL } from './sender-storage.js'
+import { applyReadRowsInTransaction } from '../data/confirmed-data.js'
 
 const scope = { accountId: '測試帳號甲', classId: '測試班甲' }
 const otherClass = { ...scope, classId: '測試班乙' }
@@ -184,6 +186,54 @@ async function advance(ms) {
 }
 const attention = () => runStorageTransaction(peer, 'needsAttention', 'readonly', tx =>
   listNeedsAttentionInTransaction(tx, scope))
+
+it('升版放棄原提議與可辨識的待決處置，保留原收據、小野和其他帳班', async () => {
+  const options = { now: clock.now, randomUUID: () => '00000000-0000-4000-8000-' + String(++sequence).padStart(12, '0') }
+  const newProposal = { task_id: '作業', student_id: '學生', proposed_status: 'missing' }
+  const [unsent, inFlight, oldDecision, agentDecision, ordinary] = await createOperations(db, scope, [
+    { type: 'submission.propose', payload: newProposal },
+    { type: 'submission.propose', payload: { ...newProposal, proposed_status: 'late' } },
+    { type: 'confirmation.confirm', payload: { confirmation_id: '舊提議' } },
+    { type: 'confirmation.reject', payload: { confirmation_id: '小野暫緩' } },
+    { type: 'points.adjust', payload: { student_id: '學生', amount: 3 } },
+  ], options)
+  await updateOperation(db, scope, inFlight.op_id, { status: 'sending', attempts: 1 })
+  await login(otherAccount.accountId)
+  const [untouched] = await createOperations(db, otherAccount, [{ type: 'submission.propose', payload: newProposal }], options)
+  await login()
+  await runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
+    applyReadRowsInTransaction(tx, scope, [['舊提議', 'leader_proposal'], ['小野暫緩', 'agent_held']]
+      .map(([confirmation_id, kind]) => ({ entity: 'confirmation', key: { confirmation_id },
+        rev: 1, value: { kind, status: 'pending' } }))))
+
+  const preserved = { ...saved(inFlight.op_id), op_type: 'submission.propose', replayed: true }
+  const cancelled = op_id => ({ op_id, status: 'cancelled', code: 'CANCELLED',
+    class_seq: null, committed_at: null, changes: [], warnings: [], result: {} })
+  const sent = []
+  const f = setup({ transport: { send(input) {
+    const body = JSON.parse(input.bodyText)
+    sent.push([input.path, body])
+    if (input.path === '/api/v2/ops/cancel') {
+      const receipt = body.op_id === inFlight.op_id ? preserved : cancelled(body.op_id)
+      return http({ receipt })
+    }
+    return submit(...body.ops.map(op => saved(op.op_id)))
+  } } })
+  f.sender.start()
+  await until(async () => (await operations()).length === 0)
+  expect(sent.slice(0, 3)).toEqual([unsent, inFlight, oldDecision].map(op =>
+    ['/api/v2/ops/cancel', { class_id: scope.classId, op_id: op.op_id }]))
+  expect(sent[3][1].ops.map(op => op.op_id)).toEqual([agentDecision.op_id, ordinary.op_id])
+  const history = await attention()
+  expect(history).toHaveLength(3)
+  expect(history).toContainEqual(expect.objectContaining({
+    op_id: inFlight.op_id, reason: RETIRED_STUDENT_PROPOSAL, receipt: preserved,
+    operation: expect.objectContaining({ payload: inFlight.payload, client_seq: inFlight.client_seq }),
+  }))
+  expect(history.find(item => item.op_id === unsent.op_id).receipt.status).toBe('cancelled')
+  expect((await operations(otherAccount)).map(op => op.op_id)).toEqual([untouched.op_id])
+  expect(f.onReadNeeded).toHaveBeenCalledWith(scope)
+})
 
 it('兩個分頁只有持鎖者送出，停止後交棒', async () => {
   const [op] = await add()

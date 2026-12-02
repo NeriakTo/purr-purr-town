@@ -41,7 +41,6 @@ export function historyPlan(people, status) {
 export function sameHistoryBasis(current, before) {
   return Boolean(current?.version && before.version && current.version.rev === before.version.rev &&
     current.version.after_op === before.version.after_op && current.status === before.status &&
-    current.proposal === before.proposal && current.proposalVersion === before.proposalVersion &&
     current.restricted === before.restricted)
 }
 

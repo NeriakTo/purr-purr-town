@@ -46,12 +46,17 @@ async function open(page) {
   await expect(screen(page).getByRole('heading', { name: '學生點收' })).toBeVisible()
 }
 
-function proposal(page, input) {
-  return page.evaluate(args => window.__pptTest.plaza.proposeSubmission(args), input)
+async function record(page, seat, label) {
+  await choose(page, label).check()
+  await card(page, seat).click()
+  await expect(card(page, seat)).toContainText(label === '收回' ? '待收，待送' : label + '，待送')
 }
 
-function confirmedProposal(page, input) {
-  return page.evaluate(args => window.__pptTest.plaza.addConfirmation(args), input)
+function confirmStatus(page, taskId, seat, status) {
+  return setup(page, 'writeRows', [{
+    entity: 'submission', key: { task_id: taskId, student_id: studentIdOf(seat) },
+    rev: 2, value: { assignment_active: true, status },
+  }])
 }
 
 async function shot(page, width, label) {
@@ -91,13 +96,18 @@ test('班級、作業、小隊與退出只讀取核准欄位，空佇列和有�
     if (hasQueue) {
       await setup(page, 'leave')
       await demo(page, 'createPending')
-      await proposal(page, { seat: 13, taskId: tasks[0].key.task_id, proposedStatus: 'on_time' })
+      await setup(page, 'queueStatus', DEMO_SCOPE, { task_id: tasks[0].key.task_id, student_id: studentIdOf(13), status: 'on_time' })
     }
+    await open(page)
+    if (hasQueue) {
+      await choose(page, '今日另一份').check()
+      await record(page, 14, '準時')
+    }
+    await expect(send(page)).toHaveText(hasQueue ? '還沒送出 1 筆' : '都送出了')
     const before = await setup(page, 'inspect')
     expect(before.transactions[0].note).toBe(forbidden[7])
     expect(before.operations[0].note).toBe(forbidden[8])
     const writes = requests.length
-    await open(page)
     await expect(choose(page, '同名作業')).toHaveCount(2)
     await expect(choose(page, '今日另一份')).toBeVisible()
     await expect(screen(page).getByText(/已作廢作業|昨日作業|明日作業/)).toHaveCount(0)
@@ -164,15 +174,15 @@ test('鍵盤焦點、原生方向鍵與保存播報，已定與未參與均不�
   })
   expect(changes).toEqual([])
   await card(page, 2).press('Space')
-  await expect(status(page)).toHaveText('2 測試02 已點缺交，還沒送出')
+  await expect(status(page)).toHaveText('2 測試02 缺交，待送')
   await expect(card(page, 2)).toBeFocused()
-  await expect(card(page, 2)).toContainText('已點缺交，還沒送出')
+  await expect(card(page, 2)).toContainText('缺交，待送')
   for (const seat of [1, 3, 4]) {
     await expect(card(page, seat)).toBeDisabled()
     await card(page, seat).press('Enter')
     await card(page, seat).evaluate(button => button.click())
   }
-  expect(await page.evaluate(() => window.studentModeAnnouncements)).toEqual(['2 測試02 已點缺交，還沒送出'])
+  expect(await page.evaluate(() => window.studentModeAnnouncements)).toEqual(['2 測試02 缺交，待送'])
   expect(await queue(page)).toHaveLength(1)
   await choose(page, '全班').check()
   await expect(status(page)).toBeEmpty()
@@ -196,9 +206,12 @@ test('空作業、跨午夜的立即寫入閘門及遲到的異班資料', async
   await expect(screen(page).locator('[data-seat]')).toHaveCount(0)
   await expect(screen(page).getByText('今天沒有要收的作業')).toHaveCount(0)
   await setup(page, 'writeRows', [{ entity: 'class', key: { class_id: other.classId }, rev: 1, value: { name: '另一個測試班' } }], other)
+  await expect(screen(page).locator('[data-seat]')).toHaveCount(0)
+  await open(page)
   await expect(screen(page).getByText('另一個測試班')).toBeVisible()
   await expect(screen(page).getByText('今天沒有要收的作業')).toBeVisible()
   await setup(page, 'selectClass', DEMO_SCOPE)
+  await open(page)
   await expect(choose(page, '隔日作業')).toBeChecked()
 })
 
@@ -208,8 +221,8 @@ test('離線重點、收回依序追加，登入失效與前項暫停仍可寫�
     { title: taskTitle }, { title: '先前作業', dueOn: '2026-11-14' },
   ])
   const [task, yesterday] = tasks
-  const otherResult = await setup(page, 'queueProposal', other, {
-    task_id: task.key.task_id, student_id: studentIdOf(1), proposed_status: 'late',
+  const otherResult = await setup(page, 'queueStatus', other, {
+    task_id: task.key.task_id, student_id: studentIdOf(1), status: 'late',
   })
   expect(otherResult.kind).toBe('created')
   await demo(page, 'createPending')
@@ -225,7 +238,7 @@ test('離線重點、收回依序追加，登入失效與前項暫停仍可寫�
   await choose(page, '缺交').check()
   const operations = []
   for (const [label, text, intent] of [
-    ['缺交', '已點缺交，還沒送出', 'missing'], ['遲交', '已點遲交，還沒送出', 'late'], ['收回', '已點收回，還沒送出', 'pending'],
+    ['缺交', '缺交，待送', 'missing'], ['遲交', '遲交，待送', 'late'], ['收回', '待收，待送', 'pending'],
   ]) {
     await choose(page, label).check()
     await card(page, 1).click()
@@ -233,20 +246,20 @@ test('離線重點、收回依序追加，登入失效與前項暫停仍可寫�
     const current = (await queue(page)).slice(1)
     expect(current.slice(0, -1)).toEqual(operations)
     const item = current.at(-1)
-    expect(item.type).toBe('submission.propose')
-    expect(item.payload).toEqual({ task_id: task.key.task_id, student_id: studentIdOf(1), proposed_status: intent })
-    expect(item).not.toHaveProperty('expect')
+    expect(item.type).toBe('submission.set_status')
+    expect(item.payload).toEqual({ task_id: task.key.task_id, student_id: studentIdOf(1), status: intent })
+    expect(item.expect).toEqual(operations.length ? { after_op: operations.at(-1).op_id } : { rev: 1 })
     operations.push(item)
   }
   expect(new Set(operations.map(op => op.op_id)).size).toBe(3)
   expect(operations.map(op => op.client_seq)).toEqual([2, 3, 4])
   await expect(send(page)).toHaveText('離線，連線後自動送出')
-  await proposal(page, { seat: 2, taskId: yesterday.key.task_id, proposedStatus: 'on_time' })
+  await setup(page, 'queueStatus', DEMO_SCOPE, { task_id: yesterday.key.task_id, student_id: studentIdOf(2), status: 'on_time' })
   await inject(page, { offline: false })
-  await expect(send(page)).toHaveText('還沒送出 4 筆，請交給老師')
+  await expect(send(page)).toHaveText('還沒送出 3 筆，請交給老師')
   await choose(page, '準時').check()
   await card(page, 2).click()
-  await expect(send(page)).toHaveText('還沒送出 5 筆，請交給老師')
+  await expect(send(page)).toHaveText('還沒送出 4 筆，請交給老師')
   await setup(page, 'setClassState', { notCreated: true })
   await expect(send(page)).toHaveText('這個班暫時不能點收，請交給老師')
   await expect(card(page, 2)).toBeDisabled()
@@ -289,14 +302,15 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
     await cut(top, width, '頂列-都送出了')
     const { tasks } = await seed(page, [{ title: taskTitle, counts: { on_time: 1, leave: 1, inactive: 1 } }])
     const taskId = tasks[0].key.task_id
-    for (const seat of [5, 9, 15]) await confirmedProposal(page, { seat, taskId, proposedStatus: seat === 5 ? 'late' : 'missing' })
-    await proposal(page, { seat: 4, taskId, proposedStatus: 'missing' })
-    await proposal(page, { seat: 9, taskId, proposedStatus: 'pending' })
-    await expect(send(page)).toHaveText('還沒送出 2 筆')
-    await expect(card(page, 9)).toContainText('已點收回，還沒送出')
+    for (const seat of [5, 15]) await confirmStatus(page, taskId, seat, seat === 5 ? 'late' : 'missing')
+    await record(page, 4, '缺交')
+    await record(page, 9, '遲交')
+    await record(page, 9, '收回')
+    await expect(send(page)).toHaveText('還沒送出 3 筆')
+    await expect(card(page, 9)).toContainText('待收，待送')
     await shot(page, width, '全班')
     await cut(top, width, '頂列-待送')
-    for (const [seat, label] of [[1, '已定'], [3, '沒有這份作業'], [4, '已點待送'], [5, '已送老師'], [6, '待收'], [9, '收回待送']]) {
+    for (const [seat, label] of [[1, '已定'], [3, '沒有這份作業'], [4, '缺交待送'], [5, '正式遲交'], [6, '待收'], [9, '收回待送']]) {
       await cut(card(page, seat), width, `組員卡-${label}`)
     }
     await inject(page, { offline: true })
@@ -383,7 +397,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
     await shot(page, width, '看單一小隊')
     await choose(page, '全班').check()
     await demo(page, 'expireLogin')
-    await expect(send(page)).toHaveText('還沒送出 2 筆，請交給老師')
+    await expect(send(page)).toHaveText('還沒送出 3 筆，請交給老師')
     await cut(top, width, '頂列-請交給老師')
     await shot(page, width, '登入失效')
     await setup(page, 'setClassState', { notCreated: true })
@@ -461,32 +475,27 @@ async function interceptBackend(context, origin) {
     received.push(operation)
     const { op_id, type, payload } = operation
     if (accepted.has(op_id)) return { ...accepted.get(op_id), replayed: true }
-    expect(type).toBe('submission.propose')
-    expect(operation).not.toHaveProperty('expect')
+    expect(type).toBe('submission.set_status')
+    expect(payload).not.toHaveProperty('only_if_no_proposal')
+    const { task_id, student_id, status } = payload
+    const target = rows.get(rowKey({ entity: 'submission', key: { task_id, student_id } }))
     const result = { noop: false, transactions: [], effects_added: [], effects_reversed: [] }
     const base = { op_id, op_type: type, replayed: false, changes: [], warnings: [], result }
-    const rejection = rejects.get(payload.student_id)
+    const expectedRev = operation.expect.rev ?? accepted.get(operation.expect.after_op)?.changes[0]?.rev
+    const rejection = rejects.get(student_id) ?? (expectedRev === target?.rev ? null : {
+      code: 'STALE_STATE', current: { rev: target.rev, value: target.value },
+    })
     if (rejection) {
-      rejects.delete(payload.student_id)
+      rejects.delete(student_id)
       const rejected = { ...base, status: 'rejected', class_seq: null, committed_at: null, ...rejection }
       accepted.set(op_id, rejected)
       return rejected
     }
-    const { task_id, student_id, proposed_status } = payload
-    const changes = [...rows.values()].filter(row => row.entity === 'confirmation' &&
-      row.value.status === 'pending' && row.value.task_id === task_id && row.value.student_id === student_id)
-      .map(row => ({
-        ...row, prev_rev: row.rev, rev: row.rev + 1, prev_value: row.value, last_op_id: op_id,
-        value: { ...row.value, status: 'superseded', processed_op_id: op_id, processed_at: serverTime },
-      }))
-    if (proposed_status !== 'pending') {
-      changes.push({
-        entity: 'confirmation', key: { confirmation_id: op_id }, prev_rev: 0, rev: 1, prev_value: null, last_op_id: op_id,
-        value: { task_id, student_id, proposed_status, kind: 'leader_proposal', status: 'pending',
-          created_op_id: op_id, created_at: serverTime, processed_op_id: null, processed_at: null, batch_id: null, held_reason: null },
-      })
-    }
-    put(changes.map(({ key, entity, rev, value }) => ({ entity, key, rev, value })))
+    const changes = target.value.status === status ? [] : [{
+      ...target, prev_rev: target.rev, rev: target.rev + 1, prev_value: target.value, last_op_id: op_id,
+      value: { ...target.value, status },
+    }]
+    put(changes)
     result.noop = !changes.length
     const committed = { ...base, status: 'committed', code: 'OK', class_seq: ++sequence, committed_at: serverTime, changes }
     accepted.set(op_id, committed)
@@ -546,7 +555,7 @@ async function startSender(page) {
 }
 
 for (const [width, height] of [[820, 1180], [1180, 820]]) {
-  test(`${width} 真送出、回應遺失後同一編號重送、收回成立與老師先定的空成立`, async ({ page, context }) => {
+  test(`${width} 真送出、回應遺失後同一編號重送、收回成立與老師先定時舊版拒收`, async ({ page, context }) => {
     const backend = await interceptBackend(context, localOrigin())
     await page.setViewportSize({ width, height })
     await prepare(page, { runningClock: true })
@@ -559,46 +568,51 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
     backend.loseNext()
     await choose(page, '準時').check()
     await card(page, 1).click()
-    await expect(card(page, 1)).toContainText('已點準時，還沒送出')
+    await expect(card(page, 1)).toContainText('準時，待送')
     const [first] = await queue(page)
     resume()
     await expect.poll(async () => (await queue(page))[0]?.lastCode).toBe('RESPONSE_LOST')
-    await expect(card(page, 1)).toContainText('已點準時，還沒送出')
+    await expect(card(page, 1)).toContainText('準時，待送')
     await page.clock.fastForward(30_000)
-    await expect(card(page, 1)).toContainText('已送老師：準時')
+    await expect(card(page, 1)).toHaveAccessibleName('1 測試01 準時')
     expect(backend.received.map(op => op.op_id)).toEqual([first.op_id, first.op_id])
     expect(backend.received[0]).toEqual(backend.received[1])
 
     await cut(card(page, 1), width, '組員卡-收回前')
     await choose(page, '收回').check()
     await card(page, 1).click()
-    await expect(card(page, 1)).toContainText('待收')
+    await expect(card(page, 1)).toHaveAccessibleName('1 測試01 待收')
     await expect(card(page, 1)).toBeDisabled()
     await expect(send(page)).toHaveText('都送出了')
     await cut(card(page, 1), width, '組員卡-收回後')
     const after = await setup(page, 'inspect')
-    const immutables = rows => rows.filter(row => ['submission', 'account'].includes(row.entity))
-    expect(immutables(after.rows)).toEqual(immutables(snapshot.rows))
+    const accounts = rows => rows.filter(row => row.entity === 'account')
+    expect(accounts(after.rows)).toEqual(accounts(snapshot.rows))
+    expect(after.rows.find(row => row.entity === 'submission' && row.key.student_id === studentIdOf(1))).toMatchObject({
+      rev: 3, value: { status: 'pending', assignment_active: true },
+    })
     expect(after.transactions).toEqual(snapshot.transactions)
     expect(after.effects).toEqual(snapshot.effects)
     expect(after.rows.filter(row => row.entity === 'confirmation' && row.value.status === 'pending')).toEqual([])
 
     await choose(page, '遲交').check()
     await card(page, 1).click()
-    await expect(card(page, 1)).toContainText('已送老師：遲交')
+    await expect(card(page, 1)).toHaveAccessibleName('1 測試01 遲交')
     const resumeWithdraw = backend.holdWrites()
     await choose(page, '收回').check()
     await card(page, 1).click()
-    await expect(card(page, 1)).toContainText('已點收回，還沒送出')
+    await expect(card(page, 1)).toContainText('待收，待送')
     const [withdraw] = await queue(page)
-    const pending = (await setup(page, 'inspect')).rows.find(row => row.entity === 'confirmation' && row.value.status === 'pending')
-    backend.nextRevision({ ...pending, rev: pending.rev + 1, value: { ...pending.value, status: 'superseded' } })
-    backend.nextRevision({ ...submissions[0], rev: 2, value: { status: 'on_time', assignment_active: true } })
+    const latest = backend.accepted.get(backend.received.at(-1).op_id).changes[0]
+    backend.nextRevision({ ...latest, rev: latest.rev + 1, last_op_id: 'teacher-change',
+      value: { ...latest.value, status: 'on_time' } })
     resumeWithdraw()
+    await expect(card(page, 1)).toContainText('老師已經記過了')
+    await page.clock.fastForward(3200)
     await expect(card(page, 1)).toContainText('準時')
     await expect(card(page, 1)).toBeDisabled()
-    expect(backend.accepted.get(withdraw.op_id).result.noop).toBe(true)
-    expect((await setup(page, 'inspect')).attention).toEqual([])
+    expect(backend.accepted.get(withdraw.op_id)).toMatchObject({ status: 'rejected', code: 'STALE_STATE' })
+    expect((await setup(page, 'inspect')).attention).toHaveLength(1)
     if (screenshots) await writeFile(join(screenshots, '..', 'evidence', `sender-replay-${width}.json`),
       JSON.stringify({ received: backend.received, receipts: [...backend.accepted.values()] }, null, 2))
   })
@@ -619,14 +633,14 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
     backend.nextRevision(fixed)
     backend.rejects.set(studentIdOf(1), { code: 'INVALID_TRANSITION' })
     await card(page, 1).click()
-    await expect(card(page, 1)).toContainText('老師已經記過了')
+    await expect(card(page, 1)).toContainText('沒送成，請告訴老師')
     await expect(card(page, 1)).toBeFocused()
-    await expect(status(page)).toHaveText('1 測試01 老師已經記過了')
-    await cut(card(page, 1), width, '組員卡-老師已記')
+    await expect(status(page)).toHaveText('1 測試01 沒送成，請告訴老師')
+    await cut(card(page, 1), width, '組員卡-等待讀回')
     await page.clock.fastForward(1500)
-    await expect(card(page, 1)).toContainText('老師已經記過了')
+    await expect(card(page, 1)).toContainText('沒送成，請告訴老師')
     await page.clock.fastForward(2000)
-    await expect(card(page, 1)).toContainText('老師已經記過了')
+    await expect(card(page, 1)).toContainText('沒送成，請告訴老師')
     await expect(card(page, 1)).toBeDisabled()
     unblockRead()
     await expect(card(page, 1)).toContainText('遲交')
@@ -640,7 +654,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
     const release = backend.holdWrites()
     backend.rejects.set(studentIdOf(2), { code: 'ENTITY_INACTIVE' })
     await card(page, 2).click()
-    await expect(card(page, 2)).toContainText('已點缺交，還沒送出')
+    await expect(card(page, 2)).toContainText('缺交，待送')
     await choose(page, '另一份作業').check()
     release()
     await expect.poll(async () => (await setup(page, 'inspect')).attention.length).toBe(2)

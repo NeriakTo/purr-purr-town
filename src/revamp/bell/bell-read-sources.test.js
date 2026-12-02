@@ -4,9 +4,9 @@ import { buildPlaza } from '../plaza/plaza-model.js'
 import { SEVEN_DAYS_MS } from '../status/sync-rules.js'
 import { readSyncSummary } from '../status/sync-summary.js'
 import {
-  createOperations, listOperations, openQueueDatabase, saveLocalLogin, saveNeedsAttention, updateOperation,
+  createOperations, openQueueDatabase, saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../storage/queue-storage.js'
-import { buildBellModel } from './bell-model.js'
+import { syncBanners, syncIndicator } from '../status/sync-rules.js'
 
 const scope = { accountId: 'teacher', classId: 'room' }
 const date = '2026-11-15'
@@ -20,7 +20,7 @@ function login(expiresAt) {
   }
 }
 
-describe('鈴鐺的既有唯讀來源樣本', () => {
+describe('一般同步摘要的既有唯讀來源', () => {
   it('需要處理用成組則數，到期讀布林，精確筆數由本班佇列算', async () => {
     const db = await openQueueDatabase({ factory: new IDBFactory() })
     try {
@@ -43,22 +43,15 @@ describe('鈴鐺的既有唯讀來源樣本', () => {
       expect(before).toMatchObject({ issues: 1, login: false, pause: true, stuck: 0, q: 4 })
       await saveLocalLogin(db, login(now - 1))
       const expired = await readSyncSummary(db, scope, { now, describeTargets, offline: true })
-      const queuedOps = await listOperations(db, scope)
-      expect(buildBellModel(scope, { ...expired, operations: queuedOps, now })).toMatchObject({
-        total: 4,
-        rows: [
-          { kind: 'attention', text: '有 1 則沒有送成，要你決定' },
-          { kind: 'login', disabled: true },
-          { kind: 'pause', text: '同步暫停，卡在 2 筆' },
-          { kind: 'aged', text: '有 1 筆放了超過 7 天還沒送出' },
-        ],
-      })
+      expect(expired).toMatchObject({ login: true, offline: true, q: 4, issues: 1, pause: true })
+      expect(syncIndicator(expired).label).toBe('離線')
+      expect(syncBanners(expired, now)).toMatchObject([{ title: '離線中', extra: '恢復連線後要重新登入' }])
     } finally {
       db.close()
     }
   })
 
-  it('學生點收以作業與學生配對去重，小野不計入廣場現有待確認', () => {
+  it('舊配對和小野暫緩皆不新增廣場格數', () => {
     const proposal = (task_id, student_id, proposed_status = 'on_time') => ({
       entity: 'submission_proposal', key: { task_id, student_id }, value: { proposed_status },
     })
@@ -73,9 +66,6 @@ describe('鈴鐺的既有唯讀來源樣本', () => {
       { entity: 'confirmation', value: { kind: 'agent_held', status: 'pending' } },
     ]
     const { counts } = buildPlaza({ rows, date })
-    expect(counts.toConfirm).toBe(2)
-    expect(buildBellModel(scope, { student: counts.toConfirm })).toMatchObject({
-      total: 2, rows: [{ kind: 'student', text: '學生點收 2 則等你確認' }],
-    })
+    expect(counts).toEqual({ allDone: 0, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0 })
   })
 })

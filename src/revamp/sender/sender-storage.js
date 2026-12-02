@@ -1,7 +1,7 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
 import {
   getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction,
-  requestResult, runStorageTransaction, saveNeedsAttentionInTransaction, updateOperationInTransaction,
+  requestResult, runStorageTransaction, saveNeedsAttentionInTransaction, serializeEntityKey, updateOperationInTransaction,
 } from '../storage/queue-storage.js'
 
 const QUEUE_STORE = 'queuedOps'
@@ -10,6 +10,7 @@ export const SETTLE_STORES = [...QUEUE_WRITE_STORES, 'queuedTargets', 'needsAtte
 const baseSettlementStoreCount = SETTLE_STORES.length
 export const CANCEL_SOURCE_PROGRAMMER_ERROR = 'programmer_error'
 export const CANCEL_ALREADY_SETTLED = 'CANCEL_ALREADY_SETTLED'
+export const RETIRED_STUDENT_PROPOSAL = 'RETIRED_STUDENT_PROPOSAL'
 
 let settlementObserver
 
@@ -55,6 +56,35 @@ export function readAccountOperations(tx, accountId) {
 export function transition(operation, event) {
   const result = transitionQueueState(operation.status, event)
   return result.ok ? result.state : undefined
+}
+
+const decisionTypes = new Set(['confirmation.confirm', 'confirmation.reject'])
+
+export async function retireStudentProposalQueue(db, accountId, operations) {
+  if (!operations.some(op => op.cancelSource !== RETIRED_STUDENT_PROPOSAL &&
+      (op.type === 'submission.propose' || decisionTypes.has(op.type)))) return false
+  return runStorageTransaction(db, [...SETTLE_STORES, 'confirmedRows'], 'readwrite', async tx => {
+    requireAccount(await getLocalLoginInTransaction(tx), accountId)
+    let updated = false
+    for (const operation of await readAccountOperations(tx, accountId)) {
+      if (operation.cancelSource === RETIRED_STUDENT_PROPOSAL) continue
+      const { classId, op_id: id, type, payload } = operation
+      const scope = { classId, accountId }
+      if (type !== 'submission.propose') {
+        if (!decisionTypes.has(type)) continue
+        const key = serializeEntityKey({ confirmation_id: payload.confirmation_id })
+        const row = await requestResult(tx.objectStore('confirmedRows').get([accountId, classId, 'confirmation', key]))
+        if (row?.value?.kind !== 'leader_proposal') continue
+      }
+      const status = operation.status === 'cancelling' ? operation.status : transition(operation, 'cancel')
+      if (!status) continue
+      const patch = { status, cancelSource: RETIRED_STUDENT_PROPOSAL }
+      if (operation.status !== 'cancelling') patch.nextAttemptAt = 0
+      await updateOperationInTransaction(tx, scope, id, patch)
+      updated = true
+    }
+    return updated
+  })
 }
 
 export function recoverOperations(db, accountId, classId, now) {
@@ -204,8 +234,14 @@ async function saveUndoReceipt(tx, scope, operation, receipt) {
 }
 
 export async function prepareSettlement(tx, scope, action, applier, now, cancellation, operation) {
-  const settled = await resolveSettlement(tx, scope, action, applier, now, cancellation, operation)
+  const retired = operation?.cancelSource === RETIRED_STUDENT_PROPOSAL && cancellation
+  const request = retired ? { ...cancellation, cancelSource: 'teacher' } : cancellation
+  const settled = await resolveSettlement(tx, scope, action, applier, now, request, operation)
   if (settled) {
+    if (retired && action.receipt) {
+      settled.attention = attentionForAction({ ...action, programmerError: false }, now, RETIRED_STUDENT_PROPOSAL)
+      if (action.receipt.status === 'committed') settled.read ??= { ...scope }
+    }
     await saveUndoReceipt(tx, scope, operation, action.receipt)
     await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
       settled.attention?.reason ?? action.code, action.receipt, Boolean(settled.attention))

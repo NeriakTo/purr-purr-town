@@ -39,25 +39,24 @@ const update = (draft, changes) => updateDraft(queue.db, scope, taskId, draft.ge
 const submit = (model, draft, plan = planCheckin(model, draft), operationOptions = queue.options) =>
   submitCheckin(queue.db, scope, model, draft.generation, plan, { operationOptions })
 
-it('五種資料分開，只有確定有效、未被更動又沒有提議的待收會自動準時', async () => {
+it('五種資料分開，只有確定有效、未被更動也沒有排隊的待收會自動準時', async () => {
   await seed(4)
   await queue.seed(student(5))
   await queue.seed(submission(2, 'pending', false, 2))
   await queue.seed(submission(3, 'leave', true, 2))
-  await queue.seed(confirmation(4, 'late'))
+  await queue.create('submission.set_status', { task_id: taskId, student_id: studentId(4), status: 'late' })
   const { model, draft } = await fresh()
-  expect(model.people.map(person => [person.status, person.proposal])).toEqual([
-    ['pending', null], ['unavailable', null], ['leave', null], ['pending', 'late'], ['unavailable', null],
+  expect(model.people.map(person => [person.status, person.queued])).toEqual([
+    ['pending', false], ['unavailable', false], ['leave', false], ['late', true], ['unavailable', false],
   ])
   const plan = planCheckin(model, draft)
   expect(plan.automatic).toBe(1)
-  expect(plan.proposals).toBe(1)
   expect(plan.items.map(({ input }) => input)).toEqual([
     { task_id: taskId, student_id: studentId(1), status: 'on_time', only_if_no_proposal: true },
   ])
-  await queue.create('submission.propose', { task_id: taskId, student_id: studentId(4), proposed_status: 'pending' })
+  await queue.create('submission.set_status', { task_id: taskId, student_id: studentId(4), status: 'pending' })
   const afterWithdrawal = await modelNow()
-  expect(afterWithdrawal.people[3].proposal).toBe(null)
+  expect(afterWithdrawal.people[3]).toMatchObject({ status: 'pending', queued: true })
   const reconciled = reconcileDraft(draft, afterWithdrawal)
   expect(reconciled.changes.has(studentId(4))).toBe(true)
   expect(planCheckin(afterWithdrawal, reconciled).automatic).toBe(1)
@@ -274,13 +273,13 @@ it('本輪寫入後交易中止時回滾 OP-14、草稿刪除與紀錄覆寫，�
   expect(await readCheckinHistory(queue.db, scope)).toEqual(previous)
 })
 
-it.each(['version', 'proposal', 'assignment', 'void', 'rule'])('送出途中遇到 %s 更新就同筆取消並保留原草稿', async kind => {
+it.each(['version', 'student', 'assignment', 'void', 'rule'])('送出途中遇到 %s 更新就同筆取消並保留原草稿', async kind => {
   await seed(2)
   const { draft, model } = await fresh()
   const edited = await update(draft, { marks: new Map([[studentId(1), 'missing']]) })
   const change = {
     version: submission(2, 'leave', true, 2),
-    proposal: confirmation(2),
+    student: submission(2, 'on_time', true, 2),
     assignment: submission(2, 'pending', false, 2),
     void: { ...task, rev: 2, value: { ...task.value, voided: true } },
     rule: { entity: 'rule', key: { rule_id: '測試扣分' }, rev: 7,
@@ -309,7 +308,8 @@ it('兩分頁同世代只能送一份，清稿後舊分頁無法留下標記或�
 it('同一列的舊待送變更用 after_op，其餘讀 confirmed rev，第三筆存不成時不留半包也不刪稿', async () => {
   await seed(3)
   const old = await queue.create('submission.set_status', { task_id: taskId, student_id: studentId(1), status: 'pending' })
-  const { model, draft } = await fresh()
+  const { model, draft: open } = await fresh()
+  const draft = await update(open, { marks: new Map([[studentId(1), 'missing']]) })
   const plan = planCheckin(model, draft)
   expect(plan.items.map(item => item.expect)).toEqual([{ after_op: old.operation.op_id }, { rev: 1 }, { rev: 1 }])
   const id = queue.options.randomUUID()
@@ -366,11 +366,10 @@ it('二十人三種例外，預估二十五分而缺規則時不猜測', async (
     plan.items.map(item => item.input.status === 'on_time' ? true : undefined))
 })
 
-it('只送可安全點收的人，別處改過和待確認的人留在本輪歷程', async () => {
+it('只送可安全點收的人，另一端與學生直記造成的略過都留在本輪歷程', async () => {
   await seed(3)
-  await queue.seed(confirmation(3))
   const { draft } = await fresh()
-  await queue.seed(submission(2, 'late', true, 2))
+  await queue.seed(submission(2, 'late', true, 2), submission(3, 'on_time', true, 2))
   const model = await modelNow()
   const edited = await update(draft, reconcileDraft(draft, model))
   const result = await submit(model, edited)
@@ -378,16 +377,17 @@ it('只送可安全點收的人，別處改過和待確認的人留在本輪歷�
   const { round } = await readCheckinHistory(queue.db, scope)
   expect(round.skipped).toEqual([
     expect.objectContaining({ studentId: studentId(2), reason: '點收時已被別處修改' }),
-    expect.objectContaining({ studentId: studentId(3), reason: '學生點收待確認' }),
+    expect.objectContaining({ studentId: studentId(3), reason: '點收時已被別處修改' }),
   ])
 })
 
 it('全數不可送時保留草稿與略過原因，零操作', async () => {
   await seed(1)
-  await queue.seed(confirmation(1))
+  await fresh()
+  await queue.seed(submission(1, 'on_time', true, 2))
   const { model, draft } = await fresh()
   expect(planCheckin(model, draft).skipped).toEqual([
-    expect.objectContaining({ studentId: studentId(1), reason: '學生點收待確認' }),
+    expect.objectContaining({ studentId: studentId(1), reason: '點收時已被別處修改' }),
   ])
   expect(await submit(model, draft)).toEqual({ kind: 'empty' })
   expect(await queue.list()).toEqual([])
@@ -419,7 +419,8 @@ it('本機索引版次與投影不同時略過該生，其他同學照常送出'
 
 it('同一筆交易留下原輪、清掉草稿，原筆一律保存相同的完整上傳快照', async () => {
   await seed(3)
-  await queue.seed(confirmation(3))
+  await fresh()
+  await queue.seed(submission(3, 'on_time', true, 2))
   const { model, draft } = await fresh()
   const edited = await update(draft, { marks: new Map([[studentId(1), 'missing']]) })
   const result = await submit(model, edited)
@@ -434,7 +435,7 @@ it('同一筆交易留下原輪、清掉草稿，原筆一律保存相同的完�
       { op_id: second, student_id: studentId(2), seat: 2, name: studentId(2),
         mark: 'on_time', automatic: true, before: 'pending', estimated_deduction: 0 },
     ],
-    skipped: [{ student_id: studentId(3), seat: 3, name: studentId(3), reason: 'PROPOSAL_PENDING' }],
+    skipped: [{ student_id: studentId(3), seat: 3, name: studentId(3), reason: 'CHANGED_DURING_CHECKIN' }],
   }
   expect((await drafts()).size).toBe(0)
   expect((await rawHistory()).checkinRound).toEqual(snapshot)

@@ -8,7 +8,6 @@ import WorkHeader from './app/slots/WorkHeader.jsx'
 import WorkSlot from './app/slots/WorkSlot.jsx'
 import { useAppState, useConfirmedRows, useDialogStack, useSyncSummary } from './app/use-app.js'
 import SyncNotices from './attention/SyncNotices.jsx'
-import ClassBellHeader from './bell/ClassBellHeader.jsx'
 import DialogLayer from './ui/DialogLayer.jsx'
 import './app/app.css'
 
@@ -33,7 +32,7 @@ function ClassChrome({ summary }) {
   return (
     <>
       <header className="ppt-header">
-        <ClassBellHeader header={Header} scope={scope} classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />
+        <Header classroomName={className} summary={summary} onOpenConnection={openConnectionFrom} />
       </header>
       <div className="ppt-banners">
         <SyncNotices summary={summary} onOpenConnection={openConnectionFrom} />

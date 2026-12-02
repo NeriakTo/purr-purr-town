@@ -46,7 +46,7 @@ describe('沒有繳交列與不參與', () => {
   })
 })
 
-describe('標題列六格', () => {
+describe('標題列五格', () => {
   it('都完成：可算的那幾份至少一份、都是準時、遲交或補交；請假與免交不算進去', () => {
     expect(countsOf(['on_time', 'late', 'makeup']).allDone).toBe(1)
     expect(countsOf(['on_time', 'leave', 'exempt']).allDone).toBe(1)
@@ -89,47 +89,47 @@ describe('標題列六格', () => {
       task('t1'), task('t2', { voided: true }), task('t3', { due_on: TOMORROW }),
       sub('t1', 's1', 'on_time'), sub('t1', 's2', 'missing'), sub('t1', 's3', 'missing'), sub('t2', 's1', 'missing'), sub('t3', 's1', 'missing'),
     ]
-    expect(buildPlaza({ rows, date: TODAY }).counts).toEqual({ allDone: 1, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0, toConfirm: 0 })
+    expect(buildPlaza({ rows, date: TODAY }).counts).toEqual({ allDone: 1, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0 })
     const empty = buildPlaza({ rows: [student('s1', 1), task('t9', { due_on: YESTERDAY })], date: TODAY })
-    expect(empty.counts).toEqual({ allDone: 0, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0, toConfirm: 0 })
+    expect(empty.counts).toEqual({ allDone: 0, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0 })
     expect(empty.hasTasks).toBe(false)
   })
 
   it('多位村民各算一次（都是人數）', () => {
     const rows = [student('s1', 1), student('s2', 2), student('s3', 3), task('t1'), task('t2'),
       sub('t1', 's1', 'on_time'), sub('t2', 's1', 'late'), sub('t1', 's2', 'late'), sub('t2', 's2', 'missing'), sub('t1', 's3', 'leave')]
-    expect(buildPlaza({ rows, date: TODAY }).counts).toEqual({ allDone: 1, hasLate: 2, incomplete: 2, allLeave: 0, pending: 1, toConfirm: 0 })
+    expect(buildPlaza({ rows, date: TODAY }).counts).toEqual({ allDone: 1, hasLate: 2, incomplete: 2, allLeave: 0, pending: 1 })
   })
 })
 
-describe('待確認（學生點收提議的筆數）', () => {
+describe('正式點收和舊資料的廣場摘要', () => {
   const base = [student('s1', 1), student('s2', 2), task('t1'), task('t0', { due_on: YESTERDAY })]
-  const toConfirm = rows => buildPlaza({ rows: [...base, ...rows], date: TODAY }).counts.toConfirm
+  const counts = rows => buildPlaza({ rows: [...base, ...rows], date: TODAY }).counts
 
-  it('預估結果的提議列有提議狀態就算一筆；不限今天的作業', () => {
-    expect(toConfirm([proposal('t1', 's1', 'on_time')])).toBe(1)
-    expect(toConfirm([proposal('t1', 's1', 'on_time'), proposal('t0', 's2', 'late')])).toBe(2)
+  it('今日與跨日舊提議皆維持五格的正式數字', () => {
+    expect(counts([proposal('t1', 's1', 'on_time')])).toEqual(counts([]))
+    expect(counts([proposal('t1', 's1', 'on_time'), proposal('t0', 's2', 'late')])).toEqual(counts([]))
   })
 
-  it('沒有預估的提議列時看確認列：學生點收提議、還在等待才算', () => {
-    expect(toConfirm([confirmation('c1', 't1', 's1')])).toBe(1)
-    expect(toConfirm([confirmation('c1', 't1', 's1', { status: 'confirmed' })])).toBe(0)
-    expect(toConfirm([confirmation('c1', 't1', 's1', { status: 'rejected' })])).toBe(0)
+  it.each(['pending', 'confirmed', 'rejected'])('舊確認列 %s 不會改變今日統計', status => {
+    expect(counts([confirmation('c1', 't1', 's1', { status })])).toEqual(counts([]))
   })
 
-  it('預估的提議列蓋過確認列：老師剛改狀態、提議被清掉時不算', () => {
-    expect(toConfirm([confirmation('c1', 't1', 's1'), proposal('t1', 's1', null)])).toBe(0)
-    expect(toConfirm([confirmation('c1', 't1', 's1'), proposal('t1', 's1', 'late')])).toBe(1)
+  it('正式或預估的繳交狀態照樣改變統計', () => {
+    expect(counts([confirmation('c1', 't1', 's1'), sub('t1', 's1', 'late')]))
+      .toMatchObject({ allDone: 1, hasLate: 1, pending: 1 })
   })
 
-  it('小野暫緩不算', () => {
-    expect(toConfirm([confirmation('c1', null, null, { kind: 'agent_held', proposed_status: null, held_reason: 'max_students_per_call' })])).toBe(0)
+  it('小野暫緩不改五格', () => {
+    expect(counts([confirmation('c1', null, null, { kind: 'agent_held' })])).toEqual(counts([]))
   })
 
-  it('卡片：這位村民有一筆以上就有學生點收待確認標記', () => {
-    const rows = [...base, confirmation('c1', 't0', 's2')]
-    expect(cardOf(rows, 's2').markers.proposal).toBe(true)
-    expect(cardOf(rows, 's1').markers.proposal).toBe(false)
+  it('卡片只顯示一般待送，舊提議沒有標記', () => {
+    const rows = [...base, confirmation('c1', 't0', 's2'), {
+      ...sub('t1', 's1', 'on_time'), pendingOperations: [{ op_id: '點收', status: 'queued' }],
+    }]
+    expect(cardOf(rows, 's2').markers).toEqual({ overdue: true, homeStudy: false, pending: false })
+    expect(cardOf(rows, 's1').markers.pending).toBe(true)
   })
 })
 
@@ -236,11 +236,11 @@ describe('卡片上的值', () => {
     expect(cardOf(voided).markers.overdue).toBe(false)
   })
 
-  it('在家自學、轉出與封存的卡：沒有完成數、沒有欠交；在家自學另有標記；餘額、待送、提議照常', () => {
+  it('在家自學、轉出與封存的卡：沒有完成數、沒有欠交；在家自學另有標記；餘額、待送仍保留', () => {
     const rows = [student('s1', 1, { enrollment_status: 'home_study' }), student('s2', 2, { enrollment_status: 'archived' }),
       task('t1'), task('p1', { due_on: YESTERDAY }), sub('t1', 's1', 'on_time'), sub('p1', 's1', 'missing'), account('s1', 250), confirmation('c1', 'p1', 's2')]
-    expect(cardOf(rows, 's1')).toMatchObject({ inactive: true, progress: null, balance: '2🐟', markers: { overdue: false, homeStudy: true, pending: false, proposal: false } })
-    expect(cardOf(rows, 's2')).toMatchObject({ inactive: true, progress: null, markers: { overdue: false, homeStudy: false, proposal: true } })
+    expect(cardOf(rows, 's1')).toMatchObject({ inactive: true, progress: null, balance: '2🐟', markers: { overdue: false, homeStudy: true, pending: false } })
+    expect(cardOf(rows, 's2')).toMatchObject({ inactive: true, progress: null, markers: { overdue: false, homeStudy: false } })
   })
 
   it('卡片名稱以「N號 姓名」開頭，接著標記短名稱、完成數與餘額', () => {
@@ -248,7 +248,7 @@ describe('卡片上的值', () => {
       account('s1', 1280), proposal('t2', 's1', 'on_time')]
     const card = cardOf(rows)
     expect(card.title).toBe('1號 測試01')
-    expect(card.label).toBe('1號 測試01，欠交，待送，學生點收待確認，今天的作業完成數 1/2，餘額 1🍪')
+    expect(card.label).toBe('1號 測試01，欠交，待送，今天的作業完成數 1/2，餘額 1🍪')
     const home = cardOf([student('s1', 7, { enrollment_status: 'home_study', name: '測試07' })])
     expect(home.label).toBe('7號 測試07，在家自學')
   })

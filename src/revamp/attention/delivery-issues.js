@@ -1,4 +1,5 @@
 import { CANCEL_ALREADY_SETTLED } from '../sender/cancellation.js'
+import { RETIRED_STUDENT_PROPOSAL } from '../sender/sender-storage.js'
 import {
   getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
@@ -21,15 +22,15 @@ const reasons = {
   TX_ALREADY_REVERSED: '原交易已沖回',
   TX_NOT_REVERSIBLE: '這一筆扣分現在不能連結，請重新選擇。',
   LEGACY_EFFECT_UNRESOLVED: '這筆作業有尚未處理的舊扣分。',
-  CONFIRMATION_NOT_PENDING: '這筆提議已經處理，請查看目前的紀錄',
+  CONFIRMATION_NOT_PENDING: '這筆已經處理，請查看目前的紀錄',
 }
 
 const operations = {
   'submission.set_status': '作業點收',
   'legacy_effect.resolve': '這是舊版留下的紀錄',
-  'submission.propose': '繳交提議',
-  'confirmation.confirm': '確認',
-  'confirmation.reject': '駁回',
+  'submission.propose': '作業點收',
+  'confirmation.confirm': '班級操作',
+  'confirmation.reject': '班級操作',
   'op.undo': '復原操作',
   'points.adjust': '調整點數',
   'shop.purchase': '購買商品',
@@ -90,7 +91,8 @@ export function readDeliveryIssues(db, scope) {
     const code = head?.status === 'cancelling' ? head.cancelCode : head?.lastCode
     return [
       ...(blocked.has(code) ? [deliveryIssue(head, code, '系統無法確認是否已復原')] : []),
-      ...history.filter(record => record.reason !== CANCEL_ALREADY_SETTLED).sort(compareAttentionOrder)
+      ...history.filter(record => record.reason !== CANCEL_ALREADY_SETTLED && record.reason !== RETIRED_STUDENT_PROPOSAL &&
+        record.operation.type !== 'submission.propose').sort(compareAttentionOrder)
         .map(record => deliveryIssue(record.operation, record.code)),
     ]
   })

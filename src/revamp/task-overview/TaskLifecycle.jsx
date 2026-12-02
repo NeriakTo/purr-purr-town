@@ -42,7 +42,6 @@ export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
     }
   }
 
-  const proposalCount = target?.proposalCount ?? 0
   return <div className="ppt-task-overview-void">
     <strong>{target?.title ?? card.title}</strong>
     <div className="ppt-task-overview-void__choices">
@@ -52,7 +51,6 @@ export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
         <span>{label}</span>
       </label>)}
     </div>
-    {proposalCount > 0 && <span>{proposalCount} 筆學生點收的提議會一起取消</span>}
     {(message || target === null) && <p role="alert">{message || '暫時讀不到任務。'}</p>}
     <NestedActions>
       <NestedButton onClick={close}>取消</NestedButton>

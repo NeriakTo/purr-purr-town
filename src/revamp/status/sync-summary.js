@@ -1,5 +1,6 @@
 import { CONNECTION_STORES, readConnectionDetails } from '../attention/connection-storage.js'
 import { CANCEL_ALREADY_SETTLED } from '../sender/cancellation.js'
+import { RETIRED_STUDENT_PROPOSAL } from '../sender/sender-storage.js'
 import { describeAttention, groupAttention } from '../attention/groups.js'
 import { getLocalSessionState } from '../session/session.js'
 import {
@@ -67,7 +68,9 @@ export async function readSyncSummary(db, scope, {
   })
   if (!snapshot) return undefined
   const { login, operations, records, connection } = snapshot
-  const localAttention = includeConnection ? records.filter(record => record.reason !== CANCEL_ALREADY_SETTLED) : records
+  const localAttention = records.filter(record => record.reason !== RETIRED_STUDENT_PROPOSAL &&
+    record.operation.type !== 'submission.propose' &&
+    (!includeConnection || record.reason !== CANCEL_ALREADY_SETTLED))
   const needsAttention = describeTargets ? groupAttention(await describeAttention(localAttention, describeTargets)) : localAttention
   const summary = summarizeSync({
     operations, needsAttention, sessionState: getLocalSessionState(login, now), now, offline, stuck, wait,

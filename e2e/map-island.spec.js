@@ -367,7 +367,7 @@ for (const pending of [0, 1]) {
     await expect(page.locator('[data-banner=offline]')).toContainText(`待送 ${pending ? 1 : 0} 筆`)
     await expect(page.locator('[data-sync-kind]')).toHaveCount(1)
     await expect(page.locator('[data-sync-kind]')).toHaveAccessibleName('離線')
-    const queue = () => page.evaluate(() => window.__pptTest.bell.snapshot())
+    const queue = () => page.evaluate(() => window.__pptTest.shell.snapshot())
     const initial = await queue()
     expect(initial.records).toHaveLength(pending)
     expect(initial.summary.q).toBe(pending)

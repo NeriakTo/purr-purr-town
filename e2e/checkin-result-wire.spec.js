@@ -172,7 +172,7 @@ async function backend(context, mixed, {
             commitOriginal(first, [{ event: 'submission.missing', subject_key: first.payload.task_id, amount: -20,
               root_transaction_id: '測試原始扣分' }]),
             receipt(second.op_id, 'rejected', 'STALE_STATE', {
-              current: { proposal: { confirmation_id: '測試提議', proposed_status: 'late' } },
+              current: { rev: 2, value: { status: 'late', assignment_active: true } },
             }),
             ...rest.map(op => ({ op_id: op.op_id, status: 'retry', code: 'SERVER_BUSY' })),
           ]
@@ -341,7 +341,8 @@ test('混合一輪存入故障不掉筆，雙分頁、重載與回應遺失各�
   await peer.screenshot({ path: info.outputPath('390-存摺精確落點.png') })
   await peer.keyboard.press('Escape')
   const proposal = detail(peer).locator(`[data-checkin-result-op="${second}"]`)
-  await expect(button(proposal, '去待確認')).toBeVisible()
+  await expect(proposal).toContainText('資料已更新')
+  await expect(button(proposal, '去待確認')).toHaveCount(0)
   await expect(button(footer(peer), '復原這次點收')).toHaveCount(0)
 })
 
@@ -529,11 +530,9 @@ for (const partial of [false, true]) {
     await work(page, true, false, [])
     const { tasks, submissions } = await seedTasks(page, [{ title: '測試作業1' }])
     const taskId = tasks[0].key.task_id
-    await confirmed(page, [{
-      entity: 'confirmation', key: { confirmation_id: '測試提議1' }, rev: 1,
-      value: { task_id: taskId, student_id: studentIdOf(25), kind: 'leader_proposal', status: 'pending', proposed_status: 'late' },
-    }])
     await taskBody(page, '測試作業1').click()
+    await confirmed(page, [{ ...submissions[24], rev: 2, value: { status: 'late', assignment_active: true } }])
+    await expect(page.locator(`[data-checkin-student="${studentIdOf(25)}"]`)).toContainText('遲交')
     await page.locator(`[data-checkin-student="${studentIdOf(1)}"] .ppt-checkin-card__mark`).click()
     await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
     await expect.poll(() => api.rounds.size).toBe(1)
@@ -567,7 +566,7 @@ for (const partial of [false, true]) {
       const first = detail(peer.page).locator(`[data-checkin-result-op="${raw.round_id}"]`)
       await expect(first).toContainText('待收')
       await expect(first).toContainText('−20')
-      await expect(detail(peer.page)).toContainText('學生點收待確認')
+      await expect(detail(peer.page)).toContainText('點收時已被別處修改')
       await expect(detail(peer.page).getByText('尚未確認', { exact: true })).toHaveCount(partial ? 22 : 0)
       await expect(button(detail(peer.page), '復原這次點收')).toHaveCount(partial ? 0 : 1)
       if (partial) {
@@ -907,13 +906,13 @@ for (const action of ['換作業', '換日', '換班', '離頁', '登出']) {
         await calendar.locator(`[data-date="${day}"]`).click()
         await expect(first).toHaveCount(0)
       } else if (action === '換班') {
-        await page.evaluate(() => window.__pptTest.bell.switchClass())
+        await page.evaluate(() => window.__pptTest.shell.switchClass())
         await expect(first).toHaveCount(0)
       } else if (action === '離頁') {
         await page.evaluate(() => window.__pptTest.shell.navigate('map'))
         await expect(first).toHaveCount(0)
       } else {
-        await page.evaluate(() => window.__pptTest.bell.signOut())
+        await page.evaluate(() => window.__pptTest.shell.signOut())
         await expect(first).toHaveCount(0)
       }
       const stopped = await failed
@@ -1057,8 +1056,8 @@ for (const interruption of ['關窗', '換班', '登出', '甲機先復原']) {
       await button(footer(peer.page), '復原這次點收').click()
       await request
       if (interruption === '關窗') await peer.page.keyboard.press('Escape')
-      if (interruption === '換班') await peer.page.evaluate(() => window.__pptTest.bell.switchClass())
-      if (interruption === '登出') await peer.page.evaluate(() => window.__pptTest.bell.signOut())
+      if (interruption === '換班') await peer.page.evaluate(() => window.__pptTest.shell.switchClass())
+      if (interruption === '登出') await peer.page.evaluate(() => window.__pptTest.shell.signOut())
       if (interruption === '甲機先復原') {
         api.undos.set(round.round_id, { ...original, op_id: randomUUID(), class_seq: 3,
           result: { effects_added: [], effects_reversed: [], undo: { target_op_id: round.round_id } } })
@@ -1145,14 +1144,15 @@ test('乙機部分復原遇到繳交衝突，逐筆明細沿用原輪受阻細�
 
 const deliveryTaskTitle = '測試作業1'
 
-test('拒絕收據沒有待確認提議時，結果列與逐筆只顯示沒送成', async ({ page, context }) => {
+test('舊拒收與一般拒收在結果列與逐筆都顯示沒送成', async ({ page, context }) => {
   await backend(context, false, { commitAll: true })
   await context.route(`${origin}/api/v2/ops`, route => route.fulfill({
     json: {
       server_time: new Date().toISOString(), class_seq: 1,
-      receipts: route.request().postDataJSON().ops.map(op => ({
+      receipts: route.request().postDataJSON().ops.map((op, index) => ({
         op_id: op.op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, committed_at: null,
         changes: [], warnings: [], replayed: false,
+        ...(index % 2 === 0 ? { current: { proposal: { confirmation_id: '舊筆' } } } : {}),
         result: { noop: true, transactions: [], effects_added: [], effects_reversed: [] },
       })),
     },

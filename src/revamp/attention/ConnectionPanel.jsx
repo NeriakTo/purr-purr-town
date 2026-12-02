@@ -1,7 +1,6 @@
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
-import { openConfirmation } from '../confirmation/open-confirmation.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { activeConnection, canRestore, decideConnection } from './connection-actions.js'
 import { ConnectionSnapshot } from './connection-context.js'
@@ -108,8 +107,8 @@ function Conflict({ connection, group }) {
 }
 
 function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
-  const { group, line, proposal, source } = item
-  const { latest: record, members, count, actions } = group
+  const { group, line } = item
+  const { latest: record, members, actions } = group
   const reapply = actions.includes('reapply')
   const retryCancellation = actions.includes('retry_cancellation')
   const programmerError = record.programmerError === true
@@ -118,22 +117,17 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
   const disabled = members.some(member => busy.has(member.op_id))
   return <article className="ppt-delivery-details">
     <p>{line.subject} · {line.action}</p>
-    {proposal
-      ? <p>學生點收沒有送成：{proposal.reason ?? proposal.title}{count > 1 && <>。學生點了 {count} 次</>}</p>
-      : <p>{retryCancellation ? (className ? `這一筆屬於${className}，再試放棄要連線` : line.reason)
+    <p>{retryCancellation ? (className ? `這一筆屬於${className}，再試放棄要連線` : line.reason)
         : programmerError ? (record.operation.cancelSource
           ? '程式問題：放棄的回覆是程式錯誤，內容保留' : '程式問題：這一筆送不出去，請回報維護者')
-        : record.retriedCancellation ? `再試放棄被拒絕：${line.reason}，這一筆沒有成立` : line.reason}</p>}
+        : record.retriedCancellation ? `再試放棄被拒絕：${line.reason}，這一筆沒有成立` : line.reason}</p>
     {reapply && <Conflict connection={connection} group={group} />}
     {programmerError && <Diagnostic operation={record.operation} />}
     <div className="ppt-connection__actions">
       {reapply && <Action disabled={disabled} onClick={() => decide({ action: 'reapply', members })}>仍要改</Action>}
       {undo && <Action
         onClick={event => showConnectionUndo(db, scope, undo, event.currentTarget)}>這一筆撤不了</Action>}
-      {source
-        ? <Action disabled={disabled} onClick={event => openConfirmation(event.currentTarget, source)}>去待確認</Action>
-        : retryCancellation
-        ? <Action disabled={offline || disabled}
+      {retryCancellation ? <Action disabled={offline || disabled}
           onClick={() => decide({ action: 'retryCancellation', record, offline })}>再試放棄</Action>
         : <Action disabled={disabled} onClick={() => decide({ action: 'acknowledge', members })}>{reapply ? '不改了' : '知道了'}</Action>}
     </div>
@@ -159,8 +153,6 @@ function AttentionList({ summary, ...actions }) {
           onClick={() => actions.decide({ action: 'acknowledge', members })}>全部知道了</Action>}
       </section>
     })}
-    {connection.groups.some(group => group.latest.operation.type === 'submission.propose') &&
-      <p>按「知道了」只移除這則紀錄，學生點的狀態沒有成立。</p>}
   </section>
 }
 
@@ -177,15 +169,6 @@ export default function ConnectionPanel({ db, scope }) {
   const activeDecisions = useRef(new Set())
   const [busy, setBusy] = useState(new Set())
   const [error, setError] = useState(false)
-  const root = useRef(null)
-  const lastJump = useRef(null)
-  useLayoutEffect(() => {
-    if (lastJump.current && !lastJump.current.isConnected && document.activeElement === document.body &&
-        !root.current?.closest('[inert]')) {
-      (root.current?.querySelector('h3') ?? root.current?.closest('[role="dialog"]'))?.focus()
-      lastJump.current = null
-    }
-  })
   if (summary === undefined || !activeConnection(db, scope)) return <p role="status">載入中</p>
   if (!summary?.connection) return <p role="status">目前無法讀取連線與待送</p>
 
@@ -215,9 +198,7 @@ export default function ConnectionPanel({ db, scope }) {
       }} /> })
   }
 
-  return <div className="ppt-connection" ref={root} onFocus={event => {
-    lastJump.current = event.target.textContent === '去待確認' ? event.target : null
-  }}>
+  return <div className="ppt-connection">
     <p>{routeText(summary)}｜待送 {summary.q} 筆{summary.stuck > 0 && <>，卡住 {summary.stuck} 筆</>}｜需要處理 {summary.issues} 則</p>
     {summary.connection.otherAccounts > 0 &&
       <p>有 {summary.connection.otherAccounts} 筆是另一個帳號留下的，換回那個帳號才會送出</p>}

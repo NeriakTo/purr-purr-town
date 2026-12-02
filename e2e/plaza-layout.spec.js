@@ -166,11 +166,10 @@ const overlaps = (a, b) => a.x < b.right && b.x < a.right && a.y < b.bottom && b
 async function seedForPlaces(page) {
   await page.evaluate(async () => {
     const t = window.__pptTest
-    // 測試01：今天那一份準時（打勾）、過期那一份改成缺交（欠交，也是一筆待送）、一筆學生點收提議
-    const [today] = (await t.workPage.seedTodayTasks([{ counts: { on_time: 2 } }])).tasks
+    // 測試01：今天那一份準時（打勾）、過期那一份改成缺交（欠交，也是一筆待送）
+    await t.workPage.seedTodayTasks([{ counts: { on_time: 2 } }])
     const past = await t.workPage.seedTodayTasks([{ dueOn: '2020-01-01', counts: { on_time: 25 } }])
     await t.workPage.setSubmissionStatus({ taskId: past.tasks[0].key.task_id, studentId: past.students[0].key.student_id, status: 'missing' })
-    await t.plaza.addConfirmation({ seat: 1, taskId: today.key.task_id })
     await t.plaza.updateStudent(2, { name: '測試名字長達十二個字的人' })
     await t.plaza.updateStudent(3, { name: '測試小明' })
     for (const [seat, balance] of [[5, 90], [6, 10000], [7, 100000], [8, 1000000]]) await t.plaza.setBalance(seat, balance)
@@ -183,7 +182,7 @@ for (const width of [1440, 1180, 1163]) {
     await openWorkPage(page, width)
     await seedForPlaces(page)
     const first = await cardParts(page, 1)
-    expect(first.label).toBe('1號 測試01，欠交，待送，學生點收待確認，今天的作業完成數 1/1，餘額 1🍪')
+    expect(first.label).toBe('1號 測試01，欠交，待送，今天的作業完成數 1/1，餘額 1🍪')
     const { cell, seat, marks, balance, done, name, avatar } = first
     expect(seat.x - cell.x).toBeCloseTo(2, 0)
     expect(seat.y - cell.y).toBeCloseTo(2, 0)

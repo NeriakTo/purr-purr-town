@@ -79,11 +79,10 @@ it('同值不送，批次讓未裁決列保留，補交可送，缺版本不可�
   expect(historyPlan([person, ordinary], 'missing').allowed).toEqual([])
 })
 
-it('版本、狀態、提議或效果改變時不沿用選人當下的基準', () => {
-  const person = { version: { rev: 1 }, status: 'missing', proposal: null, proposalVersion: null, restricted: true }
+it('版本、狀態、待送或效果改變時不沿用選人當下的基準', () => {
+  const person = { version: { rev: 1 }, status: 'missing', restricted: true }
   expect(sameHistoryBasis(person, { ...person, version: { rev: 1 } })).toBe(true)
-  for (const patch of [{ version: { rev: 2 } }, { status: 'makeup' }, { proposal: 'late' },
-    { proposalVersion: 'other' }, { restricted: false }]) {
+  for (const patch of [{ version: { rev: 2 } }, { status: 'makeup' }, { version: { after_op: '新待送' } }, { restricted: false }]) {
     expect(sameHistoryBasis(person, { ...person, ...patch })).toBe(false)
   }
 })

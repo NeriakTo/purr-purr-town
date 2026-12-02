@@ -6,7 +6,7 @@ import {
 } from '../storage/queue-storage.js'
 import {
   accountChanged, markSending, readAccountOperations, recoverOperations, releaseConnectionBackoff,
-  requireAccount, resumePaused, writeReceipts,
+  requireAccount, resumePaused, retireStudentProposalQueue, writeReceipts,
 } from './sender-storage.js'
 import { sendCancellation } from './cancellation.js'
 import { committedReceiptEvent, markExpiredRequest, notify } from './request-effects.js'
@@ -170,6 +170,7 @@ export function createSender({
     if (view.status !== 'queued') return false
     const candidates = []
     for (const operation of items) {
+      if (operation.type === 'submission.propose') break
       if (operation.status !== 'queued' || operation.nextAttemptAt > clock.now() || waits.has(operation.op_id)) break
       if (candidates.length && operation.sendIndividually) break
       candidates.push(operation)
@@ -265,6 +266,13 @@ export function createSender({
           notify(onStateChange, getState())
         }
 
+        if (accountId !== null && await retireStudentProposalQueue(db, accountId, operations)) {
+          const snapshot = await readSnapshot(db)
+          login = snapshot.login
+          operations = snapshot.operations
+          requireAccount(login, accountId)
+          notify(onStateChange, getState())
+        }
         const classes = groupByClass(operations)
         const waits = accountWaits.get(accountId) ?? new Map()
         if (accountId !== null) accountWaits.set(accountId, waits)

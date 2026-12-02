@@ -4,7 +4,7 @@ import { openVillagerPassport } from '../passport/open-passport.js'
 import Fold from './Fold.jsx'
 import LineIcon from './LineIcon.jsx'
 import PlazaCounts from './PlazaCounts.jsx'
-import { openAddVillager, openPassport, openToConfirm } from './plaza-entries.js'
+import { openAddVillager, openPassport } from './plaza-entries.js'
 import { PLAZA_ICON } from './plaza-icons.js'
 import { NOT_ASSIGNED, plazaTaskIsQueued, plazaTaskStatus } from './plaza-model.js'
 import { ratePercent } from '../work/completion-rate.js'
@@ -13,7 +13,7 @@ import { usePlaza } from './use-plaza.js'
 import VillagerCard from './VillagerCard.jsx'
 import './plaza.css'
 
-// 村民廣場（工作畫面第三欄）：由上到下是標題列（左邊名稱、右邊六格）、各小隊、待分配、
+// 村民廣場（工作畫面第三欄）：由上到下是標題列（左邊名稱、右邊五格）、各小隊、待分配、
 // 「在家自學 N 人」與「轉出與封存 N 人」兩條收合列。讀到資料之前只畫標題列的名稱，不畫數字與卡片。
 function Unassigned({ cards, onOpenCard, showAdd }) {
   if (!cards.length && !showAdd) return null
@@ -66,7 +66,7 @@ export default function Plaza({ round, overview } = {}) {
         <h2 className="ppt-plaza__heading"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
         {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{task.title}</strong>
           {date && <span>{overview && '截止 '}{date}｜全班</span>}</div> :
-          plaza !== undefined && <PlazaCounts counts={plaza.counts} onOpenToConfirm={openToConfirm} />}
+          plaza !== undefined && <PlazaCounts counts={plaza.counts} />}
         {overview && <button type="button" className="ppt-button" onClick={overview.close}>關掉</button>}
       </div>
       {missing && <div className="ppt-plaza__overview-error">

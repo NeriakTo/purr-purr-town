@@ -1,10 +1,10 @@
-import { PROPOSAL_ENTITY } from '../ops/schoolwork.definitions.js'
-
-export const PROPOSAL_TYPE = 'submission.propose'
+export const SUBMISSION_TYPE = 'submission.set_status'
 export const DEFAULT_INTENT = 'missing'
 export const FAILURE_TEXT = '沒送成，請告訴老師'
 
 const RESULTS = {
+  pending: ['待收', 'pend'],
+  unknown: ['待收', 'pend'],
   on_time: ['準時', 'ok'],
   late: ['遲交', 'late'],
   missing: ['缺交', 'miss'],
@@ -17,8 +17,7 @@ export const INTENTS = [
   ['on_time', '準時'], ['late', '遲交'], ['missing', '缺交'], ['pending', '收回'],
 ]
 
-const intentText = Object.fromEntries(INTENTS)
-const validProposal = new Set(['on_time', 'late', 'missing'])
+const writable = new Set(['on_time', 'late', 'missing', 'pending', 'unknown'])
 const currentEnrollment = new Set(['enrolled', 'home_study'])
 export const pairKey = ({ task_id, student_id }) => JSON.stringify([task_id, student_id])
 export const sameScope = (left, right) => Boolean(left && right &&
@@ -48,67 +47,51 @@ export function memberGroups(rows) {
   return { teams: [...groups.values()], ungrouped }
 }
 
-export function cardIndex(rows, queue, taskId) {
-  const submissions = new Map()
-  const predictions = new Map()
-  const confirmed = new Map()
-  const pending = new Map()
-  for (const row of rows) {
-    if (row.incomplete) continue
-    if (row.entity === 'confirmation') {
-      const value = row.value
-      if (value?.task_id === taskId && value.kind === 'leader_proposal' &&
-          value.status === 'pending' && validProposal.has(value.proposed_status)) {
-        confirmed.set(value.student_id, value)
-      }
-    } else if (row.key.task_id === taskId) {
-      if (row.entity === 'submission') submissions.set(row.key.student_id, row)
-      if (row.entity === PROPOSAL_ENTITY) predictions.set(row.key.student_id, row.value)
-    }
+export function cardIndex(rows, owned, taskId) {
+  return {
+    owned,
+    submissions: new Map(rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
+      .map(row => [row.key.student_id, row])),
   }
-  for (const operation of queue) {
-    const payload = operation.payload
-    if (operation.type === PROPOSAL_TYPE && payload.task_id === taskId) pending.set(payload.student_id, operation)
-  }
-  return { submissions, predictions, confirmed, pending }
 }
 
 const unavailable = { kind: 'unassigned', text: '沒有這份作業', icon: 'na' }
-const waiting = { kind: 'waiting', text: '待收', icon: 'pend', canPropose: true }
 
 export function cardState(index, studentId, current) {
   const row = index.submissions.get(studentId)
-  const submission = current && (row?.rev ?? 0) < current.rev ? current.value : row?.value
-  if (!submission?.assignment_active) return unavailable
-  if (Object.hasOwn(RESULTS, submission.status)) {
-    const [text, icon] = RESULTS[submission.status]
-    return { kind: 'fixed', text, icon }
-  }
-  if (submission.status !== 'pending' && submission.status !== 'unknown') return unavailable
+  const newer = current && (row?.rev ?? 0) < current.rev
+  const submission = newer ? current.value : row?.value
+  if (!submission?.assignment_active || !Object.hasOwn(RESULTS, submission.status)) return unavailable
 
-  const predicted = index.predictions.get(studentId)
-  const latest = index.pending.get(studentId)
-  if (latest && predicted?.op_id === latest.op_id) {
-    return {
-      kind: 'queued', icon: 'up', canPropose: true, canWithdraw: predicted.proposed_status !== null,
-      text: pendingText(latest.payload.proposed_status),
-    }
+  const { status } = submission
+  const [text, icon] = RESULTS[status]
+  const pending = !newer && row.pendingOperations?.at(-1)
+  const owner = !newer && index.owned.has(pending?.op_id ?? row.last_op_id)
+  const waiting = status === 'pending' || status === 'unknown'
+  const eligible = !newer && !row.incomplete && pending?.status !== 'cancelling' && Number.isInteger(row.rev) && row.rev > 0
+  return {
+    status, rev: newer ? current.rev : row.rev, pendingOp: pending?.op_id ?? null,
+    kind: pending ? 'queued' : waiting ? 'waiting' : 'fixed',
+    text: pending ? pendingText(status) : text, icon: pending ? 'up' : icon,
+    canMark: eligible && (owner ? writable.has(status) : waiting && !pending),
+    canWithdraw: eligible && owner && writable.has(status) && !waiting,
   }
-  if (predicted) return waiting
-  const proposal = index.confirmed.get(studentId)
-  if (proposal) return {
-    kind: 'sent', icon: 'prop', canPropose: true, canWithdraw: true,
-    text: `已送老師：${intentText[proposal.proposed_status]}`,
-  }
-  return waiting
+}
+
+export function sameCardVersion(left, right) {
+  return left.status === right.status && left.rev === right.rev && left.pendingOp === right.pendingOp
+}
+
+export function canRecord(card, intent) {
+  return intent === 'pending' ? card.canWithdraw : card.canMark && card.status !== intent
 }
 
 export function pendingText(intent) {
-  return `已點${intentText[intent]}，還沒送出`
+  return RESULTS[intent][0] + '，待送'
 }
 
 export function sendStatus(queue, summary, notCreated) {
-  const count = queue.filter(operation => operation.type === PROPOSAL_TYPE).length
+  const count = queue.length
   if (notCreated) return { text: '這個班暫時不能點收，請交給老師', icon: 'warn' }
   if (!count) return { text: '都送出了', icon: 'ok' }
   if (summary.offline) return { text: '離線，連線後自動送出', icon: 'ex' }
@@ -119,7 +102,9 @@ export function sendStatus(queue, summary, notCreated) {
 }
 
 export function rejectionCard(record) {
-  const alreadyRecorded = record.code === 'INVALID_TRANSITION' && record.operation.payload.proposed_status !== 'pending'
+  const alreadyRecorded = ['STALE_VERSION', 'STALE_STATE', 'INVALID_TRANSITION'].includes(record.code) &&
+    receiptSubmission(record)?.value.assignment_active === true &&
+    !['pending', 'unknown'].includes(record.current.value.status)
   return {
     kind: alreadyRecorded ? 'recorded' : 'rejected', icon: 'warn',
     text: alreadyRecorded ? '老師已經記過了' : FAILURE_TEXT,
@@ -131,6 +116,6 @@ export function receiptSubmission(record) {
   // 只有能辨認版本及繳交欄位的 current 才可替換卡片的舊快照。
   if (!Number.isInteger(current?.rev) || current.rev < 1 ||
       typeof current.value?.assignment_active !== 'boolean' ||
-      !['pending', 'unknown', ...Object.keys(RESULTS)].includes(current.value.status)) return null
+      !Object.hasOwn(RESULTS, current.value.status)) return null
   return current
 }

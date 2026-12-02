@@ -66,16 +66,6 @@
 }
 
 /* 尚未啟用鈴鐺時，不佔頂列空間。 */
-.ppt-map-topbar__bell {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-
-.ppt-map-topbar__bell:empty {
-  display: none;
-}
-
 .ppt-map-topbar__actions {
   display: flex;
   flex: none;

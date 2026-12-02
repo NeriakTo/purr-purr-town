@@ -172,45 +172,30 @@ test('第二分頁持舊世代被擋，舊草稿只鎖排除小隊的未標記�
   await expect(page.locator('.ppt-today-card__more').first()).toBeEnabled()
 })
 
-test('真護照回焦，鈴鐺顯示實際狀態與定位，提議撤回及異動核對不誤送', async ({ page }) => {
+test('真護照回焦，別處直記更新版本與草稿，完成時不覆蓋', async ({ page }) => {
   await prepare(page)
   const { tasks, submissions } = await seed(page)
   const taskId = tasks[0].key.task_id
-  await page.evaluate(async taskId => {
-    window.__pptTest.checkin.connectBell()
-    await window.__pptTest.plaza.addConfirmation({ seat: 1, taskId, proposedStatus: 'missing' })
-    await window.__pptTest.plaza.addConfirmation({ seat: 2, taskId, proposedStatus: 'late' })
-  }, taskId)
   await open(page)
   const passport = card(page, 1).getByRole('button', { name: /護照/ })
   await passport.click()
   await expect(page.getByRole('tab', { name: '編輯資料' })).toBeVisible()
+  await expect(page.getByRole('dialog').getByText(title, { exact: true })).toBeVisible()
   await expect(page.locator(bar)).toBeHidden()
   await page.keyboard.press('Escape')
   await expect(passport).toBeFocused()
   await expect(page.locator(bar)).toBeVisible()
-  await expect(mark(page, 1)).toContainText('學生記缺交')
-  await mark(page, 1).press('Space')
-  await expect(mark(page, 1)).toContainText('已取代')
-  await mark(page, 1).press('Space')
-  await expect(mark(page, 1)).toContainText('學生記缺交')
   await mark(page, 1).press('Space')
   await mark(page, 3).press('Enter')
-  await page.evaluate(async ({ taskId, row }) => {
-    await window.__pptTest.studentMode.writeRows([{ ...row, rev: 2, value: { status: 'late', assignment_active: true } }])
-    await window.__pptTest.plaza.proposeSubmission({ seat: 2, taskId, proposedStatus: 'pending' })
-  }, { taskId, row: submissions[2] })
+  await page.evaluate(async rows => window.__pptTest.studentMode.writeRows(rows),
+    submissions.slice(1, 3).map(row => ({ ...row, rev: 2, value: { status: 'late', assignment_active: true } })))
   await expect(mark(page, 3)).toContainText('剛被改過')
   await expect(mark(page, 3)).toHaveAttribute('aria-pressed', 'false')
-  await expect(mark(page, 2)).toHaveAccessibleName(/待收/)
+  await expect(mark(page, 2)).toHaveAccessibleName(/遲交/)
   await expect.poll(() => page.evaluate(() => window.__pptTest.checkin.events().map(event => event.kind).sort()))
-    .toEqual(['changed', 'changed', 'replaced'])
-  const bell = page.locator('.ppt-bell__trigger')
-  await bell.click()
-  const message = page.locator('[data-ppt-bell-kind="changed"]').filter({ hasText: '測試03 被別處改成遲交，標記已取消' })
-  await message.getByRole('button', { name: '看這張卡' }).click()
-  await expect(mark(page, 3)).toBeFocused()
-  expect((await inspect(page)).queue.filter(op => op.type === 'submission.set_status')).toEqual([])
+    .toEqual(['changed'])
+  await expect(page.locator('.ppt-bell__trigger')).toHaveCount(0)
+  expect((await inspect(page)).queue).toEqual([])
   await action(page, '完成點收').click()
   await expect(page.locator(right)).toHaveCount(0)
   const operations = (await inspect(page)).queue.filter(op => op.type === 'submission.set_status')
@@ -236,24 +221,26 @@ test('完成列摘要隨標記更新，捲動維持摘要與標記', async ({ pa
   await expect(summary).toContainText('已標 0 人')
 })
 
-test('採納準時提議會明確送出，並可取消回到學生提議', async ({ page }) => {
+test('學生已直記準時免再點，護照可進原作業，快速完成只送一次', async ({ page }) => {
   await prepare(page, { width: 390, height: 844 })
-  const { tasks } = await seed(page)
-  await page.evaluate(taskId => window.__pptTest.plaza.addConfirmation({ seat: 1, taskId, proposedStatus: 'on_time' }), tasks[0].key.task_id)
+  const { submissions } = await seed(page)
+  await page.evaluate(row => window.__pptTest.studentMode.writeRows([row]), {
+    ...submissions[0], rev: 2, value: { status: 'on_time', assignment_active: true },
+  })
   await open(page)
-  await page.locator(right).getByRole('button', { name: '準時', exact: true }).click()
-  await expect(mark(page, 2)).toHaveAttribute('aria-disabled', 'true')
-  await mark(page, 1).click()
-  await expect(mark(page, 1)).toContainText('已取代')
-  await mark(page, 1).click()
-  await expect(mark(page, 1)).toContainText('學生記準時')
-  await mark(page, 1).click()
+  await expect(mark(page, 1)).toContainText('準時')
+  await expect(mark(page, 1)).toHaveAttribute('aria-disabled', 'true')
+  const passport = card(page, 1).getByRole('button', { name: /護照/ })
+  await passport.click()
+  await expect(page.getByRole('dialog').getByText(title, { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(passport).toBeFocused()
   expect(await page.locator(bar).evaluate(node => node.offsetHeight)).toBeLessThanOrEqual(120)
   await action(page, '完成點收').dblclick()
   await expect(page.locator(right)).toHaveCount(0)
   const { queue } = await inspect(page)
-  expect(queue).toHaveLength(25)
-  expect(queue[0].payload).toEqual({ task_id: tasks[0].key.task_id, student_id: studentIdOf(1), status: 'on_time' })
+  expect(queue).toHaveLength(24)
+  expect(queue.every(op => op.payload.student_id !== studentIdOf(1))).toBe(true)
   expect((await getHandoffs(page)).length).toBe(1)
 })
 
@@ -332,7 +319,6 @@ for (const { width, height, columns } of layout) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const { tasks, submissions } = await seed(page)
     const taskId = tasks[0].key.task_id
-    await page.evaluate(taskId => window.__pptTest.plaza.addConfirmation({ seat: 10, taskId, proposedStatus: 'late' }), taskId)
     await expect(body(page)).toBeVisible()
     const before = await positions(page)
     await screenshot(page, testInfo, '01-平常')
@@ -378,8 +364,7 @@ for (const { width, height, columns } of layout) {
     expect(measures.bar.height).toBe(116)
     expect(await positions(page)).toEqual(before)
     await page.evaluate(async ({ taskId, submissions }) => {
-      const { studentMode, plaza, checkin, workPage } = window.__pptTest
-      checkin.connectBell()
+      const { studentMode, plaza, workPage } = window.__pptTest
       const values = ['on_time', 'late', 'leave', 'exempt', 'makeup', 'missing']
       await studentMode.writeRows(values.map((status, index) => ({
         ...submissions[index + 1], rev: 2, value: { status, assignment_active: true },
@@ -408,8 +393,8 @@ for (const { width, height, columns } of layout) {
       await alternative.evaluate(node => node.remove())
     }
     await mark(page, 10).click()
-    await expect(mark(page, 10)).toContainText('已取代')
-    await screenshot(page, testInfo, '04-第一次點提議')
+    await expect(mark(page, 10)).toContainText('缺交')
+    await screenshot(page, testInfo, '04-本輪標記')
     await page.evaluate(row => window.__pptTest.studentMode.writeRows([{
       ...row, rev: 2, value: { status: 'leave', assignment_active: true },
     }]), submissions[9])
@@ -442,13 +427,10 @@ for (const { width, height, columns } of layout) {
     await expect(page.locator(bar)).toBeHidden()
     await screenshot(page, testInfo, '10-護照讓位')
     await page.keyboard.press('Escape')
-    const beforeBell = await positions(page)
-    await page.locator('.ppt-bell__trigger').click()
-    await expect(page.getByRole('region', { name: '通知' })).toBeVisible()
-    await screenshot(page, testInfo, '11-受控鈴鐺')
-    expect(await positions(page)).toEqual(beforeBell)
-    await page.keyboard.press('Escape')
-    expect(await positions(page)).toEqual(beforeBell)
+    const beforePanel = await positions(page)
+    await expect(page.locator('[data-ppt-bell-slot]')).toHaveCount(0)
+    await screenshot(page, testInfo, '11-護照回焦後')
+    expect(await positions(page)).toEqual(beforePanel)
     await btn(page, '離開').click()
     await expect(body(page)).toBeFocused()
     await screenshot(page, testInfo, '12-草稿入口')
@@ -501,7 +483,7 @@ for (const width of [1024, 820, 1175, 1163]) {
   })
 }
 
-test('受控送出器逐人收據：準時旗標遇晚到提議進需要處理，明確標記正常收據', async ({ page, context }, testInfo) => {
+test('受控送出器逐人收據：自動準時遇學生先成立進需要處理，明確標記正常收據', async ({ page, context }, testInfo) => {
   const origin = process.env.PPT_BACKEND_ORIGIN
   test.skip(!origin, '需要指定本機受控收據位址')
   expect(new URL(origin).hostname).toBe('127.0.0.1')
@@ -535,7 +517,7 @@ test('受控送出器逐人收據：準時旗標遇晚到提議進需要處理�
       const previous = { status: 'pending', assignment_active: true }
       if (student_id === studentIdOf(2)) {
         return { ...base, status: 'rejected', code: 'STALE_STATE', class_seq: null, committed_at: null,
-          current: { submission: { task_id, student_id, rev: 1, ...previous }, proposal: { proposed_status: 'late' } } }
+          current: { rev: 2, value: { ...previous, status: 'late' } } }
       }
       const change = { entity: 'submission', key: { task_id, student_id }, rev: 2, prev_rev: 1, prev_value: previous,
         last_op_id: op.op_id, value: { status, assignment_active: true } }
@@ -639,15 +621,13 @@ for (const width of [1180, 390]) {
   })
 }
 
-test('有待確認和別處已改時一次完成，明細留下沒送出的原因', async ({ page, context }) => {
+test('學生直記和別處已改時一次完成，明細留下沒送出的原因', async ({ page, context }) => {
   await prepare(page)
-  const { tasks, submissions } = await seed(page)
+  const { submissions } = await seed(page)
   await context.setOffline(true)
-  await page.evaluate(taskId => window.__pptTest.plaza.addConfirmation({ seat: 2, taskId, proposedStatus: 'late' }), tasks[0].key.task_id)
   await open(page)
-  await page.evaluate(row => window.__pptTest.studentMode.writeRows([row]), {
-    ...submissions[2], rev: 2, value: { status: 'late', assignment_active: true },
-  })
+  await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows),
+    submissions.slice(1, 3).map(row => ({ ...row, rev: 2, value: { status: 'late', assignment_active: true } })))
   await expect(mark(page, 3)).toContainText('剛被改過')
   await action(page, '完成點收').click()
   const result = page.locator('.ppt-checkin-result')
@@ -656,25 +636,23 @@ test('有待確認和別處已改時一次完成，明細留下沒送出的原�
   await result.getByRole('button', { name: '展開逐筆' }).click()
   const details = page.getByRole('dialog', { name: '點收明細' })
   await expect(details.getByRole('row').filter({ hasText: '測試02' })).toContainText('沒送出')
-  await expect(details.getByRole('row').filter({ hasText: '測試02' })).toContainText('學生點收待確認')
+  await expect(details.getByRole('row').filter({ hasText: '測試02' })).toContainText('點收時已被別處修改')
   await expect(details.getByRole('row').filter({ hasText: '測試03' })).toContainText('點收時已被別處修改')
 })
 
-test('所有待收都待確認時提示原因，保留原稿且零操作', async ({ page, context }) => {
+test('草稿所有待收都被別處改過時顯示原因並保留原稿，零操作', async ({ page, context }) => {
   await prepare(page)
-  const { tasks, submissions } = await seed(page)
+  const { submissions } = await seed(page)
   await context.setOffline(true)
-  await page.evaluate(async ({ taskId, rows }) => {
-    await window.__pptTest.studentMode.writeRows(rows)
-    await window.__pptTest.plaza.addConfirmation({ seat: 1, taskId, proposedStatus: 'late' })
-  }, {
-    taskId: tasks[0].key.task_id,
-    rows: submissions.slice(1).map(row => ({ ...row, rev: 2, value: { ...row.value, status: 'on_time' } })),
-  })
   await open(page)
+  await mark(page, 1).click()
+  await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), submissions.map(row => ({
+    ...row, rev: 2, value: { ...row.value, status: 'on_time' },
+  })))
+  await expect(mark(page, 1)).toContainText('剛被改過')
   const drafts = await getDrafts(page)
   await action(page, '完成點收').click()
-  await expect(page.locator(bar).getByRole('status')).toContainText('這輪沒送出：學生點收待確認。')
+  await expect(page.locator(bar).getByRole('status')).toContainText('這輪沒送出：點收時已被別處修改。')
   expect((await inspect(page)).queue).toEqual([])
   expect(await getDrafts(page)).toEqual(drafts)
   await expect(page.locator('.ppt-checkin-result')).toHaveCount(0)

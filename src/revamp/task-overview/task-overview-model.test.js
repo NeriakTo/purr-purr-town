@@ -38,8 +38,9 @@ it('作業與已作廢分開，完成分母沿今日模型，類型取有效任�
   expect(filterTasks(overview, '考試').map(card => card.id)).toEqual(['測試考試'])
   const expected = buildTodayTasks({ rows, date }).cards[0]
   expect(overview.active[0]).toMatchObject({ done: expected.done, total: expected.total, remaining: 1 })
-  expect(overview.active[0].people.map(({ seat, status, proposal }) => [seat, status, proposal]))
-    .toEqual([[1, 'makeup', null], [2, 'leave', null], [4, 'pending', 'missing']])
+  expect(overview.active[0].people.map(({ seat, status }) => [seat, status]))
+    .toEqual([[1, 'makeup'], [2, 'leave'], [4, 'pending']])
+  expect(overview.active[0]).not.toHaveProperty('proposalCount')
 })
 
 it('學生只列未完成及現行訂正，歷史訂正保留輪次與終態', () => {

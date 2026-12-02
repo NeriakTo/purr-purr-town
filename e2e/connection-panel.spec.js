@@ -19,7 +19,6 @@ const navigate = (page, view) => runFixture(page, 'shell', 'navigate', view)
 const pick = (operation, code, current) => ({ ...operation, reason: code, code, current })
 const action = (type, payload) => ({ type, payload })
 const task_id = '測試作業01'
-const proposal = index => action('submission.propose', { student_id: studentIdOf(index), task_id, proposed_status: 'late' })
 const changeStatus = (index = 1) => ({ ...action('submission.set_status', {
   student_id: studentIdOf(index), task_id, status: 'late',
 }), expect: { rev: 1 } })
@@ -156,17 +155,17 @@ test('三處的需要處理同為九則，批次只移除同原因已顯示的�
   page.on('request', request => { if (request.method() === 'POST') posts.push(request.url()) })
   await startDemo(page)
   const ids = await fixture(page, 'records', [
-    ...Array.from({ length: 7 }, (_, i) => pick(proposal(i + 1), 'STALE_STATE', stateFor())),
-    pick(proposal(1), 'STALE_STATE', stateFor()),
-    pick(proposal(9), 'ENTITY_INACTIVE'),
+    ...Array.from({ length: 7 }, (_, i) => pick(changeStatus(i + 1), 'NOT_FOUND')),
+    pick(changeStatus(1), 'NOT_FOUND'),
+    pick(changeStatus(9), 'ENTITY_INACTIVE'),
     { ...pick(changeStatus(10), 'CLASS_FORBIDDEN'), reason: 'CANCEL_CLASS_FORBIDDEN' },
   ])
   await expect(head(page)).toHaveAccessibleName('要處理 9')
   await expect(banner(page)).toContainText('有 9 則需要處理')
   const box = await show(page, button(banner(page), '查看'))
   await expect(box).toContainText('需要處理 9 則')
-  await expect(box).toContainText('學生點了 2 次')
-  await expect(box).toContainText('老師已經記過了，共 7 則')
+  await expect(box).toContainText('連做的 2 筆')
+  await expect(box).toContainText('找不到原資料，共 7 則')
   await shot(page, info, '同原因批次前')
   await button(box, '全部知道了').click()
   await expect(box).toContainText('需要處理 2 則')
@@ -346,7 +345,7 @@ test('面板重新登入保留班級頁面，只有同帳號的收據能結案',
 
 test('演示面板不顯示其他帳號的學生或動作，只列筆數', async ({ page }) => {
   await startDemo(page)
-  await fixture(page, 'pending', [proposal(1)])
+  await fixture(page, 'pending', [changeStatus(1)])
   await page.evaluate(async scope => {
     const state = await window.__pptTest.connection.inspect()
     const database = await new Promise(resolve => {
@@ -660,12 +659,12 @@ test('換班後舊班晚到的唯讀快照不蓋掉新班，重回原班仍可�
   await expect(await show(page)).toContainText('待送 2 筆')
 })
 
-test('晚到的同原因提議保留，清掉的則數只取按下時已呈現的一組', async ({ page }) => {
+test('晚到的同原因拒收保留，清掉的則數只取按下時已呈現的一組', async ({ page }) => {
   await startDemo(page)
-  const originalIds = await fixture(page, 'records', [1, 2].map(index => pick(proposal(index), 'STALE_STATE', stateFor())))
+  const originalIds = await fixture(page, 'records', [1, 2].map(index => pick(changeStatus(index), 'NOT_FOUND')))
   const box = await show(page)
-  await expect(box).toContainText('老師已經記過了，共 2 則')
-  const recent = await fixture(page, 'records', [pick(proposal(3), 'STALE_STATE', stateFor())], false)
+  await expect(box).toContainText('找不到原資料，共 2 則')
+  const recent = await fixture(page, 'records', [pick(changeStatus(3), 'NOT_FOUND')], false)
   await button(box, '全部知道了').click()
   await expect(box).toContainText('需要處理 1 則')
   const left = (await fixture(page, 'inspect')).attention.map(row => row.op_id)

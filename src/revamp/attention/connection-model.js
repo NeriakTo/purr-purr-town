@@ -1,6 +1,4 @@
 import { STATUSES } from '../checkin/checkin-model.js'
-import { confirmationSource } from '../confirmation/confirmation-model.js'
-import { formatMonthDay } from '../status/sync-rules.js'
 import { taskName } from '../today/today-model.js'
 import { deliveryIssue } from './delivery-issues.js'
 
@@ -30,16 +28,11 @@ export function lineOf(connection, operation, code) {
     ? connection.operations.find(item => item.type === 'task.create' && item.payload?.task_id === base.taskId) : null
   const title = taskName(task?.value ?? pendingPublish?.payload)
   const publishTitle = pending && operation.type === 'task.create' && taskName(operation.payload)
-  const due = task?.value.due_on
-  const dueText = /^\d{4}-\d{2}-\d{2}$/.test(due)
-    ? formatMonthDay(new Date(due + 'T00:00:00').valueOf()) : null
-  const proposal = operation.type === 'submission.propose'
   const mark = operation.type === 'submission.set_status' && pending
     ? statusText(operation.payload?.status) : null
   return {
     ...base, student, task, subject: description, created: timeText(operation.createdAt),
-    action: proposal && title ? `學生點收：${title}${dueText ? `（截止 ${dueText}）` : ''}`
-      : title && mark ? `${title} 記${mark}`
+    action: title && mark ? `${title} 記${mark}`
       : publishTitle || [title, base.operation].filter(Boolean).join(' · '),
   }
 }
@@ -84,34 +77,22 @@ export function actorTime(current) {
   return [name, timeText(current?.committed_at)].filter(Boolean).join(' ')
 }
 
-export function proposalReason(record, line) {
-  const current = statusText(record.current?.value?.status)
-  if (record.code === 'STALE_STATE' && current) return { key: 'recorded', title: '老師已經記過了', reason: '已經記過了，現在是' + current }
-  if (line.task?.value.voided || record.current?.value?.voided === true) return { key: 'voided', title: '這份作業剛被作廢' }
-  return { key: record.reason, title: line.reason }
-}
-
 export function attentionSections(connection) {
   const sections = new Map()
   const standalone = []
   for (const group of connection.groups) {
     const { latest, members, actions } = group
     const line = lineOf(connection, latest.operation, latest.code)
-    const isProposal = latest.operation.type === 'submission.propose'
-    const proposal = isProposal ? proposalReason(latest, line) : null
-    const source = confirmationSource(latest, connection.entities, members)
-    const item = { group, line, proposal, source }
-    if (source || actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
+    const item = { group, line }
+    if (actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
       standalone.push(item)
       continue
     }
-    const reason = proposal ? `student:${proposal.key}` : latest.reason
-    if (!sections.has(reason)) sections.set(reason, { title: proposal?.title ?? line.reason, items: [] })
+    const reason = latest.reason
+    if (!sections.has(reason)) sections.set(reason, { title: line.reason, items: [] })
     const section = sections.get(reason)
     // 同組多筆證據可能有不同拒收原因，仍可逐則結案。
-    const batchable = isProposal
-      ? members.every(record => proposalReason(record, line).key === proposal.key)
-      : members.every(record => record.reason === reason)
+    const batchable = members.every(record => record.reason === reason)
     section.items.push({ ...item, batchable })
   }
   return { standalone, sections: [...sections.values()] }

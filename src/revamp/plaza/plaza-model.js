@@ -1,9 +1,8 @@
-import { PROPOSAL_ENTITY } from '../ops/schoolwork.definitions.js'
 import { ratePercent } from '../work/completion-rate.js'
 
 // 村民廣場要顯示的每一個值（純函式，不讀資料庫、不碰畫面）。
 // 輸入整班的列（預估結果的列，形狀照讀取格式的版本列；pendingOperations 是還沒送到的變更）與日期 YYYY-MM-DD。
-// 輸出：標題列六格、各小隊、待分配、在家自學、轉出與封存，以及每張卡要顯示的值。畫面元件只讀這裡的結果。
+// 輸出：標題列五格、各小隊、待分配、在家自學、轉出與封存，以及每張卡要顯示的值。畫面元件只讀這裡的結果。
 
 const DONE = new Set(['on_time', 'late', 'makeup'])
 const EXCUSED = new Set(['leave', 'exempt'])
@@ -70,26 +69,6 @@ function bySeat(left, right) {
   return String(left.key.student_id).localeCompare(String(right.key.student_id))
 }
 
-// 還沒處理的學生點收提議（不限今天）：預估結果的提議列優先（老師剛改狀態時預估會把提議清掉）；
-// 同一筆作業與村民沒有那一列時，看確認列裡還在等待的學生點收提議。小野暫緩不算。
-function openProposals(rows) {
-  const projected = new Map()
-  for (const row of rows) {
-    if (row.entity === PROPOSAL_ENTITY) projected.set(pairKey(row.key?.task_id, row.key?.student_id), row.value?.proposed_status ?? null)
-  }
-  const open = new Map()
-  for (const [key, proposed] of projected) {
-    if (proposed !== null && proposed !== '') open.set(key, JSON.parse(key)[1])
-  }
-  for (const row of rows) {
-    const value = row.entity === 'confirmation' ? row.value : null
-    if (value?.kind !== 'leader_proposal' || value.status !== 'pending') continue
-    const key = pairKey(value.task_id, value.student_id)
-    if (!projected.has(key)) open.set(key, value.student_id)
-  }
-  return [...open.values()]
-}
-
 // 一位村民在今天那幾份作業的狀態（不參與的那一份拿掉）。
 function todayStatuses(studentId, dueTasks, submissions) {
   return dueTasks
@@ -108,7 +87,6 @@ function cardLabel(card) {
   if (card.markers.overdue) parts.push('欠交')
   if (card.markers.homeStudy) parts.push('在家自學')
   if (card.markers.pending) parts.push('待送')
-  if (card.markers.proposal) parts.push('學生點收待確認')
   if (card.progress) parts.push(`今天的作業完成數 ${card.progress.done}/${card.progress.total}`)
   if (card.balance) parts.push(`餘額 ${card.balance}`)
   return parts.join('，')
@@ -135,8 +113,6 @@ export function buildPlaza({ rows, date, today = date }) {
   const balances = new Map(of('account').map(row => [row.key.student_id, row.value.balance]))
   const groups = new Map(of('group').map(row => [row.key.group_key, row.value]))
   const currency = currencyOf(rows)
-  const proposals = openProposals(rows)
-  const proposing = new Set(proposals)
   const queued = new Set(rows.filter(row => row.key?.student_id !== undefined && row.pendingOperations?.length > 0).map(row => row.key.student_id))
   const hasTasks = dueTasks.length > 0
 
@@ -156,7 +132,7 @@ export function buildPlaza({ rows, date, today = date }) {
       flag,
       title: seat === null ? name : `${seat}號 ${name}`,
       inactive: !enrolled,
-      markers: { overdue, homeStudy: enrollment === 'home_study', pending: queued.has(id), proposal: proposing.has(id) },
+      markers: { overdue, homeStudy: enrollment === 'home_study', pending: queued.has(id) },
       progress: enrolled && hasTasks ? progressOf(todayStatuses(id, dueTasks, submissions)) : null,
       balance: balanceBadge(balances.get(id), currency),
     }
@@ -164,7 +140,7 @@ export function buildPlaza({ rows, date, today = date }) {
   }
 
   const enrolled = students.filter(student => student.value.enrollment_status === 'enrolled')
-  const counts = { allDone: 0, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0, toConfirm: proposals.length }
+  const counts = { allDone: 0, hasLate: 0, incomplete: 0, allLeave: 0, pending: 0 }
   for (const student of enrolled) {
     const statuses = todayStatuses(student.key.student_id, dueTasks, submissions)
     const counted = statuses.filter(status => !EXCUSED.has(status))

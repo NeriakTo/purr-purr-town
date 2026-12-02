@@ -12,7 +12,7 @@ function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
-export default function MapTopBar({ classroomName, summary, onOpenConnection, bell }) {
+export default function MapTopBar({ classroomName, summary, onOpenConnection }) {
   const today = useDeviceDate()
   return (
     <div className="ppt-band ppt-map-topbar">
@@ -23,7 +23,6 @@ export default function MapTopBar({ classroomName, summary, onOpenConnection, be
         </div>
         <div className="ppt-map-topbar__status">
           <ConnectionIndicator summary={summary} onOpenConnection={onOpenConnection} />
-          <div className="ppt-map-topbar__bell" data-ppt-bell-slot="">{bell}</div>
         </div>
       </div>
       <div className="ppt-map-topbar__actions">

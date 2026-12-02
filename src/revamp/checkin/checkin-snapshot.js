@@ -6,6 +6,7 @@ const MAX_ROWS = 4096
 const MAX_JSONB_BYTES = 512 * 1024
 const marks = new Set(['on_time', ...MARKS])
 const skipCodes = new Map(Object.entries(SKIP_REASONS).map(([code, label]) => [label, code]))
+skipCodes.set('學生點收待確認', 'PROPOSAL_PENDING')
 const encoder = new TextEncoder()
 
 function shorten(text, limit) {

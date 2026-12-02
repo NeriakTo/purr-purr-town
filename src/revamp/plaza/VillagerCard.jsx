@@ -9,12 +9,11 @@ import { HOME_STUDY_ICON } from './plaza-icons.js'
 // 卡片是一顆按鈕，名稱由 card.label 承載（「N號 姓名」開頭，接標記短名稱、完成數與餘額）；四角的小東西只給提示文字。
 // card 是 plaza-model.js 的 buildPlaza 算出來的卡；onOpen(card, 按鈕) 由使用的畫面決定要開什麼。
 
-// 標記照這個順序排：欠交、在家自學、待送、學生點收待確認。
+// 標記照這個順序排：欠交、在家自學、待送。
 const MARKS = Object.freeze([
   { key: 'overdue', tone: 'overdue', name: '欠交', icon: () => <LineIcon name="warn" /> },
   { key: 'homeStudy', tone: 'home', name: '在家自學', icon: () => <Icon src={HOME_STUDY_ICON.src} src2x={HOME_STUDY_ICON.src2x} size={HOME_STUDY_ICON.size} /> },
   { key: 'pending', tone: 'pending', name: '待送', icon: () => <LineIcon name="up" /> },
-  { key: 'proposal', tone: 'proposal', name: '學生點收待確認', icon: () => <LineIcon name="prop" /> },
 ])
 
 function Progress({ progress }) {
