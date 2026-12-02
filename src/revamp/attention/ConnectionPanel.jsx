@@ -79,7 +79,7 @@ function QueueTable({ summary, decide, busy, relogin, openPass }) {
   </>
 }
 
-function CancellationResults({ connection, decide, busy }) {
+function CancellationResults({ connection, decide, busy, writeReason }) {
   if (!connection.results.length) return null
   return <section>
     <h3>放棄的結果</h3>
@@ -91,8 +91,9 @@ function CancellationResults({ connection, decide, busy }) {
         {record.undoReceipt?.status === 'committed' && <p>復原操作 <span>已同步</span></p>}
         {record.undoReceipt?.status === 'held' && <p>已轉待確認</p>}
         {record.undoOpId && connection.operations.some(operation => operation.op_id === record.undoOpId) && <p>待送</p>}
-        {canRestore(record) && <Action disabled={busy.has(record.op_id)}
+        {canRestore(record) && <Action disabled={busy.has(record.op_id) || Boolean(writeReason)}
           onClick={() => decide({ action: 'undo', record })}>復原</Action>}
+        {canRestore(record) && writeReason && <p role="status">{writeReason}</p>}
       </article>
     })}
   </section>
@@ -234,6 +235,7 @@ function routeText(summary) {
 export default function ConnectionPanel({ db, scope }) {
   const summary = useContext(ConnectionSnapshot)
   const { reloginAction } = useAppState()
+  const { reason: writeReason } = useClassWritePolicy(scope) ?? {}
   const activeDecisions = useRef(new Set())
   const [busy, setBusy] = useState(new Set())
   const [error, setError] = useState(false)
@@ -273,7 +275,7 @@ export default function ConnectionPanel({ db, scope }) {
       <p>有 {summary.connection.otherAccounts} 筆是另一個帳號留下的，換回那個帳號才會送出</p>}
     {error && <p role="alert">未完成，請再試一次</p>}
     <QueueTable summary={summary} decide={decide} busy={busy} relogin={reloginAction} openPass={openPass} />
-    <CancellationResults connection={summary.connection} decide={decide} busy={busy} />
+    <CancellationResults connection={summary.connection} decide={decide} busy={busy} writeReason={writeReason} />
     <AttentionList summary={summary} decide={decide} busy={busy} db={db} scope={scope} />
   </div>
 }

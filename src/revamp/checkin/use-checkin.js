@@ -253,6 +253,10 @@ export function useCheckin() {
         const result = await openDraft(db, scope, card.taskId, date, options)
         if (!isCurrent() || appStore.getState().scope !== scope || appStore.getState().db !== db) return
         if (!result) return 'read_result'
+        if (result.writeCode) {
+          setNotice(result.writeCode === 'CLASS_NOT_CREATED' ? NOT_CREATED : classWriteMessages[result.writeCode] ?? READ_ERROR)
+          return
+        }
         session.draft = result.draft
         session.saved = session.draft
         session.model = result.model

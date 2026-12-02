@@ -80,7 +80,8 @@ export function openDraft(db, scope, taskId, date, { firstOnly = false } = {}) {
     const { rows, state } = await readAssignmentRows(tx, scope)
     const model = checkinModel(rows, taskId, date)
     const current = await getDraftInTransaction(tx, scope, idOf(taskId))
-    if ((await readClassWritePolicyInTransaction(tx, scope, state)).code || model.availability !== 'open') return { draft: current ?? newDraft(model), model }
+    const writeCode = (await readClassWritePolicyInTransaction(tx, scope, state)).code
+    if (writeCode || model.availability !== 'open') return { draft: current ?? newDraft(model), model, writeCode }
     if (firstOnly && !current && (!model.people.some(person => person.status === 'pending') ||
         (await getHistory(tx, scope)).some(round => round.taskId === taskId))) return null
     const draft = current ? reconcileDraft(current, model) : newDraft(model)

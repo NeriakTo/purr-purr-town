@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { useAppState, useDialogStack } from '../app/use-app.js'
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { STATUSES } from '../checkin/checkin-model.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
@@ -24,6 +26,7 @@ const sameRound = (result, identity) => result.scope === identity.scope &&
   result.model?.round.roundId === identity.roundId && result.model.round.taskId === identity.taskId
 const emptyRounds = new Map()
 const emptyCache = { subscribe: () => () => {}, getSnapshot: () => emptyRounds }
+const readOnlyModel = policy => policy?.code ? { notCreated: true, writeCode: policy.code } : {}
 
 function summaryText(model) {
   const { buckets, restored } = model
@@ -120,6 +123,7 @@ function LocalConfirmBody(props) {
 function RemoteConfirmBody({ identity, close, retryId, isOpen, ...props }) {
   const { remoteSource: source, scope, taskId, roundId } = identity
   const [result, setResult] = useState(null)
+  const policy = useClassWritePolicy(scope)
   useEffect(() => {
     const controller = new AbortController()
     const isCurrent = () => !controller.signal.aborted && isOpen() && source.isCurrent()
@@ -143,7 +147,10 @@ function RemoteConfirmBody({ identity, close, retryId, isOpen, ...props }) {
     void prepare().catch(() => { if (isCurrent()) close() })
     return () => controller.abort()
   }, [close, isOpen, retryId, roundId, scope, source, taskId])
-  return <ConfirmBody {...props} identity={identity} retryId={retryId} close={close} result={result} />
+  const guarded = result && policy?.code
+    ? { ...result, model: buildCheckinResult(result.model.round, { ...readOnlyModel(policy), remote: true }) }
+    : result
+  return <ConfirmBody {...props} identity={identity} retryId={retryId} close={close} result={guarded} />
 }
 
 function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
@@ -188,6 +195,8 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
 
   return <div className="ppt-checkin-result-confirm">
     {result?.model.writeCode === 'CLASS_ARCHIVED' && <p role="status">這個班已封存，只能放棄還沒送出的</p>}
+    {identity.remoteSource && result?.model.writeCode && result.model.writeCode !== 'CLASS_ARCHIVED' &&
+      <p role="status">{classWriteMessages[result.model.writeCode]}</p>}
     {plan && <><ul role="list">
       <li>已成立的 {plan.restore.length} 筆各送一筆復原。</li>
       {!identity.remoteSource && <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>}
@@ -253,6 +262,7 @@ function DetailAction({ row, model, identity, fallback }) {
 function Detail({ identity, cache = emptyCache, remoteOnly }) {
   const result = useCheckinResult(identity.taskId, identity.roundId, !remoteOnly)
   const { scope, syncInputs } = useAppState()
+  const policy = useClassWritePolicy(identity.scope)
   const rounds = useSyncExternalStore(cache.subscribe, cache.getSnapshot, emptyCache.getSnapshot)
   const heading = useRef(null)
   const remote = rounds.get(identity.roundId)
@@ -261,7 +271,7 @@ function Detail({ identity, cache = emptyCache, remoteOnly }) {
   const local = !remoteOnly && sameRound(result, identity) ? result.snapshot : null
   const snapshot = remoteOnly ? projected : mergeLocalEvidence(local, remote)
   if (!snapshot) return null
-  const model = buildCheckinResult(snapshot.round, { ...snapshot, offline: syncInputs.offline, remote: remoteOnly })
+  const model = buildCheckinResult(snapshot.round, { ...snapshot, ...readOnlyModel(policy), offline: syncInputs.offline, remote: remoteOnly })
   const { round } = model
   const fallback = () => heading.current
   const context = model.remote ? `${round.title}，${clockFormat.format(round.createdAt)}・${model.rows.length} 筆`
@@ -319,8 +329,9 @@ export default function CheckinResult({ result }) {
   const dialogs = useDialogStack()
   const { visible, scope, setHidden, remoteSource } = result
   const { syncInputs } = useAppState()
+  const policy = useClassWritePolicy(scope)
   const projected = useProjectedRemote(remoteSource ? result.snapshot : null)
-  const model = projected ? buildCheckinResult(projected.round, { ...projected, remote: true, offline: syncInputs.offline })
+  const model = projected ? buildCheckinResult(projected.round, { ...projected, ...readOnlyModel(policy), remote: true, offline: syncInputs.offline })
     : result.model
   const open = visible
   const roundId = open ? model.round.roundId : null
