@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_HOOK_GLOBAL } from '../../src/revamp/testing/constants.js'
 import { PROBE_DB_NAME } from '../../src/revamp/testing/hooks/idb-probe.js'
+import { backend, bell, entry, line, panel, propose, startStudent, stopStudent } from '../../e2e/confirmation-fixture.js'
 import { active, button, cardButton, intercept, origins, signIn } from '../../e2e/teacher-entry-fixture.js'
 import revampConfig from '../../vite.revamp.config.js'
 import { readE2eSettings } from '../../scripts/e2e/settings.js'
@@ -211,6 +212,50 @@ describe('新版網頁的建置產物', () => {
       await page.locator('[data-page="work"]').waitFor()
       expect(calls.filter(call => call.path.includes('/auth/')).map(call => call.path))
         .toEqual(['/api/v2/auth/login', '/api/v2/auth/pin'])
+    } finally {
+      await browser.close()
+    }
+  }, 30_000)
+
+  it('正式產物的學生提議可從鈴鐺進老師確認並取得收據', async ({ skip }) => {
+    if (!process.env.PPT_E2E_WEB_PORT || !process.env.PPT_BACKEND_ORIGIN) skip()
+    const { web } = origins()
+    const browser = await chromium.launch()
+    try {
+      const context = await browser.newContext({ timezoneId: 'Asia/Taipei', viewport: { width: 1180, height: 820 } })
+      const base = '/purr-purr-town/'
+      const files = new Map(production.files.map(({ file, content }) => [relative(production.dir, file), content]))
+      await context.route('**/*', route => {
+        const url = new URL(route.request().url())
+        if (url.origin !== web.origin || !url.pathname.startsWith(base)) return route.abort()
+        const name = url.pathname.slice(base.length) || 'index.html'
+        const body = files.get(name)
+        if (!body) return route.abort()
+        const contentType = { js: 'text/javascript', css: 'text/css', html: 'text/html' }[name.split('.').at(-1)]
+        return route.fulfill({ body, ...(contentType && { contentType }) })
+      })
+      const wire = await backend(context)
+      const page = await context.newPage()
+      await page.clock.setFixedTime(new Date('2026-12-02T00:00:00.000Z'))
+      await page.goto(web.origin + base + '?demo=1')
+      await signIn(page)
+      await cardButton(page, active.value.alias).click()
+      await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
+      await startStudent(page)
+      await propose(page, 1)
+      await stopStudent(page)
+      const proposal = wire.batches[0].ops[0]
+      await entry(page).click()
+      expect(await line(panel(page), proposal.op_id).textContent({ timeout: 3000 })).toContain('學生記缺交')
+      await page.keyboard.press('Escape')
+      await bell(page).click()
+      await button(page, '去確認').click()
+      await button(line(panel(page), proposal.op_id), '確認').click()
+      await panel(page).getByText('目前沒有待確認的學生提議').waitFor({ timeout: 5000 })
+      expect(wire.batches.at(-1).ops[0]).toMatchObject({
+        type: 'confirmation.confirm', payload: { confirmation_id: proposal.op_id },
+      })
+      expect(await page.evaluate(key => Object.hasOwn(window, key), TEST_HOOK_GLOBAL)).toBe(false)
     } finally {
       await browser.close()
     }
