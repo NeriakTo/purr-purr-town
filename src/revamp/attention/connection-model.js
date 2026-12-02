@@ -1,6 +1,7 @@
 import { STATUSES } from '../checkin/checkin-model.js'
 import { taskName } from '../today/today-model.js'
 import { deliveryIssue } from './delivery-issues.js'
+import { correctionRoundActions } from '../ops/correction.definitions.js'
 
 const dateFormat = new Intl.DateTimeFormat('zh-TW', {
   month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -15,8 +16,10 @@ export function rowOf(connection, entity, key, id) {
 
 export function lineOf(connection, operation, code) {
   const base = deliveryIssue(operation, code)
-  const target = (operation.type === 'confirmation.confirm' || operation.type === 'confirmation.reject') &&
-    rowOf(connection, 'confirmation', 'confirmation_id', operation.payload.confirmation_id)?.value
+  const target = Object.hasOwn(correctionRoundActions, operation.type)
+    ? rowOf(connection, 'correction', 'correction_id', operation.payload.correction_id)?.value
+    : (operation.type === 'confirmation.confirm' || operation.type === 'confirmation.reject') &&
+      rowOf(connection, 'confirmation', 'confirmation_id', operation.payload.confirmation_id)?.value
   const studentId = base.studentId ?? target?.student_id
   const taskId = base.taskId ?? target?.task_id
   const student = studentId && rowOf(connection, 'student', 'student_id', studentId)
@@ -80,8 +83,11 @@ export function actorTime(current) {
 export function attentionSections(connection) {
   const sections = new Map()
   const standalone = []
-  for (const group of connection.groups) {
-    const { latest, members, actions } = group
+  for (const original of connection.groups) {
+    const { latest, members } = original
+    const actions = Object.hasOwn(correctionRoundActions, latest.operation.type)
+      ? original.actions.filter(action => action !== 'reapply') : original.actions
+    const group = { ...original, actions }
     const line = lineOf(connection, latest.operation, latest.code)
     const item = { group, line }
     if (actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
