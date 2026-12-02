@@ -4,7 +4,7 @@ import {
   name, original, photo, readState, release, reminder, serverTime, service, setOnline, settings, shownTime,
 } from './class-backup-fixture.js'
 import {
-  archived, back, boot, button, changeLogin, denied, intercept, readLogin, secondTeacher, signIn, storage,
+  archived, back, boot, button, changeLogin, denied, intercept, origins, readLogin, secondTeacher, signIn, storage,
 } from './teacher-entry-fixture.js'
 import { pinHeader, saveTestPin, typeTestPin } from './pin-fixture.js'
 import { PIN_PERMISSION, PIN_SETTING } from '../src/revamp/pin/pin-data.js'
@@ -137,7 +137,7 @@ test('空班名以班級代號命名，匯出日採 UTC', async ({ page, context
   model.items = [unnamed, archived]
   await page.evaluate(() => window.__pptTest.studentMode.writeRows([{
     entity: 'class', key: { class_id: 'test-class-01' }, rev: 2, value: { name: '', alias: '' },
-  }]))
+  }], { accountId: 'test-account-01', classId: 'test-class-01' }))
   await settings(page)
   const event = waitForDownload(page)
   await exportButton(page).click({ timeout: 1800 })
@@ -271,6 +271,10 @@ for (const [label, outcome, message] of [
     await setOnline(page, true)
     expect(exportsOf(calls)).toHaveLength(1)
     if (outcome !== 'offline') await expect(control).toBeFocused()
+    if (outcome === 'forbidden') {
+      await expect(control).toBeDisabled()
+      expect((await readState(page)).accessDenied).toBe(true)
+    }
     if (['lostRecorded', 'lost'].includes(outcome)) {
       await page.keyboard.press('Escape')
       await fromPicker(page)
@@ -509,7 +513,6 @@ for (const width of [1180, 820, 390]) {
     await page.setViewportSize({ width, height: 844 })
     const model = service([])
     let created
-    let confirmed = false
     model.extra = async ({ route, path, body }) => {
       if (!path.endsWith('/ops')) return false
       const [operation] = body.ops
@@ -517,13 +520,10 @@ for (const width of [1180, 820, 390]) {
       const item = { class_id: body.class_id, class_seq: 1, rev: 1, last_export_at: null,
         value: { name, alias: '', status: 'active' } }
       const accepted = name === '測試04'
-      if (accepted) {
-        created = item
-        if (confirmed) model.items = [item]
-      }
+      if (accepted) created = item
       await route.fulfill({ json: { class_seq: accepted ? 1 : null, server_time: model.time,
         receipts: [{ op_id: operation.op_id, status: accepted ? 'committed' : 'rejected',
-          code: accepted ? 'OK' : 'SCOPE_FORBIDDEN', class_seq: accepted ? 1 : null, replayed: false,
+          op_type: operation.type, code: accepted ? 'OK' : 'SCOPE_FORBIDDEN', class_seq: accepted ? 1 : null, replayed: false,
           committed_at: accepted ? model.time : null, warnings: [], changes: [],
           result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }],
       } })
@@ -550,6 +550,8 @@ for (const width of [1180, 820, 390]) {
     await expect(exact(dialog(page), '尚未匯出')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await fromPicker(page)
+    const offlineRoute = origins().api.origin + '/api/v2/**'
+    await page.route(offlineRoute, route => route.abort('internetdisconnected'))
     await setOnline(page, false)
     await create('測試04')
     await expect(exact(card(page, '測試04'), '尚未送出')).toBeVisible()
@@ -562,10 +564,19 @@ for (const width of [1180, 820, 390]) {
     await exportButton(page).scrollIntoViewIfNeeded()
     await photo(page, '包10-未建成備份-' + width)
     expect(exportsOf(calls)).toHaveLength(0)
-    confirmed = true
+    await page.unroute(offlineRoute)
     await setOnline(page, true)
     await expect.poll(() => created?.class_id).toBeTruthy()
+    const key = [(await readLogin(page)).accountId, created.class_id]
+    await expect.poll(async () => (await readState(page, key))?.classCreation?.outcome).toBe('committed')
+    await expect(exportButton(page)).toBeDisabled()
+    expect(exportsOf(calls)).toHaveLength(0)
+    model.items = [created]
+    const verifier = await context.newPage()
+    await boot(verifier)
+    await expect(exact(card(verifier, '測試04'), reminder)).toBeVisible()
     await expect(exportButton(page)).toBeEnabled()
+    await verifier.close()
     await page.keyboard.press('Escape')
     await fromPicker(page)
     await expect(exact(card(page, '測試04'), reminder)).toBeVisible()

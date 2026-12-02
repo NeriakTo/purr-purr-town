@@ -1,8 +1,8 @@
-import { expect } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
-import { active, archived, button, cardButton, intercept, photo, storage, teacher } from './teacher-entry-fixture.js'
+import { active, archived, button, cardButton, denied, intercept, photo, storage, teacher } from './teacher-entry-fixture.js'
 import { pinHeader } from './pin-fixture.js'
 
 export const day = 86_400_000
@@ -62,7 +62,10 @@ export function service(items = [original, archived]) {
       else await route.fulfill({ json: model.record(body.class_id) })
     } else if (/\/read\/(state|changes)$/.test(path)) {
       const item = model.items.find(row => row.class_id === body.class_id)
-      if (!item) return false
+      if (!item) {
+        await denied(route, 403, 'CLASS_FORBIDDEN')
+        return true
+      }
       const full = path.endsWith('/state')
       await route.fulfill({ json: {
         class_seq: item.class_seq, rows: [classRow(item)], legacy_effects: [], payroll: [], agent_batches: [],
@@ -130,8 +133,9 @@ export async function checkDownload(page, download, filename, expected) {
     expect(failure).toBeNull()
     expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual(expected)
   }
-  await evidence(testFileName(filename), { filename, failure, blob })
+  const title = test.info().title.replace(/[\\/:*?"<>|]/g, '_')
+  const stamp = expected.exported_at.replaceAll(':', '')
+  await evidence('下載證據-' + title + '-' + stamp, { filename, failure, blob })
 }
 
-const testFileName = filename => '下載證據-' + filename.replace(/\.json$/, '')
 export { photo }
