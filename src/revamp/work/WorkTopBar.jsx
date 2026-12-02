@@ -36,9 +36,9 @@ function FunctionButton({ item: { code, name }, desktop, onOpen = openFrom }) {
   </button>
 }
 
-function StudentButton({ desktop, available }) {
+function StudentButton({ desktop, available, returnFocus }) {
   return <button type="button" className={'ppt-band-button ppt-work-topbar__fn' + (desktop ? ' ppt-work-topbar__desktop' : '')}
-    title="進入學生點收模式" disabled={!available} onClick={event => void openStudentEntry(event.currentTarget)}>
+    title="進入學生點收模式" disabled={!available} onClick={event => void openStudentEntry(returnFocus?.current ?? event.currentTarget)}>
     <Icon {...STUDENT_CHECKIN_ICON} />
     學生點收
   </button>
@@ -79,7 +79,7 @@ function MobileFunctions({ available }) {
     </button>
     {open && <div id={id} className="ppt-work-topbar__menu">
       {DIALOG_FUNCTIONS.map(item => <FunctionButton key={item.code} item={item} onOpen={openFromMenu} />)}
-      <StudentButton available={available} />
+      <StudentButton available={available} returnFocus={trigger} />
     </div>}
   </div>
 }
