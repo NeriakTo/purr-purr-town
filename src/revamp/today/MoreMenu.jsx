@@ -10,7 +10,7 @@ import { MORE_ITEMS } from './today-entries.js'
 const GAP = 4
 const MENU_ITEMS = '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)'
 
-export default function MoreMenu({ card, opener, onClose, trackingOpen, trackingAvailable, onToggleTracking }) {
+export default function MoreMenu({ card, opener, onClose, trackingOpen, trackingAvailable, onToggleTracking, writeReason }) {
   const menuRef = useRef(null)
 
   // 畫出來之後、上色之前定位：量選單的高與「更多」的位置，換算成欄框裡的座標。
@@ -26,7 +26,8 @@ export default function MoreMenu({ card, opener, onClose, trackingOpen, tracking
     const top = below + height > document.documentElement.clientHeight && above >= 0 ? above : below
     menu.style.top = `${top - box.top - area.clientTop}px`
     menu.style.right = `${box.left + area.clientLeft + area.clientWidth - button.right}px`
-    menu.querySelector(MENU_ITEMS)?.focus({ preventScroll: true })
+    const first = menu.querySelector(MENU_ITEMS) ?? menu
+    first.focus({ preventScroll: true })
   }, [opener])
 
   useEffect(() => {
@@ -61,18 +62,19 @@ export default function MoreMenu({ card, opener, onClose, trackingOpen, tracking
     const next = { ArrowDown: index >= last ? 0 : index + 1, ArrowUp: index <= 0 ? last : index - 1, Home: 0, End: last }[event.key]
     if (next === undefined) return
     event.preventDefault()
-    items[next].focus()
+    items[next]?.focus()
   }
 
   return (
-    <div ref={menuRef} className="ppt-today-menu" role="menu" aria-labelledby={opener.id} onKeyDown={handleKeyDown}>
+    <div ref={menuRef} className="ppt-today-menu" role="menu" tabIndex={-1} aria-labelledby={opener.id} onKeyDown={handleKeyDown}>
       {MORE_ITEMS.map(item => (
         <button
           key={item.key}
           type="button"
           role="menuitem"
           tabIndex={-1}
-          disabled={item.key === 'edit' && !card.edit}
+          disabled={Boolean(writeReason && ['correction', 'edit', 'void'].includes(item.key)) ||
+            (item.key === 'edit' && !card.edit)}
           className={`ppt-button ppt-button--flat ppt-today-menu__item${item.key === 'void' ? ' ppt-button--caution' : ''}`}
           onClick={() => {
             onClose()

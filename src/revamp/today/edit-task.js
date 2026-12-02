@@ -1,3 +1,4 @@
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
@@ -96,6 +97,7 @@ export async function saveTaskEdit({ db, scope, taskId, snapshot, input, isCurre
       return 'created'
     }
     if (result.code === 'CLASS_NOT_CREATED') return 'not_created'
+    if (classWriteMessages[result.code]) return classWriteMessages[result.code]
     return result.kind === 'plan_moved' || scopeChanges.has(result.code) ? 'changed' : 'save_failed'
   } catch (error) {
     return scopeChanges.has(error?.code) ? 'changed' : 'save_failed'

@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useLayoutEffect, useRef } from 'react'
 import Icon from '../ui/Icon.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
@@ -17,7 +18,7 @@ import './plaza.css'
 
 // 村民廣場（工作畫面第三欄）：由上到下是標題列（左邊名稱、右邊五格）、各小隊、待分配、
 // 「在家自學 N 人」與「轉出與封存 N 人」兩條收合列。讀到資料之前只畫標題列的名稱，不畫數字與卡片。
-function Unassigned({ cards, onOpenCard, showAdd }) {
+function Unassigned({ cards, onOpenCard, showAdd, writeReason }) {
   if (!cards.length && !showAdd) return null
   return (
     <div className="ppt-plaza-unassigned">
@@ -25,9 +26,10 @@ function Unassigned({ cards, onOpenCard, showAdd }) {
         <h3 className="ppt-plaza-unassigned__name">待分配</h3>
         <span className="ppt-plaza-unassigned__count">{`${cards.length} 人`}</span>
       </div>
+      {showAdd && writeReason && <p role="status">{writeReason}</p>}
       <div className="ppt-plaza-grid">
         {cards.map(card => <VillagerCard key={card.studentId} card={card} onOpen={onOpenCard} />)}
-        {showAdd && <button type="button" className="ppt-plaza-add" title="新增村民" onClick={event => openAddVillager(event.currentTarget)}>
+        {showAdd && <button type="button" className="ppt-plaza-add" title="新增村民" disabled={Boolean(writeReason)} onClick={event => openAddVillager(event.currentTarget)}>
           <LineIcon name="plus" />
           <span>新增村民</span>
         </button>}
@@ -37,6 +39,7 @@ function Unassigned({ cards, onOpenCard, showAdd }) {
 }
 
 export default function Plaza({ round, overview } = {}) {
+  const writeReason = useClassWritePolicy()?.reason
   const plaza = usePlaza(overview?.taskId)
   const currentTask = overview && plaza?.taskStatuses.tasks.get(overview.taskId)
   const task = overview ?? round
@@ -80,7 +83,7 @@ export default function Plaza({ round, overview } = {}) {
         <>
           <div className="ppt-plaza__areas">
             {plaza.squads.map(squad => <Squad key={squad.code} squad={task ? resultSquad(squad) : squad} onOpenCard={onOpenCard} />)}
-            <Unassigned cards={task ? plaza.unassigned.map(resultCard) : plaza.unassigned}
+            <Unassigned writeReason={writeReason} cards={task ? plaza.unassigned.map(resultCard) : plaza.unassigned}
               onOpenCard={onOpenCard} showAdd={!task} />
           </div>
           <Fold label="在家自學" cards={task ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />

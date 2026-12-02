@@ -1,7 +1,9 @@
 import { appStore } from '../../app/app-store.js'
 import { readCurrentSyncSummary } from '../../app/current-sync-summary.js'
 import { applyReadRowsInTransaction, listConfirmedRows } from '../../data/confirmed-data.js'
-import { createSubmissionStatus } from '../../ops/index.js'
+import { buildTodayTasks } from '../../today/today-model.js'
+import { readAssignmentRows } from '../../read/use-assignment-rows.js'
+import { createSubmissionStatus, projectors } from '../../ops/index.js'
 import { storeCursorRead } from '../../read/read-storage.js'
 import { modeKey } from '../../student-mode/student-mode-session.js'
 import { saveDeviceSetting, listNeedsAttention, listOperations, requestResult, runStorageTransaction, saveClassState } from '../../storage/queue-storage.js'
@@ -49,6 +51,12 @@ async function inspect(scope = DEMO_SCOPE) {
   return { queue, attention, rows, summary, transactions, operations, effects: derived?.legacy_effects ?? [] }
 }
 
+async function assignmentRoster(scope, date) {
+  const db = await appStore.whenDatabaseReady()
+  const { rows } = await readAssignmentRows(db, scope, projectors)
+  return buildTodayTasks({ rows, date }).form
+}
+
 export function create() {
   const { leave, exitCalls } = studentModeMount
   async function enter() {
@@ -64,6 +72,6 @@ export function create() {
     leave()
   }
   return Object.freeze({
-    enter, leave: close, exitCalls, writeRows, writeStream, setClassState, inspect, queueStatus, selectClass: appStore.setCurrentClass,
+    enter, leave: close, exitCalls, assignmentRoster, writeRows, writeStream, setClassState, inspect, queueStatus, selectClass: appStore.setCurrentClass,
   })
 }

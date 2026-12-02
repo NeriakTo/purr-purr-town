@@ -113,7 +113,7 @@ export function useCommentGeneration({ db, scope, model, data, active, refresh, 
   }
 
   async function launch(person, observation) {
-    if (!active() || disabled || demo || !online() || !data || data.state.notCreated || running.current || !semester) return
+    if (!active() || disabled || demo || !online() || !data || (data.writeReason || data.state.notCreated) || running.current || !semester) return
     const batch = !person
     const candidates = batch ? model.students.filter(item => generationEligible(item, true)) : [person]
     if (!candidates.length || !batch && !generationEligible(person, false, observation)) return
@@ -142,7 +142,7 @@ export function useCommentGeneration({ db, scope, model, data, active, refresh, 
         showProgress(run)
         const target = { student_id: candidate.id, semester }
         const checked = await awaitData(refresh, alive, signal, snapshot => {
-          if (snapshot.state.notCreated) return interrupted
+          if (snapshot.writeReason || snapshot.state.notCreated) return interrupted
           const current = stateOf(snapshot, semester, candidate.id)
           const writes = snapshot.queued.filter(op => op.type === 'comment.save' &&
             sameCommentTarget(op.payload, target) && Object.hasOwn(op.payload, 'observation'))

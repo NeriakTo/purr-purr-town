@@ -43,7 +43,7 @@ function inferSemester() {
   return year + (month >= 2 && month <= 7 ? '-2' : '-1')
 }
 
-export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, canSave, busy, pin, clearSection }) {
+export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, writeReason, canSave, busy, pin, clearSection }) {
   const [selected, setSelected] = useState('general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
@@ -87,7 +87,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
     data-direction={direction < 0 ? 'before' : 'after'}
     onClick={() => tablist.current?.scrollBy({ left: direction * 120 })} aria-label={label}>{direction > 0 ? '›' : '‹'}</button>
   const { Panel } = available[selected]
-  const disabled = Boolean(notCreated || readFailed || busy)
+  const disabled = Boolean(writeReason || notCreated || readFailed || busy)
   return <div className="ppt-settings">
     <div className="ppt-settings__tabbar">
       {overflow.before && controls(-1, '捲到前面的分頁')}
@@ -104,7 +104,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
       aria-labelledby={prefix + id} hidden={selected !== id}>
       {selected === id && (id === 'sync' ? <SyncSettings /> : <>
         {readFailed && <p role="alert">無法讀取村莊設定，請再試一次</p>}
-        {notCreated && <p role="alert">這個班沒有建成，不能再記</p>}
+        {(writeReason || notCreated) && <p role="alert">{writeReason || '這個班沒有建成，不能再記'}</p>}
         {!panels && !readFailed && <p role="status">載入中</p>}
         {panels && <Panel {...panels[id]} disabled={disabled} />}
         {id === 'general' && <>{pin}{clearSection}</>}
@@ -376,7 +376,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
       semesterLocked: entryOf('currentSemester')?.incomplete, affected,
       setSemester: value => update('currentSemester', () => value || null),
     },
-  }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated}
+  }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated} writeReason={data?.writeReason}
     busy={busy} canSave={draft.size > 0} pending={data?.pendingSettings}
     notice={notice || (rejected.length > 0 ? '有設定變更沒送成' : '')} />
 }

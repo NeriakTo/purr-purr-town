@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -156,9 +157,21 @@ function useTaskConflictRead(connection, db, scope) {
   }, [connection, db, scope])
 }
 
+function ClassStatusConflict({ record }) {
+  const command = record.operation.payload.status === 'archived' ? '封存這個班' : '取消封存'
+  const current = record.current ?? record.receipt?.current
+  const actual = current?.value?.status
+  return <>
+    <p>{command} · {record.operation.expect?.rev}</p>
+    {(actual === 'active' || actual === 'archived') &&
+      <p>{actual === 'archived' ? '已封存' : '取消封存'} · {current.rev}</p>}
+  </>
+}
+
 function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
   const { group, line } = item
   const { latest: record, members, actions } = group
+  const writeReason = useClassWritePolicy(scope)?.reason
   const reapply = actions.includes('reapply')
   const retryCancellation = actions.includes('retry_cancellation')
   const programmerError = record.programmerError === true
@@ -175,9 +188,11 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
     {reapply && (record.operation.type === 'task.update'
       ? <TaskEditConflict record={record} accountId={scope.accountId} />
       : <Conflict connection={connection} group={group} />)}
+    {record.operation.type === 'class.set_status' && record.code === 'STALE_STATE' && <ClassStatusConflict record={record} />}
+    {reapply && writeReason && <p role="status">{writeReason}</p>}
     {programmerError && <Diagnostic operation={record.operation} />}
     <div className="ppt-connection__actions">
-      {reapply && <Action disabled={disabled} onClick={() => decide({ action: 'reapply', members })}>仍要改</Action>}
+      {reapply && <Action disabled={disabled || Boolean(writeReason)} onClick={() => decide({ action: 'reapply', members })}>仍要改</Action>}
       {undo && <Action
         onClick={event => showConnectionUndo(db, scope, undo, event.currentTarget)}>這一筆撤不了</Action>}
       {retryCancellation ? <Action disabled={offline || disabled}

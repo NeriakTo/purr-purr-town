@@ -21,7 +21,7 @@ export default function PassportUse({ db, scope, studentId, item, setBlocked, cl
   const event = events[operation?.op_id]
   const phase = inventoryOutcome(data, operation, event, Boolean(attempt) && !expired && !offline)
   const attention = data?.attention.find(row => row.op_id === operation?.op_id)
-  const locked = data?.state.notCreated
+  const locked = Boolean(data?.writeReason || data?.state.notCreated)
   const waiting = busy || phase === 'processing'
   useLayoutEffect(() => { setBlocked(waiting) }, [setBlocked, waiting])
   useEffect(() => {

@@ -3,11 +3,12 @@ import { activeCorrectionAssignment, CORRECTION_ENTITY, REDO_CORRECTION, SET_COR
 import { createOperationBatch } from '../ops/index.js'
 import { createUndoOperations } from '../ops/undo.js'
 import { CANCEL_ALREADY_SETTLED, markCancellationInTransaction } from '../sender/cancellation.js'
+import { readClassWritePolicy, readClassWritePolicyInTransaction } from '../storage/queue-storage.js'
 import { withScopeLogin } from '../session/login-identity.js'
 import {
   getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction, removeOperationInTransaction,
-  requestResult, runStorageTransaction, saveDraftInTransaction,
-  StorageError,
+  requestResult, runStorageTransaction,
+  StorageError, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 
 // 使用既有班級草稿儲存區，班級清除時會一併刪除。草稿選取只留在畫面。
@@ -19,7 +20,7 @@ const stale = () => new StorageError(STALE, '訂正結果已更新')
 const options = { randomUUID: () => globalThis.crypto.randomUUID(), now: Date.now }
 const resultStores = ['localLogin', 'classState', CORRECTION_RESULT_STORE, 'queuedOps']
 const pending = { kind: 'pending' }
-const awaitingUndo = row => row.abandonRequested && row.original.kind === 'committed' && row.original.receipt?.result?.noop === false && !row.undo
+const awaitingUndo = row => row.abandonRequested && !row.abandonOnly && row.original.kind === 'committed' && row.original.receipt?.result?.noop === false && !row.undo
 const unfinished = row => row.original.kind === 'pending' || row.undo?.kind === 'pending' || awaitingUndo(row)
 
 function validResultRow(row) {
@@ -39,7 +40,7 @@ async function getResults(tx, scope) {
 }
 
 function saveResults(tx, scope, batches) {
-  return saveDraftInTransaction(tx, scope, RESULT_KEY, batches)
+  return writeClassDataInTransaction(tx, scope, () => saveSettlement(tx, scope, batches))
 }
 
 function saveSettlement(tx, { accountId, classId }, batches) {
@@ -193,19 +194,22 @@ async function restoreWithPlan(db, scope, id, plan, operationOptions, isCurrent)
   async function apply(tx, operations) {
     const batches = await getResults(tx, scope)
     const current = batches.find(batch => batch.id === id && (!batch.hidden || batch.type === REDO_CORRECTION))
-    if (!isCurrent() || !matchingPlan(restorationPlan(current), plan)) throw stale()
+    const policy = await readClassWritePolicyInTransaction(tx, scope)
+    const actual = restorationPlan(current)
+    if (policy.code && actual) actual.undo = []
+    if (!isCurrent() || !matchingPlan(actual, plan)) throw stale()
     for (const opId of plan.cancel) {
       if (await markCancellationInTransaction(tx, scope, opId) !== 'updated') throw stale()
     }
     const rows = attachUndos(current.rows, operations).map(row =>
-      plan.cancel.includes(row.operation.op_id) ? { ...row, abandonRequested: true } : row)
+      plan.cancel.includes(row.operation.op_id) ? { ...row, abandonRequested: true, ...(policy.code && { abandonOnly: true }) } : row)
     if (!isCurrent()) throw stale()
     await saveResults(tx, scope, [{ ...current, hidden: false, rows, restored: true },
       ...batches.filter(batch => batch !== current).map(batch => ({ ...batch, hidden: true }))])
   }
 
   if (!plan.undo.length) {
-    await runStorageTransaction(db, resultStores, 'readwrite', tx => apply(tx, []))
+    await runStorageTransaction(db, [...resultStores, 'confirmedRows'], 'readwrite', tx => apply(tx, []))
     return 'updated'
   }
   const result = await createUndoOperations(db, scope, undoItems(plan.undo), {
@@ -221,7 +225,9 @@ export async function restoreCorrectionBatch(db, scope, id, operationOptions, is
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const batches = await readCorrectionResults(db, scope)
+      const policy = await readClassWritePolicy(db, scope)
       const plan = restorationPlan(batches.find(batch => batch.id === id && (!batch.hidden || batch.type === REDO_CORRECTION)))
+      if (policy.code && plan) plan.undo = []
       if (!isCurrent() || !plan || !plan.undo.length && !plan.cancel.length) return 'stale'
       const result = await restoreWithPlan(db, scope, id, plan, operationOptions, isCurrent)
       if (result !== 'stale') return result

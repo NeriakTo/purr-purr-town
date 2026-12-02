@@ -94,12 +94,12 @@ function useFooterSpace(section, footer, hidden) {
 }
 
 function Footer({ controller, plan, disabled, footer, hidden }) {
-  const { active, model, draft, busy, blocked, unavailable, notice } = controller
+  const { active, model, draft, busy, blocked, writeReason, unavailable, notice } = controller
   const discardDisabled = busy || !active.saved.generation || active.stale?.code === 'CHECKIN_DRAFT_CHANGED'
   return (
     <div ref={footer} className="ppt-checkin-footer" hidden={hidden}>
       {(notice || blocked || unavailable) && <p className="ppt-checkin-message" role="status">
-        {notice || (blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}
+        {notice || writeReason || (blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}
       </p>}
       {model.availability === 'voided' ? <>
         <p>這份作業已作廢，草稿只能捨棄</p>

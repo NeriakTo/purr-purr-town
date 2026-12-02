@@ -39,7 +39,7 @@ export function useTaskLifecycle(context, data, initial = null) {
       if (expected?.type === 'task.void' && snapshot?.queue.some(op => op.op_id === expected.op_id)) {
         const changed = await abandonOverviewOperations(context, [expected.op_id], true)
         if (!isActive()) return
-        if (changed?.length) {
+        if (changed?.ids.length) {
           setResult(previous => previous?.operation.op_id === expected.op_id
             ? { ...previous, abandoning: true }
             : { card, operation: expected, reverse: expected.payload.reverse_effects, abandoning: true })

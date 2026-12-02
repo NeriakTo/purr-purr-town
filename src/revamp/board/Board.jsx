@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useLayoutEffect, useRef } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { closeDialog } from '../app/dialog-stack.js'
@@ -15,6 +16,7 @@ import boardIcon2x from './icons/board@2x.png?no-inline'
 import './board.css'
 
 export default function Board() {
+  const reason = useClassWritePolicy()?.reason
   const { scope } = useAppState()
   const date = machineDate(useDeviceDate())
   const preview = useBoardPreview(scope, date)
@@ -24,7 +26,7 @@ export default function Board() {
   const closeHistory = useRef(null)
   const payButton = useRef(null)
   const duty = board && <DutyCard key={JSON.stringify([scope?.accountId, scope?.classId, date, board.jobId])}
-    board={board} actions={preview?.actions ?? live.actions} payButton={payButton}
+    board={board} writeReason={reason} actions={preview?.actions ?? live.actions} payButton={payButton}
     onPay={historical ? () => openHistory(historical, payButton, closeHistory) : undefined} />
   const longRoster = board?.roster.length > 4
   const closeEditor = useRef(null)
@@ -67,17 +69,21 @@ function openHistory(historical, payButton, closeHistory) {
   const id = openNestedDialog({
     title: '這天可能已發過薪資',
     returnFocus: payButton.current,
-    content: ({ close }) => (
-      <>
-        <p>請先核對存摺。</p>
-        <NestedActions>
-          <NestedButton onClick={close}>取消</NestedButton>
-          <NestedButton primary onClick={() => { close(); void historical.confirm() }}>仍要發放</NestedButton>
-        </NestedActions>
-      </>
-    ),
+    content: ({ close }) => <HistoricalPayPrompt close={close} confirm={historical.confirm} />,
   })
   closeHistory.current = () => closeDialog(id)
+}
+
+function HistoricalPayPrompt({ close, confirm }) {
+  const reason = useClassWritePolicy()?.reason
+  return <>
+        <p>請先核對存摺。</p>
+        {reason && <p role="status">{reason}</p>}
+        <NestedActions>
+          <NestedButton onClick={close}>取消</NestedButton>
+          <NestedButton primary disabled={Boolean(reason)} onClick={() => { close(); void confirm() }}>仍要發放</NestedButton>
+        </NestedActions>
+  </>
 }
 
 function closeHistoryDialog(closeHistory) {

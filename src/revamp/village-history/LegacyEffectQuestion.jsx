@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useId, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { STATUS } from '../passport/passport-model.js'
@@ -5,6 +6,7 @@ import { digits, taipeiDate } from '../passport/passbook-model.js'
 import { historyCandidates } from './history-model.js'
 
 export default function LegacyEffectQuestion({ card, person, status, effect, onAnswer, close }) {
+  const reason = useClassWritePolicy()?.reason
   const id = useId()
   const [all, setAll] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -15,7 +17,7 @@ export default function LegacyEffectQuestion({ card, person, status, effect, onA
   const selectedCandidate = candidates.find(candidate => candidate.transaction_id === selected?.transaction_id)
   const link = Boolean(selectedCandidate)
   const needsEvent = link && person.status === 'makeup'
-  const allowed = (selected?.none || link) && (!needsEvent || event)
+  const allowed = !reason && (selected?.none || link) && (!needsEvent || event)
 
   function choose(value) {
     setSelected(value)
@@ -46,7 +48,7 @@ export default function LegacyEffectQuestion({ card, person, status, effect, onA
       <legend>當時有沒有扣分？是哪一筆？</legend>
       <div className="ppt-history__candidates">
         {candidates.map(candidate => <label className="ppt-history__choice" key={candidate.transaction_id}>
-          <input type="radio" name={id} checked={selectedCandidate === candidate} disabled={saving}
+          <input type="radio" name={id} checked={selectedCandidate === candidate} disabled={saving || Boolean(reason)}
             onChange={() => choose(candidate)} />
           <span className="ppt-history__choice-text">
             <time dateTime={taipeiDate(candidate.effective_at)}>{taipeiDate(candidate.effective_at)}</time>
@@ -56,7 +58,7 @@ export default function LegacyEffectQuestion({ card, person, status, effect, onA
           <strong>{digits(candidate.effective_amount)}</strong>
         </label>)}
         <label className="ppt-history__choice">
-          <input type="radio" name={id} checked={Boolean(selected?.none)} disabled={saving}
+          <input type="radio" name={id} checked={Boolean(selected?.none)} disabled={saving || Boolean(reason)}
             onChange={() => choose({ none: true })} />沒有扣分
         </label>
       </div>
@@ -70,11 +72,12 @@ export default function LegacyEffectQuestion({ card, person, status, effect, onA
       <div className="ppt-history__event-options">
         {[['submission.late', '遲交扣分'], ['submission.missing', '缺交扣分']].map(([key, label]) =>
           <label className="ppt-history__choice" key={key}>
-            <input type="radio" name={id + '-event'} checked={event === key} disabled={saving} onChange={() => setEvent(key)} />
+            <input type="radio" name={id + '-event'} checked={event === key} disabled={saving || Boolean(reason)} onChange={() => setEvent(key)} />
             {label}
           </label>)}
       </div>
     </fieldset>}
+    {reason && <p role="status">{reason}</p>}
     <NestedActions>
       <NestedButton disabled={saving} onClick={close}>取消</NestedButton>
       <button type="submit" className="ppt-button ppt-nested-button--primary" disabled={!allowed || saving}>

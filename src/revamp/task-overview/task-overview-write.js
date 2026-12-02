@@ -1,3 +1,4 @@
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { receiptAmounts } from '../checkin-result/result-evidence.js'
@@ -129,7 +130,7 @@ export async function abandonOverviewOperations({ db, scope, isActive }, opIds, 
     const stores = restoreTask ? [...OVERVIEW_STORES, 'checkInDrafts'] : OVERVIEW_STORES
     const changed = await runStorageTransaction(db, stores, 'readwrite', async tx => {
       const data = await readOverviewInTransaction(tx, scope)
-      if (!data || data.notCreated || !isActive()) throw stale()
+      if (!data || !isActive()) throw stale()
       const updated = []
       const queue = new Map(data.queue.map(op => [op.op_id, op]))
       for (const id of opIds) {
@@ -138,15 +139,15 @@ export async function abandonOverviewOperations({ db, scope, isActive }, opIds, 
         const result = await markCancellationInTransaction(tx, scope, id)
         if (result === 'updated' || (restoreTask && result === 'already_cancelling')) updated.push(id)
       }
-      if (restoreTask && updated.length) {
+      if (restoreTask && updated.length && !data.writeReason) {
         const draft = await getDraftInTransaction(tx, scope, TASK_RESTORE_DRAFT) ?? {}
         for (const id of updated) draft[id] = queue.get(id).payload.task_id
         await saveDraftInTransaction(tx, scope, TASK_RESTORE_DRAFT, draft)
       }
       if (!isActive()) throw stale()
-      return updated
+      return { ids: updated, abandonOnly: Boolean(data.writeReason) }
     })
-    if (changed.length) publishOverviewChange()
+    if (changed.ids.length) publishOverviewChange()
     return changed
   } catch {
     return null
@@ -184,7 +185,7 @@ export async function undoOverviewOperations(context, operations, lookup = looku
 }
 
 export function overviewWriteMessage(result) {
-  if (result.code === 'CLASS_NOT_CREATED') return '這個班沒有建成，不能再記'
+  if (classWriteMessages[result.code]) return classWriteMessages[result.code]
   if (result.code === 'OVERVIEW_STALE') return '資料已變更，請重新確認。'
   return '有變更未送成。'
 }

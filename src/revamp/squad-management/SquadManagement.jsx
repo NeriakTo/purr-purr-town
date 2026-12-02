@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
@@ -115,6 +116,7 @@ function SquadEditor({ squad, unassigned, search, setSearch, selected, toggle, w
 }
 
 export default function SquadManagement({ snapshot, close, save, notCreated = false, pending = false, rejectionKey = '', readFailed = false }) {
+  const reason = useClassWritePolicy()?.reason
   const [draft, setDraft] = useState(null)
   const [code, setCode] = useState(null)
   const [search, setSearch] = useState('')
@@ -163,6 +165,7 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
   }
 
   function change(update) {
+    if (reason || notCreated) return
     setDraft(previous => update(previous ?? startSquadDraft(snapshot)))
     setProblem('')
   }
@@ -199,7 +202,7 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
   }
 
   async function submit() {
-    if (busy.current || notCreated || readFailed || !current) return
+    if (busy.current || reason || notCreated || readFailed || !current) return
     const { items, problem: invalid } = squadOperations(current)
     if (invalid) {
       setProblem(invalid)
@@ -238,7 +241,7 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
     }
   }
 
-  const notice = problem || (rejectionKey ? '有小隊變更沒送成。' :
+  const notice = reason || problem || (rejectionKey ? '有小隊變更沒送成。' :
     notCreated ? '這個班沒有建成，不能再記' : readFailed ? '小隊資料有更新，請確認後再儲存。' : pending ? '待送' : '')
 
   return (
@@ -247,7 +250,7 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
         {!current ? !readFailed && <p role="status">載入中</p> : squad ?
           <SquadEditor squad={squad} unassigned={unassigned} search={search} setSearch={setSearch}
             selected={selected} toggle={toggle} write={patch => change(previous => editSquad(previous, code, patch))}
-            move={move} clear={clear} nameInput={nameInput} busy={saving} /> :
+            move={move} clear={clear} nameInput={nameInput} busy={saving || Boolean(reason) || notCreated} /> :
           <SquadList draft={current} unassigned={unassigned} openEdit={openEdit} buttons={buttons} />}
       </div>
       {notice && <p className="ppt-squad-management__notice" role={problem || rejectionKey || notCreated || readFailed ? 'alert' : 'status'}>{notice}</p>}
@@ -255,7 +258,7 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
         {code && <button type="button" className="ppt-button" disabled={saving} onClick={returnToList}>返回列表</button>}
         <button type="button" className="ppt-button" disabled={saving} onClick={close}>取消</button>
         <button type="button" className="ppt-button ppt-button--primary" onClick={submit}
-          disabled={!current || saving || notCreated || readFailed}>儲存變更</button>
+          disabled={!current || saving || Boolean(reason) || notCreated || readFailed}>儲存變更</button>
       </footer>
     </div>
   )

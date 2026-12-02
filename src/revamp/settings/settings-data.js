@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
@@ -131,11 +132,12 @@ export async function readSettingsInTransaction(tx, scope, omit = []) {
     if (undos.has(op_id)) pendingStock.add(JSON.parse(entityKey).product_id)
   }
   const confirmed = settingsSnapshot(rows)
-  const projected = state.notCreated ? withLocalClassCreation(operations, state) : operations
+  const projected = withLocalClassCreation(operations, state)
   const predicted = settingsSnapshot(projectRows(rows, projected, projectors).rows)
   const fresh = derived && derived.class_seq >= state.appliedSeq && derived.class_seq >= state.seenSeq
   return {
     confirmed, predicted, notCreated: state.notCreated, operations, pendingStock,
+    writeReason: classWritePolicy(state, rows.find(row => row.entity === 'class'), operations).reason,
     payroll: fresh ? derived.payroll : [],
     pendingJobs: operations.some(isPayrollInput),
     pendingSettings: operations.some(isSettingsOperation),

@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { amountInput, digits, passbookPeriod, signed, taipeiDate } from './passbook-model.js'
@@ -10,11 +11,12 @@ const validReason = reason => [...reason.trim()].length <= 100
 const stale = '資料已更新，請核對變更。'
 
 export function PassportCorrection({ group, submit, close }) {
+  const reason = useClassWritePolicy()?.reason
   const { root, effectiveAmount: expect } = group
   const [draft, setDraft] = useState({ amount: String(expect), reason: '' })
   const [status, setStatus] = useState(null)
   const amount = amountInput(draft.amount, true)
-  const blocked = status === 'saving' || status === 'changed' || amount === null ||
+  const blocked = Boolean(reason) || status === 'saving' || status === 'changed' || amount === null ||
     !validReason(draft.reason) || (amount === expect && !draft.reason.trim())
 
   async function save(event) {
@@ -37,14 +39,15 @@ export function PassportCorrection({ group, submit, close }) {
         <dt>目前金額</dt><dd>{signed(expect)}</dd>
       </dl>
       <label>修正後金額
-        <input inputMode="text" aria-invalid={draft.amount !== '' && amount === null} value={draft.amount}
+        <input disabled={Boolean(reason)} inputMode="text" aria-invalid={draft.amount !== '' && amount === null} value={draft.amount}
           onChange={event => setDraft({ ...draft, amount: event.target.value })} />
       </label>
       <label>修正原因（選填）
-        <input aria-label="修正原因" aria-invalid={!validReason(draft.reason)} value={draft.reason}
+        <input disabled={Boolean(reason)} aria-label="修正原因" aria-invalid={!validReason(draft.reason)} value={draft.reason}
           onChange={event => setDraft({ ...draft, reason: event.target.value })} />
       </label>
       <p>差額 {amount === null ? '—' : signed(amount - expect)}</p>
+      {reason && <p role="status">{reason}</p>}
       {status && status !== 'saving' && <p role="alert">{status === 'changed' ? stale : '沒存成'}</p>}
       <NestedActions>
         <NestedButton onClick={close}>取消</NestedButton>

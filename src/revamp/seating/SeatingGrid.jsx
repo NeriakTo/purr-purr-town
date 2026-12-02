@@ -32,7 +32,7 @@ function SeatingCell({ position, content, disabled, tabIndex, selected, onChoose
   </div>
 }
 
-export function SeatingGrid({ value, students, objects, selected, disabled, notCreated, problem, onChoose, onRemove }) {
+export function SeatingGrid({ value, students, objects, selected, disabled, notCreated, writeReason, problem, onChoose, onRemove }) {
   const [focused, setFocused] = useState(null)
   const keys = displayPositions(value)
   const current = keys.includes(focused) ? focused : keys[0]
@@ -48,7 +48,7 @@ export function SeatingGrid({ value, students, objects, selected, disabled, notC
     event.currentTarget.closest('.ppt-seating__grid').querySelector(`[data-seating-position="${key}"]`)?.focus()
   }
   return <section className="ppt-seating__room">
-    {notCreated && <p className="ppt-seating__notice">這個班沒有建成，不能再記</p>}
+    {(notCreated || writeReason) && <p className="ppt-seating__notice">{writeReason || '這個班沒有建成，不能再記'}</p>}
     {problem && <p className="ppt-seating__notice" role="alert">{problem}</p>}
     <div className="ppt-seating__scroll" data-seating-scroll="">
       <div className="ppt-seating__layout" style={{ '--ppt-seating-cols': value.cols }}>

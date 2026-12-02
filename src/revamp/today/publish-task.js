@@ -1,3 +1,4 @@
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
@@ -80,6 +81,7 @@ export async function publishTask({ db, scope, input, selectedIds = null, knownT
       return { kind: 'created', operation: result.operations[0] }
     }
     if (result.code === 'CLASS_NOT_CREATED') return { kind: 'not_created' }
+    if (classWriteMessages[result.code]) return { kind: classWriteMessages[result.code] }
     if (result.code === 'PUBLISH_DUPLICATE') return { kind: 'duplicate' }
     if (result.code === 'PUBLISH_CHANGED') return { kind: 'changed' }
     return { kind: 'save_failed' }

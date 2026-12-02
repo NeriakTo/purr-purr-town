@@ -1,3 +1,4 @@
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -114,7 +115,7 @@ export function useStudentSubmissions({ modeId, active, db, data, date, taskId, 
           announce(member, pendingText(intent))
         }
         wakeStudentSender()
-      } else if (result.kind === 'stale' || result.code === 'CLASS_NOT_CREATED') {
+      } else if (result.kind === 'stale' || classWriteMessages[result.code]) {
         appStore.notifyDataChanged()
       } else throw new Error(result.kind)
     } catch (error) {
@@ -135,7 +136,7 @@ export function useStudentSubmissions({ modeId, active, db, data, date, taskId, 
   function statusOf(id) {
     const guard = guards.get(pairKey({ task_id: taskId, student_id: id }))
     const state = notices.get(id) ?? cardState(index, id, guard?.current)
-    const disabled = data.state.notCreated || (guard?.blocked && !readIsFresh(data, guard)) ||
+    const disabled = Boolean(data.policy.code) || (guard?.blocked && !readIsFresh(data, guard)) ||
       !canRecord(state, intent)
     return { ...state, disabled: disabled || blockWhileSaving.has(id) }
   }

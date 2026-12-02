@@ -72,7 +72,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   useLayoutEffect(() => { latest.current = { book, model, passbook } })
   useLayoutEffect(() => () => { latest.current = null }, [])
   const conflicts = model ? taskUndoConflicts(data, studentId, model) : []
-  const locked = data?.state.notCreated === true
+  const locked = Boolean(data?.writeReason || data?.state.notCreated)
   const draft = edit?.draft ?? (model && editFields(model.student))
   const changes = edit ? changedEditFields(edit.base, edit.draft) : []
   const dirty = changes.length > 0
@@ -576,7 +576,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   onClick={event => select(key, event.currentTarget)}>{label}</button>
               ))}
             </div>
-            {locked && <p className="ppt-passport-notice" role="status">{LOCKED}</p>}
+            {locked && <p className="ppt-passport-notice" role="status">{data?.writeReason || LOCKED}</p>}
             {failure && !(locked && failure === 'not_created') && <p role="alert">{ERRORS[failure] ?? ERRORS.save_failed}</p>}
             {ordinaryResults.length > 0 && (
               <ul className="ppt-passport-results" aria-live="polite">

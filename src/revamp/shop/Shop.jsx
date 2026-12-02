@@ -49,7 +49,7 @@ export default function Shop({ context }) {
 
   const { students, products, baseName, meta } = model
   const buyer = students.find(student => student.id === selectedId)
-  const unavailable = shopAvailability(data, offline, connected)
+  const unavailable = data.writeReason || shopAvailability(data, offline, connected)
   const pending = data.queue.filter(op => op.type === 'shop.purchase' && op.op_id !== waitingId &&
     purchaseOutcome(data, op) === 'confirming')
   const productNames = new Map(data.confirmed.filter(row => row.entity === 'product')

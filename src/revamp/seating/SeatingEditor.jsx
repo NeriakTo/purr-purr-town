@@ -17,7 +17,7 @@ const accessibility = {
   },
 }
 
-export function SeatingEditor({ first, students, notCreated, registerClose, onSave, onReload, onExport, onPrint, isActive, readFailed }) {
+export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive, readFailed }) {
   const [base, setBase] = useState(first)
   const [value, setValue] = useState(first.value)
   const [reset, setReset] = useState(0)
@@ -30,7 +30,7 @@ export function SeatingEditor({ first, students, notCreated, registerClose, onSa
   const body = useRef(null)
   const objects = useMemo(() => objectCatalog(value), [value])
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
-  const disabled = busy || notCreated
+  const disabled = busy || notCreated || Boolean(writeReason)
 
   function place(item, key) {
     if (disabled) return false
@@ -88,7 +88,7 @@ export function SeatingEditor({ first, students, notCreated, registerClose, onSa
       return
     }
     if (saving.current) return
-    if (notCreated) {
+    if (notCreated || writeReason) {
       close()
       return
     }
@@ -153,7 +153,7 @@ export function SeatingEditor({ first, students, notCreated, registerClose, onSa
             if (selected?.object === id) setSelected(null)
           }} />
         <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled}
-          notCreated={notCreated} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onRemove={key => {
+          notCreated={notCreated} writeReason={writeReason} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onRemove={key => {
             const { [key]: removed, ...remaining } = value.objects
             if (removed !== undefined) setValue({ ...value, objects: remaining })
           }} />

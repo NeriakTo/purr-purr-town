@@ -53,7 +53,7 @@ export default function ConnectedTaskOverview({ context, close }) {
       <div className="ppt-task-overview__row">
         <OverviewButton onClick={() => status.chooseAll(target, true)}>全選</OverviewButton>
         <OverviewButton onClick={() => status.chooseAll(target, false)}>取消全選</OverviewButton>
-        {MARKS.map(mark => <OverviewButton key={mark} disabled={!selected.length || actions.busy || data.notCreated}
+        {MARKS.map(mark => <OverviewButton key={mark} disabled={!selected.length || actions.busy || Boolean(data.writeReason) || data.notCreated}
           onClick={() => void status.mark(target, selected, mark)}>{STATUS[mark]}</OverviewButton>)}
         <OverviewButton onClick={() => status.cancelBatch(true)}>取消</OverviewButton>
       </div>

@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useState } from 'react'
 import { appStore, PAGES } from '../app/app-store.js'
 import { useProjectedRows } from '../app/use-app.js'
@@ -14,6 +15,7 @@ const messages = {
 }
 
 export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite, close }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const { taskId, edit: snapshot, taskTypes } = card
   const [values, setValues] = useState(() => ({ ...snapshot.value, page_text: snapshot.value.page_text ?? '' }))
   const [failure, setFailure] = useState(null)
@@ -24,7 +26,7 @@ export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite,
   const input = { title: values.title === snapshot.value.title ? values.title : values.title.trim(),
     task_type: values.task_type, page_text: values.page_text === (snapshot.value.page_text ?? '')
       ? values.page_text || null : values.page_text.trim() || null, due_on: values.due_on }
-  const canSave = db && scope && input.title.trim() && validPublishDate(input.due_on) &&
+  const canSave = !reason && db && scope && input.title.trim() && validPublishDate(input.due_on) &&
     failure !== 'not_created' && failure !== 'changed' && (!projected || editSnapshot(existing)) &&
     Object.keys(changedTaskFields(input, snapshot.value)).length > 0
 
@@ -58,21 +60,21 @@ export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite,
     <form className="ppt-today-form ppt-today-form--edit" onSubmit={submit}>
       <TaskField label={TASK_EDIT_LABELS.title} hint={hint} explicit>
         <input type="text" data-task-edit-title className={control}
-          value={values.title} onChange={change('title')} disabled={busy} />
+          value={values.title} onChange={change('title')} disabled={busy || Boolean(reason)} />
       </TaskField>
       <TaskField label={TASK_EDIT_LABELS.task_type} explicit>
-        <select className={control} value={values.task_type} onChange={change('task_type')} disabled={busy}>
+        <select className={control} value={values.task_type} onChange={change('task_type')} disabled={busy || Boolean(reason)}>
           {options.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
       </TaskField>
       <TaskField label={TASK_EDIT_LABELS.page_text} hint={hint} explicit>
         <input type="text" className={control} placeholder="可空白"
-          value={values.page_text} onChange={change('page_text')} disabled={busy} />
+          value={values.page_text} onChange={change('page_text')} disabled={busy || Boolean(reason)} />
       </TaskField>
       <TaskField label={TASK_EDIT_LABELS.due_on} explicit>
-        <input type="date" className={control} value={values.due_on} onChange={change('due_on')} disabled={busy} />
+        <input type="date" className={control} value={values.due_on} onChange={change('due_on')} disabled={busy || Boolean(reason)} />
       </TaskField>
-      {messages[failure] && <div role="alert">{messages[failure]}</div>}
+      {(reason || failure) && <div role="alert">{reason || messages[failure] || failure}</div>}
       <div className="ppt-today-form__actions">
         <button type="button" className="ppt-today-btn" onClick={() => close(false)} disabled={busy}>取消</button>
         <button type="submit" className="ppt-today-btn ppt-today-btn--primary" disabled={!canSave || busy}>儲存變更</button>

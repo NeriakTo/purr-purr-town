@@ -7,14 +7,14 @@ import { DEFAULT_INTENT, INTENTS, memberGroups, sendStatus, todayTasks } from '.
 import { useStudentSubmissions } from './use-student-submissions.js'
 import './student-mode.css'
 
-function Choices({ label, items, value, onChange, className = '' }) {
+function Choices({ label, items, value, onChange, disabled = false, className = '' }) {
   const id = useId()
   return (
     <div className={`ppt-student-mode__choices ${className}`} role="radiogroup" aria-labelledby={label ? id : undefined}>
       {label && <span id={id}>{label}</span>}
       {items.map(([key, text]) => (
         <label key={JSON.stringify(key)} className="ppt-button ppt-student-mode__choice">
-          <input type="radio" name={id} checked={key === value} onChange={() => onChange(key)} />
+          <input type="radio" disabled={disabled} name={id} checked={key === value} onChange={() => onChange(key)} />
           <span>{text}</span>
         </label>
       ))}
@@ -110,6 +110,7 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
     .filter(group => group.members.length), [roster, team])
   const classroom = rows?.find(row => row.entity === 'class' && row.key.class_id === active.classId && !row.incomplete)
   const available = Boolean(data && task)
+  const writeReason = data?.policy.reason
   const empty = data && (classroom || data.state.readSyncedSeq > 0) && !task && !data.state.notCreated
   const taskId = task?.id ?? null
   const teamId = team?.id ?? null
@@ -124,8 +125,9 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
       <div className="ppt-student-mode__scroll">
         <div className="ppt-student-mode__content">
           <TopBar name={classroom?.value?.name} date={deviceDate}
-            send={data && sendStatus(data.queue, summary, data.state.notCreated, knownStudents)} onExit={onExit} />
+            send={data && sendStatus(data.queue, summary, Boolean(writeReason), knownStudents)} onExit={onExit} />
           <main className="ppt-student-mode__body">
+            {writeReason && <p role="status">{writeReason}</p>}
             {empty && <p className="ppt-student-mode__empty">今天沒有要收的作業</p>}
             {available && (
               <>
@@ -143,7 +145,7 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
       {available && (
         <footer className="ppt-student-mode__footer">
           <span>先選再點同學</span>
-          <Choices className="ppt-student-mode__intents" items={INTENTS} value={selection.intent}
+          <Choices disabled={Boolean(writeReason)} className="ppt-student-mode__intents" items={INTENTS} value={selection.intent}
             onChange={intent => setSelection({ ...selection, intent })} />
         </footer>
       )}

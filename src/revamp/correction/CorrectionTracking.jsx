@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { CANCEL_CORRECTION, correctionRoundActions, isOpenCorrection, REDO_CORRECTION, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
@@ -20,6 +21,7 @@ function seatOf(person) {
 }
 
 function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const groupId = useId()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState(null)
@@ -39,7 +41,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
   }
 
   async function submit() {
-    if (writing.current || !chosen.length) return
+    if (reason || writing.current || !chosen.length) return
     writing.current = true
     setBusy(true)
     setFailure(null)
@@ -75,7 +77,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
             <li key={id} className="ppt-correction-round" data-tracking-round={id} tabIndex={-1}>
               <button type="button" className="ppt-button ppt-button--status ppt-correction-select"
                 aria-label={`${seatOf(person)} ${person.name} ${status}`} aria-describedby={detailId}
-                aria-pressed={pressed} disabled={busy || disabled} onClick={() => toggle(id)}>
+                aria-pressed={pressed} disabled={Boolean(reason) || busy || disabled} onClick={() => toggle(id)}>
                 <span className="ppt-correction-seat">{seatOf(person)}</span>
                 <span className="ppt-correction-name">{person.name} <small>第 {entry.round} 輪</small></span>
                 <span className="ppt-correction-status">{status}</span>
@@ -88,7 +90,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
       </ul>
       {failure && <p role="alert" className="ppt-correction-error">{failure}</p>}
       <div className="ppt-correction-actions">
-        <button type="button" className="ppt-button ppt-button--primary" disabled={busy || !chosen.length} onClick={submit}>
+        <button type="button" className="ppt-button ppt-button--primary" disabled={Boolean(reason) || busy || !chosen.length} onClick={submit}>
           {chosen.length ? `送出 ${chosen.length} 人` : '送出'}
         </button>
       </div>
@@ -142,6 +144,7 @@ function correctionConflict(row, batch, peopleByRound, trigger, group, db, scope
 }
 
 function EndedRounds({ group, batch, batches, db, scope, operations, queue, eligibleIds }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const [error, setError] = useState(null)
   const writing = useRef(false)
   const local = new Map(batches.filter(item => {
@@ -154,7 +157,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
     .sort((a, b) => a.class_seq - b.class_seq).map(op => [op.payload.correction_id, op]))
   const labels = { confirmed: '訂正完成', redo: '已退回', cancelled: '已取消', returned: '待看' }
   async function restore(entry, evidence) {
-    if (writing.current) return
+    if (reason || writing.current) return
     writing.current = true
     setError(null)
     try {
@@ -192,7 +195,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
           {entry.dueOn && <span>{entry.dueOn}</span>}
         </div>
         <CorrectionRoundActions entry={entry} title={group.title} db={db} scope={scope} />
-        {evidence && <button className="ppt-button" type="button" onClick={() => void restore(entry, evidence)}>
+        {evidence && <button className="ppt-button" type="button" disabled={Boolean(reason)} onClick={() => void restore(entry, evidence)}>
           復原退回重訂
         </button>}
         {error === entry.id && <p role="alert">復原失敗，請再試一次。</p>}
@@ -202,6 +205,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
 }
 
 function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const summary = summarizeCorrectionBatch(batch)
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -224,7 +228,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
   }) : []
 
   async function act(close) {
-    if (writing.current) return
+    if (writing.current || (!close && reason && !summary.pending)) return
     writing.current = true
     setBusy(true)
     setFailure(null)
@@ -268,7 +272,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
         })}
         <div className="ppt-correction-actions">
           {batch.type !== SET_CORRECTION_DUE && summary.restorable && <button type="button"
-            className="ppt-button ppt-button--caution" disabled={busy}
+            className="ppt-button ppt-button--caution" disabled={busy || Boolean(reason && !summary.pending)}
             onClick={() => void act(false)}><LineIcon name="re" />
             {batch.type === REDO_CORRECTION ? '復原退回重訂' : '復原'}
           </button>}
@@ -286,6 +290,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
 
 export default function CorrectionTracking({ taskId, rows, hideEnded = false, endedIds }) {
   const { db, scope, dataVersion } = useAppState()
+  const reason = useClassWritePolicy(scope)?.reason
   const [snapshot, setSnapshot] = useState(null)
   const [chosen, setChosen] = useState(new Set())
   useEffect(() => {
@@ -318,6 +323,7 @@ export default function CorrectionTracking({ taskId, rows, hideEnded = false, en
 
   return (
     <section className="ppt-correction-tracking">
+      {reason && <p role="status">{reason}</p>}
       <h3 tabIndex={-1}>訂正追蹤</h3>
       {batch && (!drafting || batch.restored || Object.hasOwn(correctionRoundActions, batch.type)) &&
         <CorrectionResult key={batch.id} batch={batch} db={db} scope={scope} peopleByRound={peopleByRound} group={group} />}

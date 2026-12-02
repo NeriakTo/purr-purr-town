@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useId, useLayoutEffect, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { ANNOUNCEMENT_COLORS } from './board-announcement.js'
@@ -64,6 +65,7 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
 }
 
 export default function BoardEditor({ scope, date, reportDraftCount }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const preview = useBoardPreview(scope, date)
   const live = useBoardData(scope, date)
   const model = preview ?? live
@@ -90,7 +92,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
 
   async function add(event) {
     event.preventDefault()
-    if (!newText.trim()) return
+    if (reason || !newText.trim()) return
     if ((await model.actions.addNote(newText))?.kind === 'created') {
       setNewText(current => current === newText ? '' : current)
     }
@@ -106,12 +108,13 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
             onClick={() => setDismissed(current => [...current, entry.opId ? entry.opId + entry.kind : entry])}>關掉</button>
         </div>
       ))}
+      {reason && <p role="status">{reason}</p>}
       <form className="ppt-board-editor__add" onSubmit={add}>
         <label htmlFor={newId}>新增公告</label>
         <div>
-          <textarea id={newId} rows={1} maxLength={500} value={newText}
+          <textarea id={newId} disabled={Boolean(reason)} rows={1} maxLength={500} value={newText}
             onChange={event => setNewText(event.target.value)} />
-          <button className="ppt-button ppt-board-btn ppt-button--primary" type="submit" disabled={!newText.trim()}>新增</button>
+          <button className="ppt-button ppt-board-btn ppt-button--primary" type="submit" disabled={Boolean(reason) || !newText.trim()}>新增</button>
         </div>
         {activity.some(entry => entry.kind === 'addRejected') && <p role="alert">公告沒有存</p>}
       </form>
@@ -120,7 +123,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
           <h3>公告 {notes.length} 則</h3>
           {notes.map(note => (
             <AnnouncementRow key={note.id} note={note} draft={drafts.get(note.id)}
-              canEdit={Boolean(preview) || Number.isSafeInteger(note.rev)}
+              canEdit={!reason && (Boolean(preview) || Number.isSafeInteger(note.rev))}
               kind={activity.findLast(entry => entry.id === note.id)?.kind}
               onChange={draft => updateDraft(note, draft)}
               actions={{

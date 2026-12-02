@@ -8,8 +8,8 @@ import { createOperationBatch, projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
 import {
-  deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
-  listOperationsInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError,
+  CLASS_WRITE_STORES, deleteDraftInTransaction, getClassStateInTransaction, getDraftInTransaction, getLocalLoginInTransaction,
+  listOperationsInTransaction, readClassWritePolicyInTransaction, requestResult, resolveExpectInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError,
 } from '../storage/queue-storage.js'
 import { checkinModel, DEFAULT_MARK, newDraft, planCheckin, reconcileDraft } from './checkin-model.js'
 
@@ -28,7 +28,7 @@ async function readRows(tx, scope, exclude = new Set()) {
     getClassStateInTransaction(tx, scope),
   ])
   const operations = queue.filter(operation => !exclude.has(operation.op_id))
-  const projected = state.notCreated ? withLocalClassCreation(operations, state) : operations
+  const projected = withLocalClassCreation(operations, state)
   const { rows } = projectRows(confirmed, projected, projectors)
   return { rows, confirmed, queue, state }
 }
@@ -80,7 +80,7 @@ export function openDraft(db, scope, taskId, date, { firstOnly = false } = {}) {
     const { rows, state } = await readAssignmentRows(tx, scope)
     const model = checkinModel(rows, taskId, date)
     const current = await getDraftInTransaction(tx, scope, idOf(taskId))
-    if (state.notCreated || model.availability !== 'open') return { draft: current ?? newDraft(model), model }
+    if ((await readClassWritePolicyInTransaction(tx, scope, state)).code || model.availability !== 'open') return { draft: current ?? newDraft(model), model }
     if (firstOnly && !current && (!model.people.some(person => person.status === 'pending') ||
         (await getHistory(tx, scope)).some(round => round.taskId === taskId))) return null
     const draft = current ? reconcileDraft(current, model) : newDraft(model)
@@ -99,26 +99,26 @@ async function checkGeneration(tx, scope, taskId, generation) {
 }
 
 export function updateDraft(db, scope, taskId, generation, draft) {
-  return runStorageTransaction(db, ['localLogin', 'classState', DRAFT_STORE], 'readwrite', async tx => {
+  return runStorageTransaction(db, ['localLogin', ...CLASS_WRITE_STORES, DRAFT_STORE], 'readwrite', async tx => {
     await checkGeneration(tx, scope, taskId, generation)
     return storeDraft(tx, scope, taskId, draft)
   })
 }
 
 export function discardDraft(db, scope, taskId, generation) {
-  return runStorageTransaction(db, ['localLogin', DRAFT_STORE], 'readwrite', async tx => {
+  return runStorageTransaction(db, ['localLogin', 'classState', DRAFT_STORE], 'readwrite', async tx => {
     await checkGeneration(tx, scope, taskId, generation)
-    await deleteDraftInTransaction(tx, scope, idOf(taskId))
+    await deleteDraftInTransaction(tx, scope, idOf(taskId), { explicitDiscard: true })
   })
 }
 
 export function discardEmptyDraftWithHistory(db, scope, taskId, generation) {
-  return runStorageTransaction(db, ['localLogin', DRAFT_STORE, HISTORY_STORE], 'readwrite', async tx => {
+  return runStorageTransaction(db, ['localLogin', ...CLASS_WRITE_STORES, DRAFT_STORE, HISTORY_STORE], 'readwrite', async tx => {
     const draft = await getDraftInTransaction(tx, scope, idOf(taskId))
     if (!draft || draft.generation !== generation || draft.marks.size || draft.excludedGroups.size ||
         draft.changes.size || draft.choice !== DEFAULT_MARK) return false
     const history = await getHistory(tx, scope)
-    if (!history.some(round => round.taskId === taskId)) return false
+    if ((await readClassWritePolicyInTransaction(tx, scope)).code || !history.some(round => round.taskId === taskId)) return false
     await deleteDraftInTransaction(tx, scope, idOf(taskId))
     return true
   })

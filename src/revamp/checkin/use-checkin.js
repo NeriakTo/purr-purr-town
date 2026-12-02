@@ -1,3 +1,5 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -46,7 +48,8 @@ export function useCheckin() {
   const model = useMemo(() => taskId && rows ? checkinModel(rows, taskId, activeDate) : activeModel,
     [taskId, rows, activeDate, activeModel])
   const unavailable = model?.availability === 'unavailable' || (data?.error && model?.availability !== 'voided')
-  const blocked = data?.snapshot?.state.notCreated === true
+  const writeReason = useClassWritePolicy(scope)?.reason
+  const blocked = Boolean(writeReason) || data?.snapshot?.state.notCreated === true
 
   useEffect(() => {
     if (!db || !scope) return undefined
@@ -127,9 +130,10 @@ export function useCheckin() {
     }).catch(error => {
       session.failure = error
       if (error.code === 'CHECKIN_DRAFT_CHANGED' || error.code === 'CLASS_NOT_CREATED') session.stale = error
+      if (classWriteMessages[error.code]) refresh(value => value + 1)
       if (current.current === session) {
         setNotice(error.code === 'CHECKIN_DRAFT_CHANGED' ? DRAFT_CHANGED :
-          error.code === 'CLASS_NOT_CREATED' ? NOT_CREATED : SAVE_ERROR)
+          error.code === 'CLASS_NOT_CREATED' ? NOT_CREATED : classWriteMessages[error.code] ?? SAVE_ERROR)
         display(session)
       }
     })
@@ -190,7 +194,7 @@ export function useCheckin() {
 
   async function leaveSession(session) {
     try {
-      if (session.saved.generation && !session.stale && matches(session)) {
+      if (!blocked && session.saved.generation && !session.stale && matches(session)) {
         const deleted = await discardEmptyDraftWithHistory(session.db, session.scope, session.taskId, session.saved.generation)
         if (deleted) setRead(previous => {
           if (previous?.db !== session.db || previous.scope !== session.scope || !previous.snapshot) return previous
@@ -370,7 +374,7 @@ export function useCheckin() {
           display(session)
         } else {
           if (result.code === 'CLASS_NOT_CREATED') refresh(value => value + 1)
-          setNotice(result.code === 'CLASS_NOT_CREATED' ? NOT_CREATED : SUBMIT_ERROR)
+          setNotice(result.code === 'CLASS_NOT_CREATED' ? NOT_CREATED : classWriteMessages[result.code] ?? SUBMIT_ERROR)
         }
       } catch {
         setNotice(READ_ERROR)
@@ -382,7 +386,7 @@ export function useCheckin() {
   const voided = data?.snapshot?.rows.filter(row => row.entity === 'task' && !row.incomplete &&
     row.value.voided === true && row.value.due_on === date && data.snapshot.drafts.has(row.key.task_id)) ?? []
   return {
-    active, model, draft: visibleDraft, blocked, unavailable, busy,
+    active, model, draft: visibleDraft, blocked, writeReason, unavailable, busy,
     readError: Boolean(data?.error), notice, announcements,
     drafts: data?.snapshot?.drafts, voided, heading, section, open, leave, leaveForView, mark, choose, discard, discardFromMenu, complete,
     taskAvailability: taskId => data?.snapshot && checkinTaskAvailability(data.snapshot.rows, taskId),

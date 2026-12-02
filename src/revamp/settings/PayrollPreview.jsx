@@ -236,5 +236,5 @@ export function ConnectedPayroll({ db, scope, initial, close, isActive }) {
 
   if (receipt) return <PayrollReceipt receipt={receipt} today={today} close={close} />
   return <PayrollPreview source={source} today={today} operation={pendingOperation ?? (pending ? selectedOperation : null)}
-    close={close} submit={submit} pending={pending} problem={problem || (rejection ? '發薪沒成功' : '')} unavailable={data.notCreated || data.pendingJobs} />
+    close={close} submit={submit} pending={pending} problem={data.writeReason || problem || (rejection ? '發薪沒成功' : '')} unavailable={Boolean(data.writeReason) || data.notCreated || data.pendingJobs} />
 }

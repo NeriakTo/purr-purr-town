@@ -1,6 +1,6 @@
 import {
-  attachCheckinRoundInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
-  requestResult, runStorageTransaction, serializeEntityKey, writeClassDataInTransaction,
+  attachCheckinRoundInTransaction, getDeviceSettingInTransaction, getDraftInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
+  readClassWritePolicyInTransaction, requestResult, runStorageTransaction, serializeEntityKey, writeClassDataInTransaction,
 } from '../storage/queue-storage.js'
 import { STATUSES } from '../checkin/checkin-model.js'
 import { makeCheckinSnapshot } from '../checkin/checkin-snapshot.js'
@@ -213,15 +213,15 @@ async function describeUndoEvidence(tx, scope, round, row, queue, notCreated) {
 }
 
 async function readResultContext(tx, scope, login) {
-  const [queue, classState, records] = await Promise.all([
-    listOperationsInTransaction(tx, scope), getClassStateInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
+  const [queue, policy, records] = await Promise.all([
+    listOperationsInTransaction(tx, scope), readClassWritePolicyInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
   ])
   const byOperation = new Map(queue.map((operation, index) => [operation.op_id, { operation, index }]))
   const attention = new Map(records.map(record => [record.op_id, record]))
-  return { queue, notCreated: classState.notCreated, byOperation, attention, login }
+  return { queue, notCreated: Boolean(policy.code), writeCode: policy.code, byOperation, attention, login }
 }
 
-async function readRound(tx, scope, round, { queue, notCreated, byOperation, attention, login }) {
+async function readRound(tx, scope, round, { queue, notCreated, writeCode, byOperation, attention, login }) {
   const rows = await Promise.all(round.rows.map(async saved => {
     const originalPending = byOperation.get(saved.opId)
     const undoPending = byOperation.get(saved.undo?.opId)
@@ -249,7 +249,7 @@ async function readRound(tx, scope, round, { queue, notCreated, byOperation, att
     }
     return describeUndoEvidence(tx, scope, round, row, queue, notCreated)
   }))
-  return { round: { ...round, rows }, notCreated }
+  return { round: { ...round, rows }, notCreated, ...(writeCode && { writeCode }) }
 }
 
 export async function readCheckinHistoryInTransaction(tx, scope, { taskId, roundId } = {}) {
@@ -280,7 +280,7 @@ export function readRemoteCheckinResult(db, scope, snapshot) {
   return runStorageTransaction(db, RESULT_STORES, 'readonly', async tx => {
     const login = await getLocalLoginInTransaction(tx)
     if (login?.accountId !== scope.accountId) return null
-    const { queue, notCreated, byOperation, attention } = await readResultContext(tx, scope, login)
+    const { queue, notCreated, writeCode, byOperation, attention } = await readResultContext(tx, scope, login)
     const { round } = snapshot
     const isUndo = operation => operation?.type === 'op.undo'
     const pending = new Map(queue.filter(isUndo).map(op => [op.payload.target_op_id, byOperation.get(op.op_id)]))
@@ -300,6 +300,6 @@ export function readRemoteCheckinResult(db, scope, snapshot) {
         { ...record, kind: 'rejected' })
       return describeUndoEvidence(tx, scope, round, settled, queue, notCreated)
     }))
-    return { ...snapshot, round: { ...round, rows }, notCreated }
+    return { ...snapshot, round: { ...round, rows }, notCreated, ...(writeCode && { writeCode }) }
   })
 }

@@ -187,6 +187,7 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
   </div>
 
   return <div className="ppt-checkin-result-confirm">
+    {result?.model.writeCode === 'CLASS_ARCHIVED' && <p role="status">這個班已封存，只能放棄還沒送出的</p>}
     {plan && <><ul role="list">
       <li>已成立的 {plan.restore.length} 筆各送一筆復原。</li>
       {!identity.remoteSource && <li>還沒送出的 {plan.abandon.length} 筆放棄。</li>}

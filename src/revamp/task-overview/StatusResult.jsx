@@ -1,8 +1,10 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { STATUS } from '../passport/passport-model.js'
 import { OverviewButton } from './TaskOverview.jsx'
 import { statusDeduction, summarizeStatusResult } from './task-overview-write.js'
 
 export default function StatusResult({ result, card, outcomes, restores, error, busy, onRestore, onLocate, onClose }) {
+  const reason = useClassWritePolicy()?.reason
   if (!result) return error ? <p role="alert">{error}</p> : null
   const summary = summarizeStatusResult(outcomes)
   const restoreSummary = summarizeStatusResult(restores)
@@ -26,7 +28,7 @@ export default function StatusResult({ result, card, outcomes, restores, error, 
     </div>
     {restorable && (result.restoreBlocked && card?.voided
       ? <OverviewButton onClick={onLocate}>去恢復</OverviewButton>
-      : <OverviewButton onClick={onRestore} disabled={busy || (result.restoreBlocked && card?.queued)}>
+      : <OverviewButton onClick={onRestore} disabled={Boolean(reason && !summary.pending) || busy || (result.restoreBlocked && card?.queued)}>
         {result.restoreBlocked ? '再復原一次' : '復原'}
       </OverviewButton>)}
     <OverviewButton onClick={onClose}>關掉</OverviewButton>

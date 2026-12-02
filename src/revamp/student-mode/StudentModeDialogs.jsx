@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { useAppState } from '../app/use-app.js'
@@ -24,6 +25,7 @@ export function EntryDialog({ db, scope, expected, pin, signal, close }) {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const working = useRef(false)
+  const reason = useClassWritePolicy()?.reason
   const initial = pin?.status === 'unset'
   const state = useAppState()
   useLayoutEffect(() => {
@@ -32,7 +34,7 @@ export function EntryDialog({ db, scope, expected, pin, signal, close }) {
 
   async function submit(event) {
     event.preventDefault()
-    if (working.current || signal.aborted || !sameScope(appStore.getCurrentClass(), scope)) return
+    if (reason || working.current || signal.aborted || !sameScope(appStore.getCurrentClass(), scope)) return
     if (!pin) { setError(STUDENT_STORAGE_ERROR); return }
     const fields = new FormData(event.currentTarget)
     const digits = fields.get('pin')
@@ -63,13 +65,13 @@ export function EntryDialog({ db, scope, expected, pin, signal, close }) {
   return <form className="ppt-entry-form" onSubmit={submit} noValidate aria-busy={busy}>
     <p>{initial ? '退出學生點收要用這組密碼' : '退出要輸入老師密碼'}</p>
     {initial && <>
-      <label>老師密碼<input name="pin" type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" readOnly={busy} /></label>
-      <label>再輸入一次<input name="repeat" type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" readOnly={busy} /></label>
+      <label>老師密碼<input name="pin" type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" readOnly={busy || Boolean(reason)} /></label>
+      <label>再輸入一次<input name="repeat" type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" readOnly={busy || Boolean(reason)} /></label>
       <p>這台裝置開評語助手也會問這組密碼</p>
     </>}
     <p>{HANDOFF}</p>
-    {error && <p role="alert" className="ppt-entry-message">{error}</p>}
-    <Actions close={close} disabled={busy} submit={initial ? '設好並進入' : '進入'} />
+    {(reason || error) && <p role="alert" className="ppt-entry-message">{reason || error}</p>}
+    <Actions close={close} disabled={busy || Boolean(reason)} submit={initial ? '設好並進入' : '進入'} />
   </form>
 }
 

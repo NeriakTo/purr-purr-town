@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { subscribeDataChanged, notifyDataChanged } from '../app/data-access.js'
@@ -35,9 +36,9 @@ export function readCommentData(db, scope) {
       requestResult(tx.objectStore('checkInDrafts').getAll(range)),
     ])
     if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
-    const operations = state.notCreated ? withLocalClassCreation(queued, state) : queued
+    const operations = withLocalClassCreation(queued, state)
     return {
-      state, confirmed, queued, attention: attention.filter(({ operation }) => operation.type.startsWith('comment.')),
+      state, confirmed, queued, writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queued).reason, attention: attention.filter(({ operation }) => operation.type.startsWith('comment.')),
       assessmentAttention: attention.filter(({ operation }) => operation.type === saveAssessmentType),
       stream, drafts,
       rows: projectRows(confirmed, operations, projectors).rows,

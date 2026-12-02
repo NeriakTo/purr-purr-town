@@ -141,18 +141,19 @@ export function useOverviewStatus(context, data) {
     setError('')
     try {
       const ids = result.operations.filter((_, index) => outcomes[index].kind === 'pending').map(op => op.op_id)
-      const abandoned = await abandonOverviewOperations(context, ids)
-      if (!abandoned || !isActive()) {
+      const cancellation = await abandonOverviewOperations(context, ids)
+      if (!cancellation || !isActive()) {
         if (isActive()) setError('復原失敗，請再試一次。')
         return
       }
-      const candidates = result.operations.filter((_, index) => !abandoned.includes(result.operations[index].op_id) &&
+      const { ids: abandoned, abandonOnly } = cancellation
+      const candidates = abandonOnly ? [] : result.operations.filter((_, index) => !abandoned.includes(result.operations[index].op_id) &&
         ['committed', 'pending', 'unknown'].includes(outcomes[index].kind))
       const changed = candidates.length ? await undoOverviewOperations(context, candidates) : { kind: 'empty' }
       if (!isActive()) return
       if (changed.kind === 'created' || changed.kind === 'empty') {
         setResult({ ...result, restoreStarted: true, restoreBlocked: false, restoreTrigger: trigger,
-          undo: changed.operations, abandoned })
+          undo: changed.operations, abandoned, abandonOnly })
       } else setError('復原失敗，請再試一次。')
     } finally {
       flight.current = false
@@ -161,7 +162,7 @@ export function useOverviewStatus(context, data) {
   }
 
   useEffect(() => {
-    if (!result?.abandoned?.length || flight.current || !isActive()) return
+    if (result?.abandonOnly || !result?.abandoned?.length || flight.current || !isActive()) return
     const settled = result.operations.filter(op => result.abandoned.includes(op.op_id) &&
       outcomeOf(data, events, op.op_id).kind === 'committed')
     if (!settled.length || card?.voided) return

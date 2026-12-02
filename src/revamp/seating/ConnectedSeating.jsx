@@ -39,7 +39,7 @@ export function ConnectedSeating({ db, scope, isActive, registerClose }) {
 
   return <>
     <span hidden ref={exportHost} />
-    <SeatingEditor first={snapshot.base} students={snapshot.students} notCreated={snapshot.notCreated}
+    <SeatingEditor first={snapshot.base} students={snapshot.students} notCreated={snapshot.notCreated} writeReason={snapshot.writeReason}
       registerClose={registerClose} isActive={isActive} readFailed={readFailed}
       onReload={async () => {
         const latest = await readSeating(db, scope)

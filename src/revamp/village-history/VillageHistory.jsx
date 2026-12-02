@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useDeviceDate, machineDate } from '../map/today.js'
@@ -99,6 +100,7 @@ function HistoryCard({ card, expanded, toggle, download, writeDisabled, busy, ma
 
 export default function VillageHistory({ context }) {
   const { db, scope, isActive } = context
+  const reason = useClassWritePolicy(scope)?.reason
   const data = useHistoryData(db, scope)
   const root = useRef(null)
   const today = machineDate(useDeviceDate())
@@ -169,7 +171,7 @@ export default function VillageHistory({ context }) {
     }} />
     <div className="ppt-history__scroll">
       {data === null && <p role="alert">讀不到村莊歷史。</p>}
-      {data?.notCreated && <p role="alert">{LOCKED}</p>}
+      {(reason || data?.notCreated) && <p role="alert">{reason || LOCKED}</p>}
       {downloadError && <p role="alert">有變更未送成。</p>}
       <HistoryResult actions={actions} onClose={() => {
         focusHistoryControl(actions.result?.trigger, () => focusFallback(actions.result?.taskId))
@@ -181,7 +183,7 @@ export default function VillageHistory({ context }) {
         {!invalidPeriod && !visible.length && <p>{cards.length ? '搜尋無結果' : '沒有已過期的歷史任務'}</p>}
         {visible.map(card => <HistoryCard key={card.id} card={card} expanded={expanded === card.id}
           toggle={() => { setExpanded(expanded === card.id ? null : card.id); cancelBatch() }}
-          download={event => void download(card, event.currentTarget)} writeDisabled={Boolean(data.notCreated || !card.version)}
+          download={event => void download(card, event.currentTarget)} writeDisabled={Boolean(reason || data.notCreated || !card.version)}
           busy={actions.busy} mark={actions.mark} batch={batch?.taskId === card.id ? batch : null}
           startBatch={(target, trigger) => setBatch({ taskId: target.id, trigger, selected: new Map() })}
           cancelBatch={cancelBatch} select={select} selectAll={selectAll} />)}

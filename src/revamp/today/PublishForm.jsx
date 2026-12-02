@@ -24,7 +24,7 @@ export default function PublishForm(props) {
   return <ClassPublishForm key={publishScopeKey(scope)} {...props} db={db} scope={scope} accountId={login?.accountId} />
 }
 
-function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
+function ClassPublishForm({ id, defaults, writeReason, onCancel, db, scope, accountId }) {
   const [title, setTitle] = useState('')
   const [page, setPage] = useState('')
   const [typeChoice, setTypeChoice] = useState(null)
@@ -41,7 +41,7 @@ function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
   }, [])
   const type = defaults.taskTypes.includes(typeChoice) ? typeChoice : defaults.taskType
   const dueOn = dueChoice ?? defaults.dueOn
-  const canPublish = db && scope && scope.accountId === accountId &&
+  const canPublish = !writeReason && db && scope && scope.accountId === accountId &&
     (selectedIds === null ? defaults.assigneeCount > 0 : selectedIds.length > 0) &&
     title.trim() !== '' && validPublishDate(dueOn) && failure !== 'not_created'
 
@@ -80,21 +80,21 @@ function ClassPublishForm({ id, defaults, onCancel, db, scope, accountId }) {
   return (
     <form id={id} className="ppt-today-form" onSubmit={submit}>
       <Field label="任務名稱">
-        <input className="ppt-today-form__input" type="text" value={title} onChange={event => setTitle(event.target.value)} />
+        <input className="ppt-today-form__input" type="text" disabled={Boolean(writeReason)} value={title} onChange={event => setTitle(event.target.value)} />
       </Field>
       <Field label="任務類型">
-        <select className="ppt-today-form__input" value={type} onChange={event => setTypeChoice(event.target.value)}>
+        <select disabled={Boolean(writeReason)} className="ppt-today-form__input" value={type} onChange={event => setTypeChoice(event.target.value)}>
           {defaults.taskTypes.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
       </Field>
       <Field label="頁碼">
-        <input className="ppt-today-form__input" type="text" value={page} onChange={event => setPage(event.target.value)} />
+        <input className="ppt-today-form__input" type="text" disabled={Boolean(writeReason)} value={page} onChange={event => setPage(event.target.value)} />
       </Field>
       <Field label="截止日">
-        <input className="ppt-today-form__input" type="date" value={dueOn} onChange={event => setDueChoice(event.target.value)} />
+        <input className="ppt-today-form__input" type="date" disabled={Boolean(writeReason)} value={dueOn} onChange={event => setDueChoice(event.target.value)} />
       </Field>
-      <AssignmentPicker roster={defaults.roster} selectedIds={selectedIds} onChange={setSelectedIds} disabled={busy} />
-      {failure && <div role="alert">{FAILURE[failure]}</div>}
+      <AssignmentPicker roster={defaults.roster} selectedIds={selectedIds} onChange={setSelectedIds} disabled={busy || Boolean(writeReason)} />
+      {(writeReason || failure) && <div role="alert">{writeReason || FAILURE[failure] || failure}</div>}
       <div className="ppt-today-form__actions">
         <button type="button" className="ppt-today-btn" onClick={onCancel} disabled={busy}>取消</button>
         <button type="submit" className="ppt-today-btn ppt-today-btn--primary" disabled={!canPublish || busy}>發布</button>

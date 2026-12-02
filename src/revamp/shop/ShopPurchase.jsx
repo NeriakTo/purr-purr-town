@@ -29,7 +29,7 @@ export default function ShopPurchase({ context, buyer, product, baseName, close,
   const [expired, setExpired] = useState(false)
   const inFlight = useRef(false)
   const statusRef = useRef(null)
-  const unavailable = shopAvailability(data, offline, connected)
+  const unavailable = data?.writeReason || shopAvailability(data, offline, connected)
   const phase = purchaseOutcome(data, attempt, events[attempt?.op_id], !expired && !offline)
   const waiting = busy || phase === 'processing'
   const confirming = !attempt && !failure

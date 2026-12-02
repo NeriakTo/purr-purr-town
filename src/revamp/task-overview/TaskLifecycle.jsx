@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
@@ -7,6 +8,7 @@ import { useTaskLifecycle } from './use-task-lifecycle.js'
 import './task-overview.css'
 
 export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
+  const reason = useClassWritePolicy(context.scope)?.reason
   const name = useId()
   const [target, setTarget] = useState(undefined)
   const [choice, setChoice] = useState(null)
@@ -24,7 +26,7 @@ export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
   }, [context, close, dataVersion])
 
   async function submit() {
-    if (flight.current || choice === null || !target?.version || !context.isActive()) return
+    if (reason || flight.current || choice === null || !target?.version || !context.isActive()) return
     flight.current = true
     setBusy(true)
     try {
@@ -47,20 +49,21 @@ export function TaskVoidForm({ card, basis, context, onRecorded, close }) {
     <div className="ppt-task-overview-void__choices">
       {[[true, '照原金額退回'], [false, '不退']].map(([value, label]) => <label key={label}>
         <input type="radio" name={name} checked={choice === value}
-          disabled={busy} onChange={() => setChoice(value)} />
+          disabled={busy || Boolean(reason)} onChange={() => setChoice(value)} />
         <span>{label}</span>
       </label>)}
     </div>
-    {(message || target === null) && <p role="alert">{message || '暫時讀不到任務。'}</p>}
+    {(reason || message || target === null) && <p role="alert">{reason || message || '暫時讀不到任務。'}</p>}
     <NestedActions>
       <NestedButton onClick={close}>取消</NestedButton>
-      <NestedButton primary disabled={busy || choice === null || !target?.version || target.voided}
+      <NestedButton primary disabled={Boolean(reason) || busy || choice === null || !target?.version || target.voided}
         onClick={() => void submit()}>作廢</NestedButton>
     </NestedActions>
   </div>
 }
 
 export function TaskLifecycleResult({ lifecycle }) {
+  const reason = useClassWritePolicy()?.reason
   const { result, error, status, restoreStatus, busy, restore, dismiss } = lifecycle
   const cancelled = status?.kind === 'cancelled' || restoreStatus?.kind === 'committed'
   if (!result || cancelled) return error ? <p role="alert">{error}</p> : null
@@ -77,7 +80,8 @@ export function TaskLifecycleResult({ lifecycle }) {
       {unresolved > 0 && <small>{unresolved} 筆舊紀錄的扣分還沒裁決，{committed ? '這次沒有退' : '預計不會退'}</small>}
       {(error || rejected || restoreStatus?.kind === 'rejected') && <div role="alert">{error || '有變更未送成。'}</div>}
     </div>
-    {!rejected && <NestedButton disabled={busy || result.abandoning || restoreStatus?.kind === 'pending'}
+    {reason && <p>{reason}</p>}
+    {!rejected && <NestedButton disabled={Boolean(reason && status.kind !== 'pending') || busy || result.abandoning || restoreStatus?.kind === 'pending'}
       onClick={() => void restore(result.card, true)}>恢復</NestedButton>}
     <NestedButton onClick={dismiss}>關掉</NestedButton>
   </div>

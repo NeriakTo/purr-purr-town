@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useRef, useState } from 'react'
 import { useProjectedRows } from '../app/use-app.js'
 import { blockedCorrectionStudents, correctionRoster } from '../correction/correction-model.js'
@@ -6,6 +7,7 @@ import { projectors } from '../ops/index.js'
 import '../correction/correction.css'
 
 export default function RecordCorrection({ card, db, scope, onClose }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const projected = useProjectedRows(projectors)
   const [selected, setSelected] = useState(new Set())
   const [dueOn, setDueOn] = useState('')
@@ -16,7 +18,7 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
   const rows = projected?.rows ?? []
   const roster = correctionRoster(rows)
   const blocked = blockedCorrectionStudents(rows, card.taskId)
-  const current = isCurrentCorrectionClass(db, scope)
+  const current = !reason && isCurrentCorrectionClass(db, scope)
   const eligible = person => current && ['enrolled', 'home_study'].includes(person.status) && !blocked.has(person.id)
   const selectable = roster.filter(eligible)
   const chosen = selectable.filter(person => selected.has(person.id))
@@ -80,7 +82,7 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
       </div>
       <label>期限（選填）<input type="date" value={dueOn} onChange={event => setDueOn(event.target.value)} disabled={busy || !current} /></label>
       <label>備註（選填）<input value={note} onChange={event => setNote(event.target.value)} maxLength={100} disabled={busy || !current} /></label>
-      {failure && <p role="alert" className="ppt-correction-error">{failure}</p>}
+      {(reason || failure) && <p role="alert" className="ppt-correction-error">{reason || failure}</p>}
       <div className="ppt-correction-actions">
         <button type="button" className="ppt-button" onClick={onClose} disabled={busy}>取消</button>
         <button type="submit" className="ppt-button ppt-button--primary" disabled={busy || !chosen.length}>

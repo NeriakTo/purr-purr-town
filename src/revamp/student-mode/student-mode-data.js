@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -53,10 +54,11 @@ async function readInTransaction(tx, scope, modeId) {
     submissions.set(target, { opId: op.op_id })
     return true
   })
-  const projected = state.notCreated ? withLocalClassCreation(applicable, state) : applicable
+  const policy = classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queue)
+  const projected = withLocalClassCreation(applicable, state)
   const { rows } = projectRows(confirmed, projected, PROJECTORS)
   return {
-    rows: withTaskAssignments(rows, confirmed, applicable, operations, state), owned, mode, state, login, bases: mode.submissionBases,
+    rows: withTaskAssignments(rows, confirmed, applicable, operations, state), owned, mode, state, policy, login, bases: mode.submissionBases,
     queue: queue.filter(op => op.type === SUBMISSION_TYPE && owned.has(op.op_id)),
     attention: attention.filter(record => record.operation?.type === SUBMISSION_TYPE && owned.has(record.op_id)),
   }
@@ -126,6 +128,7 @@ export function saveStudentStatus(db, scope, input, { modeId, date, team, shown,
     async checkCreateInTransaction(tx, scope, payload) {
       const fresh = await readInTransaction(tx, scope, modeId)
       const current = appStore.getState()
+      if (fresh?.policy.code) return { kind: 'storage_error', code: fresh.policy.code }
       if (!fresh || !studentClassAvailable(fresh.state) || current.db !== db || !sameScope(scope, current.scope) || !viewIsCurrent() ||
           machineDate(formatDeviceDate(new Date())) !== date || !todayTasks(fresh.rows, date).some(task => task.id === payload.task_id)) {
         return { kind: 'stale' }

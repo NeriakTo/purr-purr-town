@@ -1,10 +1,11 @@
+import { classNotCreated } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { parsePin, PIN_SETTING, readPin, verifyPin } from '../pin/pin-data.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import {
-  getAccountSetting, getAccountSettingInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction,
-  getLocalLoginInTransaction, isCurrentClassInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveDeviceSettingInTransaction,
+  CLASS_WRITE_STORES, getAccountSetting, getAccountSettingInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction,
+  getLocalLoginInTransaction, readClassWritePolicyInTransaction, isCurrentClassInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveDeviceSettingInTransaction,
 } from '../storage/queue-storage.js'
 import { sameScope } from './student-mode-model.js'
 import { modeKey } from './mode-key.js'
@@ -18,13 +19,22 @@ const cooldown = 10_000
 export const STUDENT_STORAGE_ERROR = '打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理'
 
 export function studentClassAvailable(state) {
-  return !state.notCreated && state.listedOnServer !== false &&
+  return !classNotCreated(state) && !state.accessDenied && state.listedOnServer !== false &&
     (state.listedOnServer === true || state.seenSeq > 0 || state.appliedSeq > 0)
 }
 
+async function mayView(tx, scope, login) {
+  if (!scope || scope.accountId !== login?.accountId ||
+      (scope.workspaceId && scope.workspaceId !== login.workspaceId) ||
+      !await isCurrentClassInTransaction(tx, scope)) return false
+  const state = await getClassStateInTransaction(tx, scope)
+  if (state.accessDenied) return false
+  if (classNotCreated(state)) return state.listedOnServer !== false || Boolean(state.classCreation?.payload && state.createOpId)
+  return studentClassAvailable(state)
+}
+
 async function available(tx, scope, login) {
-  if (!scope || scope.accountId !== login?.accountId) return false
-  return await isCurrentClassInTransaction(tx, scope) && studentClassAvailable(await getClassStateInTransaction(tx, scope))
+  return await mayView(tx, scope, login) && !(await readClassWritePolicyInTransaction(tx, scope)).code
 }
 
 export async function readMode(db) {
@@ -32,7 +42,7 @@ export async function readMode(db) {
     const record = await getDeviceSettingInTransaction(tx, modeKey)
     if (!record) return { record: null, usable: false }
     const login = await getLocalLoginInTransaction(tx)
-    const usable = record.status !== 'invalid' && await available(tx, record, login)
+    const usable = record.status !== 'invalid' && await mayView(tx, record, login)
     return { record, usable }
   })
 }
@@ -53,7 +63,7 @@ async function currentPin(tx, { accountId }) {
 }
 
 export async function startStudentMode(db, scope, expected, pin, signal) {
-  const changed = await runStorageTransaction(db, pinStores, 'readwrite', async tx => {
+  const changed = await runStorageTransaction(db, [...new Set([...pinStores, ...CLASS_WRITE_STORES])], 'readwrite', async tx => {
     const record = await getDeviceSettingInTransaction(tx, modeKey)
     if (record?.status === 'active' || record?.id !== expected?.id) return false
     const login = await getLocalLoginInTransaction(tx)
@@ -61,7 +71,7 @@ export async function startStudentMode(db, scope, expected, pin, signal) {
         !samePin(await currentPin(tx, scope), pin) ||
         !sameScope(scope, appStore.getCurrentClass())) return false
     signal.throwIfAborted()
-    await writeMode(tx, { ...scope, id: globalThis.crypto.randomUUID(), status: 'active' })
+    await writeMode(tx, { ...scope, workspaceId: login.workspaceId, id: globalThis.crypto.randomUUID(), status: 'active' })
     return true
   }, { signal })
   if (changed) appStore.notifyDataChanged()
@@ -85,7 +95,7 @@ export async function readExitAttempts(db, { accountId }) {
 async function currentMode(tx, expected, login) {
   const record = await getDeviceSettingInTransaction(tx, modeKey)
   if (record?.status !== 'active' || record.id !== expected.id || !sameScope(record, expected)) return null
-  return await available(tx, record, login) ? record : null
+  return await mayView(tx, record, login) ? record : null
 }
 
 async function finishExit(tx, record) {

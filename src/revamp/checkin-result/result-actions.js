@@ -60,7 +60,8 @@ export async function confirmCheckinResult(db, scope, { roundId, plan, retryId, 
       const rows = round.rows.map(row => {
         const undo = undos.get(row.opId)
         if (undo) return queuedUndo(current.round.rows.find(item => item.opId === row.opId), undo)
-        if (plan.abandon.includes(row.opId)) return { ...row, abandonRequested: true }
+        if (plan.abandon.includes(row.opId)) return { ...row, abandonRequested: true,
+          ...(current.writeCode && { abandonOnly: true }) }
         return row
       })
       if (!isCurrent()) throw stale()
@@ -122,7 +123,7 @@ export async function confirmRemoteCheckinResult(scope, source, { roundId, taskI
   return 'updated'
 }
 
-const awaitingCreation = row => row.abandonRequested && row.original?.phase === 'committed' && !row.undo
+const awaitingCreation = row => row.abandonRequested && !row.abandonOnly && row.original?.phase === 'committed' && !row.undo
 
 export async function queueAutomaticCheckinUndos(db, accountId, runtime) {
   const { login, rounds } = await runStorageTransaction(db, ['localLogin', HISTORY_STORE], 'readonly', async tx => {

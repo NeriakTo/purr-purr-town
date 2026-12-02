@@ -1,7 +1,9 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { actionNames, actionOrder, openCorrectionRoundForm } from './correction-round-dialogs.js'
 
 export default function CorrectionRoundActions({ entry, title, db, scope }) {
+  const reason = useClassWritePolicy(scope)?.reason
   const id = useId()
   const opener = useRef(null)
   const menu = useRef(null)
@@ -52,7 +54,8 @@ export default function CorrectionRoundActions({ entry, title, db, scope }) {
       }}>更多</button>
     {visible && <div ref={menu} role="menu" aria-labelledby={id} onKeyDown={navigate}>
       {actions.map(action => <button key={action} type="button" role="menuitem" tabIndex={-1}
-        className="ppt-button ppt-button--flat" onClick={() => {
+        className="ppt-button ppt-button--flat" aria-disabled={Boolean(reason)} onClick={() => {
+          if (reason) return
           setOpen(false)
           openCorrectionRoundForm({ entry, title, action, db, scope, opener: opener.current })
         }}>{actionNames[action]}</button>)}

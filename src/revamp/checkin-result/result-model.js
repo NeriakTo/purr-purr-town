@@ -88,7 +88,7 @@ function sumKnown(rows, field) {
 
 const priority = { attention: 0, pending: 1 }
 
-export function buildCheckinResult(round, { notCreated = false, restored = round.restored === true, offline = false, remote = false } = {}) {
+export function buildCheckinResult(round, { notCreated = false, writeCode, restored = round.restored === true, offline = false, remote = false } = {}) {
   restored ||= remote && round.rows.some(row => row.undo)
   const rows = round.rows.map(row => ({ ...row, result: describeResultRow(row, { restored, notCreated, offline, remote }) }))
   rows.sort((a, b) => (priority[a.result.group] ?? 2) - (priority[b.result.group] ?? 2) ||
@@ -113,12 +113,13 @@ export function buildCheckinResult(round, { notCreated = false, restored = round
   const rewards = rows.filter(row => restored ? row.result.state === 'undone'
     : row.result.state === 'committed')
   return {
-    round, restored, remote, rows, onTime, missing, buckets, confirmation, unconfirmed,
+    round, restored, remote, rows, ...(writeCode && { writeCode }), onTime, missing, buckets, confirmation, unconfirmed,
     estimated: effects.some(row => row.result.estimated),
     deduction: unconfirmed && !(remote && restored) ? null : sumKnown(effects, 'deduction'),
     reward: unconfirmed && !(remote && restored) ? null : sumKnown(rewards, 'reward'),
     remainingDeduction: sumKnown(blocked, 'remainingDeduction'),
-    canOpenConfirm: remote ? confirmation.restore > 0 : (!restored || confirmation.restore > 0),
+    canOpenConfirm: remote ? confirmation.restore > 0 :
+      (writeCode ? confirmation.abandon > 0 : (!restored || confirmation.restore > 0)),
   }
 }
 

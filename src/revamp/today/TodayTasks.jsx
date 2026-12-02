@@ -1,3 +1,4 @@
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { Fragment, useCallback, useId, useRef, useState } from 'react'
 import { useProjectedRows } from '../app/use-app.js'
 import { describeResultRow } from '../checkin-result/result-model.js'
@@ -26,6 +27,7 @@ import './today.css'
 // 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
 export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const today = useTodayTasks()
+  const reason = useClassWritePolicy()?.reason
   const projected = useProjectedRows(projectors)
   const [voidResult, setVoidResult] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -37,7 +39,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const menuCard = menu !== null && loaded ? today.cards.find(card => card.taskId === menu.taskId) : undefined
   const menuActive = menuCard && checkin?.active?.taskId === menuCard.taskId
   const menuDraft = menuCard && (menuActive ? checkin.active.saved : checkin?.drafts?.get(menuCard.taskId))
-  const hasResult = Boolean(menuCard && !checkin?.active && !meaningfulCheckinDraft(menuDraft) && canReopen(menuCard, true))
+  const hasResult = Boolean(menuCard && !checkin?.active && (reason || !meaningfulCheckinDraft(menuDraft)) && canReopen(menuCard, true))
   const canDiscard = Boolean(menuDraft?.generation && !checkin.busy && !(menuActive && checkin.active.stale))
   const menuTrackingOpen = trackingByTask.get(menuCard?.taskId) === true
   const menuTrackingAvailable = Boolean(menuCard && projected?.rows.some(row =>
@@ -82,7 +84,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   function canReopen(card, allowUnknown = false) {
     const snapshot = taskCheckin?.result.resultForTask(card.taskId) ?? taskCheckin?.knownForTask(card.taskId)
     const round = snapshot?.round
-    if (checkin?.blocked || checkin?.readError || checkin?.active?.taskId === card.taskId) return false
+    if (checkin?.readError || checkin?.active?.taskId === card.taskId) return false
     const availability = checkin?.taskAvailability(card.taskId)
     return round ? !(round.restored && availability?.canMark && !round.rows.some(row =>
         describeResultRow(row, { restored: true, notCreated: snapshot.notCreated }).group === 'pending'))
@@ -121,16 +123,16 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
         className="ppt-today__publish"
         aria-expanded={formOpen}
         aria-controls={formOpen ? formId : undefined}
-        disabled={!loaded}
+        disabled={!loaded || Boolean(reason)}
         onClick={() => setFormOpen(open => !open)}
       >
         <LineIcon name="plus" />
         <span>發布新任務</span>
       </button>
-      {loaded && formOpen && <PublishForm id={formId} defaults={today.form} onCancel={cancelForm} />}
-      {(checkin?.blocked || (!checkin?.active && (checkin?.notice || checkin?.readError))) && (
-        <p className="ppt-checkin-task-message" role="status">{checkin.notice ||
-          (checkin.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
+      {loaded && formOpen && <PublishForm id={formId} defaults={today.form} writeReason={reason} onCancel={cancelForm} />}
+      {(reason || checkin?.blocked || (!checkin?.active && (checkin?.notice || checkin?.readError))) && (
+        <p className="ppt-checkin-task-message" role="status">{checkin?.notice || reason ||
+          (checkin?.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
       )}
       <PublishResult publishRef={publishRef} />
       {voidResult && <TodayTaskLifecycleResult key={voidResult.operation.op_id} record={voidResult}
@@ -138,7 +140,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
       {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
         <ul className="ppt-work-scroll ppt-today__list" onScroll={handleListScroll}>
           {today.cards.map(card => {
-            const Card = checkin?.blocked || checkin?.readError ? CheckinTaskRow : TaskCard
+            const Card = reason || checkin?.blocked || checkin?.readError ? CheckinTaskRow : TaskCard
             return <Fragment key={card.taskId}>
               <Card card={decorate(card)} menuOpen={menuCard?.taskId === card.taskId}
                 busy={taskCheckin?.loadingTask === card.taskId} onOpen={openTask} onToggleMenu={toggleMenu} />
@@ -173,7 +175,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
                 })
               },
             }}
-            opener={menu.opener} onClose={closeMenu} trackingOpen={menuTrackingOpen}
+            writeReason={reason} opener={menu.opener} onClose={closeMenu} trackingOpen={menuTrackingOpen}
             trackingAvailable={menuTrackingAvailable} onToggleTracking={() => setTracking(menuCard.taskId, !menuTrackingOpen)} />
         </DiscardCheckinDraftMenuContext.Provider>
       </LastCheckinResultMenuContext.Provider>}

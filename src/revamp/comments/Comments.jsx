@@ -91,7 +91,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const person = model?.students.find(student => student.id === expanded)
   const semester = model?.semester
   const assessmentEditor = useAssessmentEditor({
-    db, scope, person, semester, notCreated: data?.state.notCreated, active, refresh,
+    db, scope, person, semester, notCreated: (data?.writeReason || data?.state.notCreated), active, refresh,
   })
   const saveAssessments = assessmentEditor.saveAll
   const setEditable = (field, draft) => {
@@ -107,7 +107,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     focused.current[field] = { person, semester, expect: person.expect, base: person.projected[field] ?? '' }
   }
   const change = (field, value) => {
-    if (!person?.expect || data.state.notCreated) return
+    if (!person?.expect || (data.writeReason || data.state.notCreated)) return
     const original = draftRef.current[field] ?? focused.current[field] ??
       { person, semester, expect: person.expect, base: person.projected[field] ?? '' }
     setEditable(field, value === original.base ? null : { ...original, value })
@@ -198,7 +198,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (!person || !await saveAll() || !active()) return
     const latest = await refresh()
     const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
-    if (!current?.expect || latest.state.notCreated || !active()) return
+    if (!current?.expect || (latest.writeReason || latest.state.notCreated) || !active()) return
     const suggestion = suggestionFor(latest, current, semester, suggested)
     if (!suggestion || suggestion.pending) return
     const fields = suggestionFields(current.projected, suggestion.candidate)
@@ -222,7 +222,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (!await saveAll() || !person || !active()) return
     const latest = await refresh()
     const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
-    if (!current?.expect || latest.state.notCreated) return
+    if (!current?.expect || (latest.writeReason || latest.state.notCreated)) return
     const queued = await queue('comment.set_lock', {
       ...rowKey(person, semester), ...locks(current.projected), [field + '_locked']: value, expect: current.expect,
     }).catch(() => null)
@@ -249,7 +249,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     const { operation } = entry
     const assessment = operation.type === saveAssessmentType
     const basis = assessment ? current?.assessment.expect : current?.expect
-    if (!active() || !sameAssessmentBasis(basis, reviewed) || latest.state.notCreated) return false
+    if (!active() || !sameAssessmentBasis(basis, reviewed) || (latest.writeReason || latest.state.notCreated)) return false
     if (assessment) {
       return Boolean(await queue(operation.type, { ...operation.payload, expect: basis },
         { replacement: operation.op_id }).catch(() => null))
@@ -291,7 +291,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
 
   const issues = data.attention.filter(({ operation }) => operation.payload.semester === semester)
   const { progress } = generation
-  const generationUnavailable = generation.disabled || offline || data.state.notCreated
+  const generationUnavailable = generation.disabled || offline || (data.writeReason || data.state.notCreated)
   const batchAvailable = model.students.some(student => generationEligible(student, true))
   const importBlocked = importReadiness(data)
   return <div className="ppt-comments" ref={host}>
@@ -313,7 +313,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
         {showExportOptions && <button type="button" className="ppt-button ppt-comments__export-option"
           onClick={() => void download(false)}>匯出五欄評語</button>}
       </div>
-      {importBlocked && !data.state.notCreated &&
+      {importBlocked && !(data.writeReason || data.state.notCreated) &&
         (model.students.length > 0 || importBlocked !== '尚無學生資料') && <p role="status">{importBlocked}</p>}
     </div>
     <div className="ppt-comments__stats">
@@ -327,7 +327,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     {progress && <div className="ppt-comments__stats" role="status" aria-label="生成進度">
       <span>已完成 {progress.finished}</span><span>生成中 {progress.current ? 1 : 0}</span><span>還沒輪到 {progress.remaining.length}</span>
     </div>}
-    {data.state.notCreated && <p role="status">這個班沒有建成，不能再記</p>}
+    {(data.writeReason || data.state.notCreated) && <p role="status">{data.writeReason || '這個班沒有建成，不能再記'}</p>}
     {generation.message && <p role="status">{generation.message}</p>}
     {offline && !generation.disabled && batchAvailable && <p role="status">連線後才能產生評語</p>}
     {notice && <p role="alert">{notice}</p>}
@@ -357,20 +357,20 @@ export default function Comments({ db, scope, parent, registerSave }) {
           </button>
           {open && <CommentStudentTabs key={student.id + semester} studentName={student.name} beforeChange={saveAll}
             comment={<CommentFields person={{ ...student, pendingFields }} drafts={drafts}
-              disabled={!student.expect || data.state.notCreated} errors={errors} change={change} capture={capture} save={save} lock={lock}>
+              disabled={!student.expect || (data.writeReason || data.state.notCreated)} errors={errors} change={change} capture={capture} save={save} lock={lock}>
               <button type="button" className="ppt-button ppt-comments__generate"
                 disabled={generationUnavailable || generation.busy || !generationEligible(student, false, drafts.observation?.value)}
                 onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>
-              <CommentSuggestion person={student} suggestion={suggestion} disabled={!student.expect || data.state.notCreated} adopt={adopt} />
+              <CommentSuggestion person={student} suggestion={suggestion} disabled={!student.expect || (data.writeReason || data.state.notCreated)} adopt={adopt} />
             </CommentFields>}
             renderAssessment={kind => <CommentAssessment kind={kind} assessment={student.assessment} editor={assessmentEditor}
-              notCreated={data.state.notCreated}
+              notCreated={(data.writeReason || data.state.notCreated)}
               attention={data.assessmentAttention.filter(({ operation }) => sameKey(operation.payload, student, semester) &&
                 assessmentPanels[kind].fields.some(({ key }) => Object.hasOwn(operation.payload, key)))}
               openIssue={(entry, returnFocus) => openCommentConflict({
                 entry, person: student, parent: parent(), returnFocus,
                 retry: () => issueAction(entry, true, student.assessment.expect), discard: () => issueAction(entry, false),
-                readOnly: data.state.notCreated,
+                readOnly: (data.writeReason || data.state.notCreated),
               })} />}
           />}
         </section>

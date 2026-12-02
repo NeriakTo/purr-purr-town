@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -29,7 +30,8 @@ export function readShop(db, scope, opId) {
         listOperationsInTransaction(tx, scope), listNeedsAttentionInTransaction(tx, scope),
         opId && requestResult(tx.objectStore('readOperations').get([scope.accountId, scope.classId, opId])),
       ])
-      return { state, confirmed, queue, attention, readOperation }
+      return { state, confirmed, queue, attention, readOperation,
+        writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queue).reason }
     })
 }
 

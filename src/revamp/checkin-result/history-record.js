@@ -8,7 +8,7 @@ export function historyRounds(record) {
 }
 
 export function awaitingAutomaticUndo(row) {
-  return row.abandonRequested && !row.undo &&
+  return row.abandonRequested && !row.abandonOnly && !row.undo &&
     (!row.original || row.original.phase === 'committed' ||
       row.original.phase === 'undecided')
 }

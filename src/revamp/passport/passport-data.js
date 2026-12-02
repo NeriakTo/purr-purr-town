@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -52,9 +53,10 @@ async function readPassportRows(tx, scope) {
     listReadOperationsInTransaction(tx, scope),
   ])
   if (login?.accountId !== scope.accountId) return null
-  const projected = state.notCreated ? withLocalClassCreation(queue, state) : queue
+  const projected = withLocalClassCreation(queue, state)
   const { rows } = projectRows(confirmed, projected, projectors)
   return { confirmed, rows: withTaskAssignments(rows, confirmed, queue, operations, state), queue, operations, attention, state,
+    writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queue).reason,
     effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
 }
 

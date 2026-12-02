@@ -1,3 +1,4 @@
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { createCorrectionBatch, hideCorrectionBatch, restoreCorrectionBatch, restoreRemoteRedo } from './correction-results.js'
@@ -54,7 +55,7 @@ export async function undoHistoricalRedo(db, scope, evidence, title) {
   return result
 }
 
-export const correctionSendError = result => ({
+export const correctionSendError = result => classWriteMessages[result.code] ?? ({
   stale: '訂正狀態已更新。',
   correction_open: '這位學生已有一輪訂正。',
   correction_not_open: '訂正狀態已更新。',

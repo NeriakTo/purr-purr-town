@@ -71,7 +71,7 @@ function TaskPeople({ card, disabled, actions, batch, restrictedIds }) {
 function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) {
   const headingId = useId()
   const TypeIcon = card.type === '考試' ? ClipboardCheck : card.type === '回條' ? FileText : ClipboardList
-  const disabled = data.notCreated || !card.version || Boolean(actions?.busy)
+  const disabled = data.writeReason || data.notCreated || !card.version || Boolean(actions?.busy)
   return <article className="ppt-task-overview__card" data-task-overview-card={card.id}
     data-voided={card.voided} aria-labelledby={headingId}>
     <header className="ppt-task-overview__card-head">
@@ -215,7 +215,7 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
       {overview && displayedTab === 'correction' && <Filters filters={[
         ['ongoing', '進行中', overview.ongoing.length], ['ended', '已結束', overview.ended.length],
       ]} current={correctionFilter} select={setCorrectionFilter} />}
-      {overview && data.notCreated && <p role="status">這個班沒有建成，不能再記</p>}
+      {overview && (data.writeReason || data.notCreated) && <p role="status">{data.writeReason || '這個班沒有建成，不能再記'}</p>}
       {results}
       {displayedView === 'tasks' && displayedTab === 'work' && renderBatch?.()}
       <div className="ppt-task-overview__scroll" ref={scrollRef}>

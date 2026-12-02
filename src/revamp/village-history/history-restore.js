@@ -33,10 +33,12 @@ export async function restoreHistory(context, operations, outcomes, lookup) {
   const statuses = operations.flatMap((operation, index) => operation.type === 'submission.set_status'
     ? [{ operation, outcome: outcomes[index] }] : [])
   try {
+    let abandonOnly = false
     const waiting = statuses.filter(({ outcome }) => outcome.kind === 'pending').map(({ operation }) => operation)
     const abandoned = waiting.length ? await runStorageTransaction(db, stores, 'readwrite', async tx => {
       const data = await readOverviewInTransaction(tx, scope)
-      if (!data || data.notCreated || !isActive()) throw staleHistory()
+      if (!data || !isActive()) throw staleHistory()
+      abandonOnly = Boolean(data.writeReason)
       const intents = (await getDraftInTransaction(tx, scope, draftId)) ?? []
       const added = []
       for (const op of waiting) {
@@ -46,10 +48,11 @@ export async function restoreHistory(context, operations, outcomes, lookup) {
         added.push(op.op_id)
       }
       if (!isActive()) throw staleHistory()
-      if (added.length) await saveDraftInTransaction(tx, scope, draftId, intents)
+      if (added.length && !abandonOnly) await saveDraftInTransaction(tx, scope, draftId, intents)
       return added
     }) : []
     if (abandoned.length) publishOverviewChange()
+    if (abandonOnly) return { kind: 'empty', abandoned }
     const restore = statuses.filter(({ operation, outcome }) => !abandoned.includes(operation.op_id) &&
       (outcome.kind === 'pending' || (outcome.kind === 'committed' && outcome.receipt?.result?.noop === false)))
     if (!restore.length) return { kind: 'empty', abandoned }

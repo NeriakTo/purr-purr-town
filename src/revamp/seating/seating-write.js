@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { listConfirmedRowsInTransaction } from '../data/confirmed-data.js'
 import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
@@ -49,7 +50,7 @@ async function readInTransaction(tx, scope, exclude) {
   ])
   if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
   const operations = exclude ? queued.filter(operation => operation.op_id !== exclude) : queued
-  const projected = state.notCreated ? withLocalClassCreation(operations, state) : operations
+  const projected = withLocalClassCreation(operations, state)
   const { rows } = projectRows(confirmed, projected, projectors)
   const classroom = rows.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
   const seating = rows.find(row => row.entity === 'seating' && row.key.class_id === scope.classId)
@@ -60,6 +61,7 @@ async function readInTransaction(tx, scope, exclude) {
   return {
     base: seatingBasis(seating, confirmedMissing || state.notCreated),
     notCreated: state.notCreated,
+    writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queued).reason,
     classroomName: classroom?.value?.name ?? state.classSummary?.name ?? '',
     students: new Map(roster.map(student => [student.id, student])),
   }

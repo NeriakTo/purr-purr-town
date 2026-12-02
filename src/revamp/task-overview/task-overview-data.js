@@ -1,3 +1,4 @@
+import { classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { useAppState } from '../app/use-app.js'
@@ -38,6 +39,7 @@ export async function readOverviewInTransaction(tx, scope, excluded = new Set())
   const classroom = confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
   return {
     confirmed, rows, queue, effects, notCreated: state.notCreated,
+    writeReason: classWritePolicy(state, confirmedRows.find(row => row.entity === 'class'), queue).reason,
     classroomName: classroom?.value?.name ?? state.classSummary?.name ?? '',
     overview: buildTaskOverview({ confirmed, rows, effects, knownMissing, queue }),
   }

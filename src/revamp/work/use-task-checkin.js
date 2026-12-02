@@ -129,9 +129,9 @@ export function useTaskCheckin(checkin, localResult) {
 
   async function open(card, opener, { viewOnly = false } = {}) {
     if (!db || !scope) return
-    if (viewOnly && (checkin.active?.taskId === card.taskId || checkin.blocked || card.voided)) return
+    if (viewOnly && (checkin.active?.taskId === card.taskId || card.voided)) return
     const request = start(card, mainCard(opener))
-    if (checkin.active?.taskId === card.taskId || checkin.blocked || card.voided) {
+    if (!viewOnly && (checkin.active?.taskId === card.taskId || checkin.blocked || card.voided)) {
       return checkin.open(card, opener, request.isCurrent)
     }
     // 首次點收沿原本的建草稿交易走。交易內再次核對，以免同一時間另一分頁已完成點收。
