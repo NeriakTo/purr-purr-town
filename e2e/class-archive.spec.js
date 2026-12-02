@@ -122,3 +122,86 @@ test('示範封存、重整及取消封存全程零後端請求', async ({ page,
   expect(await queue(page)).toEqual([])
   expect(requests).toEqual([])
 })
+
+test('離線封存與取消封存重整後照原編號送出，遺失回應重送原件', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('archive-offline') === '1') {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    }
+  })
+  const setOffline = offline => page.evaluate(value => {
+    if (value) sessionStorage.setItem('archive-offline', '1')
+    else sessionStorage.removeItem('archive-offline')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: !value })
+    window.dispatchEvent(new Event(value ? 'offline' : 'online'))
+  }, offline)
+  let item = { ...active, rev: 8, class_seq: 8 }
+  const receipts = new Map()
+  const attempts = []
+  const requests = await intercept(context, async ({ route, path, body }) => {
+    if (path.endsWith('/classes')) {
+      await route.fulfill({ json: { classes: [item] } })
+      return true
+    }
+    if (/\/read\/(state|changes)$/.test(path)) {
+      await route.fulfill({ json: {
+        class_seq: item.class_seq, rows: [{ entity: 'class', rev: item.rev, key: { class_id: item.class_id }, value: item.value }],
+        legacy_effects: [], payroll: [], agent_batches: [],
+        ...(path.endsWith('/state') ? { transactions: { items: [], next: null }, operations: { items: [], next: null } }
+          : { full: false, transactions: [], operations: [] }),
+      } })
+      return true
+    }
+    if (!path.endsWith('/ops')) return false
+    const [op] = body.ops
+    attempts.push(op)
+    let receipt = receipts.get(op.op_id)
+    if (!receipt) {
+      const previous = item
+      item = { ...previous, rev: previous.rev + 1, class_seq: previous.class_seq + 1,
+        value: { ...previous.value, status: op.payload.status } }
+      receipt = { op_id: op.op_id, status: 'committed', code: 'OK', class_seq: item.class_seq,
+        committed_at: new Date().toISOString(), replayed: false,
+        result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+        changes: [{ entity: 'class', key: { class_id: item.class_id }, prev_rev: previous.rev, rev: item.rev,
+          value: { status: item.value.status } }], warnings: [] }
+      receipts.set(op.op_id, receipt)
+      if (op.payload.status === 'archived') {
+        await route.abort()
+        return true
+      }
+    }
+    await route.fulfill({ json: { class_seq: item.class_seq, server_time: new Date().toISOString(), receipts: [receipt] } })
+    return true
+  })
+  await boot(page)
+  await signIn(page)
+  await cardButton(page, active.value.alias).click()
+  await expect.poll(async () => (await storage(page, 'confirmedRows', 'getAll')).some(row => row.entity === 'class')).toBe(true)
+  await back(page)
+  const target = card(page, active.value.alias)
+  const more = target.getByRole('button', { name: /^更多/ })
+  for (const [label, status, rev] of [['封存這個班', 'archived', 8], ['取消封存', 'active', 9]]) {
+    await setOffline(true)
+    await more.click()
+    await command(page, label).click()
+    await expect.poll(async () => (await queue(page)).map(op => op.expect)).toEqual([{ rev }])
+    const [saved] = await queue(page)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(target).toBeVisible()
+    await expect.poll(async () => (await queue(page)).map(op => op.op_id)).toEqual([saved.op_id])
+    await setOffline(false)
+    if (status === 'archived') {
+      await expect.poll(() => attempts.filter(op => op.op_id === saved.op_id)).toHaveLength(1)
+      await setOffline(true)
+      await setOffline(false)
+    }
+    await expect.poll(() => attempts.filter(op => op.op_id === saved.op_id).length, { timeout: 15_000 })
+      .toBe(status === 'archived' ? 2 : 1)
+    await expect.poll(() => queue(page)).toEqual([])
+  }
+  expect(attempts).toHaveLength(3)
+  expect(attempts[0]).toEqual(attempts[1])
+  expect(new Set(attempts.map(op => op.op_id)).size).toBe(2)
+  expect(requests.filter(entry => entry.path.endsWith('/logout'))).toEqual([])
+})

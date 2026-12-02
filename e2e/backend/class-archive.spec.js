@@ -44,9 +44,11 @@ test('冷選班封存與取消封存使用真版次，原班務拒收保留且�
     await card.getByRole('button', { name: /^更多/ }).click()
     await page.getByRole('menuitem', { name: label, exact: true }).click()
     const response = await reply
-    const [sent] = response.request().postDataJSON().ops
+    const envelope = response.request().postDataJSON()
+    const [sent] = envelope.ops
     const [receipt] = (await response.json()).receipts
-    expect(sent).toMatchObject({ type: 'class.set_status', class_id: classId, expect: { rev }, payload: { status: value } })
+    expect(envelope).toMatchObject({ class_id: classId })
+    expect(sent).toMatchObject({ type: 'class.set_status', expect: { rev }, payload: { status: value } })
     expect(receipt).toMatchObject({ status: 'committed', code: 'OK',
       changes: [{ entity: 'class', rev: rev + 1, value: { status: value } }],
       result: { transactions: [], effects_added: [], effects_reversed: [] } })
