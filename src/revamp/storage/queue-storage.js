@@ -1,4 +1,5 @@
 import { openDatabase } from './idb.js'
+import { HISTORY_STORE } from '../checkin-result/history-record.js'
 import { unfinishedClassDataCount } from './class-data-retention.js'
 import { sameWorkspace } from '../session/login-identity.js'
 
@@ -23,7 +24,7 @@ const INITIAL_CLASS_STATE = { notCreated: false, seenSeq: 0, appliedSeq: 0 }
 
 export const CLASS_DATA_STORES = Object.freeze([
   CLASS_STATE_STORE, 'queueCounters', QUEUE_STORE, 'queuedTargets', ATTENTION_STORE, DRAFT_STORE,
-  'checkInHistory', 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState',
+  HISTORY_STORE, 'confirmedRows', 'readOperations', 'readTransactions', 'derivedState',
 ])
 
 // 新版依序追加步驟，保留既有的待送與草稿。
@@ -49,7 +50,7 @@ export const STORAGE_MIGRATIONS = Object.freeze([
     attention.createIndex('byClassReason', [...CLASS_KEY, 'reason'])
     attention.createIndex('byClass', CLASS_KEY)
     db.createObjectStore(DRAFT_STORE, { keyPath: DRAFT_KEY }).createIndex('byClass', CLASS_KEY)
-    db.createObjectStore('checkInHistory', { keyPath: CLASS_KEY })
+    db.createObjectStore(HISTORY_STORE, { keyPath: CLASS_KEY })
     db.createObjectStore('confirmedRows', { keyPath: TARGET_KEY })
       .createIndex('byClassEntity', [...CLASS_KEY, 'entity'])
     db.createObjectStore('readOperations', { keyPath: [...CLASS_KEY, 'op_id'] })
@@ -446,7 +447,9 @@ export async function countUnfinishedClassData(tx, scope) {
     const store = tx.objectStore(name)
     return requestResult(all === true ? store.getAll() : store.index('byClass').getAll(classKey(scope)))
   }))
-  return unfinishedClassDataCount(operations, attention, drafts)
+  const history = tx.objectStore(HISTORY_STORE)
+  const histories = await requestResult(history.getAll(all === true ? undefined : classKey(scope)))
+  return unfinishedClassDataCount(operations, attention, drafts, histories)
 }
 
 export function clearDeviceClassDataInTransaction(tx) {

@@ -5,8 +5,9 @@ import {
   getClassStateInTransaction, getLocalLoginInTransaction, requestResult, runStorageTransaction, StorageError,
 } from '../storage/queue-storage.js'
 import { buildCheckinResult, planResultConfirmation } from './result-model.js'
+import { historyRounds } from './history-record.js'
 import {
-  getHistory, historyRounds, HISTORY_STORE, putHistory, readCheckinHistory,
+  getHistory, HISTORY_STORE, putHistory, readCheckinHistory,
   readCheckinHistoryInTransaction, RESULT_STORES,
 } from './result-storage.js'
 
