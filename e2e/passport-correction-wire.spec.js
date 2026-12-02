@@ -357,7 +357,7 @@ test('已被撤銷會重讀且不顯示成功', async ({ page, context }) => {
 test('鎖上可更正訂正與繳交，兩個操作各自保留另一筆狀態', async ({ page, context }) => {
   const server = await setup(page, context, { status: 'returned', open: false })
   await saveTestPin(page)
-  await pinButton(pinHeader(page), '鎖上').click()
+  await pinButton(pinHeader(page), '已解鎖').click()
   await openCard(page)
   const current = await choose(page, 'confirmed')
   const checkin = passport(page).locator('[data-task-id="task-1"]')

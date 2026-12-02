@@ -120,7 +120,7 @@ for (const width of [1180, 390]) {
     await controlled(page)
     const { dialog, entry } = await open(page)
     await expect(dialog.getByRole('tab')).toHaveText([
-      '一般設定', '職務設定', '行為規範', '商店設定', '貨幣設定', '自動化設定', '評語設定',
+      '一般設定', '職務設定', '行為規範', '商店設定', '貨幣設定', '自動化設定', '雲端同步', '評語設定',
     ])
     await expect(dialog.getByRole('heading', { name: '一般設定', exact: true })).toBeVisible()
     await expect(dialog.getByText(/備份|清除此班級本地資料|管理村莊的各項設定/)).toHaveCount(0)
@@ -142,7 +142,7 @@ for (const width of [1180, 390]) {
     await expect(remove).toBeFocused()
     await dialog.getByLabel('村莊名稱').fill('尚未儲存')
     await button(dialog, '取消').click()
-    await expect(entry).toBeFocused()
+    await expect(width === 390 ? button(page, '功能選單') : entry).toBeFocused()
     expect((await inspect(page)).queue).toHaveLength(0)
     const { dialog: reopened } = await open(page)
     await expect(reopened.getByLabel('村莊名稱')).toHaveValue('測試班')

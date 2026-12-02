@@ -17,7 +17,7 @@ export async function saveTestPin(page, { beforeSave } = {}) {
   await expect(settings.getByText('PIN 已儲存')).toBeVisible()
   await page.keyboard.press('Escape')
   if (await menu.isVisible()) await page.keyboard.press('Escape')
-  await expect(pinButton(pinHeader(page), '鎖上')).toBeVisible()
+  await expect(pinButton(pinHeader(page), '已解鎖')).toBeVisible()
   await page.evaluate(() => document.activeElement?.blur())
 }
 

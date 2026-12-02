@@ -375,7 +375,7 @@ test('另一分頁變更候選，問題需重開才可送，原選擇不套用',
 test('已鎖 PIN 仍可補登，未建成停用且不寫入', async ({ page }) => {
   await enter(page, { demo: 'scenario' })
   await saveTestPin(page)
-  await button(page.locator('.ppt-work-topbar'), '鎖上').click()
+  await button(page.locator('.ppt-work-topbar'), '已解鎖').click()
   const root = await open(page)
   const card = await expand(root, 'history-demo-work')
   await mark(card, '補交').click()

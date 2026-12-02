@@ -98,7 +98,7 @@ export async function openWithPin(page) {
     window.__pptTest.shell.navigate('work')
   })
   await saveTestPin(page)
-  await button(page.locator('.ppt-work-topbar'), '鎖上').click()
+  await button(page.locator('.ppt-work-topbar'), '已解鎖').click()
   await clickCommentEntry(page)
   await expect(pinPrompt(page)).toBeVisible()
   await expect(dialogOf(page)).toHaveCount(0)

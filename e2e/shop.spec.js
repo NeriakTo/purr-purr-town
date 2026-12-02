@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 import { deliveryDetails } from './delivery-fixture.js'
 import { button, compact, DEMO_SCOPE, enter, FIRST, itemButton, NOW, openCard, passport, queue, revealBackpack,
   row, SECOND, SIZE, student, tab } from './passport-fixture.js'
-import { saveTestPin, typeTestPin } from './pin-fixture.js'
+import { saveTestPin, pinPrompt } from './pin-fixture.js'
 import { funds, good, LONG, NAME, PRODUCT, shopServer } from './shop-fixture.js'
 
 const title = '橘喵商店'
@@ -519,12 +519,12 @@ test('B9 已鎖 PIN 可購買，原班關窗後未送草稿清除', async ({ pag
   await resume(peer)
   const header = peer.locator('.ppt-work-topbar')
   await button(header, '評語助手').click()
-  await typeTestPin(peer)
+  await expect(pinPrompt(peer)).toHaveCount(0)
   await expect(peer.getByRole('dialog', { name: '評語助手' })).toBeVisible()
   await peer.keyboard.press('Escape')
-  await button(header, '鎖上').click()
+  await button(header, '已解鎖').click()
   await expect.poll(() => checkKeys(page)).toEqual(['function:shop'])
-  await expect(exact(page.locator('.ppt-work-topbar'), '已鎖上')).toBeVisible()
+  await expect(button(page.locator('.ppt-work-topbar'), '已鎖上')).toBeVisible()
   await peer.close()
   await choose(page)
   await ask(page)
@@ -569,7 +569,7 @@ test('B10 正式設定停用重啟、跨頁確認列、原道具與成交價退�
   await peerSettings.getByRole('tab', { name: '商店設定' }).click()
   await expect(peerSettings.getByLabel('庫存', { exact: true }).first()).toBeDisabled()
   await expect(peerSettings).toContainText('庫存有待送的異動，請等資料更新再儲存')
-  await button(peerSettings, '關閉').click()
+  await button(peerSettings, '關閉視窗').click()
   await open(peer)
   await choose(peer)
   server.release()
@@ -596,7 +596,7 @@ test('B10 正式設定停用重啟、跨頁確認列、原道具與成交價退�
   await button(settings, '儲存設定').click()
   await expect.poll(() => server.product().value.disabled).toBe(false)
   await expect.poll(async () => (await queue(page)).pending).toEqual([])
-  await button(settings, '關閉').click()
+  await button(settings, '關閉視窗').click()
   await open(page)
   await choose(page)
   await expect(card(page, '測試商品新版')).toContainText('剩餘 7')

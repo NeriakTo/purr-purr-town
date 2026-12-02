@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { expand as expandComment } from './comments-fixture.js'
 import { openCard, passport, tab as passportTab, taskRow } from './passport-fixture.js'
-import { typeTestPin } from './pin-fixture.js'
+import { pinPrompt } from './pin-fixture.js'
 import { active, boot, button, cardButton, changeLogin, denied, intercept, now, password, readLogin,
   renewedToken, response, secondTeacher, signIn, storage, teacher } from './teacher-entry-fixture.js'
 
@@ -232,7 +232,7 @@ for (const broadcast of [true, false]) {
     }
     await openCard(other)
     await passportTab(other, '編輯資料').click()
-    await typeTestPin(other)
+    await expect(pinPrompt(other)).toHaveCount(0)
     await expect(passport(other).getByRole('textbox', { name: '村民姓名' })).toHaveValue('測試01')
     expect((await inspect(page)).queue.map(op => op.op_id)).toEqual(ids)
     expect(calls).toEqual([])
@@ -448,9 +448,7 @@ test('雙頁確認與失序的重讀通知共用同一模式，舊帳號不復�
   const other = await context.newPage()
   await boot(other)
   await cardButton(other, '測試班02').click()
-  const pinGate = dialog(other, '輸入四位數 PIN')
-  await expect(pinGate).toBeVisible()
-  for (const digit of pin) await button(pinGate, digit).click()
+  await expect(pinPrompt(other)).toHaveCount(0)
   await button(other.locator('.ppt-map-topbar'), '進入小鎮').click()
   for (const tab of [page, other]) await entry(tab).click()
   const attempts = await Promise.allSettled([page, other].map(tab => button(confirm(tab), '進入').click({ timeout: 1500 })))

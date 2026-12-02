@@ -16,7 +16,7 @@ const SYNC = `${CARD} [data-sync-kind]`
 const BELL_SLOT = '[data-ppt-bell-slot]'
 const BUTTONS = '.ppt-work-topbar__nav > button'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
-const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '鎖上', '學生點收', '返回列表']
+const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '已解鎖', '學生點收', '返回列表']
 
 async function openWorkPage(page, width, height = 900) {
   await page.setViewportSize({ width, height })

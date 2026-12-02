@@ -34,7 +34,7 @@ async function openLockedSettings(page) {
   await page.setViewportSize({ width: 1180, height: 820 })
   await demo(page)
   await setPin(page)
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await button(work(page), '村莊設定').click()
   await expect(button(prompt(page), '1')).toBeFocused()
 }
@@ -107,7 +107,7 @@ test('驗證尚未完成時不收第二組實體鍵盤輸入', async ({ page }) 
 test('設定 PIN 後鎖上，設定和評語要驗證，地圖仍可進入', async ({ page }) => {
   await demo(page)
   await setPin(page)
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await expect(work(page).getByText('已鎖上', { exact: true })).toBeVisible()
   for (const name of ['村莊設定', '評語助手']) {
     await button(work(page), name).first().click()
@@ -119,11 +119,11 @@ test('設定 PIN 後鎖上，設定和評語要驗證，地圖仍可進入', asy
   await expect(page.locator('[data-page="map"]')).toBeVisible()
 })
 
-test('冷卻跨重整保存，驗證成功後再重整仍解鎖，新開頁要求 PIN', async ({ page, context }) => {
+test('冷卻跨重整保存，驗證成功後再重整仍解鎖，新開頁保留解鎖', async ({ page, context }) => {
   await page.clock.install()
   await demo(page)
   await setPin(page)
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await button(work(page), '村莊設定').first().click()
   for (let count = 0; count < 5; count++) {
     await digits(page, '1111')
@@ -142,7 +142,8 @@ test('冷卻跨重整保存，驗證成功後再重整仍解鎖，新開頁要�
   await expect(prompt(page)).toHaveCount(0)
   const other = await context.newPage()
   await other.goto(page.url())
-  await expect(prompt(other)).toBeVisible()
+  await expect(other.locator('[data-page="map"]')).toBeVisible()
+  await expect(prompt(other)).toHaveCount(0)
 })
 
 async function shot(page, name) {
@@ -158,7 +159,7 @@ test('鎖上時護照鍵盤不會跳過驗證，點收與復原仍可操作', as
   await demo(page)
   await saveTestPin(page, { beforeSave: () => shot(page, '07-第一次設定') })
   await shot(page, '01-頁首鎖上')
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await expect(work(page).getByText('已鎖上')).toBeVisible()
   await openCard(page)
   await shot(page, '02-已鎖上')
@@ -211,11 +212,10 @@ test('跨分頁鎖上會關閉受保護視窗與護照確認框、清除未存�
   const third = await context.newPage()
   for (const target of [other, third]) {
     await target.goto(page.url())
-    await expect(prompt(target)).toBeVisible()
-    await digits(target, '2468')
+    await expect(prompt(target)).toHaveCount(0)
     await expect(target.locator('[data-page="map"]')).toBeVisible()
     await target.evaluate(() => window.__pptTest.shell.navigate('work'))
-    await expect(button(work(target), '鎖上')).toBeVisible()
+    await expect(button(work(target), '已解鎖')).toBeVisible()
   }
   await openCard(other)
   await tab(other, '編輯資料').click()
@@ -233,7 +233,7 @@ test('跨分頁鎖上會關閉受保護視窗與護照確認框、清除未存�
   await button(third.getByRole('dialog', { name: '村莊設定' }), '重設 PIN').click()
   await expect(third.getByRole('alertdialog', { name: '重新登入' })).toBeVisible()
 
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await expect(discard).toHaveCount(0)
   await expect(tab(other, '任務')).toHaveAttribute('aria-selected', 'true')
   await expect(third.getByRole('alertdialog', { name: '重新登入' })).toHaveCount(0)
@@ -289,6 +289,11 @@ test('正式分支缺驗證資料擋進班，連線後在不同裝置用同一 P
       expect(await entering).toBe(destination)
       online = false
       await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
+      expect(await page.evaluate(() => window.__pptTest.mapPage.enterCached())).toBe(destination)
+      await expect(prompt(page)).toHaveCount(0)
+      if (destination === 'map') await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+      await button(work(page), '已解鎖').click()
+      await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
       const offlineEntry = page.evaluate(() => window.__pptTest.mapPage.enterCached())
       await expect(button(prompt(page), '1')).toBeFocused()
       if (index === 0) {
@@ -308,7 +313,7 @@ test('正式分支缺驗證資料擋進班，連線後在不同裝置用同一 P
 test('忘記 PIN 先驗證密碼再顯示設定表單，重設後舊 PIN 失效', async ({ page }) => {
   await demo(page)
   await setPin(page)
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await button(work(page), '村莊設定').click()
   await button(prompt(page), '忘記 PIN').click()
   const login = page.getByRole('alertdialog', { name: '重新登入' })
@@ -324,7 +329,7 @@ test('忘記 PIN 先驗證密碼再顯示設定表單，重設後舊 PIN 失效'
   await expect(reset).toHaveCount(0)
   await expect(page.getByRole('dialog', { name: '村莊設定' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await button(work(page), '鎖上').click()
+  await button(work(page), '已解鎖').click()
   await button(work(page), '村莊設定').click()
   await digits(page, '2468')
   await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
@@ -332,20 +337,19 @@ test('忘記 PIN 先驗證密碼再顯示設定表單，重設後舊 PIN 失效'
   await expect(prompt(page)).toHaveCount(0)
 })
 
-test('閒置保持解鎖，換班及換帳號各自要求 PIN', async ({ page }) => {
+test('閒置保持解鎖，同帳換班直進，換帳號要求 PIN', async ({ page }) => {
   await page.clock.install()
   await page.goto('./?demo=1')
   await expect(page.locator('[data-page="map"]')).toBeVisible()
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await setPin(page)
   await page.clock.fastForward(2 * 60 * 60 * 1000)
-  await expect(button(work(page), '鎖上')).toBeVisible()
+  await expect(button(work(page), '已解鎖')).toBeVisible()
 
   const switching = page.evaluate(scope => window.__pptTest.mapPage.enterCached(scope),
     { ...DEMO_SCOPE, classId: 'test-pin-second' })
-  await expect(prompt(page)).toBeVisible()
-  await digits(page, '2468')
   expect(await switching).toBe('map')
+  await expect(prompt(page)).toHaveCount(0)
 
   const verifier = await createPinVerifier('1357')
   const accountId = 'test-pin-account'
