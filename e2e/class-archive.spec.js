@@ -110,6 +110,7 @@ test('示範封存、重整及取消封存全程零後端請求', async ({ page,
   await command(page, '封存這個班').click()
   await expect(page.getByText('已封存', { exact: true })).toBeVisible()
   await page.reload()
+  await button(page, '返回列表').click()
   await expect(page.getByText('已封存', { exact: true })).toBeVisible()
   await button(page, '進入村莊').click()
   await button(page.getByRole('banner'), '進入小鎮').click()

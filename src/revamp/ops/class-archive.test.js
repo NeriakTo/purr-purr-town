@@ -4,8 +4,10 @@ import { createOperation } from './index.js'
 import { withLocalClassCreation } from '../data/predicted-data.js'
 import { applyReadRowsInTransaction } from '../data/confirmed-data.js'
 import { discardDraft } from '../checkin/checkin-storage.js'
+import { completeFullRead } from '../read/read-storage.js'
+import { writeReceipts } from '../sender/sender-storage.js'
 import { fixture, scope } from '../sender/settlement-fixtures.test-helper.js'
-import { getDraft, getLocalLogin, listOperations, runStorageTransaction, saveClassState, saveDraft } from '../storage/queue-storage.js'
+import { getDraft, getLocalLogin, listNeedsAttention, listOperations, readClassWritePolicy, runStorageTransaction, saveClassState, saveDraft, updateOperation } from '../storage/queue-storage.js'
 
 let f
 beforeEach(async () => { f = await fixture() })
@@ -90,3 +92,59 @@ it('待送的原建班操作保持原順序及內容', () => {
   const queue = [{ op_id: createOpId, type: 'class.create' }, { op_id: 'test-task', type: 'task.publish' }]
   expect(withLocalClassCreation(queue, { createOpId, classCreation: snapshot, notCreated: true })).toBe(queue)
 })
+
+async function reject(operation, code, current, submitClassSeq = 8) {
+  await updateOperation(f.db, scope, operation.op_id, { status: 'sending' })
+  const receipt = { op_id: operation.op_id, status: 'rejected', code, class_seq: null, current }
+  const result = await writeReceipts(f.db, scope, { submitClassSeq, actions: [
+    { type: 'needs_attention', op_id: operation.op_id, code, current, receipt },
+  ] }, f.context.receiptApplier, Date.now)
+  return { receipt, result }
+}
+
+it('封存版本衝突保留原件，新證據更新班級且老師另外按才有新編號', async () => {
+  await summary(8, 'active')
+  const { operation } = await command(f.db, scope, 'archived', 8)
+  const { receipt, result } = await reject(operation, 'STALE_STATE', { rev: 9, value: { status: 'archived' } })
+  expect(result.read).toMatchObject({ classStatus: true })
+  expect(await listOperations(f.db, scope)).toEqual([])
+  expect(await listNeedsAttention(f.db, scope)).toMatchObject([{ op_id: operation.op_id,
+    operation: { expect: { rev: 8 }, payload: { status: 'archived' } }, receipt }])
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ status: 'archived', rev: 9, code: 'CLASS_ARCHIVED' })
+  const { operation: next } = await command(f.db, scope, 'active', 9)
+  expect(next).toMatchObject({ expect: { rev: 9 }, payload: { status: 'active' } })
+  expect(next.op_id).not.toBe(operation.op_id)
+})
+
+it('一般班務封存拒收撤待送，舊讀取不能解除停用，新讀取可恢復且原件不復活', async () => {
+  await summary(8, 'active')
+  const [op] = await f.create()
+  const { receipt, result } = await reject(op, 'CLASS_ARCHIVED', undefined, 9)
+  expect(result.read).toMatchObject({ classStatus: true })
+  expect(await listOperations(f.db, scope)).toEqual([])
+  expect(await listNeedsAttention(f.db, scope)).toMatchObject([{ op_id: op.op_id, receipt }])
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ code: 'CLASS_STATUS_REFRESH' })
+  const active = [{ entity: 'class', key: { class_id: scope.classId }, rev: 10, value: { status: 'active' } }]
+  await applyRows(f.db, active)
+  await completeFullRead(f.db, scope, 9, active)
+  await completeFullRead(f.db, scope, 8, active, { id: op.op_id })
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ code: 'CLASS_STATUS_REFRESH' })
+  await completeFullRead(f.db, scope, 10, active, { id: op.op_id })
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ rev: 10, status: 'active', code: undefined })
+  expect(await listOperations(f.db, scope)).toEqual([])
+  expect(await listNeedsAttention(f.db, scope)).toMatchObject([{ op_id: op.op_id, receipt }])
+})
+
+it('較新的已確認現用班狀態不因舊封存拒收回退', async () => {
+  await summary(8, 'active')
+  const [op] = await f.create()
+  await confirmed(10, 'active')
+  await saveClassState(f.db, scope, { readSyncedSeq: 10, seenSeq: 10 })
+  await reject(op, 'CLASS_ARCHIVED', undefined, 9)
+  expect(await readClassWritePolicy(f.db, scope)).toMatchObject({ rev: 10, status: 'active', code: undefined })
+})
+
+function applyRows(db, rows) {
+  return runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
+    applyReadRowsInTransaction(tx, scope, rows))
+}

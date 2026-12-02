@@ -1,8 +1,5 @@
 import { expect, test } from '@playwright/test'
 import { active, back, boot, button, cardButton, intercept, loginButton, origins, photo, readLogin, signIn, storage } from './teacher-entry-fixture.js'
-import { projectRows, withLocalClassCreation } from '../src/revamp/data/predicted-data.js'
-import { projectors } from '../src/revamp/ops/index.js'
-import { buildTodayTasks } from '../src/revamp/today/today-model.js'
 import { pinHeader } from './pin-fixture.js'
 
 test.use({ reducedMotion: 'reduce' })
@@ -116,13 +113,8 @@ test('未建成班的指派對象保留原建班名冊', async ({ page }) => {
   await expect(button(page, '發布新任務')).toBeDisabled()
   await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
   await expect(page.locator('.ppt-today-form')).toHaveCount(0)
-  const state = await storage(page, 'classState', 'get', [scope.accountId, scope.classId])
-  const operations = await queue(page)
-  expect(operations).toEqual([])
-  const confirmed = (await storage(page, 'confirmedRows', 'getAll')).filter(row =>
-    row.accountId === scope.accountId && row.classId === scope.classId)
-  const { rows } = projectRows(confirmed, withLocalClassCreation(operations, state), projectors)
-  const { form } = buildTodayTasks({ rows, date: '2026-12-02' })
+  expect(await queue(page)).toEqual([])
+  const form = await page.evaluate(value => window.__pptTest.studentMode.assignmentRoster(value, '2026-12-02'), scope)
   expect(form.assigneeCount).toBe(2)
   expect(form.roster).toEqual(studentIds.map((id, index) => ({ id, seat: index + 1, name: `${index + 1}號村民` })))
 })
@@ -153,7 +145,7 @@ test('未建成班的值日與訂正拒寫並保留既有提示', async ({ page 
   const duty = page.locator('.ppt-board__duty')
   await expect(duty.getByRole('textbox', { name: '值日生座號' })).toBeDisabled()
   await expect(button(duty, '確定')).toBeDisabled()
-  await expect(button(duty, '發薪')).toBeDisabled()
+  await expect(duty.getByRole('button', { name: '發薪', exact: true })).toHaveCount(0)
   await expect(duty).toContainText('這個班沒有建成，不能再記')
   expect(await queue(page)).toEqual([])
 
@@ -205,8 +197,11 @@ test('未建成標記擋舊頁儲存草稿，原名冊與原點收狀態仍可�
 test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   const { scope } = await openLocalVillage(page, { withTask: true, pending: true })
   const peer = await openOfflinePeer(page)
-  // 只佈置已開啟的學生點收畫面，以下實際操作原畫面的卡片。
-  await page.evaluate(() => window.__pptTest.studentMode.enter())
+  await button(page, '學生點收').click()
+  const setup = page.getByRole('dialog', { name: '先設一組老師密碼' })
+  await setup.getByLabel('老師密碼', { exact: true }).fill('1947')
+  await setup.getByLabel('再輸入一次', { exact: true }).fill('1947')
+  await button(setup, '設好並進入').click()
   const screen = page.locator('.ppt-student-mode')
   await screen.getByRole('radio', { name: '準時', exact: true }).check()
   const student = screen.locator('[data-seat="2"]')
@@ -223,7 +218,10 @@ test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
     await expect(screen.getByRole('radio', { name, exact: true })).toBeDisabled()
   }
   await button(screen, '退出').click()
-  await expect(page.getByRole('dialog', { name: '退出學生點收', exact: true })).toBeVisible()
+  const exit = page.getByRole('dialog', { name: '退出學生點收', exact: true })
+  await exit.getByLabel('老師密碼', { exact: true }).fill('1947')
+  await button(exit, '退出').click()
+  await expect(screen).toHaveCount(0)
   expect(await queue(page)).toEqual(previous)
 })
 
@@ -372,7 +370,7 @@ test('建班拒絕加成功空清單後，重整與離線仍可查閱', async ({
   expect(await queue(page)).toEqual([])
   const enter = button(page.locator('.ppt-map-topbar'), '進入小鎮')
   if (await enter.isVisible()) await enter.click()
-  await expect(page.getByText('這個班沒有建成，不能再記')).toBeVisible()
+  await expect(page.locator('.ppt-checkin-task-message').getByText('這個班沒有建成，不能再記')).toBeVisible()
   expect(await queue(page)).toEqual([])
   const menu = button(pinHeader(page), '功能選單')
   if (await menu.isVisible()) await menu.click()

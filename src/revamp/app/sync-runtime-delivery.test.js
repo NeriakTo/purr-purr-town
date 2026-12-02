@@ -1,8 +1,11 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { deferred, fixture, flush, http, routes, scope, until } from './sync-runtime.test-helper.js'
 import {
   createOperations, deleteLocalLogin, listNeedsAttention, saveLocalLogin, updateOperation,
 } from '../storage/queue-storage.js'
+import * as readCoordinator from '../read/read-coordinator.js'
+import { withScopeLogin } from '../session/login-identity.js'
+import { getLocalLogin, saveClassState } from '../storage/queue-storage.js'
 import { moveForbiddenCancellation, requestCancellation } from '../sender/cancellation.js'
 
 const opened = []
@@ -157,4 +160,37 @@ it('已送上去的現值優先，衝突與來源拒絕留證據，下一筆繼�
     { code: 'STALE_STATE', current, operation: matchesOperation(conflict) },
     { code: 'ORIGIN_FORBIDDEN', operation: matchesOperation(originDenied) },
   ])
+})
+
+it('重讀回呼只喚醒有效登入的現帳及班級代次', async () => {
+  const create = readCoordinator.createReadCoordinator
+  const notifyRead = vi.fn()
+  const spy = vi.spyOn(readCoordinator, 'createReadCoordinator').mockImplementation(options => ({
+    ...create(options), onReadNeeded: notifyRead,
+  }))
+  try {
+    const f = await setup()
+    f.runtime.start()
+    await until(() => f.runtime.getState().status === 'running')
+    const { onReadNeeded } = f.runtime.getRequestContext()
+    const login = await getLocalLogin(f.db)
+    await onReadNeeded(scope)
+    expect(notifyRead).toHaveBeenCalledTimes(1)
+
+    const before = f.requests.length
+    await onReadNeeded({ ...scope, accountId: '測試另一帳號' })
+    await onReadNeeded(withScopeLogin({ ...scope }, { ...login, workspaceId: '測試舊登入' }))
+    await saveClassState(f.db, scope, { clearGeneration: 1 })
+    await onReadNeeded(withScopeLogin({ ...scope, clearGeneration: 0 }, login))
+    expect(notifyRead).toHaveBeenCalledTimes(1)
+    expect(f.requests).toHaveLength(before)
+
+    await f.runtime.stopAndWait()
+    const afterStop = f.requests.length
+    await onReadNeeded(scope)
+    expect(notifyRead).toHaveBeenCalledTimes(1)
+    expect(f.requests).toHaveLength(afterStop)
+  } finally {
+    spy.mockRestore()
+  }
 })
