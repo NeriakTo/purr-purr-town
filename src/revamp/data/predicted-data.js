@@ -1,3 +1,4 @@
+import { classNotCreated } from './class-write-policy.js'
 import { getClassStateInTransaction, listOperationsInTransaction, runStorageTransaction, serializeEntityKey } from '../storage/queue-storage.js'
 import { listConfirmedRowsInTransaction } from './confirmed-data.js'
 
@@ -46,7 +47,8 @@ export function readProjectedRows(db, scope, projectors) {
   })
 }
 
-export function withLocalClassCreation(operations, { classCreation, createOpId }) {
-  if (!classCreation || operations.some(operation => operation.op_id === createOpId)) return operations
+export function withLocalClassCreation(operations, state) {
+  const { classCreation, createOpId } = state
+  if (!classCreation?.payload || !createOpId || classCreation.listed || !classNotCreated(state) || operations.some(operation => operation.op_id === createOpId)) return operations
   return [{ type: 'class.create', op_id: createOpId, payload: classCreation.payload, status: 'local' }, ...operations]
 }

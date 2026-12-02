@@ -15,11 +15,11 @@ import { confirmedDutyPay, latestBoardOperations, operationTarget } from './boar
 import { createBoardWriter } from './board-write.js'
 
 const BOARD_PROJECTORS = Object.freeze({
+  'class.create': projectors['class.create'],
   'duty.set': projectors['duty.set'],
   'announcement.save': projectors['announcement.save'],
   'announcement.remove': projectors['announcement.remove'],
 })
-const UNCREATED_BOARD_PROJECTORS = { ...BOARD_PROJECTORS, 'class.create': projectors['class.create'] }
 
 function dutyContext(rows, scope, date, board) {
   const duty = rows.find(row => row.entity === 'duty' && row.key.date === date && !row.incomplete)
@@ -46,9 +46,7 @@ async function readBoard(db, scope, date) {
       listNeedsAttentionInTransaction(tx, scope),
       getClassStateInTransaction(tx, scope),
     ]))
-  const { rows } = state.notCreated
-    ? projectRows(confirmed, withLocalClassCreation(queue, state), UNCREATED_BOARD_PROJECTORS)
-    : projectRows(confirmed, queue, BOARD_PROJECTORS)
+  const { rows } = projectRows(confirmed, withLocalClassCreation(queue, state), BOARD_PROJECTORS)
   const board = buildBoard(rows, date)
   const { eligibleRoster, historicalTarget } = dutyContext(confirmed, scope, date, board)
   const [operations, ...transactions] = await Promise.all([

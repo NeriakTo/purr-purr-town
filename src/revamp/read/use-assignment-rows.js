@@ -9,7 +9,7 @@ import { withTaskAssignments } from './task-assignments.js'
 
 const stores = ['confirmedRows', 'queuedOps', 'classState', 'readOperations']
 
-function readRows(db, scope, projectors) {
+export function readAssignmentRows(db, scope, projectors) {
   return runStorageTransaction(db, stores, 'readonly', async tx => {
     const [confirmed, queue, operations, state] = await Promise.all([
       listConfirmedRowsInTransaction(tx, scope),
@@ -28,7 +28,7 @@ export function useAssignmentRows(projectors) {
   useEffect(() => {
     if (!db || !scope) return undefined
     let active = true
-    readRows(db, scope, projectors).then(
+    readAssignmentRows(db, scope, projectors).then(
       value => { if (active) setSnapshot({ db, scope, value }) },
       error => { if (active) setSnapshot({ db, scope, error: markScopedReadError(error) }) },
     )
