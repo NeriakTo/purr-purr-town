@@ -2,13 +2,15 @@ import { appStore } from '../../app/app-store.js'
 import { enterClass } from '../../app/entry-page.js'
 import { enableDemoPin } from '../../pin/pin-gate.js'
 import { applyReadRowsInTransaction, listConfirmedRowsByEntityInTransaction } from '../../data/confirmed-data.js'
+import { observeSettlement, SETTLE_STORES } from '../../sender/sender-storage.js'
 import {
-  createOperations, getLocalLogin, getLocalLoginInTransaction, listOperations, runStorageTransaction,
+  createOperations, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
+  removeOperationInTransaction, runStorageTransaction,
   saveLocalLogin, saveNeedsAttention, updateOperation,
 } from '../../storage/queue-storage.js'
 import { sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
 import { readMode } from '../../student-mode/student-mode-session.js'
-import { DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
+import { demoClassId, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass } from '../demo/demo-class.js'
 import { seedDemoComments } from '../demo/demo-comments.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
@@ -132,6 +134,30 @@ async function enterReview() {
 
 function reportDemoError(error) {
   console.error('寫入假資料班級失敗', error)
+}
+
+export function observeDemoCancellation(db, scope) {
+  if (!db || !scope || !demoEnabled()) return undefined
+
+  async function settle() {
+    const changed = await runStorageTransaction(db, SETTLE_STORES, 'readwrite', async tx => {
+      const login = await getLocalLoginInTransaction(tx)
+      if (login?.accountId !== scope.accountId || demoClassId(login) !== scope.classId) return false
+      const operations = await listOperationsInTransaction(tx, scope)
+      const cancellations = operations.filter(op => op.status === 'cancelling' && op.cancelSource === 'teacher')
+      // 假權杖不會啟動送出器。示範班只結案老師已標記放棄的原筆。
+      for (const { op_id } of cancellations) {
+        await removeOperationInTransaction(tx, scope, op_id)
+        await observeSettlement(tx, scope, op_id, 'cancelled', 'OK', undefined, false)
+      }
+      return cancellations.length > 0
+    })
+    if (changed) appStore.notifyDataChanged()
+  }
+
+  const refresh = () => { void settle().catch(reportDemoError) }
+  refresh()
+  return appStore.subscribeDataChanged(refresh)
 }
 
 export function observeDemoStudentMode() {
