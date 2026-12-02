@@ -2,6 +2,9 @@
 
 操作與讀取端點皆使用 `POST` 與 JSON。請求本文上限為 512 KiB。端點先驗證 `Authorization: Bearer <權杖>`，再檢查信封與班級存取權。權杖是 64 個小寫十六進位字元，資料庫以 SHA-256 雜湊查找。到期取 `expires_at` 與 `first_relayed_at + 24 小時` 中較早者。未曾經 GAS 轉送時只用 `expires_at`。操作者固定為工作階段所屬的老師。
 
+
+學生畫面使用現行老師工作階段送出 `submission.set_status`。已在途的學生提議與確認收據維持歷史契約，結清程序見 [資料庫 README](../db-v2/README.md#測試資料換版)。小野暫緩與批次授權延續原路徑。
+
 ## 端點
 
 | 路徑 | 請求 | HTTP 200 回應 |
