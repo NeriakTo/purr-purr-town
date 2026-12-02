@@ -35,7 +35,7 @@ export function useStudentSubmissions({ modeId, active, db, data, date, taskId, 
   const live = useRef(false)
   const { seen, latest, guards } = tracking
   const saving = useRef(new Set())
-  const index = useMemo(() => cardIndex(data.rows, data.owned, taskId), [data.rows, data.owned, taskId])
+  const index = useMemo(() => cardIndex(data.rows, data.owned, taskId, data.bases), [data.rows, data.owned, data.bases, taskId])
 
   useLayoutEffect(() => {
     live.current = true
@@ -56,7 +56,7 @@ export function useStudentSubmissions({ modeId, active, db, data, date, taskId, 
     for (const [target, record] of rejections) {
       const { task_id: rejectedTask, student_id: id } = record.operation.payload
       latest.set(target, record.operation.client_seq)
-      const currentIndex = rejectedTask === taskId ? index : cardIndex(data.rows, data.owned, rejectedTask)
+      const currentIndex = rejectedTask === taskId ? index : cardIndex(data.rows, data.owned, rejectedTask, data.bases)
       const current = receiptSubmission(record)
       // 只有已定或不參與的收據資料足以停用卡片。其餘情況先讀回作業與繳交狀態。
       const known = current && (!current.value.assignment_active || !['pending', 'unknown'].includes(current.value.status))

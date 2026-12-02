@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { projectRows } from '../data/predicted-data.js'
 import { projectors } from '../ops/index.js'
 import { serializeEntityKey } from '../storage/queue-storage.js'
-import { cardIndex, cardState, memberGroups, receiptSubmission, sendStatus, todayTasks } from './student-mode-model.js'
+import { cardIndex, cardState, memberGroups, pairKey, receiptSubmission, sendStatus, todayTasks } from './student-mode-model.js'
 
 const target = { task_id: '作業甲', student_id: '學生甲' }
 const row = (entity, key, value, rev = 1) => ({ entity, key, entityKey: serializeEntityKey(key), value, rev })
@@ -62,6 +62,17 @@ describe('學生點收的卡片狀態', () => {
       row('task', { task_id }, { title: '同名', due_on: index === 2 ? '2026-11-14' : '2026-11-15', voided: index === 3 }))
     expect(todayTasks(tasks, '2026-11-15')).toHaveLength(2)
     expect(todayTasks(tasks, '2026-11-16')).toEqual([])
+  })
+
+  it('曾直記的同筆由老師改回待收時仍停用，拒收而原版本未變則可再點', () => {
+    const owned = new Set(['學生原筆'])
+    const bases = { [pairKey(target)]: 1 }
+    const state = (rev, last_op_id) => cardState(cardIndex([
+      { ...submission(), rev, last_op_id, pendingOperations: [] },
+    ], owned, target.task_id, bases), target.student_id)
+    expect(state(3, '老師已記')).toMatchObject({ text: '待收', canMark: false, canWithdraw: false })
+    expect(state(3, '學生原筆')).toMatchObject({ text: '待收', canMark: true, canWithdraw: false })
+    expect(state(1, undefined)).toMatchObject({ text: '待收', canMark: true, canWithdraw: false })
   })
 
   it('座號排序且只保留本班仍有效的學生', () => {

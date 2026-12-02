@@ -51,7 +51,7 @@ async function readInTransaction(tx, scope, modeId) {
   })
   const { rows } = projectRows(confirmed.flat(), applicable, PROJECTORS)
   return {
-    rows, owned, mode, state, login,
+    rows, owned, mode, state, login, bases: mode.submissionBases,
     queue: queue.filter(op => op.type === SUBMISSION_TYPE && owned.has(op.op_id)),
     attention: attention.filter(record => record.operation?.type === SUBMISSION_TYPE && owned.has(record.op_id)),
   }
@@ -114,6 +114,7 @@ export function useStudentModeData(scope) {
 export function saveStudentStatus(db, scope, input, { modeId, date, team, shown, viewIsCurrent, seen, latest }) {
   const runtime = getSyncRuntime()
   let mode
+  let firstRev
   return createSubmissionStatus(db, scope, input, {
     ...(runtime?.operationOptions ?? OPTIONS),
     extraStores: ['deviceSettings', 'needsAttention'],
@@ -132,7 +133,7 @@ export function saveStudentStatus(db, scope, input, { modeId, date, team, shown,
       if (fresh.attention.some(record => !seen?.has(record.op_id) && pairKey(record.operation.payload) === target &&
           record.operation.client_seq >= (latest ?? 0))) return { kind: 'stale' }
 
-      const index = cardIndex(fresh.rows, fresh.owned, payload.task_id)
+      const index = cardIndex(fresh.rows, fresh.owned, payload.task_id, fresh.bases)
       const card = cardState(index, payload.student_id)
       const key = { task_id: payload.task_id, student_id: payload.student_id }
       const resolved = await resolveExpectInTransaction(tx, scope, { entity: 'submission', key })
@@ -141,10 +142,12 @@ export function saveStudentStatus(db, scope, input, { modeId, date, team, shown,
         return { kind: 'stale' }
       }
       mode = fresh.mode
+      firstRev = fresh.bases?.[target] ?? card.rev
     },
     afterCreateInTransaction(tx, scope, [operation]) {
       return saveDeviceSettingInTransaction(tx, modeKey, {
         ...mode, submissionOperations: [...(mode.submissionOperations ?? []), operation.op_id],
+        submissionBases: { ...mode.submissionBases, [pairKey(operation.payload)]: firstRev },
       })
     },
   })

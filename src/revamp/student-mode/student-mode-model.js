@@ -47,9 +47,9 @@ export function memberGroups(rows) {
   return { teams: [...groups.values()], ungrouped }
 }
 
-export function cardIndex(rows, owned, taskId) {
+export function cardIndex(rows, owned, taskId, bases = {}) {
   return {
-    owned,
+    owned, bases, taskId,
     submissions: new Map(rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
       .map(row => [row.key.student_id, row])),
   }
@@ -67,13 +67,14 @@ export function cardState(index, studentId, current) {
   const [text, icon] = RESULTS[status]
   const pending = !newer && row.pendingOperations?.at(-1)
   const owner = !newer && index.owned.has(pending?.op_id ?? row.last_op_id)
+  const firstRev = index.bases[pairKey({ task_id: index.taskId, student_id: studentId })]
   const waiting = status === 'pending' || status === 'unknown'
   const eligible = !newer && !row.incomplete && pending?.status !== 'cancelling' && Number.isInteger(row.rev) && row.rev > 0
   return {
     status, rev: newer ? current.rev : row.rev, pendingOp: pending?.op_id ?? null,
     kind: pending ? 'queued' : waiting ? 'waiting' : 'fixed',
     text: pending ? pendingText(status) : text, icon: pending ? 'up' : icon,
-    canMark: eligible && (owner ? writable.has(status) : waiting && !pending),
+    canMark: eligible && (owner ? writable.has(status) : waiting && !pending && (firstRev === undefined || row.rev <= firstRev)),
     canWithdraw: eligible && owner && writable.has(status) && !waiting,
   }
 }

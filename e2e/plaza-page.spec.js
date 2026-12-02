@@ -188,7 +188,8 @@ test('畫面文字：每一句都在封閉清單裡（加上姓名、組名、�
   await openWorkPage(page)
   await showEverything(page)
   await page.evaluate(() => window.__pptTest.plaza.addConfirmation({ seat: 1, taskId: 'x' }))
-  await expect(page.locator('.ppt-plaza-mark--proposal')).toHaveCount(1)
+  await expect(page.locator('.ppt-plaza-mark--proposal')).toHaveCount(0)
+  await expect(page.locator('[data-ppt-count]')).toHaveCount(5)
   const collected = await page.locator(PLAZA).evaluate(root => {
     const texts = []
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)

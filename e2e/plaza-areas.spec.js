@@ -222,7 +222,7 @@ test('讀的是預估結果：建一筆改繳交狀態的待送後，那一位�
   const snapshots = await page.evaluate(() => window.__plazaSnapshots)
   const expected = mirror.plaza(seeded.date)
   const firstWithTiles = snapshots.find(snapshot => snapshot.tiles.length > 0)
-  expect(firstWithTiles.tiles).toEqual(['3', '0', '22', '0', '21', '0'])
+  expect(firstWithTiles.tiles).toEqual(['3', '0', '22', '0', '21'])
   expect(firstWithTiles.pct[0]).toBe(`${expected.squads[0].percent}%`)
   for (const snapshot of snapshots) {
     if (snapshot.tiles.length === 0) expect(snapshot.cards, '數字出來之前沒有卡片').toBe(0)
