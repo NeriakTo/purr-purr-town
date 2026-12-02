@@ -14,6 +14,7 @@ import {
   runStorageTransaction, saveDraftInTransaction, serializeEntityKey, StorageError,
 } from '../storage/queue-storage.js'
 import { assessmentVersion } from './comment-model.js'
+import { planCommentImport } from './comment-import-plan.js'
 
 const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'needsAttention', 'readOperations', 'checkInDrafts']
 const knownMissingAt = state => Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
@@ -131,4 +132,66 @@ export async function queueComment(db, scope, type, input, active, { replacement
   if (result.kind !== 'created') return result.code === 'COMMENT_ADOPTION_EXISTS' ? false : null
   publishCommentChange()
   return result.operations[0]
+}
+
+export async function queueSchoolCommentImport(db, scope, fileRows, checked, reviewed, active, signal) {
+  const valid = () => active() && !signal?.aborted
+  if (!valid()) return { kind: 'inactive' }
+  let transaction
+  const abort = () => {
+    try {
+      transaction?.abort()
+    } catch (error) {
+      if (error.name !== 'InvalidStateError') throw error
+    }
+  }
+  const guard = () => {
+    if (!valid()) throw new StorageError('COMMENT_IMPORT_INACTIVE', '操作已停止')
+  }
+  try {
+    const data = await readCommentData(db, scope)
+    if (!data || !valid()) return { kind: 'inactive' }
+    const latest = planCommentImport(fileRows, data, scope, checked)
+    if (reviewed.fingerprint !== latest.fingerprint) return { kind: 'stale' }
+    const result = await createOperationBatch(db, scope, latest.items, {
+      randomUUID() {
+        guard()
+        return globalThis.crypto.randomUUID()
+      },
+      now: Date.now,
+      async afterCreateInTransaction(tx, _scope, operations) {
+        transaction = tx
+        signal?.addEventListener('abort', abort, { once: true })
+        guard()
+        const [login, state, confirmed, queued] = await Promise.all([
+          getLocalLoginInTransaction(tx), getClassStateInTransaction(tx, scope),
+          listConfirmedRowsInTransaction(tx, scope), listOperationsInTransaction(tx, scope),
+        ])
+        guard()
+        if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') {
+          throw new StorageError('COMMENT_IMPORT_INACTIVE', '操作已停止')
+        }
+        const omitted = new Set(operations.map(operation => operation.op_id))
+        const preceding = queued.filter(operation => !omitted.has(operation.op_id))
+        const current = {
+          state, confirmed, queued: preceding, knownMissing: knownMissingAt(state),
+          rows: projectRows(confirmed, preceding, projectors).rows,
+          classroomName: confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)?.value?.name ??
+            state.classSummary?.name ?? '',
+        }
+        if (planCommentImport(fileRows, current, scope, checked).fingerprint !== reviewed.fingerprint) {
+          throw new StorageError('COMMENT_IMPORT_STALE', '核對資料已有更新')
+        }
+      },
+    })
+    if (result.kind === 'created') {
+      publishCommentChange()
+      return result
+    }
+    if (result.code === 'COMMENT_IMPORT_STALE' || result.code === 'CLASS_NOT_CREATED') return { kind: 'stale' }
+    if (result.code === 'COMMENT_IMPORT_INACTIVE' || !valid()) return { kind: 'inactive' }
+    return { kind: 'failed' }
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
 }

@@ -3,6 +3,7 @@ import process from 'node:process'
 import { boot, button, cardButton, changeLogin, denied, dialog as loginDialog, intercept, origins, password, response, renewedToken,
   secondTeacher, secondToken, signIn, active } from './teacher-entry-fixture.js'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { passport } from './passport-fixture.js'
 
 const DAY = 86_400_000
 const fixed = new Date(2026, 11, 2, 0, 0)
@@ -491,6 +492,87 @@ for (const search of ['?demo=1', '?demo=1&scenario=comments']) {
     expect(calls).toEqual([])
   })
 }
+
+async function markDemoTask(page) {
+  await page.locator('.ppt-today-card__body').click()
+  const student = page.locator(`[data-checkin-student="${studentIdOf(1)}"]`)
+  await student.getByRole('button', { name: /護照/ }).click()
+  const card = passport(page).locator('.ppt-passport-checkin')
+  await card.getByRole('combobox', { name: '改狀態', exact: true }).selectOption('on_time')
+  await button(card, '儲存狀態').click()
+  await expect(card.getByRole('status')).toHaveText('待送')
+  await button(passport(page), '關閉').click()
+  await expect(passport(page)).toHaveCount(0)
+  await button(page, '離開').click()
+}
+
+for (const [width, height] of [[1180, 820], [390, 844]]) {
+  test(`公開示範放棄待送，重載仍已同步，零後端請求（${width}）`, async ({ page, context }, info) => {
+    const requests = await intercept(context)
+    await page.setViewportSize({ width, height })
+    await boot(page, '?demo=1&scenario=review')
+    await button(page.getByRole('banner'), '進入小鎮').click()
+    await markDemoTask(page)
+    await expect(head(page)).toHaveAccessibleName('待送 1')
+    const box = await show(page)
+    const row = box.getByRole('row').filter({ hasText: '測試01' })
+    await button(row, '放棄').click()
+    await expect(row).toHaveCount(0)
+    await expect(box).toContainText('待送 0 筆')
+    await expect(head(page)).toHaveAccessibleName('已同步')
+    await shot(page, info, `示範放棄後-${width}`)
+
+    await page.reload()
+    await expect(head(page)).toHaveAccessibleName('已同步')
+    await show(page)
+    await expect(box).toContainText('待送 0 筆')
+    await expect(row).toHaveCount(0)
+    expect(requests).toEqual([])
+  })
+
+  test(`公開示範發布與點收都顯示待送作業的名稱和頁碼（${width}）`, async ({ page, context }, info) => {
+    const requests = await intercept(context)
+    await page.setViewportSize({ width, height })
+    await boot(page, '?demo=1')
+    await button(page.getByRole('banner'), '進入小鎮').click()
+    await button(page, '發布新任務').click()
+    const form = page.locator('.ppt-today-form')
+    await form.getByLabel('任務名稱', { exact: true }).fill('測試作業')
+    await form.getByLabel('頁碼', { exact: true }).fill('p.1')
+    await form.getByLabel('截止日', { exact: true }).fill('2026-12-02')
+    await button(form, '發布').click()
+    await markDemoTask(page)
+    await expect(head(page)).toHaveAccessibleName('待送 2')
+    const box = await show(page)
+    const publish = box.getByRole('row').filter({ hasText: '全班' })
+    const checkin = box.getByRole('row').filter({ hasText: '測試01' })
+    await expect(publish.getByRole('cell', { name: '測試作業 p.1', exact: true })).toBeVisible()
+    await expect(checkin.getByRole('cell', { name: '測試作業 p.1 記準時', exact: true })).toBeVisible()
+    await shot(page, info, `待送作業列-${width}`)
+
+    await button(checkin, '放棄').click()
+    await expect(checkin).toHaveCount(0)
+    await expect(publish).toBeVisible()
+    await expect(box).toContainText('待送 1 筆')
+    await expect(head(page)).toHaveAccessibleName('待送 1')
+    expect(requests).toEqual([])
+  })
+}
+
+test('一般測試入口的假班離線放棄仍等待伺服器回覆', async ({ page, context }) => {
+  const requests = await intercept(context)
+  await startDemo(page)
+  await context.setOffline(true)
+  await fixture(page, 'pending', [changeStatus()])
+  const box = await show(page)
+  await button(box, '放棄').click()
+  await expect(box).toContainText('放棄中，等伺服器回覆')
+  await context.setOffline(false)
+  await startDemo(page)
+  await show(page)
+  await expect(box).toContainText('放棄中，等伺服器回覆')
+  expect(requests).toEqual([])
+})
 
 const undoCases = [
   ['status-changed', 'basis_changed', 'submission.set_status', [], '準時'],

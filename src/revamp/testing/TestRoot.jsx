@@ -3,7 +3,7 @@ import { LoadingScreen } from '../app/LoadingScreen.jsx'
 import { useAppState, useDialogStack } from '../app/use-app.js'
 import StudentMode from '../student-mode/StudentMode.jsx'
 import { demoClassId } from './demo/demo-class.js'
-import { initialDemoEntry } from './hooks/demo-class.js'
+import { initialDemoEntry, observeDemoCancellation, observeDemoStudentMode } from './hooks/demo-class.js'
 import { consumeDemoFault } from './demo/demo-v33.js'
 import { hasStudentFault, V33RenderFault } from './hooks/v33.js'
 import { installTestHooks } from './install.js'
@@ -14,9 +14,11 @@ const demoFault = consumeDemoFault(window.location, window.history)
 
 export default function TestRoot({ renderTeacher }) {
   const open = useSyncExternalStore(studentModeMount.subscribe, studentModeMount.isOpen)
-  const { status, scope, login, enteringClass } = useAppState()
+  const { db, status, scope, login, enteringClass } = useAppState()
   const hasDialogs = useDialogStack().length > 0
   const [preparingEntry, setPreparingEntry] = useState(Boolean(initialDemoEntry))
+  useEffect(observeDemoStudentMode, [])
+  useEffect(() => observeDemoCancellation(db, scope), [db, scope])
   useEffect(() => {
     if (!initialDemoEntry) return undefined
     let active = true

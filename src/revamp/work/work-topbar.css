@@ -1,9 +1,9 @@
 /* 工作畫面頁首的版面（切面帶、白卡、切面上的白鈕與焦點框的外觀在 map/band.css，和地圖頁頂列共用）。
- * 白卡與十一顆鈕共同高度 60，在頁首內框裡垂直置中；頁首外框高 92（內框 70 加上下內距 10 與框線 1），和地圖頁頂列相同。
+ * 白卡與功能鈕共同高度 60，在頁首內框裡垂直置中；單列時外框高 92，和地圖頁頂列相同。
  * 版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。值一律經 tokens.css 的變數。
  * 規則前面多寫一層 .ppt-band.ppt-work-topbar，是為了蓋過 band.css 的按鈕與焦點規則，不靠載入順序。 */
 .ppt-work-topbar {
-  /* 十一顆鈕的鈕距：嫌擠時只改這一處 */
+  /* 右側按鈕的鈕距。 */
   --ppt-work-topbar-gap: 8px;
   display: flex;
   flex-wrap: wrap;
@@ -162,6 +162,41 @@
   margin-left: auto;
 }
 
+.ppt-work-topbar__mobile {
+  display: none;
+}
+
+.ppt-work-topbar__menu {
+  position: absolute;
+  z-index: 12;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 8px);
+  display: grid;
+  gap: 4px;
+  inline-size: min(224px, calc(100cqw - 64px));
+  max-block-size: 58dvh;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--ppt-box-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+}
+
+.ppt-band.ppt-work-topbar .ppt-work-topbar__menu .ppt-work-topbar__fn {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+}
+
+.ppt-work-topbar .ppt-work-topbar__fn:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
 /* 直排：上面立體小圖、下面 12 像素名稱。底、框、圓角、硬底陰影照 band.css 的切面白鈕 */
 .ppt-band.ppt-work-topbar .ppt-work-topbar__fn {
   flex: none;
@@ -245,5 +280,21 @@
 
   .ppt-work-topbar__island {
     display: none;
+  }
+}
+
+@container ppt-shell (max-width: 479px) {
+  .ppt-band.ppt-work-topbar .ppt-work-topbar__desktop {
+    display: none;
+  }
+
+  .ppt-work-topbar__mobile {
+    display: block;
+    position: relative;
+  }
+
+  .ppt-band.ppt-work-topbar .ppt-work-topbar__menu-toggle {
+    width: auto;
+    min-width: 64px;
   }
 }

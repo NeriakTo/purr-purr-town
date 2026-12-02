@@ -1,26 +1,40 @@
 export const DATA_CHANGED_CHANNEL = 'ppt-revamp-data-changed'
 
-export function connectDataChanges(store, openChannel) {
-  if (!openChannel) return
+export function connectDataChanges(store, openChannel, fallback) {
   let channel
   try {
-    channel = openChannel(DATA_CHANGED_CHANNEL)
+    channel = openChannel?.(DATA_CHANGED_CHANNEL)
   } catch {
-    return
+    // 廣播不可用時仍可用本機儲存事件請其他分頁重讀。
   }
   let receiving = false
-  channel.addEventListener('message', event => {
-    if (event.data !== null) return
+  function receive() {
     receiving = true
     try {
       store.notifyDataChanged()
     } finally {
       receiving = false
     }
+  }
+  channel?.addEventListener('message', event => {
+    if (event.data === null) receive()
   })
+  fallback?.subscribe(receive)
+  function publish() {
+    try {
+      if (channel) {
+        channel.postMessage(null)
+        return true
+      }
+    } catch {
+      // 頻道可能在頁面恢復時已失效。
+    }
+    return fallback?.publish() ?? false
+  }
   store.subscribeDataChanged(() => {
-    if (!receiving) channel.postMessage(null)
+    if (!receiving) publish()
   })
+  return publish
 }
 
 const NOT_SENT = new Set(['invalid_path', 'invalid_request', 'invalid_url', 'relay_pass_failed'])

@@ -13,7 +13,8 @@ import { PROBE_DB_NAME } from '../../src/revamp/testing/hooks/idb-probe.js'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const revampRoot = join(root, 'src', 'revamp')
 const apiVersion = '11a5f53'
-const markers = [TEST_HOOK_GLOBAL, PROBE_DB_NAME, 'ppt-student-mode__card']
+const markers = [TEST_HOOK_GLOBAL, PROBE_DB_NAME]
+const productMarkers = ['ppt-student-mode__card']
 
 function configureBuild(mode, origin) {
   if (!['production', 'test'].includes(mode)) throw new Error('建置模式須為 production 或 test')
@@ -63,13 +64,14 @@ async function inspectOutput(dir, modules, mode, origin) {
 
   const manifest = []
   const foundMarkers = new Set()
+  const outputMarkers = [...markers, ...productMarkers]
   let foundOrigin = false
   for (const name of files.sort()) {
     const path = join(dir, name)
     const contents = await readFile(path)
     await chmod(path, 0o644)
     if (name.endsWith('.js') && contents.includes(JSON.stringify(origin))) foundOrigin = true
-    for (const marker of markers) {
+    for (const marker of outputMarkers) {
       if (contents.includes(marker)) foundMarkers.add(marker)
     }
     manifest.push(`${createHash('sha256').update(contents).digest('hex')}  ${name}\n`)
@@ -78,8 +80,10 @@ async function inspectOutput(dir, modules, mode, origin) {
 
   const hasModeModule = folder => [...modules].some(id => id.startsWith(join(revampRoot, folder) + sep))
   const expectedTestBuild = mode === 'test'
-  if (hasModeModule('testing') !== expectedTestBuild || hasModeModule('student-mode') !== expectedTestBuild
-    || foundMarkers.size !== (expectedTestBuild ? markers.length : 0)) {
+  const foundTestMarkerCount = markers.filter(marker => foundMarkers.has(marker)).length
+  if (hasModeModule('testing') !== expectedTestBuild || !hasModeModule('student-mode')
+    || foundTestMarkerCount !== (expectedTestBuild ? markers.length : 0)
+    || productMarkers.some(marker => !foundMarkers.has(marker))) {
     throw new Error('產物裡的測試模組或識別字與指定模式不符')
   }
   return createHash('sha256').update(manifest.join('')).digest('hex')

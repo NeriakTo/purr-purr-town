@@ -34,7 +34,8 @@ function TopBar({ name, date, send, onExit }) {
       {send && (
         <span className="ppt-student-mode__send"><LineIcon name={send.icon} />{send.text}</span>
       )}
-      <button className="ppt-button ppt-student-mode__exit" type="button" onClick={event => onExit(event.currentTarget)}>退出</button>
+      <button className="ppt-button ppt-student-mode__exit" type="button" title="退出要輸入老師密碼"
+        onClick={event => onExit(event.currentTarget)}>退出</button>
     </header>
   )
 }
@@ -45,6 +46,7 @@ function MemberCard({ member, status, onActivate }) {
       type="button" className="ppt-button ppt-student-mode__card" data-card-state={status.kind} data-seat={member.seat}
       aria-disabled={status.disabled || undefined}
       tabIndex={status.disabled ? -1 : undefined}
+      title={status.disabled ? undefined : '點了記成底部選的那一種'}
       onClick={() => { if (!status.disabled) onActivate(member) }}
     >
       <span className="ppt-student-mode__identity">
@@ -138,6 +140,7 @@ function ClassView({ active, db, data, summary, deviceDate, onExit }) {
       </div>
       {available && (
         <footer className="ppt-student-mode__footer">
+          <span>先選再點同學</span>
           <Choices className="ppt-student-mode__intents" items={INTENTS} value={selection.intent}
             onChange={intent => setSelection({ ...selection, intent })} />
         </footer>

@@ -3,7 +3,7 @@ import process from 'node:process'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
 import { saveTestPin, pinPrompt, typeTestPin } from './pin-fixture.js'
-import { button, commentRow, dialogOf, enter, entryOf, expand, inspect, open, shot } from './comments-fixture.js'
+import { button, clickCommentEntry, commentRow, dialogOf, enter, entryOf, expand, inspect, open, shot } from './comments-fixture.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
@@ -56,7 +56,7 @@ for (const width of [1180, 390]) {
     await enter(page, { width, demo: true })
     await saveTestPin(page)
     await button(page.locator('.ppt-work-topbar'), '鎖上').click()
-    await entryOf(page).click()
+    await clickCommentEntry(page)
     await expect(pinPrompt(page)).toBeVisible()
     await expect(dialogOf(page)).toHaveCount(0)
     await shot(page, pinPrompt(page), '開窗 PIN')
@@ -202,7 +202,7 @@ for (const width of [1180, 390]) {
       }
       window.__commentReadBlocked = true
     })
-    await entryOf(page).click()
+    await clickCommentEntry(page)
     const root = dialogOf(page)
     await expect(root.getByText('讀取評語失敗')).toBeVisible()
     await shot(page, root, '進窗讀取錯誤')

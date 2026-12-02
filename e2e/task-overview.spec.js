@@ -60,7 +60,10 @@ async function enter(page, { width = 1180, section = 'work', demo = false, conne
 }
 
 async function open(page, selector = ENTRY) {
-  await page.locator(selector).click()
+  if (page.viewportSize()?.width === 390 && selector === ENTRY) {
+    await revealWorkFunctions(page)
+    await page.locator(selector + ':visible').click()
+  } else await page.locator(selector).click()
   const root = rootOf(page)
   await expect(root.getByRole('tab', { name: '作業', exact: true })).toBeVisible({ timeout: 1500 })
   return root
@@ -666,3 +669,4 @@ test('版本不全任務有標題與期限仍可查閱，停用寫入和匯出�
   }
   await expect(root.locator('[data-task-overview-card="overview-old-untitled"]')).toHaveCount(0)
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'

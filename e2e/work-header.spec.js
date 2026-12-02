@@ -16,7 +16,7 @@ const SYNC = `${CARD} [data-sync-kind]`
 const BELL_SLOT = '[data-ppt-bell-slot]'
 const BUTTONS = '.ppt-work-topbar__nav > button'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
-const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '鎖上', '返回列表']
+const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '鎖上', '學生點收', '返回列表']
 
 async function openWorkPage(page, width, height = 900) {
   await page.setViewportSize({ width, height })
@@ -112,7 +112,8 @@ for (const width of [1180, 1440]) {
     }
     await expectStyles(page, `${BUTTONS} >> nth=9`, frame('var(--ppt-card)', 'var(--ppt-ocean)', '2px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
     await expectStyles(page, `${BUTTONS} >> nth=10`, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
-    for (const index of [9, 10]) {
+    await expectStyles(page, `${BUTTONS} >> nth=11`, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
+    for (const index of [9, 10, 11]) {
       const shadow = (await computedAll(page, `${BUTTONS} >> nth=${index}`, ['box-shadow']))[0]['box-shadow']
       expect(shadow, `${BUTTON_NAMES[index]} 沒有窄條`).not.toContain('inset')
     }
@@ -136,7 +137,7 @@ for (const width of [1180, 1440]) {
 async function expectOneRow(page) {
   const card = await box(page, CARD)
   const buttons = await boxes(page, BUTTONS)
-  expect(buttons).toHaveLength(11)
+  expect(buttons).toHaveLength(12)
   expect(Math.abs(card.height - 60), '白卡高').toBeLessThanOrEqual(1)
   for (const [index, button] of buttons.entries()) {
     expect(Math.abs(button.height - 60), `${BUTTON_NAMES[index]} 高`).toBeLessThanOrEqual(1)

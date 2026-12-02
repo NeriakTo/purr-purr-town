@@ -104,7 +104,8 @@ async function writeInTransaction(transaction, work) {
 }
 
 // 回呼內可接續 IndexedDB 請求。交易完成事件才代表成功。
-export async function runStorageTransaction(db, stores, mode, work) {
+export async function runStorageTransaction(db, stores, mode, work, { signal } = {}) {
+  signal?.throwIfAborted()
   let transaction
   try {
     const options = mode === 'readwrite' ? { durability: 'strict' } : undefined
@@ -121,6 +122,8 @@ export async function runStorageTransaction(db, stores, mode, work) {
     }, { once: true })
   })
   void done.catch(() => {})
+  const onAbort = () => abortTransaction(transaction)
+  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const result = await work(transaction)
     await done
@@ -129,6 +132,8 @@ export async function runStorageTransaction(db, stores, mode, work) {
     abortTransaction(transaction)
     await done.catch(() => {})
     throw error
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 

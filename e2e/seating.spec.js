@@ -36,7 +36,10 @@ const item = (root, name) => root.getByRole('button', { name, exact: true })
 const viewDirection = root => root.getByRole('button', { name: /切換為.*視角/ })
 
 async function openEditor(page, selector = '[data-ppt-function="seating"]') {
-  await page.locator(selector).click()
+  if (page.viewportSize()?.width === 390 && selector === '[data-ppt-function="seating"]') {
+    await revealWorkFunctions(page)
+    await page.locator(selector + ':visible').click()
+  } else await page.locator(selector).click()
   const root = editor(page)
   await expect(root.getByRole('heading', { name: '座位表' })).toBeVisible()
   await expect(position(root, 0, 0)).toBeVisible({ timeout: 3000 })
@@ -531,3 +534,4 @@ test('只有讀取有缺口時出現讀取失敗，沒有未確認的零版存�
   await expect(root).toHaveCount(0)
   expect((await inspect(page)).queue).toEqual([])
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'

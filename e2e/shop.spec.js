@@ -35,8 +35,9 @@ async function start(page, context, options) {
   return server
 }
 
-async function open(page, entry = workEntry(page)) {
-  await entry.click()
+async function open(page, entry) {
+  if (!entry) await revealWorkFunctions(page)
+  await (entry ?? workEntry(page)).click()
   await expect(shop(page).locator('.ppt-shop')).toBeVisible({ timeout: 2500 })
   return shop(page)
 }
@@ -55,6 +56,7 @@ async function resume(page) {
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
   await page.evaluate(scope => window.__pptTest.board.enterScope(scope), DEMO_SCOPE)
+  await revealWorkFunctions(page)
   await expect(workEntry(page)).toBeVisible()
 }
 
@@ -218,6 +220,7 @@ for (const [width, height] of SIZE.slice(0, 3)) {
     await tab(page, '存摺與操作').click()
     await expect(passport(page).locator('[data-transaction-id="test-transaction-2"]')).toContainText(/[-−]100/)
     await page.keyboard.press('Escape')
+    await revealWorkFunctions(page)
     await button(page.locator('.ppt-work-topbar'), '財富榜').click()
     const wealth = page.getByRole('dialog', { name: '財富榜' })
     const wealthRow = wealth.getByRole('row').filter({ hasText: '測試01' })
@@ -650,3 +653,4 @@ test('B11 預設示範只能瀏覽兩項在售商品與 25 位村民，沒有操
   await expect(shop(page)).not.toContainText(/選擇村民後購買商品|請先在左側|座號|請在村莊設定|橘貓商店/)
   expect((await queue(page)).pending).toEqual([])
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'

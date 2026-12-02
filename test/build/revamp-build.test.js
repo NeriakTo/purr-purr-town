@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_HOOK_GLOBAL } from '../../src/revamp/testing/constants.js'
 import { PROBE_DB_NAME } from '../../src/revamp/testing/hooks/idb-probe.js'
+import { active, button, cardButton, intercept, origins, signIn } from '../../e2e/teacher-entry-fixture.js'
 import revampConfig from '../../vite.revamp.config.js'
 import { readE2eSettings } from '../../scripts/e2e/settings.js'
 
@@ -24,7 +25,7 @@ const distDir = join(root, 'dist')
 // 建置輸出寫在倉庫內、已被 git 忽略的 node_modules/.cache/ 底下，不寫系統暫存目錄：
 // 之後的施工會在只准寫倉庫目錄的沙箱裡跑 npm test。eslint 與 vitest 都不掃 node_modules。
 const buildWorkRoot = process.env.PPT_BUILD_TEST_OUTPUT ?? join(root, 'node_modules', '.cache', 'revamp-build-test')
-const markers = [TEST_HOOK_GLOBAL, PROBE_DB_NAME, 'ppt-student-mode__card']
+const markers = [TEST_HOOK_GLOBAL, PROBE_DB_NAME]
 const outDirs = []
 
 function buildEnv(extra) {
@@ -121,9 +122,11 @@ describe('新版網頁的建置產物', () => {
     expect(testBuild.modules).toContain(join(testingDir, 'install.js'))
   })
 
-  it('學生點收主畫面只進測試建置', () => {
-    expect(production.modules.filter(id => isSameOrInside(id, studentModeDir))).toEqual([])
-    expect(testBuild.modules).toContain(join(studentModeDir, 'StudentMode.jsx'))
+  it('正式與測試建置都包含學生點收主畫面及卡片', () => {
+    for (const result of [production, testBuild]) {
+      expect(result.modules).toContain(join(studentModeDir, 'StudentMode.jsx'))
+      expect(result.files.some(({ content }) => content.includes('ppt-student-mode__card'))).toBe(true)
+    }
   })
 
   it('測試建置：網址路徑依 PPT_BASE_PATH 改成 /', async () => {
@@ -138,6 +141,80 @@ describe('新版網頁的建置產物', () => {
       expect(testBuild.files.some(({ content }) => content.includes(marker)), marker).toBe(true)
     }
   })
+
+  it('正式產物經登入選班、設定共用 PIN 與點收後退出，無示範或測試入口', async ({ skip }) => {
+    if (!process.env.PPT_E2E_WEB_PORT || !process.env.PPT_BACKEND_ORIGIN) skip()
+    const { web } = origins()
+    const browser = await chromium.launch()
+    try {
+      const context = await browser.newContext({ timezoneId: 'Asia/Taipei' })
+      const base = '/purr-purr-town/'
+      const files = new Map(production.files.map(({ file, content }) => [relative(production.dir, file), content]))
+      await context.route('**/*', route => {
+        const url = new URL(route.request().url())
+        if (url.origin !== web.origin || !url.pathname.startsWith(base)) return route.abort()
+        const name = url.pathname.slice(base.length) || 'index.html'
+        const body = files.get(name)
+        if (!body) return route.abort()
+        const extension = name.split('.').at(-1)
+        const contentType = { js: 'text/javascript', css: 'text/css', html: 'text/html' }[extension]
+        return route.fulfill({ body, ...(contentType && { contentType }) })
+      })
+      const student = '00000000-0000-4000-8000-000000000001'
+      const task = '00000000-0000-4000-8000-000000000002'
+      const calls = await intercept(context, async ({ route, path }) => {
+        if (path.endsWith('/state')) {
+          const date = '2026-12-02'
+          const rows = [
+            { entity: 'class', key: { class_id: active.class_id }, value: active.value },
+            { entity: 'student', key: { student_id: student }, value: { name: '測試01', seat_number: 1, enrollment_status: 'enrolled' } },
+            { entity: 'task', key: { task_id: task }, value: { title: '測試作業01', due_on: date, published_on: date, task_type: '作業' } },
+            { entity: 'submission', key: { task_id: task, student_id: student }, value: { assignment_active: true, status: 'pending' } },
+          ].map(row => ({ ...row, rev: 1 }))
+          const stream = { items: [], next: null }
+          await route.fulfill({ json: {
+            class_seq: 1, rows, legacy_effects: [], payroll: [], agent_batches: [], operations: stream, transactions: stream,
+          } })
+          return true
+        }
+        if (path.endsWith('/ops')) {
+          await route.abort()
+          return true
+        }
+        return false
+      })
+      const page = await context.newPage()
+      await page.clock.setFixedTime(new Date('2026-12-02T00:00:00.000Z'))
+      for (const search of ['', '?demo=1&scenario=v33-error']) {
+        await page.goto(web.origin + base + search)
+        await button(page, '登入').waitFor()
+        expect(await page.locator('.ppt-student-mode').count()).toBe(0)
+        expect(await page.evaluate(key => Object.hasOwn(window, key), TEST_HOOK_GLOBAL)).toBe(false)
+      }
+      await signIn(page)
+      await cardButton(page, active.value.alias).click()
+      await button(page.locator('.ppt-map-topbar'), '進入小鎮').click({ timeout: 5000 })
+      await button(page, '學生點收').click({ timeout: 5000 })
+      const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼' })
+      await setup.getByLabel('老師密碼', { exact: true }).fill('2468')
+      await setup.getByLabel('再輸入一次').fill('2468')
+      await button(setup, '設好並進入').click()
+      await page.getByRole('heading', { name: '學生點收' }).waitFor()
+      expect(await page.locator('.ppt-app').count()).toBe(0)
+      const studentCard = page.locator('[data-seat="1"]')
+      await studentCard.click({ timeout: 5000 })
+      await studentCard.filter({ hasText: '已點缺交，還沒送出' }).waitFor()
+      await button(page, '退出').click()
+      const exit = page.getByRole('alertdialog', { name: '退出學生點收' })
+      await exit.getByLabel('老師密碼', { exact: true }).fill('2468')
+      await button(exit, '確認').click()
+      await page.locator('[data-page="work"]').waitFor()
+      expect(calls.filter(call => call.path.includes('/auth/')).map(call => call.path))
+        .toEqual(['/api/v2/auth/login', '/api/v2/auth/pin'])
+    } finally {
+      await browser.close()
+    }
+  }, 30_000)
 
   const scenarios = ['v33-projection', 'v33-loading', 'v33-error']
   const v33Markers = [...scenarios, 'V33RenderFault']

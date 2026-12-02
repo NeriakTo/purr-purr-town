@@ -11,7 +11,7 @@ const MAP_BUTTON = '.ppt-work-topbar__map'
 const BUTTONS = '.ppt-work-topbar__nav > button'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
 const FUNCTION_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定']
-const BUTTON_NAMES = [...FUNCTION_NAMES, '鎖上', '返回列表']
+const BUTTON_NAMES = [...FUNCTION_NAMES, '鎖上', '學生點收', '返回列表']
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 
 async function openEntry(page, { width = 1180, height = 900, path = './?demo=1' } = {}) {
@@ -128,13 +128,13 @@ test('鎖上：三種按法都顯示已鎖上，留在工作畫面，由受保�
 // 建置後的檔名是「名稱（@2x）-雜湊.png」，雜湊固定 8 個字元。
 const parseFile = file => file.match(/^([a-z-]+?)(@2x)?-[\w-]{8}\.png$/)?.slice(1, 3) ?? [file, undefined]
 const HEADER_ICONS = `${MAP_BUTTON} .ppt-icon, ${BUTTONS} .ppt-icon`
-const EXPECTED_FILES = ['map', ...FUNCTION_CODES, 'back-to-list-wide']
-const EXPECTED_SIZES = [[30, 24], ...Array(11).fill([36, 26])]
-const IMAGE_SIZES = [[30, 24], ...Array(10).fill([36, 26])]
+const EXPECTED_FILES = ['map', ...FUNCTION_CODES, 'student-checkin', 'back-to-list-wide']
+const EXPECTED_SIZES = [[30, 24], ...Array(12).fill([36, 26])]
+const IMAGE_SIZES = [[30, 24], ...Array(11).fill([36, 26])]
 
 async function loadedIcons(page) {
   const images = page.locator(`${MAP_BUTTON} .ppt-icon img, ${BUTTONS} .ppt-icon img`)
-  await expect(images).toHaveCount(11)
+  await expect(images).toHaveCount(12)
   const read = list => list.map(image => ({
     complete: image.complete && image.naturalWidth > 0,
     file: new URL(image.currentSrc || image.src).pathname.split('/').pop(),
@@ -165,7 +165,7 @@ test('立體小圖：圖片請求被攔下時格子寬高不變、沒有破圖�
   await page.route(/\.png(?:\?|$)/, route => route.abort())
   await openWorkPage(page)
   const cells = page.locator(HEADER_ICONS)
-  await expect(cells).toHaveCount(12)
+  await expect(cells).toHaveCount(13)
   await expect(cells.locator('img')).toHaveCount(0)
   const sizes = await cells.evaluateAll(list => list.map(cell => [cell.getBoundingClientRect().width, cell.getBoundingClientRect().height]))
   expect(sizes).toEqual(EXPECTED_SIZES)
@@ -294,10 +294,18 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
   test(`尺寸（寬度 ${width}）：頁首可點元件不小於 44 見方，字不小於 12 像素；地圖鈕與十一顆鈕都看得到、按得到`, async ({ page }) => {
     await openWorkPage(page, { width })
     expect(await smallClickables(page, HEADER)).toEqual([])
+    const controls = page.locator(BUTTONS).filter({ visible: true })
+    await expect(controls).toHaveCount(width === 390 ? 2 : 12)
+    if (width === 390) {
+      await page.getByRole('button', { name: '功能選單' }).click()
+      await expect(page.locator('.ppt-work-topbar__menu button')).toHaveText([...FUNCTION_NAMES, '學生點收'])
+      expect(await smallClickables(page, HEADER)).toEqual([])
+    }
     const text = await textBelow12(page, HEADER)
     expect(text.checked).toBeGreaterThan(12)
     expect(text.small).toEqual([])
-    for (const locator of [page.locator(MAP_BUTTON), ...await page.locator(BUTTONS).all()]) {
+    const targets = width === 390 ? page.locator('.ppt-work-topbar__menu button') : controls
+    for (const locator of [page.locator(MAP_BUTTON), ...await controls.all(), ...await targets.all()]) {
       await expect(locator).toBeVisible()
       await locator.click({ trial: true })
     }

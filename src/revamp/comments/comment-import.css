@@ -1,0 +1,157 @@
+.ppt-dialog:has(.ppt-comment-import) > .ppt-dialog__body {
+  display: flex;
+  overflow: hidden;
+}
+
+.ppt-comment-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.ppt-comment-import p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppt-comment-import__file,
+.ppt-comment-import__counts,
+.ppt-comment-import__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ppt-comment-import__file p {
+  flex: 1 1 12rem;
+}
+
+.ppt-comment-import__actions {
+  justify-content: flex-end;
+}
+
+.ppt-comment-import__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ppt-comment-import__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.ppt-comment-import__table :is(th, td) {
+  border-bottom: 1px solid var(--ppt-line);
+  padding: 8px;
+  text-align: start;
+  vertical-align: top;
+}
+
+.ppt-comment-import__table th:first-child {
+  width: 4rem;
+}
+
+.ppt-comment-import__table th:nth-child(4) {
+  width: 33%;
+}
+
+.ppt-comment-import__table th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--ppt-paper);
+}
+
+.ppt-comment-import__confirm {
+  min-height: 44px;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ppt-comment-import__result {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ppt-comment-import__mobile-label {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .ppt-comment-import__file {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ppt-comment-import__file p {
+    flex-basis: auto;
+  }
+
+  .ppt-comment-import__table,
+  .ppt-comment-import__table tbody {
+    display: block;
+  }
+
+  .ppt-comment-import__table thead {
+    display: none;
+  }
+
+  .ppt-comment-import__table tr {
+    display: grid;
+    grid-template-columns: minmax(2em, auto) minmax(0, 1fr) auto;
+    gap: 4px;
+    border: 1px solid var(--ppt-line);
+    border-radius: var(--ppt-r-1);
+    padding: 8px;
+    margin-block-end: 8px;
+  }
+
+  .ppt-comment-import__table td {
+    border: 0;
+    padding: 0;
+  }
+
+  [data-name-mode="compare"] .ppt-comment-import__mobile-label {
+    display: inline;
+  }
+
+  [data-name-mode="class"] .ppt-comment-import__file-name,
+  [data-name-mode="file"] .ppt-comment-import__class-name {
+    display: none;
+  }
+
+  .ppt-comment-import__seat,
+  [data-name-mode="class"] .ppt-comment-import__class-name,
+  .ppt-comment-import__file-name {
+    font-weight: 700;
+  }
+
+  .ppt-comment-import__summary,
+  [data-name-mode="compare"] .ppt-comment-import__class-name,
+  [data-name-mode="compare"] .ppt-comment-import__row-status,
+  [data-row-issue="true"] .ppt-comment-import__row-status {
+    grid-column: 1 / -1;
+  }
+
+  [data-name-mode="compare"] .ppt-comment-import__file-name {
+    grid-column: 2 / -1;
+  }
+
+  [data-name-mode="class"][data-row-issue="false"] .ppt-comment-import__row-status {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .ppt-comment-import__actions {
+    display: grid;
+  }
+}

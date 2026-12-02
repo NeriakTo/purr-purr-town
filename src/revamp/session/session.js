@@ -88,7 +88,7 @@ export function sameLogin(left, right) {
     left?.loggedInAt === right?.loggedInAt
 }
 
-export async function login({ db, transport, clock }, { name, passcode }, { expectedLogin, signal } = {}) {
+export async function login({ db, transport, clock }, { name, passcode }, { expectedLogin, signal, commitModeExit } = {}) {
   if (typeof name !== 'string' || name.length === 0 || name.length > 50 ||
       typeof passcode !== 'string' || passcode.length === 0) return { kind: 'invalid_input' }
 
@@ -130,10 +130,14 @@ export async function login({ db, transport, clock }, { name, passcode }, { expe
     requiresLogin: false,
     loggedInAt,
   }
+  const stores = ['localLogin', 'deviceSettings', 'accountSettings']
+  if (commitModeExit) stores.push('classState')
   try {
-    const result = await runStorageTransaction(db, ['localLogin', 'deviceSettings', 'accountSettings'], 'readwrite', async tx => {
+    const result = await runStorageTransaction(db, stores, 'readwrite', async tx => {
       const previous = await getLocalLoginInTransaction(tx)
       if (signal?.aborted || (expectedLogin !== undefined && !sameLogin(previous, expectedLogin))) return null
+      if (commitModeExit && !await commitModeExit(tx, previous, signal)) return null
+      signal?.throwIfAborted()
       await saveLocalLoginInTransaction(tx, record)
       signal?.throwIfAborted()
       await saveDeviceSettingInTransaction(tx, markerKey, body.device_marker)
@@ -141,7 +145,7 @@ export async function login({ db, transport, clock }, { name, passcode }, { expe
       if (pin) await saveAccountSettingInTransaction(tx, record.accountId, PIN_SETTING, pin)
       signal?.throwIfAborted()
       return { previousAccountId: previous?.accountId }
-    })
+    }, commitModeExit ? { signal } : undefined)
     if (!result) return { kind: 'stale_session' }
     announcePinChange({ accountId: record.accountId, ...result })
   } catch {

@@ -20,18 +20,22 @@ export function lineOf(connection, operation, code) {
   const task = base.taskId && rowOf(connection, 'task', 'task_id', base.taskId)
   const description = student ? [student.value.seat_number, student.value.name].filter(value => value != null).join(' ')
     : base.studentId ? '學生資料已無法顯示' : '全班'
-  const title = task && taskName(task.value)
+  const pending = connection.operations.includes(operation)
+  const pendingPublish = pending && base.taskId && !task && operation.type === 'submission.set_status'
+    ? connection.operations.find(item => item.type === 'task.create' && item.payload?.task_id === base.taskId) : null
+  const title = taskName(task?.value ?? pendingPublish?.payload)
+  const publishTitle = pending && operation.type === 'task.create' && taskName(operation.payload)
   const due = task?.value.due_on
   const dueText = /^\d{4}-\d{2}-\d{2}$/.test(due)
     ? formatMonthDay(new Date(due + 'T00:00:00').valueOf()) : null
   const proposal = operation.type === 'submission.propose'
-  const mark = operation.type === 'submission.set_status' && connection.operations.includes(operation)
+  const mark = operation.type === 'submission.set_status' && pending
     ? statusText(operation.payload?.status) : null
   return {
     ...base, student, task, subject: description, created: timeText(operation.createdAt),
     action: proposal && title ? `學生點收：${title}${dueText ? `（截止 ${dueText}）` : ''}`
       : title && mark ? `${title} 記${mark}`
-      : [title, base.operation].filter(Boolean).join(' · '),
+      : publishTitle || [title, base.operation].filter(Boolean).join(' · '),
   }
 }
 

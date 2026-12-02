@@ -43,12 +43,14 @@ async function enter(page, view = 'work', { fakeClock = true, path = './' } = {}
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   if (view === 'work') {
     await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+    await revealWorkFunctions(page)
     await expect(workEntry(page)).toBeVisible()
   }
   return errors
 }
 
 async function openWork(page) {
+  await revealWorkFunctions(page)
   await workEntry(page).click()
   await expect(dialogOf(page)).toBeVisible()
   await expect(time(page)).toHaveText('00:00')
@@ -785,3 +787,4 @@ test('常駐說明：抽籤輪播省略狀態，原有按鈕與得主照常顯�
   await expect(winnerList(page)).toHaveText([roster[0].value.name])
   await expect(button(page, '開始抽籤')).toBeEnabled()
 })
+import { revealWorkFunctions } from './work-menu-fixture.js'
