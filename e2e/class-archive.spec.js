@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { active, archived, back, boot, button, cardButton, intercept, photo, readLogin, signIn, storage } from './teacher-entry-fixture.js'
+import { active, archived, back, boot, button, cardButton, intercept, now, origins, photo, readLogin, signIn, storage } from './teacher-entry-fixture.js'
 
 const card = (page, name) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) })
 const command = (page, name) => page.getByRole('menuitem', { name, exact: true })
@@ -182,7 +182,8 @@ test('離線封存與取消封存重整後照原編號送出，遺失回應重�
     await route.fulfill({ json: { class_seq: item.class_seq, server_time: new Date().toISOString(), receipts: [receipt] } })
     return true
   })
-  await boot(page)
+  await page.clock.install({ time: new Date(now) })
+  await page.goto(origins().web.origin)
   await signIn(page)
   await cardButton(page, active.value.alias).click()
   await expect.poll(async () => (await storage(page, 'confirmedRows', 'getAll')).some(row => row.entity === 'class')).toBe(true)

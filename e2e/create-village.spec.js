@@ -196,7 +196,7 @@ test('未建成標記擋舊頁儲存草稿，原名冊與原點收狀態仍可�
 
 test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   const { scope } = await openLocalVillage(page, { withTask: true, pending: true })
-  await page.evaluate(() => window.__pptTest.studentMode.setClassState({ seenSeq: 1, listedOnServer: true }))
+  await page.evaluate(target => window.__pptTest.studentMode.setClassState({ seenSeq: 1, listedOnServer: true }, target), scope)
   const peer = await openOfflinePeer(page)
   await button(page, '學生點收').click()
   const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼' })
