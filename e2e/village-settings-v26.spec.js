@@ -327,4 +327,34 @@ test('未建班可查五頁但不可存，切班關視窗', async ({ page }) => 
   await page.evaluate(scope => window.__pptTest.studentMode.selectClass({ ...scope, classId: '另一測試班' }), DEMO_SCOPE)
   await expect(dialog).toHaveCount(0)
 })
+
+for (const [state, reason] of [
+  [{ notCreated: true }, '這個班沒有建成，不能再記'],
+  [{ classSummaryRev: 8, classSummary: { status: 'archived' } }, '這個班已封存，不能再記'],
+]) {
+  test(`${reason}時保留已開的規則類別表單及刪除確認`, async ({ page }) => {
+    const { requests } = await setup(page)
+    const dialog = await open(page)
+    await show(dialog, '行為規範')
+    await button(panel(dialog), '上課').click()
+    const editor = page.getByRole('dialog', { name: '編輯類別' })
+    await editor.getByLabel('類別名稱').fill('測試分類01')
+    await button(editor, '刪除類別').click()
+    const confirm = page.getByRole('alertdialog', { name: '刪除類別' })
+    await expect(button(confirm, '刪除')).toBeEnabled()
+    await page.evaluate(value => window.__pptTest.studentMode.setClassState(value), state)
+    await expect(confirm.getByRole('status')).toHaveText(reason)
+    await expect(button(confirm, '刪除')).toBeDisabled()
+    await page.keyboard.press('Enter')
+    await button(confirm, '取消').click()
+    await expect(editor.getByLabel('類別名稱')).toHaveValue('測試分類01')
+    await expect(editor.getByLabel('類別名稱')).toBeDisabled()
+    await expect(button(editor, '確定')).toBeDisabled()
+    await expect(button(editor, '換圖示')).toBeDisabled()
+    await button(editor, '取消').click()
+    await expect(button(dialog, '儲存設定')).toBeDisabled()
+    expect((await inspect(page)).queue).toEqual([])
+    expect(requests).toEqual([])
+  })
+}
 import { revealWorkFunctions } from './work-menu-fixture.js'

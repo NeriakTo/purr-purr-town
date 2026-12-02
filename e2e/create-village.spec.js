@@ -196,6 +196,7 @@ test('未建成標記擋舊頁儲存草稿，原名冊與原點收狀態仍可�
 
 test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   const { scope } = await openLocalVillage(page, { withTask: true, pending: true })
+  await page.evaluate(() => window.__pptTest.studentMode.setClassState({ seenSeq: 1, listedOnServer: true }))
   const peer = await openOfflinePeer(page)
   await button(page, '學生點收').click()
   const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼' })
@@ -213,6 +214,7 @@ test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   await page.evaluate(() => window.__pptTest.v33.refresh())
   await expect(screen.getByText('這個班暫時不能點收，請交給老師', { exact: true })).toBeVisible()
   await expect(screen.getByText('這個班沒有建成，不能再記', { exact: true })).toBeVisible()
+  await expect(page.locator('.ppt-work-topbar')).toHaveCount(0)
   await expect(student).toBeDisabled()
   for (const name of ['準時', '遲交', '缺交', '收回']) {
     await expect(screen.getByRole('radio', { name, exact: true })).toBeDisabled()
