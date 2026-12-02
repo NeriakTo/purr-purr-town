@@ -6,11 +6,9 @@ export const scope = { accountId: 'test-account-01', classId: active.class_id }
 export const day = '2026-12-02'
 export const taskName = '測試作業01'
 export const taskId = index => '00000000-0000-4000-8000-' + String(index).padStart(12, '0')
-export const entry = page => page.locator('button.ppt-plaza-tile--prop')
-export const panel = page => page.getByRole('dialog', { name: '待確認', exact: true })
 export const screen = page => page.locator('.ppt-student-mode')
-export const bell = page => page.getByRole('button', { name: /^通知，/ })
-export const line = (root, id) => root.locator('[data-confirmation-id="' + id + '"]')
+export const member = (page, seat) => screen(page).locator('[data-seat="' + seat + '"]')
+export const villager = (page, seat) => page.locator('[data-ppt-student="' + studentIdOf(seat) + '"]').first()
 export const inspect = page => page.evaluate(value => window.__pptTest.studentMode.inspect(value), scope)
 
 export function taskRows(index, { due = day, title = taskName, seats = [1, 2, 3, 4, 5] } = {}) {
@@ -50,40 +48,29 @@ export async function backend(context, seed = taskRows(1)) {
   function apply(op) {
     if (receipts.has(op.op_id)) return { ...receipts.get(op.op_id), replayed: true }
     const { payload, type } = op
-    const decision = values('confirmation').find(row => row.key.confirmation_id === payload.confirmation_id)
-    const target = decision?.value ?? payload
-    const existing = values('confirmation').filter(row => row.value.status === 'pending' && samePair(row.value, target))
-    const submission = values('submission').find(row => samePair(row.key, target))
+    expect(type).toBe('submission.set_status')
+    const submission = values('submission').find(row => samePair(row.key, payload))
     const result = { noop: false, transactions: [], effects_added: [], effects_reversed: [] }
     const base = { op_id: op.op_id, op_type: type, warnings: [], replayed: false, result }
-    const rejection = rejects.get(payload.confirmation_id) ??
-      (payload.only_if_no_proposal && existing.length ? { code: 'STALE_STATE', current: {
-        rev: submission.rev, value: submission.value, proposal: { confirmation_id: existing[0].key.confirmation_id },
-      } } : null)
+    const previous = receipts.get(op.expect.after_op)
+    const expected = op.expect.rev ?? previous?.changes.find(row => row.entity === 'submission')?.rev
+    const rejectKey = JSON.stringify([payload.task_id, payload.student_id])
+    const rejection = rejects.get(rejectKey) ?? (!submission ? { code: 'NOT_FOUND' } :
+      expected !== submission.rev ? { code: 'STALE_STATE', current: { rev: submission.rev, value: submission.value } } : null)
+    rejects.delete(rejectKey)
     if (rejection) {
       const receipt = { ...base, status: 'rejected', class_seq: null, committed_at: null, changes: [], ...rejection }
       receipts.set(op.op_id, receipt)
       return receipt
     }
     const changes = []
-    const terminal = status => ({ status, processed_op_id: op.op_id, processed_at: time })
-    if (type === 'submission.propose') {
-      changes.push(...existing.map(row => update(row, terminal('superseded'), op)))
-      if (payload.proposed_status !== 'pending') {
-        changes.push({ ...proposalRow(op.op_id, payload.task_id, payload.student_id, 'pending', payload.proposed_status),
-          prev_rev: 0, prev_value: null, last_op_id: op.op_id })
-      }
-    } else if (type === 'confirmation.reject' || type === 'confirmation.confirm') {
-      const confirmed = type === 'confirmation.confirm'
-      changes.push(update(decision, terminal(confirmed ? 'confirmed' : 'rejected'), op))
-      if (confirmed) {
-        changes.push(update(submission, { status: decision.value.proposed_status }, op))
-        const account = values('account').find(row => row.key.student_id === target.student_id)
-        if (decision.value.proposed_status === 'missing') changes.push(update(account, { balance: account.value.balance - 20 }, op))
-      }
-    } else if (type === 'submission.set_status' && submission.value.status !== payload.status) {
+    if (submission.value.status !== payload.status) {
       changes.push(update(submission, { status: payload.status }, op))
-      changes.push(...existing.map(row => update(row, terminal('superseded'), op)))
+      const delta = 20 * (Number(submission.value.status === 'missing') - Number(payload.status === 'missing'))
+      if (delta) {
+        const account = values('account').find(row => row.key.student_id === payload.student_id)
+        changes.push(update(account, { balance: account.value.balance + delta }, op))
+      }
     }
     const receipt = { ...base, code: 'OK', status: 'committed', class_seq: ++sequence, committed_at: time, changes,
       result: { ...result, noop: changes.length === 0 } }
@@ -124,7 +111,10 @@ export async function backend(context, seed = taskRows(1)) {
     return false
   })
   return {
-    calls: await attach(context), attach, batches, receipts, rejects,
+    calls: await attach(context), attach, batches, receipts,
+    reject(task, seat, error) { rejects.set(JSON.stringify([task, studentIdOf(seat)]), error) },
+    row(task, seat) { return values('submission').find(row => samePair(row.key, { task_id: task, student_id: studentIdOf(seat) })) },
+    revise(row) { put(row); sequence++ },
     loseNext() { loseNext = true },
     hold(matches = () => true) {
       let resume
@@ -174,9 +164,10 @@ export async function stopStudent(page) {
   await expect(page.locator('[data-page="work"]')).toBeVisible()
 }
 
-export async function propose(page, seat, { mode = '缺交', sent = true } = {}) {
+export async function record(page, seat, { mode = '缺交', sent = true } = {}) {
   await screen(page).getByRole('radio', { name: mode, exact: true }).check()
-  const card = screen(page).locator('[data-seat="' + seat + '"]')
+  const card = member(page, seat)
+  const label = mode === '收回' ? '待收' : mode
   await card.click()
-  await expect(card).toContainText(sent ? mode === '收回' ? '待收' : '已送老師：' + mode : '已點' + mode + '，還沒送出')
+  await expect(card.locator('.ppt-student-mode__status')).toHaveText(label + (sent ? '' : '，待送'))
 }

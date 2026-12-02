@@ -2,10 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
-import { readStudentMode, saveProposal, wakeProposalSender } from './student-mode-data.js'
+import { saveStudentStatus, wakeStudentSender } from './student-mode-data.js'
 import {
-  cardIndex, cardState, FAILURE_TEXT, memberGroups, pairKey, pendingText,
-  PROPOSAL_TYPE, rejectionCard, receiptSubmission, todayTasks,
+  canRecord, cardIndex, cardState, FAILURE_TEXT, pairKey, pendingText, rejectionCard, receiptSubmission,
 } from './student-mode-model.js'
 
 const REJECTION_MS = 3000
@@ -30,13 +29,13 @@ function readIsFresh(data, guard) {
 }
 
 // 元件按班級、日期、作業、小隊重掛。離開這組卡即清掉暫時提示與播報。
-export function useStudentProposals({ active, db, data, date, taskId, team, members, intent, announce, tracking }) {
+export function useStudentSubmissions({ modeId, active, db, data, date, taskId, team, members, intent, announce, tracking }) {
   const [notices, setNotices] = useState(new Map)
   const [blockWhileSaving, setBlockWhileSaving] = useState(new Set)
   const live = useRef(false)
   const { seen, latest, guards } = tracking
   const saving = useRef(new Set())
-  const index = useMemo(() => cardIndex(data.rows, data.queue, taskId), [data.rows, data.queue, taskId])
+  const index = useMemo(() => cardIndex(data.rows, data.owned, taskId, data.bases), [data.rows, data.owned, data.bases, taskId])
 
   useLayoutEffect(() => {
     live.current = true
@@ -46,7 +45,6 @@ export function useStudentProposals({ active, db, data, date, taskId, team, memb
   useEffect(() => {
     if (!seen.current) seen.current = new Set(data.attention.map(record => record.op_id))
     for (const op of data.queue) {
-      if (op.type !== PROPOSAL_TYPE) continue
       const target = pairKey(op.payload)
       latest.set(target, Math.max(latest.get(target) ?? 0, op.client_seq))
     }
@@ -58,7 +56,7 @@ export function useStudentProposals({ active, db, data, date, taskId, team, memb
     for (const [target, record] of rejections) {
       const { task_id: rejectedTask, student_id: id } = record.operation.payload
       latest.set(target, record.operation.client_seq)
-      const currentIndex = rejectedTask === taskId ? index : cardIndex(data.rows, data.queue, rejectedTask)
+      const currentIndex = rejectedTask === taskId ? index : cardIndex(data.rows, data.owned, rejectedTask, data.bases)
       const current = receiptSubmission(record)
       // 只有已定或不參與的收據資料足以停用卡片。其餘情況先讀回作業與繳交狀態。
       const known = current && (!current.value.assignment_active || !['pending', 'unknown'].includes(current.value.status))
@@ -98,7 +96,7 @@ export function useStudentProposals({ active, db, data, date, taskId, team, memb
 
   async function activate(member) {
     const { id } = member
-    const input = { task_id: taskId, student_id: id, proposed_status: intent }
+    const input = { task_id: taskId, student_id: id, status: intent }
     const target = pairKey(input)
     const guard = guards.get(target)
     if (!viewIsCurrent() || notices.has(id) || saving.current.has(target) ||
@@ -106,29 +104,21 @@ export function useStudentProposals({ active, db, data, date, taskId, team, memb
     saving.current.add(target)
     setBlockWhileSaving(previous => new Set(previous).add(id))
     try {
-      const fresh = await readStudentMode(db, active)
-      if (!viewIsCurrent() || !fresh || fresh.state.notCreated || !todayTasks(fresh.rows, date).some(task => task.id === taskId)) return
-      const latestGroups = memberGroups(fresh.rows)
-      const currentMembers = team === null ? [...latestGroups.teams, latestGroups.ungrouped]
-        : latestGroups.teams.filter(group => group.id === team)
-      if (!currentMembers.some(group => group.members.some(item => item.id === id))) return
-      const nextIndex = cardIndex(fresh.rows, fresh.queue, taskId)
-      if (fresh.attention.some(record => !seen.current?.has(record.op_id) && pairKey(record.operation.payload) === target &&
-          record.operation.client_seq >= (nextIndex.pending.get(id)?.client_seq ?? latest.get(target) ?? 0))) return
-      const state = cardState(nextIndex, id, guard?.current)
-      if (!(intent === 'pending' ? state.canWithdraw : state.canPropose)) return
-      const result = await saveProposal(db, active, input)
+      const shown = cardState(index, id, guard?.current)
+      const result = await saveStudentStatus(db, active, input, {
+        modeId, date, team, shown, viewIsCurrent, seen: seen.current, latest: latest.get(target),
+      })
       if (result.kind === 'created') {
         latest.set(target, result.operation.client_seq)
         if (viewIsCurrent()) {
           announce(member, pendingText(intent))
         }
-        wakeProposalSender()
-      } else if (result.code === 'CLASS_NOT_CREATED') {
+        wakeStudentSender()
+      } else if (result.kind === 'stale' || result.code === 'CLASS_NOT_CREATED') {
         appStore.notifyDataChanged()
       } else throw new Error(result.kind)
     } catch (error) {
-      console.error('儲存學生點收提議失敗', error)
+      console.error('儲存學生點收失敗', error)
       if (!viewIsCurrent()) return
       setNotices(previous => new Map(previous).set(id, { ...failed, startedAt: Date.now() }))
       announce(member, failed.text)
@@ -146,7 +136,7 @@ export function useStudentProposals({ active, db, data, date, taskId, team, memb
     const guard = guards.get(pairKey({ task_id: taskId, student_id: id }))
     const state = notices.get(id) ?? cardState(index, id, guard?.current)
     const disabled = data.state.notCreated || (guard?.blocked && !readIsFresh(data, guard)) ||
-      !(intent === 'pending' ? state.canWithdraw : state.canPropose)
+      !canRecord(state, intent)
     return { ...state, disabled: disabled || blockWhileSaving.has(id) }
   }
 

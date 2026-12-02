@@ -1,5 +1,4 @@
 import { blocksNewCorrection, isOpenCorrection } from '../ops/correction.definitions.js'
-import { PROPOSAL_ENTITY } from '../ops/schoolwork.definitions.js'
 import { STATUS } from '../passport/passport-model.js'
 import { NOT_ASSIGNED, statusOf } from '../plaza/plaza-model.js'
 import { taskName } from '../today/today-model.js'
@@ -7,7 +6,6 @@ import { taskName } from '../today/today-model.js'
 const DONE = new Set(['on_time', 'late', 'makeup'])
 const EXCUSED = new Set(['leave', 'exempt'])
 const STATUS_ORDER = ['pending', 'on_time', 'late', 'missing', 'leave', 'exempt', 'makeup']
-const proposalStatuses = new Set(['on_time', 'late', 'missing'])
 export const MARKS = STATUS_ORDER.slice(1)
 const names = new Intl.Collator('zh-Hant-TW')
 const keyed = (task, person) => JSON.stringify([task, person])
@@ -55,38 +53,19 @@ function compareTasks(a, b) {
 function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
   const submissions = submissionRows(rows)
   const creations = new Map(queue.filter(op => op.type === 'task.create').map(op => [op.payload.task_id, op.op_id]))
-  const proposalsByTask = new Map()
-  function setProposal(taskId, studentId, status, version) {
-    if (!proposalsByTask.has(taskId)) proposalsByTask.set(taskId, new Map())
-    const people = proposalsByTask.get(taskId)
-    if (proposalStatuses.has(status)) people.set(studentId, { status, version })
-    else people.delete(studentId)
-  }
-  for (const row of of(rows, 'confirmation')) {
-    const { task_id, student_id, kind, status, proposed_status } = row.value
-    if (!row.incomplete && kind === 'leader_proposal' && status === 'pending') {
-      setProposal(task_id, student_id, proposed_status, row.key.confirmation_id + ':' + row.rev)
-    }
-  }
-  for (const row of of(rows, PROPOSAL_ENTITY)) {
-    setProposal(row.key.task_id, row.key.student_id, row.value.proposed_status,
-      row.value.op_id ?? row.pendingOperations?.at(-1)?.op_id ?? null)
-  }
   const restricted = new Set(effects.filter(effect => effect.status === 'legacy_unresolved')
     .map(effect => keyed(effect.task_id, effect.student_id)))
   const confirmedIds = new Set(of(confirmed, 'task').filter(row => !row.incomplete).map(row => row.key.task_id))
   return of(rows, 'task').filter(row => row.value.due_on && row.value.title).map(row => {
     const id = row.key.task_id
-    const proposals = proposalsByTask.get(id)
     const people = roster.flatMap(person => {
       const key = keyed(id, person.id)
       const submission = submissions.get(key)
       const status = statusOf(submission?.value)
       if (status === NOT_ASSIGNED) return []
-      const proposal = status === 'pending' && proposals?.get(person.id)
       const provenance = submission?.pendingOperations?.at(-1)?.op_id
       return [{
-        ...person, status, proposal: proposal?.status ?? null, proposalVersion: proposal?.version ?? null,
+        ...person, status,
         automatic: status === 'exempt' && Boolean(provenance && provenance === creations.get(id)),
         restricted: restricted.has(key), queued: Boolean(submission?.pendingOperations?.length),
         version: person.incomplete ? null : overviewVersion(submission, knownMissing),
@@ -100,7 +79,6 @@ function cardsOf({ rows, confirmed, effects, knownMissing, queue }, roster) {
       voided: row.value.voided === true, queued: Boolean(row.pendingOperations?.length),
       version: overviewVersion(row, false), exportable: confirmedIds.has(id),
       lastOpId: row.last_op_id,
-      proposalCount: proposals?.size ?? 0,
       legacyCount: effects.filter(effect => effect.task_id === id && effect.status === 'legacy_unresolved').length,
     }
   })
@@ -160,8 +138,7 @@ export function filterTasks(overview, filter, taskType = filter) {
 
 export function peopleGroups(card) {
   return [
-    { key: 'pending', label: STATUS.pending, people: card.people.filter(person => person.status === 'pending' && !person.proposal) },
-    { key: 'proposals', label: '學生點收待確認', people: card.people.filter(person => person.proposal) },
+    { key: 'pending', label: STATUS.pending, people: card.people.filter(person => person.status === 'pending') },
     ...MARKS.map(status => ({ key: status, label: STATUS[status], people: card.people.filter(person => person.status === status) })),
   ].filter(group => group.people.length)
 }

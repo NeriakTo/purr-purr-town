@@ -1,4 +1,3 @@
-import { PROPOSAL_ENTITY } from '../ops/schoolwork.definitions.js'
 import { buildPlaza } from '../plaza/plaza-model.js'
 import { taskName } from '../today/today-model.js'
 
@@ -19,34 +18,23 @@ export const SKIP_REASONS = {
 export const meaningfulCheckinDraft = draft => Boolean(draft &&
   (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK))
 
+const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
+const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
+const hasQueuedMark = (row, task) => Boolean(row?.pendingOperations?.some(operation =>
+  !task?.pendingOperations?.some(taskOperation => taskOperation.op_id === operation.op_id)))
+
 export function checkinTaskAvailability(rows, taskId) {
+  const task = rows.find(row => row.entity === 'task' && row.key.task_id === taskId)
   const submissions = rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
   const students = rows.filter(row => row.entity === 'student')
   const active = new Set(students.filter(row => !row.incomplete &&
     ['enrolled', 'home_study'].includes(row.value.enrollment_status)).map(row => row.key.student_id))
   return {
     canMark: submissions.some(row => !row.incomplete && row.value.assignment_active === true &&
-      row.value.status === 'pending' && active.has(row.key.student_id)),
+      row.value.status === 'pending' && !hasQueuedMark(row, task) && active.has(row.key.student_id)),
     hasRows: students.length > 0 && students.every(row => !row.incomplete) &&
       submissions.some(row => !row.incomplete) &&
       submissions.every(row => !row.incomplete),
-  }
-}
-
-const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
-const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
-const proposalStatuses = new Set(['on_time', 'late', 'missing'])
-
-function proposalOf(projected, confirmed) {
-  if (projected) {
-    const { proposed_status: status, op_id: id } = projected.value
-    return { status: proposalStatuses.has(status) ? status : null, version: [id, pendingId(projected)] }
-  }
-  if (!confirmed) return { status: null, version: null }
-  const status = confirmed.value.proposed_status
-  return {
-    status: proposalStatuses.has(status) ? status : null,
-    version: [confirmed.key.confirmation_id, confirmed.rev],
   }
 }
 
@@ -64,36 +52,23 @@ function penaltyFor(rows, event) {
 export function checkinModel(rows, taskId, date) {
   const task = rows.find(row => row.entity === 'task' && row.key.task_id === taskId && !row.incomplete)
   const availability = !task || task.value.due_on !== date ? 'unavailable' : task.value.voided ? 'voided' : 'open'
-  const submissions = new Map()
-  const proposals = new Map()
-  const confirmations = new Map()
-  for (const row of rows) {
-    if (row.incomplete) continue
-    if (row.entity === 'confirmation' && row.value.task_id === taskId &&
-        row.value.kind === 'leader_proposal' && row.value.status === 'pending') {
-      confirmations.set(row.value.student_id, row)
-    }
-    if (row.key.task_id !== taskId) continue
-    if (row.entity === 'submission') submissions.set(row.key.student_id, row)
-    if (row.entity === PROPOSAL_ENTITY) proposals.set(row.key.student_id, row)
-  }
-
+  const submissions = new Map(rows.filter(row => !row.incomplete && row.entity === 'submission' && row.key.task_id === taskId)
+    .map(row => [row.key.student_id, row]))
   const people = rows.filter(row => row.entity === 'student' && !row.incomplete &&
     ['enrolled', 'home_study'].includes(row.value.enrollment_status)).map(row => {
     const id = row.key.student_id
     const { name, seat_number: seat, avatar, group_key: group, enrollment_status: enrollment } = row.value
     const submission = submissions.get(id)
-    const proposal = proposalOf(proposals.get(id), confirmations.get(id))
     const active = submission?.value.assignment_active === true
     const rawStatus = submission?.value.status
     const status = active && Object.hasOwn(STATUSES, rawStatus) ? rawStatus : 'unavailable'
     const groupId = enrollment === 'enrolled' && group ? group : null
     return {
-      id, name, seat, avatar, groupId, status, proposal: proposal.status,
+      id, name, seat, avatar, groupId, status,
       title: seat == null ? name : `${seat}號 ${name}`,
-      queued: Boolean(pendingId(submission) || pendingId(proposals.get(id))),
+      queued: hasQueuedMark(submission, task),
       expect: pendingId(submission) ? { after_op: pendingId(submission) } : { rev: submission?.rev ?? 0 },
-      version: JSON.stringify([revision(submission), status, proposal.status, proposal.version, enrollment, groupId]),
+      version: JSON.stringify([revision(submission), status, null, null, enrollment, groupId]),
     }
   }).sort((a, b) => (a.seat ?? Infinity) - (b.seat ?? Infinity) || a.id.localeCompare(b.id))
 
@@ -108,7 +83,7 @@ export function checkinModel(rows, taskId, date) {
 }
 
 function personVersions(model) {
-  return new Map(model.people.map(({ id, version, name, status, proposal }) => [id, { version, name, status, proposal }]))
+  return new Map(model.people.map(({ id, version, name, status }) => [id, { version, name, status }]))
 }
 
 export function newDraft(model) {
@@ -146,11 +121,10 @@ export function planCheckin(model, draft, localVersions) {
   const retained = new Map()
   const marked = new Map()
   let automatic = 0
-  let proposals = 0
   let estimatedDeduction = 0
-  if (model.availability !== 'open') return { items, skipped, automatic, proposals, retained, marked, estimatedDeduction }
+  if (model.availability !== 'open') return { items, skipped, automatic, retained, marked, estimatedDeduction }
   for (const person of model.people) {
-    const { id: studentId, name, seat, status, proposal, expect } = person
+    const { id: studentId, name, seat, status, queued, expect } = person
     const mark = draft.marks.get(studentId)
     const included = !draft.excludedGroups.has(person.groupId)
     if (!included && !mark) continue
@@ -161,9 +135,8 @@ export function planCheckin(model, draft, localVersions) {
       continue
     }
     if (status !== 'pending') continue
-    if (proposal && !mark) {
-      proposals++
-      skipped.push({ studentId, name, seat, reason: SKIP_REASONS.PROPOSAL_PENDING })
+    if (queued && !mark) {
+      skipped.push({ studentId, name, seat, reason: SKIP_REASONS.CHANGED_DURING_CHECKIN })
       continue
     }
     if ((!expect.after_op && (!Number.isSafeInteger(expect.rev) || expect.rev <= 0)) ||
@@ -192,5 +165,5 @@ export function planCheckin(model, draft, localVersions) {
   for (const [studentId, { before, after }] of draft.changes) {
     if (!after && before) skipped.push({ studentId, name: before.name, reason: SKIP_REASONS.CHANGED_DURING_CHECKIN })
   }
-  return { items, skipped, automatic, proposals, retained, marked, estimatedDeduction }
+  return { items, skipped, automatic, retained, marked, estimatedDeduction }
 }

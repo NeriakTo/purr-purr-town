@@ -4,7 +4,7 @@ import { machineDate, useDeviceDate } from '../map/today.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { useStudentModeData } from './student-mode-data.js'
 import { DEFAULT_INTENT, INTENTS, memberGroups, sendStatus, todayTasks } from './student-mode-model.js'
-import { useStudentProposals } from './use-student-proposals.js'
+import { useStudentSubmissions } from './use-student-submissions.js'
 import './student-mode.css'
 
 function Choices({ label, items, value, onChange, className = '' }) {
@@ -59,7 +59,7 @@ function MemberCard({ member, status, onActivate }) {
   )
 }
 
-function TaskCards({ active, db, data, date, taskId, team, groups, intent, tracking }) {
+function TaskCards({ modeId, active, db, data, date, taskId, team, groups, intent, tracking }) {
   const [announcements, setAnnouncements] = useState([])
   const sequence = useRef(0)
   const members = useMemo(() => groups.flatMap(group => group.members), [groups])
@@ -74,7 +74,7 @@ function TaskCards({ active, db, data, date, taskId, team, groups, intent, track
     const timer = setTimeout(() => setAnnouncements(previous => previous.slice(1)), 1000)
     return () => clearTimeout(timer)
   }, [announcement])
-  const { statusOf, activate } = useStudentProposals({ active, db, data, date, taskId, team, members, intent, announce, tracking })
+  const { statusOf, activate } = useStudentSubmissions({ modeId, active, db, data, date, taskId, team, members, intent, announce, tracking })
   return (
     <>
       <div className="ppt-student-mode__announcement" role="status" aria-live="polite" aria-atomic="true">
@@ -94,7 +94,7 @@ function TaskCards({ active, db, data, date, taskId, team, groups, intent, track
   )
 }
 
-function ClassView({ active, db, data, summary, deviceDate, onExit }) {
+function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
   const date = machineDate(deviceDate)
   const seen = useRef(null)
   const [tracking] = useState(() => ({ seen, latest: new Map(), guards: new Map() }))
@@ -132,7 +132,7 @@ function ClassView({ active, db, data, summary, deviceDate, onExit }) {
                 <Choices label="看哪一隊" items={[[null, '全班'], ...roster.teams.map(group => [group.id, group.name])]} value={teamId}
                   onChange={id => setSelection({ ...selection, team: id })} />
                 <TaskCards key={JSON.stringify([date, taskId, teamId])}
-                  {...{ active, db, data, date, taskId, groups, tracking }} team={teamId} intent={selection.intent} />
+                  {...{ modeId, active, db, data, date, taskId, groups, tracking }} team={teamId} intent={selection.intent} />
               </>
             )}
           </main>
@@ -154,5 +154,5 @@ export default function StudentMode({ scope, onExit }) {
   const { active, db, data, summary } = useStudentModeData(scope)
   const deviceDate = useDeviceDate()
   if (!active) return null
-  return <ClassView key={JSON.stringify([active.accountId, active.classId])} {...{ active, db, data, summary, deviceDate, onExit }} />
+  return <ClassView modeId={scope.id} key={scope.id} {...{ active, db, data, summary, deviceDate, onExit }} />
 }

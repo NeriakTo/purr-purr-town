@@ -6,7 +6,6 @@ import { STATUSES } from '../checkin/checkin-model.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
-import { openToConfirm } from '../plaza/plaza-entries.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { confirmRemoteCheckinResult } from './result-actions.js'
@@ -217,12 +216,11 @@ async function readBlocked(identity, row) {
 function DetailAction({ row, model, identity, fallback }) {
   const path = row.result.path
   const action = {
-    blocked: '怎麼處理', retry: '再復原一次', confirmation: '去待確認', restore: '去改在學',
+    blocked: '怎麼處理', retry: '再復原一次', restore: '去改在學',
   }[path]
   if (!action) return null
 
   async function activate(opener) {
-    if (path === 'confirmation') openToConfirm(opener)
     if (path === 'retry') openConfirm(identity, opener, { retryId: row.opId, fallback })
     if (path === 'blocked') {
       const stackTop = dialogStack.getStack().at(-1)?.id
@@ -298,7 +296,7 @@ function Detail({ identity, cache = emptyCache, remoteOnly }) {
           {round.skipped?.map(({ studentId, seat, name, reason }) => <tr key={studentId}>
             <th scope="row">{seat != null && <span className="ppt-checkin-result-detail__seat">{seat}</span>}{name}</th>
             <td>—</td>
-            <td><strong>沒送出</strong><p>{reason}</p></td>
+            <td><strong>沒送出</strong><p>{reason === '學生點收待確認' ? '資料已更新' : reason}</p></td>
             <td>—</td>
           </tr>)}
         </tbody>

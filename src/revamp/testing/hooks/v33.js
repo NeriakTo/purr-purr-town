@@ -52,7 +52,7 @@ export function create() {
     },
     studentFault() {
       studentFault = true
-      studentModeMount.enter()
+      studentModeMount.enter({})
     },
   })
 }

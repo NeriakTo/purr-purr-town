@@ -1,86 +1,89 @@
-import { indexedDB, IDBKeyRange } from 'fake-indexeddb'
-import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { DEMO_SCOPE, seedDemoClass, studentIdOf } from '../testing/demo/demo-class.js'
-import { proposalRow, taskId, taskRows } from '../../../e2e/confirmation-fixture.js'
-import { applyReadRowsInTransaction } from '../data/confirmed-data.js'
-import { createOperation } from '../ops/index.js'
-import { listNeedsAttention, listOperations, openQueueDatabase, requestResult,
-  runStorageTransaction, saveNeedsAttention } from '../storage/queue-storage.js'
-import { acknowledgeConfirmation, readConfirmation, saveConfirmation } from './confirmation-data.js'
+import { expect, it, vi } from 'vitest'
+import { appStore } from '../app/app-store.js'
+import { formatDeviceDate, machineDate } from '../map/today.js'
+import { applyReceiptInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { setupQueue, scope, student_id } from '../ops/ledger-test-support.js'
+import { saveClassState, saveDeviceSetting, getDeviceSetting, runStorageTransaction } from '../storage/queue-storage.js'
+import { saveStudentStatus } from '../student-mode/student-mode-data.js'
+import { modeKey } from '../student-mode/student-mode-session.js'
 
-const scope = DEMO_SCOPE
-const task = taskId(1)
-const student = studentIdOf(1)
-const confirmation = '測試提議'
-let db
-const rows = values => runStorageTransaction(db, ['localLogin', 'confirmedRows'], 'readwrite', tx =>
-  applyReadRowsInTransaction(tx, scope, values))
-const read = () => readConfirmation(db, scope)
-const queue = () => listOperations(db, scope)
-
-beforeAll(async () => {
-  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-  db = await openQueueDatabase({ factory: indexedDB, name: '測試待確認' })
-  await seedDemoClass(db, { now: Date.now() })
-  await rows([...taskRows(1), proposalRow(confirmation, task, student)])
+const queue = setupQueue()
+const target = { task_id: '測試作業', student_id }
+const date = () => machineDate(formatDeviceDate(new Date()))
+const submission = (status = 'pending', rev = 1, last_op_id) => ({
+  entity: 'submission', key: target, rev, last_op_id, value: { status, assignment_active: true },
 })
 
-afterAll(() => {
-  db?.close()
-  vi.unstubAllGlobals()
-})
+async function enter(id = '本次點收') {
+  await saveDeviceSetting(queue.db, modeKey, { ...scope, id, status: 'active' })
+  await saveClassState(queue.db, scope, { listedOnServer: true })
+  await queue.seed(
+    { entity: 'task', key: { task_id: target.task_id }, rev: 1, value: { due_on: date(), title: '測試作業' } },
+    { entity: 'student', key: { student_id }, rev: 1, value: { enrollment_status: 'enrolled' } },
+    submission(),
+  )
+  return id
+}
 
-it('OP-16／17 檢查非空 ID，線上欄位及版本條件維持契約', async () => {
-  const options = { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() }
+function save(modeId, shown, status, viewIsCurrent = () => true) {
+  return saveStudentStatus(queue.db, scope, { ...target, status }, {
+    modeId, shown, date: date(), team: null, viewIsCurrent,
+  })
+}
+
+it('學生只送帶版本的 OP-14，舊 OP-16／17 輸入仍核對原 ID', async () => {
   for (const type of ['confirmation.confirm', 'confirmation.reject']) {
-    expect(await createOperation(db, scope, type, { confirmation_id: '' }, options))
+    expect(await queue.create(type, { confirmation_id: '' }))
       .toMatchObject({ kind: 'invalid_input', field: 'confirmation_id' })
   }
-  expect(await queue()).toEqual([])
+  expect(await queue.list()).toEqual([])
+  const modeId = await enter()
+  const view = vi.spyOn(appStore, 'getState').mockReturnValue({ db: queue.db, scope })
+  try {
+    expect((await save(modeId, { status: 'pending', rev: 1, pendingOp: null }, 'missing')).operation)
+      .toMatchObject({ type: 'submission.set_status', expect: { rev: 1 }, payload: { ...target, status: 'missing' } })
+    const [operation] = await queue.list()
+    expect(operation.payload).not.toHaveProperty('only_if_no_proposal')
+    expect(operation).not.toHaveProperty('checkinRound')
+  } finally {
+    view.mockRestore()
+  }
 })
 
-it('同一筆並發決定只能保存一次，版本不符時整組回滾', async () => {
-  const initial = await read()
-  const [shown] = initial.entries
-  const action = { kind: 'confirm', entries: [shown] }
-  expect(await saveConfirmation(db, scope, action, () => false)).toMatchObject({ kind: 'stale' })
-  expect(await queue()).toEqual([])
-  const changed = proposalRow(confirmation, task, student, 'pending', 'late')
-  await rows([{ ...changed, rev: 2 }])
-  expect(await saveConfirmation(db, scope, action, () => true)).toMatchObject({ kind: 'stale' })
-  expect(await queue()).toEqual([])
-  const refreshed = (await read()).entries[0]
-  const freshAction = { kind: 'confirm', entries: [refreshed] }
-  const results = await Promise.all([
-    saveConfirmation(db, scope, freshAction, () => true),
-    saveConfirmation(db, scope, freshAction, () => true),
-  ])
-  expect(results.map(result => result.kind).sort()).toEqual(['created', 'stale'])
-  expect(await queue()).toEqual([expect.objectContaining({ type: 'confirmation.confirm', payload: { confirmation_id: confirmation } })])
-  expect((await queue())[0]).not.toHaveProperty('expect')
+it('同一個已顯示版本並發只保存一次，版本變更仍保留原單及所有權', async () => {
+  const modeId = await enter()
+  const view = vi.spyOn(appStore, 'getState').mockReturnValue({ db: queue.db, scope })
+  try {
+    const shown = { status: 'pending', rev: 1, pendingOp: null }
+    expect(await save(modeId, shown, 'missing', () => false)).toMatchObject({ kind: 'stale' })
+    expect(await queue.list()).toEqual([])
+    const results = await Promise.all([save(modeId, shown, 'missing'), save(modeId, shown, 'late')])
+    expect(results.map(result => result.kind).sort()).toEqual(['created', 'stale'])
+    const [original] = await queue.list()
+    const fresh = { status: original.payload.status, rev: 1, pendingOp: original.op_id }
+    const next = await save(modeId, fresh, 'pending')
+    expect(next.operation.expect).toEqual({ after_op: original.op_id })
+    await queue.seed(submission('on_time', 2, '老師已記'))
+    expect(await save(modeId, fresh, 'late')).toMatchObject({ kind: 'stale' })
+    expect(await queue.list()).toEqual([original, next.operation])
+    expect((await getDeviceSetting(queue.db, modeKey)).submissionOperations)
+      .toEqual([original.op_id, next.operation.op_id])
+  } finally {
+    view.mockRestore()
+  }
 })
 
-it('讀回直接改記可驗證取代提議，只結畫面已見成員並保留晚到同則紀錄', async () => {
-  const student_id = studentIdOf(2)
-  const pair = { task_id: task, student_id }
-  const source = { id: '測試來源', ...pair }
-  const op_id = '測試改記'
-  const operation = { ...scope, op_id, type: 'submission.set_status', payload: { ...pair, status: 'leave' } }
-  const details = { reason: 'STALE_STATE', code: 'STALE_STATE', current: { proposal: { confirmation_id: source.id } } }
-  const attention = () => listNeedsAttention(db, scope)
-  const capture = () => readConfirmation(db, scope, true, source)
-  const terminal = proposalRow(source.id, task, student_id, 'superseded')
-  terminal.value.processed_op_id = op_id
-  await rows([terminal])
-  await saveNeedsAttention(db, scope, { ...operation, op_id: '測試拒收01', client_seq: 2 }, details)
-  const [displayed] = await attention()
-  expect((await capture()).resolution).toBeFalsy()
-  await runStorageTransaction(db, ['readOperations'], 'readwrite', tx =>
-    requestResult(tx.objectStore('readOperations').put({ ...operation, class_seq: 3 })))
-  const { resolution } = await capture()
-  expect(resolution).toEqual({ status: 'superseded', mark: 'leave', opId: op_id })
-  await saveNeedsAttention(db, scope, { ...operation, op_id: '測試拒收02', client_seq: 4 }, details)
-  expect(await acknowledgeConfirmation(db, scope, source, [displayed], resolution, () => true))
-    .toMatchObject({ kind: 'acknowledged', count: 1 })
-  expect((await attention()).map(record => record.op_id)).toEqual(['測試拒收02'])
+it('護照更正使用所見版本且產生新操作，舊結果留作操作證據', async () => {
+  await enter()
+  await queue.seed(submission('missing', 2, '學生原筆'))
+  await runStorageTransaction(queue.db, RECEIPT_APPLY_STORES, 'readwrite', tx => applyReceiptInTransaction(tx, scope, {
+    status: 'committed', class_seq: 1, changes: [{ ...submission('missing', 2, '學生原筆'), prev_rev: 1 }],
+  }))
+  const result = await queue.create('submission.set_status', { ...target, status: 'late' })
+  expect(result).toMatchObject({ kind: 'created', operation: {
+    expect: { rev: 2 }, payload: { ...target, status: 'late' },
+  } })
+  expect(result.operation.op_id).not.toBe('學生原筆')
+  expect((await queue.project()).rows.find(row => row.entity === 'submission'))
+    .toMatchObject({ rev: 2, last_op_id: '學生原筆', value: { status: 'late' } })
 })

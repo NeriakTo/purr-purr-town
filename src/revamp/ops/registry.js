@@ -90,8 +90,9 @@ function storageErrorResult(error) {
 }
 
 async function createWithTransaction(db, scope, queueInput, definition, options) {
-  return runStorageTransaction(db, CREATE_STORES, 'readwrite', async tx => {
-    if (definition.requiresConnection || definition.checkInTransaction) {
+  const stores = [...CREATE_STORES, ...(options.extraStores ?? [])]
+  return runStorageTransaction(db, stores, 'readwrite', async tx => {
+    if (definition.requiresConnection || definition.checkInTransaction || options.checkCreateInTransaction) {
       const problem = await checkClassInTransaction(tx, scope, () => {
         if (definition.requiresConnection) {
           try {
@@ -103,9 +104,12 @@ async function createWithTransaction(db, scope, queueInput, definition, options)
         return definition.checkInTransaction?.(tx, scope, queueInput.payload)
       })
       if (problem) return problem
+      const callerProblem = await options.checkCreateInTransaction?.(tx, scope, queueInput.payload)
+      if (callerProblem) return callerProblem
     }
     const [operation] = await createOperationsInTransaction(tx, scope, [queueInput], options)
     await definition.afterSaveInTransaction?.(tx, scope, operation)
+    await options.afterCreateInTransaction?.(tx, scope, [operation])
     return { kind: 'created', operation }
   })
 }
@@ -127,7 +131,8 @@ export function buildCreateOperation(definitions) {
     if (blocked) return { kind: blocked.reason }
 
     try {
-      if (definition.requiresConnection || definition.checkInTransaction || definition.afterSaveInTransaction) {
+      if (definition.requiresConnection || definition.checkInTransaction || definition.afterSaveInTransaction ||
+          options.checkCreateInTransaction || options.afterCreateInTransaction) {
         return await createWithTransaction(db, prepared.scope, queueInput, definition, options)
       }
       const [operation] = await createOperations(db, prepared.scope, [queueInput], options)

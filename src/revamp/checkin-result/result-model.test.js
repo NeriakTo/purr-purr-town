@@ -108,10 +108,10 @@ describe('02b 3.4 結果與摘要', () => {
       row(7, { undo: { phase: 'inactive', retryable: false } }),
     ]
     const result = buildCheckinResult(round(rows, true))
-    expect(result.buckets).toMatchObject({ attention: 3, failed: 1 })
+    expect(result.buckets).toMatchObject({ attention: 2, failed: 2 })
     expect(result.unconfirmed).toBe(1)
     expect(result.rows.filter(row => row.result.group === 'attention').map(row => row.result.path))
-      .toEqual(['confirmation', 'blocked', 'retry'])
+      .toEqual(['blocked', 'retry'])
     expect(result.rows.find(row => row.seat === 1).result)
       .toMatchObject({ label: '沒送成', group: 'failed', reason: '資料已更新', path: null })
     expect(result.rows.find(row => row.seat === 2).result)
@@ -141,18 +141,19 @@ describe('02b 3.4 結果與摘要', () => {
       .toMatchObject({ deduction: null, reward: null })
   })
 
-  it('172、173：拒絕維持原列、不能送；只有自動準時的新提議走待確認', () => {
+  it('172、173：新舊拒絕維持原列、一般提示且不能重送', () => {
     const rejected = { phase: 'rejected', proposalConflict: true, reason: '晚到提議' }
-    const rows = [row(1, { automatic: true, original: rejected }), row(2, { original: rejected }),
+    const rows = [row(1, { automatic: true, original: rejected }), row(2, { original: { phase: 'rejected', code: 'STALE_STATE' } }),
       row(3, { automatic: true, original: { ...rejected, handled: true } })]
     const before = buildCheckinResult(round(rows))
     const after = buildCheckinResult(round(rows, true))
     expect(planResultConfirmation(before)).toEqual({
       restore: [], abandon: [], uncommitted: ['op-1', 'op-2', 'op-3'],
     })
-    expect(after.buckets).toMatchObject({ attention: 1, failed: 1 })
+    expect(after.buckets).toMatchObject({ attention: 0, failed: 3 })
+    expect(after.rows.map(({ result }) => result.reason)).toEqual(Array(3).fill('資料已更新'))
     expect(after.rows.map(({ result }) => [result.label, result.path])).toEqual([
-      ['沒有成立，不用復原', 'confirmation'], ['沒送成', null], ['沒有成立，已處理', null],
+      ['沒送成', null], ['沒送成', null], ['沒送成', null],
     ])
   })
 

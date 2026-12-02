@@ -32,7 +32,15 @@ async function applyReceiptChanges(store, scope, changes) {
   for (const change of changes) {
     const row = confirmedRow(scope, change)
     const current = await getConfirmedRow(store, row)
-    if (current && !(row.rev > current.rev)) continue
+    if (current && !(row.rev > current.rev)) {
+      // 正式讀取可能先抵達。只有真正推進同版繳交的收據能補上操作來源。
+      if (row.entity === 'submission' && row.rev === current.rev && change.prev_rev < row.rev &&
+          current.last_op_id === undefined && typeof change.last_op_id === 'string') {
+        copyReceiptMetadata(current, change)
+        await requestResult(store.put(current))
+      }
+      continue
+    }
 
     row.value = change.value === null ? null : { ...current?.value, ...change.value }
     if (current?.incomplete || change.prev_rev !== (current?.rev ?? 0)) row.incomplete = true

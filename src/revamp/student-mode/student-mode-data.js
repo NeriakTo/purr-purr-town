@@ -4,38 +4,61 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { listConfirmedRowsByEntityInTransaction } from '../data/confirmed-data.js'
 import { projectRows } from '../data/predicted-data.js'
-import { createSubmissionProposal, projectors } from '../ops/index.js'
+import { createSubmissionStatus, projectors } from '../ops/index.js'
+import { formatDeviceDate, machineDate } from '../map/today.js'
 import { getLocalSessionState } from '../session/session.js'
 import { summarizeSync } from '../status/sync-summary.js'
 import {
-  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
-  listOperationsInTransaction, runStorageTransaction,
+  getClassStateInTransaction, getDeviceSettingInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
+  listOperationsInTransaction, resolveExpectInTransaction, runStorageTransaction, saveDeviceSettingInTransaction,
 } from '../storage/queue-storage.js'
-import { PROPOSAL_TYPE, sameScope } from './student-mode-model.js'
+import {
+  canRecord, cardIndex, cardState, memberGroups, pairKey, sameCardVersion, sameScope, SUBMISSION_TYPE, todayTasks,
+} from './student-mode-model.js'
+import { modeKey, studentClassAvailable } from './student-mode-session.js'
 
-const ENTITIES = ['class', 'task', 'student', 'group', 'submission', 'confirmation']
-const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin']
+const ENTITIES = ['class', 'task', 'student', 'group', 'submission']
+const STORES = ['confirmedRows', 'queuedOps', 'needsAttention', 'classState', 'localLogin', 'deviceSettings']
 const PROJECTORS = Object.fromEntries([
-  PROPOSAL_TYPE, 'submission.set_status', 'class.create', 'class.update_info',
+  SUBMISSION_TYPE, 'class.create', 'class.update_info',
   'task.create', 'task.update', 'task.void', 'task.restore',
 ].map(type => [type, projectors[type]]))
 const OPTIONS = { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() }
 
-export async function readStudentMode(db, scope) {
-  const [confirmed, queue, attention, state, login] = await runStorageTransaction(db, STORES, 'readonly', tx =>
-    Promise.all([
-      Promise.all(ENTITIES.map(entity => listConfirmedRowsByEntityInTransaction(tx, scope, entity))),
-      listOperationsInTransaction(tx, scope),
-      listNeedsAttentionInTransaction(tx, scope),
-      getClassStateInTransaction(tx, scope),
-      getLocalLoginInTransaction(tx),
-    ]))
-  if (login?.accountId !== scope.accountId) return null
-  const { rows } = projectRows(confirmed.flat(), queue, PROJECTORS)
-  return {
-    rows, queue, state, login,
-    attention: attention.filter(record => record.operation?.type === PROPOSAL_TYPE),
+async function readInTransaction(tx, scope, modeId) {
+  const [confirmed, queue, attention, state, login] = await Promise.all([
+    Promise.all(ENTITIES.map(entity => listConfirmedRowsByEntityInTransaction(tx, scope, entity))),
+    listOperationsInTransaction(tx, scope),
+    listNeedsAttentionInTransaction(tx, scope),
+    getClassStateInTransaction(tx, scope),
+    getLocalLoginInTransaction(tx),
+  ])
+  const mode = await getDeviceSettingInTransaction(tx, modeKey)
+  if (!mode || mode.id !== modeId || mode.status !== 'active' || !sameScope(mode, scope) || login?.accountId !== scope.accountId) {
+    return null
   }
+  const owned = new Set(mode.submissionOperations)
+  const submissions = new Map(confirmed.flat().filter(row => row.entity === 'submission')
+    .map(row => [pairKey(row.key), { rev: row.rev, opId: row.last_op_id }]))
+  const applicable = queue.filter(op => {
+    if (op.type !== SUBMISSION_TYPE) return true
+    const target = pairKey(op.payload)
+    const basis = submissions.get(target)
+    const matches = op.expect?.after_op ? op.expect.after_op === basis?.opId : op.expect?.rev === (basis?.rev ?? 0)
+    if (!matches) return false
+    submissions.set(target, { opId: op.op_id })
+    return true
+  })
+  const { rows } = projectRows(confirmed.flat(), applicable, PROJECTORS)
+  return {
+    rows, owned, mode, state, login, bases: mode.submissionBases,
+    queue: queue.filter(op => op.type === SUBMISSION_TYPE && owned.has(op.op_id)),
+    attention: attention.filter(record => record.operation?.type === SUBMISSION_TYPE && owned.has(record.op_id)),
+  }
+}
+
+function readStudentMode(db, scope, modeId) {
+  return runStorageTransaction(db, STORES, 'readonly', tx => readInTransaction(tx, scope, modeId))
 }
 
 export function useStudentModeData(scope) {
@@ -68,8 +91,8 @@ export function useStudentModeData(scope) {
   useEffect(() => {
     if (!db || !active) return undefined
     let live = true
-    readStudentMode(db, active).then(
-      value => { if (live) setSnapshot({ db, scope: active, value: value && { ...value, readEpoch, now: Date.now() } }) },
+    readStudentMode(db, active, scope.id).then(
+      value => { if (live) setSnapshot({ db, scope: active, modeId: scope.id, value: value && { ...value, readEpoch, now: Date.now() } }) },
       error => {
         if (live) {
           console.error('讀取學生點收資料失敗', error)
@@ -78,9 +101,9 @@ export function useStudentModeData(scope) {
       },
     )
     return () => { live = false }
-  }, [active, dataVersion, db, minute, readEpoch, settlements])
+  }, [active, dataVersion, db, minute, readEpoch, scope.id, settlements])
 
-  const data = snapshot?.db === db && snapshot?.scope === active ? snapshot.value : null
+  const data = snapshot?.db === db && snapshot?.scope === active && snapshot?.modeId === scope.id ? snapshot.value : null
   const summary = data ? summarizeSync({
     operations: data.queue, needsAttention: data.attention,
     ...syncInputs, now: data.now, sessionState: getLocalSessionState(data.login, data.now),
@@ -88,12 +111,49 @@ export function useStudentModeData(scope) {
   return { active, db, data, summary }
 }
 
-export function saveProposal(db, scope, input) {
+export function saveStudentStatus(db, scope, input, { modeId, date, team, shown, viewIsCurrent, seen, latest }) {
   const runtime = getSyncRuntime()
-  return createSubmissionProposal(db, scope, input, runtime?.operationOptions ?? OPTIONS)
+  let mode
+  let firstRev
+  return createSubmissionStatus(db, scope, input, {
+    ...(runtime?.operationOptions ?? OPTIONS),
+    extraStores: ['deviceSettings', 'needsAttention'],
+    async checkCreateInTransaction(tx, scope, payload) {
+      const fresh = await readInTransaction(tx, scope, modeId)
+      const current = appStore.getState()
+      if (!fresh || !studentClassAvailable(fresh.state) || current.db !== db || !sameScope(scope, current.scope) || !viewIsCurrent() ||
+          machineDate(formatDeviceDate(new Date())) !== date || !todayTasks(fresh.rows, date).some(task => task.id === payload.task_id)) {
+        return { kind: 'stale' }
+      }
+      const groups = memberGroups(fresh.rows)
+      const relevant = team === null ? [...groups.teams, groups.ungrouped] : groups.teams.filter(group => group.id === team)
+      if (!relevant.some(group => group.members.some(member => member.id === payload.student_id))) return { kind: 'stale' }
+
+      const target = pairKey(payload)
+      if (fresh.attention.some(record => !seen?.has(record.op_id) && pairKey(record.operation.payload) === target &&
+          record.operation.client_seq >= (latest ?? 0))) return { kind: 'stale' }
+
+      const index = cardIndex(fresh.rows, fresh.owned, payload.task_id, fresh.bases)
+      const card = cardState(index, payload.student_id)
+      const key = { task_id: payload.task_id, student_id: payload.student_id }
+      const resolved = await resolveExpectInTransaction(tx, scope, { entity: 'submission', key })
+      if (!sameCardVersion(shown, card) || !canRecord(card, payload.status) ||
+          (card.pendingOp ? resolved.after_op !== card.pendingOp : resolved.rev !== card.rev) || !viewIsCurrent()) {
+        return { kind: 'stale' }
+      }
+      mode = fresh.mode
+      firstRev = fresh.bases?.[target] ?? card.rev
+    },
+    afterCreateInTransaction(tx, scope, [operation]) {
+      return saveDeviceSettingInTransaction(tx, modeKey, {
+        ...mode, submissionOperations: [...(mode.submissionOperations ?? []), operation.op_id],
+        submissionBases: { ...mode.submissionBases, [pairKey(operation.payload)]: firstRev },
+      })
+    },
+  })
 }
 
-export function wakeProposalSender() {
+export function wakeStudentSender() {
   appStore.notifyDataChanged()
   getSyncRuntime()?.wake()
 }

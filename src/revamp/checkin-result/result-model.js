@@ -17,14 +17,9 @@ export function describeResultRow(row, { restored = false, notCreated = false, o
   const original = row.original ?? { phase: 'unknown' }
   const undo = (restored || remote) && original.phase === 'committed' ? row.undo : null
   if (original.phase === 'rejected') {
-    const proposalConflict = row.automatic && original.proposalConflict
-    const confirmation = proposalConflict && !original.handled
-    const label = !proposalConflict ? '沒送成' :
-      original.handled ? '沒有成立，已處理' : restored ? '沒有成立，不用復原' : '需要處理'
-    const group = !proposalConflict ? 'failed' : confirmation ? 'attention' : null
-    return disposition('rejected', label, group, {
-      reason: original.reason,
-      path: confirmation ? 'confirmation' : null,
+    return disposition('rejected', '沒送成', 'failed', {
+      reason: original.code === 'STALE_STATE' || original.proposalConflict ? '資料已更新' : original.reason,
+      path: null,
       eligible: remote ? null : 'uncommitted',
     })
   }

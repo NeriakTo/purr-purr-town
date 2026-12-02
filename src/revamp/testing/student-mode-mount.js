@@ -1,18 +1,18 @@
-let open = false
+let activeMode = null
 let exits = 0
 let exitButton
 const listeners = new Set()
 
 function setOpen(value) {
-  if (open === value) return
-  open = value
+  if (activeMode === value) return
+  activeMode = value
   for (const listener of listeners) listener()
 }
 
 export const studentModeMount = {
-  enter: () => setOpen(true),
-  leave: () => setOpen(false),
-  isOpen: () => open,
+  enter: mode => setOpen(mode),
+  leave: () => setOpen(null),
+  mode: () => activeMode,
   subscribe(listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)

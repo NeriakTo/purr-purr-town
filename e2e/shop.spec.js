@@ -541,7 +541,7 @@ test('B9 已鎖 PIN 可購買，原班關窗後未送草稿清除', async ({ pag
   await expect(buyer(page)).toHaveAttribute('aria-pressed', 'false')
   await choose(page)
   await ask(page)
-  await page.evaluate(() => window.__pptTest.bell.signOut())
+  await page.evaluate(() => window.__pptTest.shell.signOut())
   await expect(compact(page)).toHaveCount(0)
   await expect(shop(page)).toHaveCount(0)
   expect(server.submitted).toHaveLength(1)

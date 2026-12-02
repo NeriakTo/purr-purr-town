@@ -1,7 +1,6 @@
 import LineIcon from './LineIcon.jsx'
 
-// 標題列六格（都是人數，只有「待確認」數的是筆數）：兩行小方塊，上行線條圖示加數字、下行名稱。
-// 前五格不能拿到焦點；「待確認」是按鈕，開待確認視窗。
+// 標題列五格依序顯示各類人數。
 const TILES = Object.freeze([
   { key: 'allDone', tone: 'ok', label: '都完成' },
   { key: 'hasLate', tone: 'late', label: '有遲交' },
@@ -19,7 +18,7 @@ function TileFace({ tone, value, label }) {
   )
 }
 
-export default function PlazaCounts({ counts, onOpenToConfirm }) {
+export default function PlazaCounts({ counts }) {
   return (
     <div className="ppt-plaza-counts">
       {TILES.map(tile => (
@@ -27,15 +26,6 @@ export default function PlazaCounts({ counts, onOpenToConfirm }) {
           <TileFace tone={tile.tone} value={counts[tile.key]} label={tile.label} />
         </span>
       ))}
-      <button
-        type="button"
-        className="ppt-plaza-tile ppt-plaza-tile--prop"
-        data-ppt-count="toConfirm"
-        title="開待確認視窗"
-        onClick={event => onOpenToConfirm(event.currentTarget)}
-      >
-        <TileFace tone="prop" value={counts.toConfirm} label="待確認" />
-      </button>
     </div>
   )
 }

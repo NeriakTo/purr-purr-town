@@ -7,7 +7,7 @@ import {
 } from '../storage/queue-storage.js'
 import { sameScope } from './student-mode-model.js'
 
-const modeKey = 'studentCheckinMode'
+export const modeKey = 'studentCheckinMode'
 const attemptsKey = 'studentCheckinExitAttempts'
 const modeStores = ['deviceSettings', 'localLogin', 'classState']
 const pinStores = [...modeStores, 'accountSettings']
@@ -33,10 +33,6 @@ export async function readMode(db) {
     const usable = record.status !== 'invalid' && await available(tx, record, login)
     return { record, usable }
   })
-}
-
-export async function isStudentModeActiveInTransaction(tx) {
-  return (await getDeviceSettingInTransaction(tx, modeKey))?.status === 'active'
 }
 
 // 收到訊號的分頁要在同一儲存區重讀。交易還沒完成時，該讀取會等寫入或中止後才取資料。

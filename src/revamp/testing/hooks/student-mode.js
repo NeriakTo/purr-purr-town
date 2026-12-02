@@ -1,9 +1,10 @@
 import { appStore } from '../../app/app-store.js'
 import { readCurrentSyncSummary } from '../../app/current-sync-summary.js'
 import { applyReadRowsInTransaction, listConfirmedRows } from '../../data/confirmed-data.js'
-import { createSubmissionProposal } from '../../ops/index.js'
+import { createSubmissionStatus } from '../../ops/index.js'
 import { storeCursorRead } from '../../read/read-storage.js'
-import { listNeedsAttention, listOperations, requestResult, runStorageTransaction, saveClassState } from '../../storage/queue-storage.js'
+import { modeKey } from '../../student-mode/student-mode-session.js'
+import { saveDeviceSetting, listNeedsAttention, listOperations, requestResult, runStorageTransaction, saveClassState } from '../../storage/queue-storage.js'
 import { DEMO_SCOPE } from '../demo/demo-class.js'
 import { studentModeMount } from '../student-mode-mount.js'
 
@@ -21,9 +22,9 @@ async function setClassState(state, scope = DEMO_SCOPE) {
   appStore.notifyDataChanged()
 }
 
-async function queueProposal(scope, input) {
+async function queueStatus(scope, input) {
   const db = await appStore.whenDatabaseReady()
-  return createSubmissionProposal(db, scope, input, { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() })
+  return createSubmissionStatus(db, scope, input, { now: Date.now, randomUUID: () => globalThis.crypto.randomUUID() })
 }
 
 async function writeStream(stream, items) {
@@ -49,8 +50,20 @@ async function inspect(scope = DEMO_SCOPE) {
 }
 
 export function create() {
-  const { enter, leave, exitCalls } = studentModeMount
+  const { leave, exitCalls } = studentModeMount
+  async function enter() {
+    const db = await appStore.whenDatabaseReady()
+    const scope = appStore.getCurrentClass()
+    const mode = { ...scope, status: 'active', id: globalThis.crypto.randomUUID() }
+    await saveDeviceSetting(db, modeKey, mode)
+    studentModeMount.enter(mode)
+  }
+  async function close() {
+    const db = await appStore.whenDatabaseReady()
+    await saveDeviceSetting(db, modeKey, null)
+    leave()
+  }
   return Object.freeze({
-    enter, leave, exitCalls, writeRows, writeStream, setClassState, inspect, queueProposal, selectClass: appStore.setCurrentClass,
+    enter, leave: close, exitCalls, writeRows, writeStream, setClassState, inspect, queueStatus, selectClass: appStore.setCurrentClass,
   })
 }

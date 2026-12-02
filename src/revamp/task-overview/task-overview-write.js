@@ -56,7 +56,6 @@ export async function changeOverviewStatus(context, card, selected, status) {
     for (const [index, person] of plan.allowed.entries()) {
       const row = byPerson.get(person.id)
       if (!row || !sameVersion(row.version, person.version) || !sameVersion(row.version, operations[index].expect) ||
-          row.proposal !== person.proposal || row.proposalVersion !== person.proposalVersion ||
           (row.restricted && status !== 'makeup')) throw stale()
     }
   })

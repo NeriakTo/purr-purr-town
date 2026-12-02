@@ -32,15 +32,20 @@ async function prepareRound(fixture, { count, title, name, skip, seat = index =>
         value: { status: 'pending', assignment_active: true } },
     )
   }
-  if (skip) rows.push({
-    entity: 'confirmation', key: { confirmation_id: randomUUID() }, rev: 1,
-    value: { task_id: taskId, student_id: studentIds.at(-1), kind: 'leader_proposal', status: 'pending', proposed_status: 'late' },
-  })
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   const db = await openQueueDatabase({ factory: new IDBFactory() })
   try {
     await saveLocalLogin(db, { accountId: teacher.id })
     await runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx => applyReadRowsInTransaction(tx, scope, rows))
+    if (skip) {
+      await openDraft(db, scope, taskId, date)
+      const studentId = studentIds.at(-1)
+      await runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx =>
+        applyReadRowsInTransaction(tx, scope, [{
+          entity: 'submission', key: { task_id: taskId, student_id: studentId }, rev: 2,
+          value: { status: 'late', assignment_active: true },
+        }]))
+    }
     const { draft, model } = await openDraft(db, scope, taskId, date)
     const edited = await updateDraft(db, scope, taskId, draft.generation, { ...draft, marks: new Map([[studentIds[0], 'missing']]) })
     const result = await submitCheckin(db, scope, model, edited.generation, planCheckin(model, edited), {
@@ -91,7 +96,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('來源機輪次提交及讀
         op_id, student_id: sample.studentIds[index], mark: index === 0 ? 'missing' : 'on_time',
         name, seat: index + 1, automatic: index !== 0, before: 'pending', estimated_deduction: index === 0 ? null : 0,
       })),
-      skipped: [{ student_id: sample.studentIds.at(-1), name, seat: 100, reason: 'PROPOSAL_PENDING' }],
+      skipped: [{ student_id: sample.studentIds.at(-1), name, seat: 100, reason: 'CHANGED_DURING_CHECKIN' }],
     })
     expect(second.checkin_round).toEqual(snapshot)
     const { rows: [{ bytes }] } = await fixture.client.query('SELECT octet_length(($1::jsonb)::text) AS bytes', [snapshot])

@@ -75,7 +75,7 @@ function MobileFunctions({ available }) {
   </div>
 }
 
-export default function WorkTopBar({ classroomName, summary, onOpenConnection, bell, studentEntryAvailable }) {
+export default function WorkTopBar({ classroomName, summary, onOpenConnection, studentEntryAvailable }) {
   const rate = useCompletionRate()
   const today = useDeviceDate()
   const pin = usePinState()
@@ -104,7 +104,6 @@ export default function WorkTopBar({ classroomName, summary, onOpenConnection, b
             {summary.offline && summary.q > 0 && <time dateTime={machineDate(today)}>{today}</time>}
             <ConnectionIndicator summary={summary} onOpenConnection={onOpenConnection} />
           </div>}
-          <div className="ppt-work-topbar__bell" data-ppt-bell-slot="">{bell}</div>
         </div>
       </div>
       <div className="ppt-work-topbar__island" aria-hidden="true" />

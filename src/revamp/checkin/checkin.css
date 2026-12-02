@@ -92,7 +92,6 @@
 .ppt-checkin-card[data-status="exempt"] { --checkin-status-bg: var(--ppt-ex-bg); --checkin-status-fg: var(--ppt-ex-fg); }
 .ppt-checkin-card[data-status="makeup"] { --checkin-status-bg: var(--ppt-re-bg); --checkin-status-fg: var(--ppt-re-fg); }
 .ppt-checkin-card[data-status="unavailable"] { --checkin-status-bg: var(--ppt-na-bg); --checkin-status-fg: var(--ppt-na-fg); }
-.ppt-checkin-card[data-proposal="true"][data-marked="false"] { --checkin-status-bg: var(--ppt-prop-bg); --checkin-status-fg: var(--ppt-prop-fg); }
 .ppt-checkin-card[data-marked="true"] { border: 2px solid var(--checkin-status-fg); box-shadow: inset 0 0 0 1px var(--checkin-status-fg), var(--ppt-v4-sh-card); }
 .ppt-checkin-card[data-changed="true"][data-marked="false"] { border: 2px dotted var(--ppt-ocean-press); }
 

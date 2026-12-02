@@ -8,7 +8,7 @@ import { chromium } from '@playwright/test'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_HOOK_GLOBAL } from '../../src/revamp/testing/constants.js'
 import { PROBE_DB_NAME } from '../../src/revamp/testing/hooks/idb-probe.js'
-import { backend, bell, entry, line, panel, propose, startStudent, stopStudent } from '../../e2e/confirmation-fixture.js'
+import { backend, record, startStudent, stopStudent, taskId, villager } from '../../e2e/confirmation-fixture.js'
 import { active, button, cardButton, intercept, origins, signIn } from '../../e2e/teacher-entry-fixture.js'
 import revampConfig from '../../vite.revamp.config.js'
 import { readE2eSettings } from '../../scripts/e2e/settings.js'
@@ -204,7 +204,7 @@ describe('新版網頁的建置產物', () => {
       expect(await page.locator('.ppt-app').count()).toBe(0)
       const studentCard = page.locator('[data-seat="1"]')
       await studentCard.click({ timeout: 5000 })
-      await studentCard.filter({ hasText: '已點缺交，還沒送出' }).waitFor()
+      await studentCard.filter({ hasText: '缺交，待送' }).waitFor()
       await button(page, '退出').click()
       const exit = page.getByRole('alertdialog', { name: '退出學生點收' })
       await exit.getByLabel('老師密碼', { exact: true }).fill('2468')
@@ -217,7 +217,7 @@ describe('新版網頁的建置產物', () => {
     }
   }, 30_000)
 
-  it('正式產物的學生提議可從鈴鐺進老師確認並取得收據', async ({ skip }) => {
+  it('正式產物的學生直記可取得正式收據並從村民卡開護照', async ({ skip }) => {
     if (!process.env.PPT_E2E_WEB_PORT || !process.env.PPT_BACKEND_ORIGIN) skip()
     const { web } = origins()
     const browser = await chromium.launch()
@@ -242,19 +242,17 @@ describe('新版網頁的建置產物', () => {
       await cardButton(page, active.value.alias).click()
       await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
       await startStudent(page)
-      await propose(page, 1)
+      await record(page, 1)
       await stopStudent(page)
-      const proposal = wire.batches[0].ops[0]
-      await entry(page).click()
-      expect(await line(panel(page), proposal.op_id).textContent({ timeout: 3000 })).toContain('學生記缺交')
-      await page.keyboard.press('Escape')
-      await bell(page).click()
-      await button(page, '去確認').click()
-      await button(line(panel(page), proposal.op_id), '確認').click()
-      await panel(page).getByText('目前沒有待確認的學生提議').waitFor({ timeout: 5000 })
-      expect(wire.batches.at(-1).ops[0]).toMatchObject({
-        type: 'confirmation.confirm', payload: { confirmation_id: proposal.op_id },
-      })
+      const operation = wire.batches[0].ops[0]
+      expect(operation).toMatchObject({ type: 'submission.set_status',
+        payload: { task_id: taskId(1), status: 'missing' }, expect: { rev: 1 } })
+      expect(wire.receipts.get(operation.op_id)).toMatchObject({ status: 'committed',
+        changes: expect.arrayContaining([expect.objectContaining({ entity: 'submission', rev: 2 })]) })
+      await villager(page, 1).click()
+      await page.locator('[role="dialog"] .ppt-passport').waitFor()
+      expect(await page.locator('[data-ppt-bell-slot], .ppt-plaza-tile--prop').count()).toBe(0)
+      expect(wire.batches.flatMap(batch => batch.ops)).toEqual([operation])
       expect(await page.evaluate(key => Object.hasOwn(window, key), TEST_HOOK_GLOBAL)).toBe(false)
     } finally {
       await browser.close()

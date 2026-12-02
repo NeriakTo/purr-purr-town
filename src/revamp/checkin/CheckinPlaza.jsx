@@ -11,22 +11,18 @@ import './checkin.css'
 
 function CheckinCard({ person, taskId, mark, changed, disabled, onMark }) {
   const [text, icon] = STATUSES[mark ?? person.status]
-  const proposal = person.status === 'pending' ? person.proposal : null
-  const status = proposal && !mark ? `學生記${STATUSES[proposal][0]}` : text
-  const unmarked = !mark && !proposal && person.status === 'pending'
-  const label = [person.title, proposal && !mark ? '學生點收待確認' : null, status,
-    proposal && mark ? '已取代' : null, changed ? '剛被改過' : null, person.queued ? '待送' : null].filter(Boolean).join('，')
+  const unmarked = !mark && person.status === 'pending'
+  const label = [person.title, text, changed ? '剛被改過' : null, person.queued ? '待送' : null].filter(Boolean).join('，')
   return (
     <div className="ppt-checkin-card" data-checkin-student={person.id} data-status={mark ?? person.status}
-      data-marked={Boolean(mark)} data-locked={disabled} data-proposal={Boolean(proposal)} data-changed={Boolean(changed)}>
+      data-marked={Boolean(mark)} data-locked={disabled} data-changed={Boolean(changed)}>
       <button type="button" className="ppt-button ppt-button--status ppt-checkin-card__mark" aria-label={label} aria-pressed={Boolean(mark)}
         aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onMark(person) }}>
         <span className="ppt-checkin-card__row">
           {person.seat != null && <span className="ppt-checkin-card__seat">{String(person.seat).padStart(2, '0')}</span>}
-          <span className="ppt-checkin-card__status"><LineIcon name={proposal && !mark ? 'prop' : icon} />{!unmarked && status}</span>
+          <span className="ppt-checkin-card__status"><LineIcon name={icon} />{!unmarked && text}</span>
         </span>
         {changed && <span className="ppt-checkin-card__tag">剛被改過</span>}
-        {proposal && mark && <span className="ppt-checkin-card__tag">已取代</span>}
         {person.queued && <span className="ppt-checkin-card__queued"><LineIcon name="up" />待送</span>}
         <span className="ppt-checkin-card__name" title={person.name}>{person.name}</span>
       </button>
@@ -58,7 +54,7 @@ function CheckinArea({ name, code, squad, people, taskId, draft, disabled, onMar
           const mark = draft.marks.get(person.id)
           return <CheckinCard key={person.id} person={person} taskId={taskId} mark={mark} changed={draft.changes.has(person.id)}
             disabled={disabled || person.status !== 'pending' ||
-              (!mark && (!included || draft.changes.has(person.id) || (draft.choice === 'on_time' && person.proposal !== 'on_time')))}
+              person.queued || (!mark && (!included || draft.changes.has(person.id)))}
             onMark={onMark} />
         })}
       </div>
@@ -148,8 +144,6 @@ export default function CheckinPlaza({ controller }) {
   const groups = [...areas.keys()].filter(code => code !== null).sort()
   if (areas.has(null)) groups.push(null)
   const disabled = blocked || unavailable || busy || Boolean(active.stale) || model.availability !== 'open'
-  const canAdoptOnTime = model.availability === 'open' && (draft.choice === 'on_time' ||
-    model.people.some(person => person.status === 'pending' && person.proposal === 'on_time'))
   const [, month, day] = active.date.split('-').map(Number)
   return (
     <section className="ppt-checkin" ref={section}>
@@ -162,9 +156,6 @@ export default function CheckinPlaza({ controller }) {
         </div>
         <button type="button" className="ppt-button ppt-checkin-button" disabled={busy} onClick={controller.leave}>離開</button>
       </header>
-      {canAdoptOnTime && <button type="button" className="ppt-button ppt-button--status ppt-checkin-adopt"
-        data-ppt-status="on_time" aria-pressed={draft.choice === 'on_time'} disabled={disabled}
-        onClick={() => controller.choose('on_time')}>準時</button>}
       {model.availability === 'open' && groups.map(code =>
         <CheckinArea key={code ?? ''} code={code} name={areaName(model, code)} squad={model.groups.get(code)} people={areas.get(code)} draft={draft}
           taskId={active.taskId} disabled={disabled} onMark={controller.mark} />)}

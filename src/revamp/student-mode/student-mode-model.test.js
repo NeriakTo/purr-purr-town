@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { projectRows } from '../data/predicted-data.js'
-import { projectors, PROPOSAL_ENTITY } from '../ops/index.js'
+import { projectors } from '../ops/index.js'
 import { serializeEntityKey } from '../storage/queue-storage.js'
-import { cardIndex, cardState, memberGroups, receiptSubmission, sendStatus, todayTasks } from './student-mode-model.js'
+import { cardIndex, cardState, memberGroups, pairKey, receiptSubmission, sendStatus, todayTasks } from './student-mode-model.js'
 
 const target = { task_id: '作業甲', student_id: '學生甲' }
 const row = (entity, key, value, rev = 1) => ({ entity, key, entityKey: serializeEntityKey(key), value, rev })
 const submission = (status = 'pending', assignment_active = true) => row('submission', target, { status, assignment_active })
-const propose = (proposed_status, op_id = '提議一') => ({
-  op_id, type: 'submission.propose', payload: { ...target, proposed_status }, status: 'queued',
+const mark = (status, op_id = '點收一') => ({
+  op_id, type: 'submission.set_status', payload: { ...target, status }, status: 'queued',
 })
 const confirmation = row('confirmation', { confirmation_id: '提議已收' },
   { ...target, kind: 'leader_proposal', status: 'pending', proposed_status: 'missing' })
 
 function status(rows, operations = [], current) {
   const projected = projectRows(rows, operations, projectors).rows
-  return cardState(cardIndex(projected, operations, target.task_id), target.student_id, current)
+  return cardState(cardIndex(projected, new Set(operations.map(op => op.op_id)), target.task_id), target.student_id, current)
 }
 
 describe('學生點收的卡片狀態', () => {
@@ -29,29 +29,31 @@ describe('學生點收的卡片狀態', () => {
     [[submission('leave')], '請假'],
     [[submission('exempt')], '免交'],
     [[submission('makeup')], '補交'],
-    [[submission(), confirmation], '已送老師：缺交'],
+    [[submission(), confirmation], '待收'],
   ])('%j 對應 %s', (rows, text) => {
     expect(status(rows).text).toBe(text)
   })
 
   it.each([
-    ['on_time', '已點準時，還沒送出', true],
-    ['late', '已點遲交，還沒送出', true],
-    ['missing', '已點缺交，還沒送出', true],
-    ['pending', '已點收回，還沒送出', false],
+    ['on_time', '準時，待送', true],
+    ['late', '遲交，待送', true],
+    ['missing', '缺交，待送', true],
+    ['pending', '待收，待送', false],
   ])('最後一筆 %s 依實際清單和預估顯示', (intent, text, canWithdraw) => {
-    expect(status([submission(), confirmation], [propose('missing'), propose(intent, '提議二')]))
+    expect(status([submission(), confirmation], [mark('missing'), mark(intent, '點收二')]))
       .toMatchObject({ text, canWithdraw })
   })
 
-  it('已收與清掉的提議各自保留語意，舊佇列不覆蓋老師結果', () => {
-    const cleared = row(PROPOSAL_ENTITY, target, { proposed_status: null, op_id: null })
-    expect(status([submission(), confirmation, cleared]).text).toBe('待收')
-    const alreadyFixed = { op_id: '老師已記', type: 'submission.set_status', payload: { ...target, status: 'late' } }
-    expect(status([submission(), confirmation], [propose('missing'), alreadyFixed]))
-      .toMatchObject({ text: '遲交', kind: 'fixed' })
-    const current = { rev: 2, value: { status: 'late', assignment_active: true } }
-    expect(status([submission()], [], receiptSubmission({ current })).text).toBe('遲交')
+  it('本次已成立可改，老師最新結果與其他作業的待送沒有改點資格', () => {
+    const row = { ...submission('missing'), rev: 2, last_op_id: '學生原筆', pendingOperations: [] }
+    const state = (rows, ids) => cardState(cardIndex(rows, new Set(ids), target.task_id), target.student_id)
+    expect(state([row, confirmation], ['學生原筆']))
+      .toMatchObject({ text: '缺交', kind: 'fixed', canMark: true, canWithdraw: true })
+    expect(state([{ ...row, rev: 3, last_op_id: '老師已記' }], ['學生原筆']))
+      .toMatchObject({ text: '缺交', kind: 'fixed', canMark: false, canWithdraw: false })
+    const current = { rev: 3, value: { status: 'late', assignment_active: true } }
+    expect(status([submission()], [], receiptSubmission({ current })))
+      .toMatchObject({ text: '遲交', canWithdraw: false })
     expect(receiptSubmission({ current: { rev: 3 } })).toBeNull()
   })
 
@@ -60,6 +62,17 @@ describe('學生點收的卡片狀態', () => {
       row('task', { task_id }, { title: '同名', due_on: index === 2 ? '2026-11-14' : '2026-11-15', voided: index === 3 }))
     expect(todayTasks(tasks, '2026-11-15')).toHaveLength(2)
     expect(todayTasks(tasks, '2026-11-16')).toEqual([])
+  })
+
+  it('曾直記的同筆由老師改回待收時仍停用，拒收而原版本未變則可再點', () => {
+    const owned = new Set(['學生原筆'])
+    const bases = { [pairKey(target)]: 1 }
+    const state = (rev, last_op_id) => cardState(cardIndex([
+      { ...submission(), rev, last_op_id, pendingOperations: [] },
+    ], owned, target.task_id, bases), target.student_id)
+    expect(state(3, '老師已記')).toMatchObject({ text: '待收', canMark: false, canWithdraw: false })
+    expect(state(3, '學生原筆')).toMatchObject({ text: '待收', canMark: true, canWithdraw: false })
+    expect(state(1, undefined)).toMatchObject({ text: '待收', canMark: true, canWithdraw: false })
   })
 
   it('座號排序且只保留本班仍有效的學生', () => {
@@ -71,15 +84,14 @@ describe('學生點收的卡片狀態', () => {
 })
 
 describe('學生點收的頂列', () => {
-  const unrelated = { op_id: '其他操作', type: 'points.adjust' }
   it.each([
-    [[unrelated], { offline: true, login: true }, false, '都送出了'],
-    [[unrelated, propose('missing')], {}, false, '還沒送出 1 筆'],
-    [[unrelated, propose('missing')], { offline: true }, false, '離線，連線後自動送出'],
-    [[unrelated, propose('missing'), propose('late')], { stuck: 1 }, false, '還沒送出 2 筆，請交給老師'],
-    [[propose('missing')], { login: true }, false, '還沒送出 1 筆，請交給老師'],
-    [[], {}, true, '這個班暫時不能點收，請交給老師'],
-  ])('%j、%j 對應頂列', (queue, summary, notCreated, text) => {
-    expect(sendStatus(queue, summary, notCreated).text).toBe(text)
+    [[], { offline: true, login: true }, false, '都送出了', 'ok'],
+    [[mark('missing')], {}, false, '還沒送出 1 筆', 'up'],
+    [[mark('missing')], { offline: true }, false, '離線，連線後自動送出', 'ex'],
+    [[mark('missing'), mark('late')], { stuck: 1 }, false, '還沒送出 2 筆', 'warn'],
+    [[mark('missing')], { login: true }, false, '還沒送出 1 筆', 'warn'],
+    [[], {}, true, '這個班暫時不能點收，請交給老師', 'warn'],
+  ])('%j、%j 對應頂列', (queue, summary, notCreated, text, icon) => {
+    expect(sendStatus(queue, summary, notCreated)).toEqual({ text, icon })
   })
 })

@@ -4,7 +4,7 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { expand as expandComment } from './comments-fixture.js'
-import { openCard, passport, tab as passportTab } from './passport-fixture.js'
+import { openCard, passport, tab as passportTab, taskRow } from './passport-fixture.js'
 import { typeTestPin } from './pin-fixture.js'
 import { active, boot, button, cardButton, changeLogin, denied, intercept, now, password, readLogin,
   renewedToken, response, secondTeacher, signIn, storage, teacher } from './teacher-entry-fixture.js'
@@ -107,10 +107,10 @@ for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
       await shot(page, width + '-學生頁')
       const member = screen(page).locator('[data-seat="1"]')
       await member.click()
-      await expect(member).toContainText('已點缺交，還沒送出')
+      await expect(member).toContainText('缺交，待送')
       await page.reload()
       await noTeacher(page)
-      await expect(member).toContainText('已點缺交，還沒送出')
+      await expect(member).toContainText('缺交，待送')
       await leave(page).click()
       await page.keyboard.press('Escape')
       await expect(leave(page)).toBeFocused()
@@ -332,7 +332,7 @@ test('離線冷卻跨頁、取消、重整存續，10 秒邊界與共用 PIN 次
   expect(calls).toEqual([])
 })
 
-test('到期仍可改點及收回，原 OP-15 編號、順序及繳交資料保留', async ({ page, context }) => {
+test('到期仍可改點及收回，原 OP-14 編號、順序及繳交資料保留', async ({ page, context }) => {
   const calls = await intercept(context)
   await demoWork(page)
   await enter(page)
@@ -342,26 +342,30 @@ test('到期仍可改點及收回，原 OP-15 編號、順序及繳交資料保�
   await card.click()
   await expect(screen(page).getByText('還沒送出 1 筆', { exact: true })).toBeVisible()
   await page.evaluate(() => window.__pptTest.demoClass.expireLogin())
-  for (const [name, label] of [['準時', '準時'], ['收回', '收回']]) {
+  for (const [name, label] of [['準時', '準時'], ['收回', '待收']]) {
     await screen(page).getByRole('radio', { name, exact: true }).check()
     await card.click()
-    await expect(card).toContainText(`已點${label}，還沒送出`)
+    await expect(card).toContainText(`${label}，待送`)
   }
-  await expect(screen(page).getByText('還沒送出 3 筆，請交給老師')).toBeVisible()
+  await expect(screen(page).getByText('還沒送出 3 筆', { exact: true })).toBeVisible()
   await changeLogin(page, login)
   await expect.poll(async () => Boolean((await inspect(page)).summary.login)).toBe(false)
   await page.evaluate(() => window.__pptTest.demoClass.pauseOnePending())
   await expect.poll(async () => Boolean((await inspect(page)).summary.pause)).toBe(true)
-  await expect(screen(page).getByText('還沒送出 3 筆，請交給老師')).toBeVisible()
-  await expect(screen(page).getByText('還沒送出 3 筆，請交給老師').locator('xpath=ancestor::button')).toHaveCount(0)
+  await expect(screen(page).getByText('還沒送出 3 筆', { exact: true })).toBeVisible()
+  await expect(screen(page).getByText('還沒送出 3 筆', { exact: true }).locator('xpath=ancestor::button')).toHaveCount(0)
   await context.setOffline(true)
   await expect(screen(page).getByText('離線，連線後自動送出')).toBeVisible()
   await noTeacher(page)
   const operations = (await inspect(page)).queue
-  expect(operations.map(item => item.type)).toEqual(Array(3).fill('submission.propose'))
-  expect(operations.map(item => item.payload.proposed_status)).toEqual(['missing', 'on_time', 'pending'])
+  expect(operations.map(item => item.type)).toEqual(Array(3).fill('submission.set_status'))
+  expect(operations.map(item => item.payload.status)).toEqual(['missing', 'on_time', 'pending'])
   expect(new Set(operations.map(item => item.op_id)).size).toBe(3)
   expect(operations.map(item => item.client_seq)).toEqual([1, 2, 3])
+  expect(operations.map(item => item.expect)).toEqual([
+    { rev: 1 }, { after_op: operations[0].op_id }, { after_op: operations[1].op_id },
+  ])
+  expect(operations.every(item => item.payload.only_if_no_proposal === undefined && !item.checkinRound)).toBe(true)
   expect((await inspect(page)).rows).toEqual(initial.rows)
   await context.setOffline(false)
   await page.reload()
@@ -523,7 +527,7 @@ test('併發 PIN 比對以交易提交順序為準，第五次錯誤擋住晚完
   await expect(screen(other)).toBeVisible()
 })
 
-test('原班帳號退出沿原 OP-15 編號送出，待收據才結算', async ({ page, context }) => {
+test('原班帳號退出沿原 OP-14 編號送出，待收據才結算', async ({ page, context }) => {
   const student = '00000000-0000-4000-8000-000000000001'
   const task = '00000000-0000-4000-8000-000000000002'
   const scope = { accountId: teacher.id, classId: active.class_id }
@@ -552,8 +556,11 @@ test('原班帳號退出沿原 OP-15 編號送出，待收據才結算', async (
       await onReceipt.promise
       const time = new Date(now).toISOString()
       await route.fulfill({ json: { class_seq: 2, server_time: time, receipts: body.ops.map(op => ({
-        op_id: op.op_id, op_type: op.type, replayed: false, status: 'committed', code: 'OK', warnings: [], changes: [],
-        result: { noop: true, transactions: [], effects_added: [], effects_reversed: [] },
+        op_id: op.op_id, op_type: op.type, replayed: false, status: 'committed', code: 'OK', warnings: [], changes: [{
+          entity: 'submission', key: { task_id: task, student_id: student }, prev_rev: op.expect.rev, rev: op.expect.rev + 1,
+          last_op_id: op.op_id, basis_rev: op.expect.rev + 1, value: { assignment_active: true, status: op.payload.status },
+        }],
+        result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
         class_seq: 2, committed_at: time,
       })) } })
       return true
@@ -569,9 +576,9 @@ test('原班帳號退出沿原 OP-15 編號送出，待收據才結算', async (
   await changeLogin(page, { ...await readLogin(page), requiresLogin: true })
   await expect.poll(async () => (await readings()).summary.login).toBeTruthy()
   await member.click()
-  await expect(member).toContainText('已點缺交，還沒送出')
+  await expect(member).toContainText('缺交，待送')
   const queued = (await readings()).queue[0]
-  expect(queued.type).toBe('submission.propose')
+  expect(queued.type).toBe('submission.set_status')
   expect(calls.filter(call => call.path.endsWith('/ops'))).toHaveLength(0)
   await leave(page).click()
   await button(exit(page), '老師帳號退出').click()
@@ -590,7 +597,14 @@ test('原班帳號退出沿原 OP-15 編號送出，待收據才結算', async (
   }
   await expect.poll(async () => (await readings()).queue.length).toBe(0)
   const settled = await readings()
-  expect(settled.rows.filter(row => row.entity === 'submission')).toEqual(initial.rows.filter(row => row.entity === 'submission'))
+  expect(initial.rows.find(row => row.entity === 'submission')).toMatchObject({ rev: 1, value: { status: 'pending' } })
+  expect(settled.rows.find(row => row.entity === 'submission')).toMatchObject({ rev: 2, value: { status: 'missing' } })
+  await openCard(page)
+  await expect(taskRow(page, task)).toContainText('缺交')
+  await taskRow(page, task).locator('[data-ppt-status="on_time"]').click()
+  await expect.poll(() => calls.filter(call => call.path.endsWith('/ops')).at(-1)?.body.ops[0]).toMatchObject({
+    type: 'submission.set_status', payload: { task_id: task, student_id: student, status: 'on_time' }, expect: { rev: 2 },
+  })
   expect(settled.transactions).toEqual(initial.transactions)
   expect(calls.filter(call => call.path.includes('/auth/')).map(call => call.path)).toEqual([
     '/api/v2/auth/login', '/api/v2/auth/pin', '/api/v2/auth/login',

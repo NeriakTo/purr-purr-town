@@ -9,7 +9,7 @@ import { filterTasks, peopleGroups } from './task-overview-model.js'
 const tabs = [['work', '作業'], ['correction', '訂正']]
 const baseFilters = [['all', '全部'], ['unfinished', '未完成'], ['completed', '已完成']]
 const TYPE_FILTER_PREFIX = 'type:'
-const icons = { pending: 'pend', on_time: 'ok', late: 'late', missing: 'miss', leave: 'leave', exempt: 'ex', makeup: 're', proposals: 'prop' }
+const icons = { pending: 'pend', on_time: 'ok', late: 'late', missing: 'miss', leave: 'leave', exempt: 'ex', makeup: 're' }
 
 export function OverviewButton({ children, className = '', ...props }) {
   return <button type="button" className={('ppt-button ' + className).trim()} {...props}>{children}</button>
@@ -37,7 +37,6 @@ function TaskPeople({ card, disabled, actions, batch, restrictedIds }) {
           const content = <>
             <span className="ppt-task-overview__seat">{person.seat}</span>
             <span>{person.name}</span>
-            {person.proposal && <small>學生記{STATUS[person.proposal]}</small>}
             {person.automatic && <small>自動</small>}
             {person.queued && <small>待送</small>}
           </>

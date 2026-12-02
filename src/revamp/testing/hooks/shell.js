@@ -2,6 +2,9 @@ import { createElement, Fragment } from 'react'
 import { appStore } from '../../app/app-store.js'
 import { openDialog } from '../../app/dialog-stack.js'
 import { openFunction } from '../../app/function-entry.js'
+import { readCurrentSyncSummary } from '../../app/current-sync-summary.js'
+import { deleteLocalLogin, listOperations } from '../../storage/queue-storage.js'
+import { DEMO_SCOPE } from '../demo/demo-class.js'
 
 // 測試入口：切換頁面、設定同步摘要的注入值、依功能代號開啟、開只供測試的視窗。
 // 測試視窗的內容只在這裡，產品的視窗不為測試加任何控制項。
@@ -50,5 +53,19 @@ export function create() {
     openFunction: code => openFunction(code),
     openEmptyTestDialog: () => openDialog({ title: '測試空視窗', size: 'M' }),
     openTestDialog,
+    async snapshot() {
+      const { db, scope, syncInputs } = appStore.getState()
+      if (!scope) throw new Error('請先進入班級')
+      const [records, summary] = await Promise.all([
+        listOperations(db, scope),
+        readCurrentSyncSummary(db, scope, { now: Date.now(), ...syncInputs }),
+      ])
+      return { records, summary }
+    },
+    switchClass: () => appStore.setCurrentClass({ ...DEMO_SCOPE, classId: 'demo-other-class' }),
+    async signOut() {
+      await deleteLocalLogin(await appStore.whenDatabaseReady())
+      appStore.notifyDataChanged()
+    },
   })
 }

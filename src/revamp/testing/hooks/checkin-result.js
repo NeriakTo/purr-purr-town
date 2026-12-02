@@ -18,7 +18,6 @@ function publish(value) {
   for (const listener of listeners) listener()
 }
 
-const proposalReason = '送出前學生點收剛送來提議，這位沒有記成準時，請到待確認處理'
 const reasonInactive = '請先把這位學生改回在學'
 const reasonBlocked = '繳交狀態後來被改過'
 const zero = { deduction: 0, reward: 0 }
@@ -29,7 +28,7 @@ function student(seat, { noPending, notCreated, pointValue }) {
   const rejected = seat === 6 || (notCreated && noPending)
   const pending = !noPending && (notCreated || seat >= 21 && seat <= 23)
   const original = rejected
-    ? { phase: 'rejected', reason: seat === 6 ? proposalReason : null, proposalConflict: seat === 6, handled: seat !== 6 }
+    ? { phase: 'rejected', code: seat === 6 ? 'STALE_STATE' : null, handled: seat !== 6 }
     : pending ? { phase: seat === 23 ? 'retry' : 'queued' }
     : { phase: 'committed', deduction: estimatedDeduction, reward: seat === 25 ? 5 : 0 }
   return {

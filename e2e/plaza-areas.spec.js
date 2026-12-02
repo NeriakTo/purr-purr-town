@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 import { buildPlaza } from '../src/revamp/plaza/plaza-model.js'
 import { DEMO_ROWS, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
-// 村民廣場的數字與分區：卡上的值、標題列六格、讀的是預估結果、分區與收合、標題列外觀。
+// 村民廣場的數字與分區：卡上的值、標題列五格、讀的是預估結果、分區與收合、標題列外觀。
 // 狀態一律經測試入口（window.__pptTest）帶入；預期值另外用同一支純函式在測試這邊算（列照測試入口寫進去的內容另存一份），
-// 六格再加一組手算的固定數字，純函式算錯時這裡也會失敗。
+// 五格再加一組手算的固定數字，純函式算錯時這裡也會失敗。
 const READY = '.ppt-app[data-app-status="ready"]'
 const PROPOSAL = 'submission_proposal'
 
@@ -70,7 +70,7 @@ class Mirror {
   }
 }
 
-const TILE_KEYS = ['allDone', 'hasLate', 'incomplete', 'allLeave', 'pending', 'toConfirm']
+const TILE_KEYS = ['allDone', 'hasLate', 'incomplete', 'allLeave', 'pending']
 const tileValues = page => page.locator('[data-ppt-count]').evaluateAll(elements => Object.fromEntries(elements.map(element =>
   [element.dataset.pptCount, Number(element.querySelector('.ppt-plaza-tile__number').textContent)])))
 
@@ -85,7 +85,7 @@ const THREE_TASKS = [
   { counts: { on_time: 17, missing: 1, leave: 4, inactive: 3 } },
 ]
 
-test('標題列六格：數字等於純函式的值（含不參與、沒有繳交列、整天請假、預估提議蓋過確認列、小野暫緩不算）；建一筆改繳交狀態的待送後跟著變', async ({ page }) => {
+test('標題列五格：數字等於純函式的值（含不參與、沒有繳交列、整天請假、舊提議與小野暫緩都不影響）；建一筆改繳交狀態的待送後跟著變', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   const mirror = new Mirror()
   const seeded = await page.evaluate(tasks => window.__pptTest.workPage.seedTodayTasks(tasks), THREE_TASKS)
@@ -93,7 +93,7 @@ test('標題列六格：數字等於純函式的值（含不參與、沒有繳�
   const [t1, t2, t3] = seeded.tasks.map(row => row.key.task_id)
   // 手算（座號：三份的狀態）：1–14 準時；15、16 有遲交；17 補交；18 待收缺交缺交；19 缺交請假請假；
   // 20–22 三份請假；23 請假請假不參與；24 請假、沒有列、不參與；25 免交、沒有列、不參與。
-  await expectTiles(page, { allDone: 17, hasLate: 2, incomplete: 4, allLeave: 4, pending: 3, toConfirm: 0 })
+  await expectTiles(page, { allDone: 17, hasLate: 2, incomplete: 4, allLeave: 4, pending: 3 })
 
   const ops = await page.evaluate(async ([task1, task2, task3, six]) => {
     const { plaza, workPage } = window.__pptTest
@@ -113,14 +113,14 @@ test('標題列六格：數字等於純函式的值（含不參與、沒有繳�
   mirror.confirmation(ops.c6, { seat: 6, taskId: t1 })
   mirror.setStatus(t1, 6, 'late', ops.s6)
   const after = mirror.plaza(seeded.date).counts
-  expect(after).toEqual({ allDone: 17, hasLate: 3, incomplete: 4, allLeave: 4, pending: 3, toConfirm: 2 })
+  expect(after).toEqual({ allDone: 17, hasLate: 3, incomplete: 4, allLeave: 4, pending: 3 })
   await expectTiles(page, after)
 
   // 座號 19 的第一份改成準時（待送）：都完成多一人、未完成少一人
   const op19 = await page.evaluate(([task, studentId]) => window.__pptTest.workPage.setSubmissionStatus({ taskId: task, studentId, status: 'on_time' }), [t1, studentIdOf(19)])
   mirror.setStatus(t1, 19, 'on_time', op19)
   const changed = mirror.plaza(seeded.date).counts
-  expect(changed).toEqual({ allDone: 18, hasLate: 3, incomplete: 3, allLeave: 4, pending: 3, toConfirm: 2 })
+  expect(changed).toEqual({ allDone: 18, hasLate: 3, incomplete: 3, allLeave: 4, pending: 3 })
   await expectTiles(page, changed)
   expect(pageErrors).toEqual([])
 })
@@ -133,7 +133,7 @@ const cardValues = page => page.locator('.ppt-plaza-card').evaluateAll(cards => 
   done: card.querySelector('.ppt-plaza-card__done--all') ? 'all' : (card.querySelector('.ppt-plaza-card__done')?.textContent ?? null),
 })))
 
-const MARK_TONES = { overdue: ['overdue', '欠交'], homeStudy: ['home', '在家自學'], pending: ['pending', '待送'], proposal: ['proposal', '學生點收待確認'] }
+const MARK_TONES = { overdue: ['overdue', '欠交'], homeStudy: ['home', '在家自學'], pending: ['pending', '待送'] }
 
 function expectCardsMatch(shown, plaza) {
   const cards = [...plaza.squads.flatMap(squad => squad.cards), ...plaza.unassigned, ...plaza.homeStudy, ...plaza.departed]
@@ -146,7 +146,7 @@ function expectCardsMatch(shown, plaza) {
   }
 }
 
-test('卡上的值：完成數與打勾、餘額徽章（三種匯率、0 不顯示、預設與自訂貨幣）、待送、學生點收待確認、欠交、在家自學，畫面和純函式相同', async ({ page }) => {
+test('卡上的值：完成數與打勾、餘額徽章（三種匯率、0 不顯示、預設與自訂貨幣）、待送、欠交、在家自學，畫面和純函式相同', async ({ page }) => {
   const pageErrors = await openWorkPage(page)
   const mirror = new Mirror()
   // 今天兩份：1、2 號都準時（打勾）；3 號補交與缺交（1/2）；其餘待收。
@@ -182,7 +182,7 @@ test('卡上的值：完成數與打勾、餘額徽章（三種匯率、0 不顯
   expect(byId[studentIdOf(4)].marks).toContainEqual(['overdue', '欠交'])
   expect(byId[studentIdOf(8)].balance).toBeNull()
   expect(byId[studentIdOf(7)].marks).toContainEqual(['pending', '待送'])
-  expect(byId[studentIdOf(9)].marks).toContainEqual(['proposal', '學生點收待確認'])
+  expect(byId[studentIdOf(9)].marks).toEqual([])
   expect(byId[studentIdOf(10)]).toMatchObject({ done: null, marks: [['home', '在家自學']] })
 
   // 自訂貨幣：匯率與圖示照設定列
@@ -194,7 +194,7 @@ test('卡上的值：完成數與打勾、餘額徽章（三種匯率、0 不顯
   expect(pageErrors).toEqual([])
 })
 
-test('讀的是預估結果：建一筆改繳交狀態的待送後，那一位的卡出現待送標記、完成數改成預估後的值，那一隊的百分比與六格跟著變；讀到之前不先出現 0', async ({ page }) => {
+test('讀的是預估結果：建一筆改繳交狀態的待送後，那一位的卡出現待送標記、完成數改成預估後的值，那一隊的百分比與五格跟著變；讀到之前不先出現 0', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 })
   await page.goto('./')
   await page.locator(READY).waitFor({ state: 'attached' })
@@ -222,7 +222,7 @@ test('讀的是預估結果：建一筆改繳交狀態的待送後，那一位�
   const snapshots = await page.evaluate(() => window.__plazaSnapshots)
   const expected = mirror.plaza(seeded.date)
   const firstWithTiles = snapshots.find(snapshot => snapshot.tiles.length > 0)
-  expect(firstWithTiles.tiles).toEqual(['3', '0', '22', '0', '21', '0'])
+  expect(firstWithTiles.tiles).toEqual(['3', '0', '22', '0', '21'])
   expect(firstWithTiles.pct[0]).toBe(`${expected.squads[0].percent}%`)
   for (const snapshot of snapshots) {
     if (snapshot.tiles.length === 0) expect(snapshot.cards, '數字出來之前沒有卡片').toBe(0)

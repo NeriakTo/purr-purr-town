@@ -303,12 +303,6 @@
   border-radius: 4px;
 }
 
-.ppt-plaza-mark--proposal {
-  border-color: var(--ppt-prop-fg);
-  background: var(--ppt-prop-bg);
-  color: var(--ppt-prop-fg);
-}
-
 .ppt-plaza-mark--home {
   width: auto;
   padding: 0;
@@ -383,7 +377,7 @@
   white-space: nowrap;
 }
 
-/* ---------- 標題列六格：兩行小方塊，上行線條圖示加數字（13 粗體）、下行名稱（12）；高 40，「待確認」是按鈕、高 44 ---------- */
+/* ---------- 標題列五格：兩行小方塊，上行線條圖示加數字（13 粗體）、下行名稱（12）；高 40 ---------- */
 .ppt-plaza-counts {
   display: flex;
   flex-wrap: wrap;
@@ -433,15 +427,6 @@
 .ppt-plaza-tile--miss { border-color: var(--ppt-miss-fg); background: var(--ppt-miss-bg); color: var(--ppt-miss-fg); }
 .ppt-plaza-tile--leave { border-color: var(--ppt-leave-fg); background: var(--ppt-leave-bg); color: var(--ppt-leave-fg); }
 .ppt-plaza-tile--pend { border-style: dashed; border-color: var(--ppt-pend-line); background: var(--ppt-card); color: var(--ppt-pend-fg); }
-.ppt-plaza-tile--prop { border-color: var(--ppt-prop-fg); background: var(--ppt-prop-bg); color: var(--ppt-prop-fg); }
-
-button.ppt-plaza-tile {
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  cursor: pointer;
-}
-
 /* ---------- 待分配：虛線外框，標題列「待分配」加「N 人」，末端「新增村民」 ---------- */
 .ppt-plaza-unassigned {
   border: 1px dashed var(--ppt-v4-unassigned-line);

@@ -145,7 +145,7 @@ async function horizontalOverflow(page) {
 async function expectClickablesAtLeast44(page, scope) {
   const small = await page.locator(scope).evaluate(root => [...root.querySelectorAll('button, a[href], input, label, [tabindex]:not([tabindex="-1"])')]
     .filter(element => element.getClientRects().length > 0)
-    .map(element => ({ text: element.matches('.ppt-bell__trigger') ? element.getAttribute('aria-label') : element.textContent.trim(), rect: element.getBoundingClientRect() }))
+    .map(element => ({ text: element.textContent.trim(), rect: element.getBoundingClientRect() }))
     .filter(({ rect }) => rect.width < 44 || rect.height < 44)
     .map(({ text, rect }) => `${text}：${rect.width}×${rect.height}`))
   expect(small).toEqual([])
@@ -189,53 +189,34 @@ test('寬度 390：白卡在第一列、兩顆鈕在第二列且彼此等高，�
   await expectClickablesAtLeast44(page, TOPBAR)
 })
 
-const BELL_BUTTON = `${BELL_SLOT} > .ppt-bell__trigger`
-
-async function showBell(page) {
-  await page.evaluate(() => window.__pptTest.bell.seed({}))
-  await expect(page.locator(BELL_BUTTON)).toBeVisible()
-}
-
-test('鈴鐺位置：白卡裡同步指示右邊有一個空的容器，寬 0、沒有字', async ({ page }) => {
+test('同步指示仍位於頁首白卡，沒有鈴鐺槽位', async ({ page }) => {
   await openMapPage(page, 1180)
   await seedWaitingConnection(page, 1)
   await expect(page.locator(SYNC)).toBeVisible()
-  const slot = page.locator(`${CARD} ${BELL_SLOT}`)
-  await expect(slot).toHaveCount(1)
-  const info = await slot.evaluate(element => ({
-    width: element.getBoundingClientRect().width, text: element.textContent, afterSync: Boolean(element.previousElementSibling?.matches('[data-sync-kind]')),
-  }))
-  expect(info).toEqual({ width: 0, text: '', afterSync: true })
+  await expect(page.locator(BELL_SLOT)).toHaveCount(0)
 })
 
 for (const width of [1180, 1024]) {
-  test(`鈴鐺位置（寬度 ${width}）：顯示實際 44×44 鈴鐺，白卡仍是一行、不碰到右邊兩顆鈕、頂列高度不變；關閉清單後位置不變`, async ({ page }) => {
+  test(`頁首（寬度 ${width}）：同步操作和原按鈕保持同一列，開關連線面板後位置不變`, async ({ page }) => {
     await openMapPage(page, width)
     await seedWaitingConnection(page, 1)
-    await expect(page.locator(SYNC)).toBeVisible()
-    const before = await box(page, TOPBAR)
-    await showBell(page)
-    const bell = await box(page, BELL_BUTTON)
-    const sync = await box(page, SYNC)
-    expect([bell.width, bell.height]).toEqual([44, 44])
-    expect(bell.x).toBeGreaterThanOrEqual(sync.right)
-    expect(Math.abs(centerY(bell) - centerY(sync))).toBeLessThanOrEqual(2)
-    const card = await expectOneRowSameHeight(page, { height: 60 })
-    expect(bell.right).toBeLessThanOrEqual(card.right)
-    expect((await box(page, TOPBAR)).height).toBe(before.height)
-
-    await page.locator(BELL_BUTTON).click()
-    await expect(page.getByRole('region', { name: '通知' })).toBeVisible()
-    await page.locator(BELL_BUTTON).click()
-    await expect(page.getByRole('region', { name: '通知' })).toBeHidden()
-    expect(await box(page, BELL_BUTTON)).toEqual(bell)
+    const sync = page.locator(SYNC)
+    await expect(sync).toBeVisible()
+    await expect(page.locator(BELL_SLOT)).toHaveCount(0)
+    await expectOneRowSameHeight(page, { height: 60 })
+    const before = await box(page, CARD)
+    await sync.click()
+    await expect(page.getByRole('dialog', { name: '連線與待送' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: '連線與待送' })).toBeHidden()
+    expect(await box(page, CARD)).toEqual(before)
   })
 }
 
-test('鈴鐺位置（寬度 390）：顯示實際 44×44 鈴鐺不造成水平捲動', async ({ page }) => {
+test('頁首（寬度 390）：無鈴鐺槽位、同步可達且不造成水平捲動', async ({ page }) => {
   await openMapPage(page, 390)
-  await showBell(page)
-  await expect(page.locator(BELL_BUTTON)).toBeVisible()
+  await expect(page.locator(SYNC)).toBeVisible()
+  await expect(page.locator(BELL_SLOT)).toHaveCount(0)
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
 })
 
@@ -279,7 +260,7 @@ async function focusRing(page) {
     const element = document.activeElement
     const style = getComputedStyle(element)
     return {
-      text: element.matches('.ppt-bell__trigger') ? element.getAttribute('aria-label') : element.textContent.trim(), inTopbar: Boolean(element.closest('.ppt-map-topbar')),
+      text: element.textContent.trim(), inTopbar: Boolean(element.closest('.ppt-map-topbar')),
       outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, boxShadow: style.boxShadow,
     }
   })
@@ -287,7 +268,7 @@ async function focusRing(page) {
 
 test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深色切面專用的焦點框', async ({ page }) => {
   await openMapPage(page, 1180)
-  await showBell(page)
+  await expect(page.locator(BELL_SLOT)).toHaveCount(0)
   const resolved = await resolveVars(page, [
     ['outline-color', 'var(--ppt-focus-band-outer)'], ['color', 'var(--ppt-focus-band-inner)'], ['outline-color', 'var(--ppt-focus-outer)'],
   ])
@@ -296,7 +277,7 @@ test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深
   expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
   const seen = []
   await page.locator('body').focus()
-  for (let press = 0; press < 4; press++) {
+  for (let press = 0; press < 3; press++) {
     await page.keyboard.press('Tab')
     const ring = await focusRing(page)
     expect(ring.inTopbar, `第 ${press + 1} 次 Tab 落在 ${ring.text}`).toBe(true)
@@ -306,5 +287,5 @@ test('焦點：頂列上每個可點元件用 Tab 拿到焦點時，外圈是深
     expect(ring.boxShadow, ring.text).toContain(bandInner)
     seen.push(ring.text)
   }
-  expect(seen).toEqual(['✓ 已同步', '通知，目前沒有要處理的事', '進入小鎮', '返回列表'])
+  expect(seen).toEqual(['✓ 已同步', '進入小鎮', '返回列表'])
 })
