@@ -182,9 +182,10 @@ export function completeFullRead(db, scope, classSeq, rows = [], statusRequest) 
     if (confirmedClassStatus(state, row).conflict || pending || state.classStatusConflict) {
       await requestResult(store.put({ ...row, value: incoming.value }))
       await saveClassStateInTransaction(tx, scope, {
-        classSummary: state.classSummary && { ...state.classSummary, status: incoming.value.status },
-        classSummaryRev: state.classSummary && incoming.rev,
-        classSummarySeq: state.classSummary && classSeq,
+        ...(state.classSummary && state.classSummaryRev === incoming.rev && {
+          classSummary: { ...state.classSummary, status: incoming.value.status },
+          classSummarySeq: classSeq,
+        }),
         classStatusConflict: undefined, classStatusReadRequired: undefined,
       })
     }

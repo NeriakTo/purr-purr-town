@@ -236,6 +236,7 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const retry = () => setAttempt(value => value + 1)
   return <section className="ppt-entry-picker">
     <h2 ref={pickerHeading} tabIndex={-1}>選擇村莊</h2>
+    {items.length > 0 && <p>你的班級，已封存的在最後</p>}
     {!result && <p role="status">載入中</p>}
     {result?.kind === 'expired' && <button type="button" className="ppt-button"
       onClick={event => openTeacherRelogin(event.currentTarget)}>重新登入</button>}

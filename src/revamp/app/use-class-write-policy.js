@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readClassWritePolicy } from '../storage/queue-storage.js'
-import { useAppState } from './use-app.js'
+import { appStore } from './app-store.js'
 
 export function useClassWritePolicy(target) {
-  const { db, scope, dataVersion } = useAppState()
+  const { db, scope, dataVersion } = useSyncExternalStore(appStore.subscribe, appStore.getState, appStore.getState)
   const [snapshot, setSnapshot] = useState(null)
   const matches = target && target.accountId === scope?.accountId && target.classId === scope?.classId &&
     (target.clearGeneration ?? 0) === (scope.clearGeneration ?? 0)
@@ -27,5 +27,5 @@ export function useClassWritePolicy(target) {
     }
   }, [db, current, dataVersion])
 
-  return current && snapshot?.db === db && snapshot.scope === current ? snapshot.policy : undefined
+  return current && snapshot && snapshot.db === db && snapshot.scope === current ? snapshot.policy : undefined
 }
