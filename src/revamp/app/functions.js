@@ -5,7 +5,8 @@ import { dialogStack, openDialog } from './dialog-stack.js'
 import { PinSettings } from '../pin/PinDialogs.jsx'
 import { ConnectedVillageSettings } from '../settings/VillageSettings.jsx'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
-import { leavePinClass, pinGate } from '../pin/pin-gate.js'
+import { pinGate } from '../pin/pin-gate.js'
+import { sameLogin } from '../session/login-identity.js'
 
 // 功能代號表：九個功能加「進入小鎮」「返回列表」。島上、清單、廣場、頁首四處的入口都呼叫 openFunction(代號)，
 // 入口一律接到同一個目的地。九個功能現在開的都是只有標題與關閉鈕的共用視窗，內容由各功能的包接上。
@@ -51,7 +52,6 @@ const defaultOpen = createFunctionOpener({
   openDialog,
   navigateTo: page => appStore.navigateTo(page),
   leaveClass() {
-    leavePinClass(appStore.getCurrentClass())
     appStore.setCurrentClass(null)
   },
 })
@@ -63,17 +63,17 @@ export function openFunction(code, options) {
   const { db, scope, login } = appStore.getState()
   if (!scope) return null
   const { name, size } = findFunction(code)
-  const request = { db, scope: { ...scope, teacherName: login?.teacherName }, reason: name, returnFocus: options?.returnFocus }
+  const request = { db, scope: { ...scope, login, teacherName: login?.teacherName }, reason: name, returnFocus: options?.returnFocus }
   const open = () => {
     const current = appStore.getState()
-    if (current.scope !== scope || current.login?.accountId !== scope.accountId) return null
+    if (current.scope !== scope || !sameLogin(current.login, login)) return null
     const key = 'function:' + code
     const existing = dialogStack.getStack().find(entry => entry.key === key)
     if (existing) return existing.id
     const id = openDialog({
       title: name, size, key, returnFocus: options?.returnFocus,
-      ...(code === 'settings' ? { content: createElement(ConnectedVillageSettings, {
-        db, scope: request.scope, activeScope: scope, parent: () => id,
+      ...(code === 'settings' ? { closeLabel: '關閉視窗', content: createElement(ConnectedVillageSettings, {
+        db, scope, activeScope: scope, parent: () => id,
         pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
       }) } : commentDialog({ db, scope, parent: () => id })),
     })

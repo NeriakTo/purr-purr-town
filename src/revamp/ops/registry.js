@@ -5,6 +5,7 @@
 // 批次共用本機交易，多筆共用歸組編號並取得連續序號。送出端另按請求上限分批，伺服器逐筆定案。
 
 import { splitSubmitBatches } from '../net/batches.js'
+import { withScopeLogin } from '../session/login-identity.js'
 import {
   createOperations, createOperationsInTransaction, getClassStateInTransaction, runStorageTransaction,
   StorageError, writeClassDataInTransaction,
@@ -51,7 +52,7 @@ async function prepareInput(definition, input, scope, options) {
   const { type } = definition
   const described = await definition.describeTargets({ type, payload, classId })
   return {
-    scope: { accountId: scope.accountId, classId },
+    scope: withScopeLogin({ accountId: scope.accountId, classId }, scope.login),
     queueInput: {
       type,
       payload,

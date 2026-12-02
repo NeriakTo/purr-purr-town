@@ -1,13 +1,15 @@
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { parsePin, PIN_SETTING, readPin, verifyPin } from '../pin/pin-data.js'
+import { sameLogin } from '../session/login-identity.js'
 import {
   getAccountSetting, getAccountSettingInTransaction, getClassStateInTransaction, getDeviceSettingInTransaction,
   getLocalLoginInTransaction, runStorageTransaction, saveAccountSettingInTransaction, saveDeviceSettingInTransaction,
 } from '../storage/queue-storage.js'
 import { sameScope } from './student-mode-model.js'
+import { modeKey } from './mode-key.js'
 
-export const modeKey = 'studentCheckinMode'
+export { modeKey } from './mode-key.js'
 const attemptsKey = 'studentCheckinExitAttempts'
 const modeStores = ['deviceSettings', 'localLogin', 'classState']
 const pinStores = [...modeStores, 'accountSettings']
@@ -55,7 +57,8 @@ export async function startStudentMode(db, scope, expected, pin, signal) {
     const record = await getDeviceSettingInTransaction(tx, modeKey)
     if (record?.status === 'active' || record?.id !== expected?.id) return false
     const login = await getLocalLoginInTransaction(tx)
-    if (!await available(tx, scope, login) || !samePin(await currentPin(tx, scope), pin) ||
+    if ((scope.login && !sameLogin(scope.login, login)) || !await available(tx, scope, login) ||
+        !samePin(await currentPin(tx, scope), pin) ||
         !sameScope(scope, appStore.getCurrentClass())) return false
     signal.throwIfAborted()
     await writeMode(tx, { ...scope, id: globalThis.crypto.randomUUID(), status: 'active' })

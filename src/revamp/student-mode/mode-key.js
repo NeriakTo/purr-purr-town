@@ -1,0 +1,1 @@
+export const modeKey = 'studentCheckinMode'

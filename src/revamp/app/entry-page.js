@@ -1,7 +1,7 @@
-import { getAccountSetting, saveAccountSetting } from '../storage/queue-storage.js'
+import { getAccountSetting, getLocalLogin, saveAccountSetting } from '../storage/queue-storage.js'
 import { appStore, PAGES } from './app-store.js'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
-import { leavePinClass } from '../pin/pin-gate.js'
+import { sameWorkspace } from '../session/login-identity.js'
 
 // 進班開關：選班後先到小鎮地圖或直接到工作畫面。存在這台裝置、依帳號記（帳號設定 entryPage），
 // 不是班級資料、不是操作，不進待送清單。預設先看地圖。
@@ -58,11 +58,12 @@ export const enterClass = createEnterClass({
   setCurrentClass: scope => appStore.setCurrentClass(scope),
   navigateTo: page => appStore.navigateTo(page),
   entryWait: appStore.entryWait,
-  authorize(db, scope, page) {
-    const { login, scope: activeScope } = appStore.getState()
-    if (activeScope?.classId !== scope.classId || activeScope.accountId !== scope.accountId) leavePinClass(activeScope)
-    return ensurePinUnlocked({ db, scope: { ...scope, teacherName: login?.teacherName },
+  async authorize(db, scope, page) {
+    const login = await getLocalLogin(db)
+    if (!login || login.accountId !== scope.accountId) return false
+    const allowed = await ensurePinUnlocked({ db, scope: { ...scope, login, teacherName: login.teacherName },
       reason: scope.classroomName && page === PAGES.map ? scope.classroomName + '｜小鎮地圖' :
         page === PAGES.map ? '小鎮地圖' : scope.classroomName ?? '進入小鎮' })
+    return allowed && sameWorkspace(login, await getLocalLogin(db))
   },
 })

@@ -1,6 +1,7 @@
 import { splitSubmitBatches } from '../net/batches.js'
 import { decideReceipts } from '../queue/receipts.js'
 import { getLocalSessionState } from '../session/session.js'
+import { withScopeLogin } from '../session/login-identity.js'
 import {
   getLocalLogin, getLocalLoginInTransaction, runStorageTransaction,
 } from '../storage/queue-storage.js'
@@ -163,7 +164,7 @@ export function createSender({
       return true
     }
     if (view.status === 'sending') {
-      const recovered = await recoverOperations(db, scope.accountId, scope.classId, clock.now)
+      const recovered = await recoverOperations(db, scope.accountId, scope.classId, clock.now, scope.login)
       if (!recovered) publishClass({ ...view, status: 'error', reason: 'invalid_transition' })
       return recovered
     }
@@ -194,7 +195,7 @@ export function createSender({
 
     try {
       const login = await getLocalLogin(db)
-      requireAccount(login, scope.accountId)
+      requireAccount(login, scope.accountId, scope.login)
       if (waitingForLogin(login, clock.now()) || signal.aborted) return true
       publishClass({ classId: scope.classId, status: 'sending', opId: head.op_id })
       if (signal.aborted) return false
@@ -202,7 +203,8 @@ export function createSender({
 
       const { items: sent } = marked
       const decision = decideReceipts({ endpoint: 'submit', items: sent, single: sent.length === 1, result })
-      await markExpiredRequest(markRequiresLogin, decision.actions, login.token)
+      if (signal.aborted) return false
+      await markExpiredRequest(markRequiresLogin, decision.actions, login.token, login)
       if (signal.aborted) return false
       const events = []
       const applier = onReceipt ? {
@@ -231,6 +233,7 @@ export function createSender({
 
   async function holdLock(signal) {
     let takenOverAccount
+    let takenOverWorkspace
     const accountWaits = new Map()
     publish({ hasLock: true, status: 'running', accountId: null, classes: [] })
     while (!signal.aborted) {
@@ -241,9 +244,9 @@ export function createSender({
         let { login, operations } = await readSnapshot(db)
         if (signal.aborted) break
         const accountId = login?.accountId ?? null
-        if (accountId !== takenOverAccount) {
+        if (accountId !== takenOverAccount || login?.workspaceId !== takenOverWorkspace) {
           if (accountId !== null) {
-            const recovered = await recoverOperations(db, accountId)
+            const recovered = await recoverOperations(db, accountId, undefined, undefined, login)
             if (!recovered) {
               publish({ hasLock: true, status: 'error', accountId, classes: [], reason: 'invalid_transition' })
               await sleep(idlePollMs, signal, roundGeneration)
@@ -254,11 +257,13 @@ export function createSender({
             operations = snapshot.operations
             requireAccount(login, accountId)
           }
+          if (accountId !== null) accountWaits.delete(accountId)
           takenOverAccount = accountId
+          takenOverWorkspace = login?.workspaceId
         }
         if (reconnected && accountId !== null) {
           reconnected = false
-          await releaseConnectionBackoff(db, accountId)
+          await releaseConnectionBackoff(db, accountId, login)
           const snapshot = await readSnapshot(db)
           login = snapshot.login
           operations = snapshot.operations
@@ -266,7 +271,7 @@ export function createSender({
           notify(onStateChange, getState())
         }
 
-        if (accountId !== null && await retireStudentProposalQueue(db, accountId, operations)) {
+        if (accountId !== null && await retireStudentProposalQueue(db, accountId, operations, login)) {
           const snapshot = await readSnapshot(db)
           login = snapshot.login
           operations = snapshot.operations
@@ -297,7 +302,7 @@ export function createSender({
             if (signal.aborted || waits.has(null)) break
             if (view.nextAttemptAt != null) deadline = Math.min(deadline, view.nextAttemptAt)
             const items = classes.get(view.classId)
-            const scope = { accountId, classId: view.classId }
+            const scope = withScopeLogin({ accountId, classId: view.classId }, login)
             const progress = await processClass({
               scope, head: items[0], items, view, relayPass, waits, signal, epoch,
             })
@@ -307,7 +312,7 @@ export function createSender({
         }
       } catch (error) {
         if (accountChanged(error)) {
-          takenOverAccount = undefined
+          takenOverLogin = undefined
           continue
         }
         publish({ ...state, status: 'error', reason: 'queue_unavailable' })

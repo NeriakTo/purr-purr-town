@@ -2,7 +2,7 @@ import { applyReadRowsInTransaction } from '../../data/confirmed-data.js'
 import { schoolCommentClassKey } from '../../ops/settings.definitions.js'
 import { PIN_SETTING, UNSET_PIN } from '../../pin/pin-data.js'
 import {
-  getAccountSettingInTransaction, getClassStateInTransaction, listOperationsInTransaction, requestResult,
+  getAccountSettingInTransaction, getClassStateInTransaction, getLocalLoginInTransaction, listOperationsInTransaction, requestResult,
   runStorageTransaction, saveAccountSettingInTransaction, saveClassStateInTransaction,
   saveLocalLoginInTransaction, serializeEntityKey,
 } from '../../storage/queue-storage.js'
@@ -187,7 +187,8 @@ export function seedDemoClass(db, { now, withSettings = false, withSeating = fal
   if (withSettings) stores.push('derivedState')
   if (withSchoolCommentClass) stores.push('queuedOps')
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
-    await saveLocalLoginInTransaction(tx, buildDemoLogin(now))
+    const login = await getLocalLoginInTransaction(tx)
+    if (demoClassId(login) !== DEMO_SCOPE.classId) await saveLocalLoginInTransaction(tx, buildDemoLogin(now))
     await seedDemoPin(tx, DEMO_ACCOUNT_ID)
     const state = withSettings ? await getClassStateInTransaction(tx, DEMO_SCOPE) : null
     const seenSeq = Math.max(state?.seenSeq ?? 0, 1)

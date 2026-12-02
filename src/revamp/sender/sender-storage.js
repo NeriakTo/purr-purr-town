@@ -1,4 +1,5 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
+import { sameLogin } from '../session/login-identity.js'
 import {
   getLocalLoginInTransaction, listOperationsInTransaction, removeOperationInTransaction,
   requestResult, runStorageTransaction, saveNeedsAttentionInTransaction, serializeEntityKey, updateOperationInTransaction,
@@ -41,13 +42,14 @@ function readRequest(request) {
   })
 }
 
-export function requireAccount(login, accountId) {
-  if (login?.accountId === accountId) return
-  const code = login ? 'ACCOUNT_MISMATCH' : 'LOGIN_REQUIRED'
+export function requireAccount(login, accountId, expected) {
+  const code = !login ? 'LOGIN_REQUIRED' : login.accountId !== accountId ? 'ACCOUNT_MISMATCH' :
+    expected && !sameLogin(login, expected) ? 'STALE_LOGIN' : null
+  if (!code) return
   throw Object.assign(new Error('本機登入帳號已變更'), { code })
 }
 
-export const accountChanged = error => error?.code === 'ACCOUNT_MISMATCH' || error?.code === 'LOGIN_REQUIRED'
+export const accountChanged = error => ['ACCOUNT_MISMATCH', 'LOGIN_REQUIRED', 'STALE_LOGIN'].includes(error?.code)
 
 export function readAccountOperations(tx, accountId) {
   return readRequest(tx.objectStore(QUEUE_STORE).index('byAccount').getAll(accountId))
@@ -60,11 +62,11 @@ export function transition(operation, event) {
 
 const decisionTypes = new Set(['confirmation.confirm', 'confirmation.reject'])
 
-export async function retireStudentProposalQueue(db, accountId, operations) {
+export async function retireStudentProposalQueue(db, accountId, operations, expected) {
   if (!operations.some(op => op.cancelSource !== RETIRED_STUDENT_PROPOSAL &&
       (op.type === 'submission.propose' || decisionTypes.has(op.type)))) return false
   return runStorageTransaction(db, [...SETTLE_STORES, 'confirmedRows'], 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), accountId, expected)
     let updated = false
     for (const operation of await readAccountOperations(tx, accountId)) {
       if (operation.cancelSource === RETIRED_STUDENT_PROPOSAL) continue
@@ -87,9 +89,9 @@ export async function retireStudentProposalQueue(db, accountId, operations) {
   })
 }
 
-export function recoverOperations(db, accountId, classId, now) {
+export function recoverOperations(db, accountId, classId, now, expected) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), accountId, expected)
     const operations = classId === undefined
       ? await readAccountOperations(tx, accountId)
       : await listOperationsInTransaction(tx, { accountId, classId })
@@ -119,9 +121,9 @@ const RECONNECT_CODES = new Set([
   'RESPONSE_LOST', 'UPSTREAM_UNREACHABLE', 'SERVER_BUSY', 'INTERNAL_ERROR', 'NOT_PROCESSED',
 ])
 
-export function releaseConnectionBackoff(db, accountId) {
+export function releaseConnectionBackoff(db, accountId, expected) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), accountId, expected)
     for (const operation of await readAccountOperations(tx, accountId)) {
       const { status, classId, op_id, lastCode, cancelCode, nextAttemptAt } = operation
       const code = status === 'cancelling' ? cancelCode : lastCode
@@ -135,7 +137,7 @@ export function releaseConnectionBackoff(db, accountId) {
 export function markSending(db, scope, ids, now, signal) {
   return runStorageTransaction(db, QUEUE_WRITE_STORES, 'readwrite', async tx => {
     const login = await getLocalLoginInTransaction(tx)
-    requireAccount(login, scope.accountId)
+    requireAccount(login, scope.accountId, scope.login)
     if (!login.token || signal.aborted) return null
     const operations = await listOperationsInTransaction(tx, scope)
     // 另一分頁可能在分批的同時移出項目或要求放棄，須重核要送的是原來的前綴。
@@ -288,7 +290,7 @@ async function resolveSettlement(tx, scope, action, applier, now, cancellation, 
 export function writeReceipts(db, scope, decision, applier, now) {
   const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
-    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId)
+    requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     const operations = new Map((await listOperationsInTransaction(tx, scope)).map(op => [op.op_id, op]))
     const waiting = []
     const invalidIds = []

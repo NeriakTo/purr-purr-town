@@ -1,65 +1,31 @@
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
-import { querySession, updateTeacherPin } from '../session/session.js'
+import { querySession, sameLogin, updateTeacherPin } from '../session/session.js'
 import {
-  getAccountSetting, getLocalLogin, saveAccountSetting,
+  getAccountSetting, getAccountSettingInTransaction, getLocalLogin, getLocalLoginInTransaction,
+  runStorageTransaction, saveAccountSettingInTransaction, saveLocalLoginInTransaction,
 } from '../storage/queue-storage.js'
-import { createPinVerifier, PIN_FAILURES, pinState, readPin, savePin, verifyPin } from './pin-data.js'
+import { createPinVerifier, parsePin, PIN_FAILURES, PIN_SETTING, pinState, verifyPin } from './pin-data.js'
 
-const sessionKey = 'ppt-teacher-pin-unlocked'
-const lockPrefix = 'ppt-teacher-pin-lock:'
 const maxAttempts = 5
 const cooldown = 30_000
 const emptyAttempts = { failedAttempts: 0, lockedUntil: 0 }
+const stores = ['localLogin', 'accountSettings']
 const listeners = new Set()
 const lockedListeners = new Set()
 const demoAccounts = new Set()
-let permission
 let snapshot = 'unknown'
-let currentAccount
-let currentScope
+let currentLogin
 let refreshVersion = 0
-let verifier
 let pendingSession
 
-function storage(name, callback) {
-  try {
-    return callback(globalThis.window?.[name])
-  } catch {
-    return undefined
-  }
-}
-
-function getEpoch(accountId) {
-  return storage('localStorage', store => store?.getItem(lockPrefix + accountId)) ?? ''
-}
-
-function restorePermission() {
-  // 重新整理沿用分頁授權，另開分頁即使瀏覽器複製 sessionStorage 也要重新驗證。
-  const navigation = globalThis.performance?.getEntriesByType('navigation')[0]?.type
-  if (navigation && navigation !== 'reload') {
-    storage('sessionStorage', store => store?.removeItem(sessionKey))
-    return null
-  }
-  return storage('sessionStorage', store => JSON.parse(store?.getItem(sessionKey) ?? 'null'))
-}
-permission = restorePermission()
-
-function sameScope(left, right) {
-  return Boolean(left && right && left.accountId === right.accountId && left.classId === right.classId)
-}
-
-function isUnlocked(scope, pin) {
-  return sameScope(scope, permission) && permission.salt === pin?.salt &&
-    permission.epoch === getEpoch(scope.accountId)
-}
-
-function setPermission(next) {
-  permission = next
-  storage('sessionStorage', store => {
-    if (next) store?.setItem(sessionKey, JSON.stringify(next))
-    else store?.removeItem(sessionKey)
-  })
+async function readAccess(tx, accountId) {
+  const login = await getLocalLoginInTransaction(tx)
+  if (login?.accountId !== accountId || !login) return { state: 'unknown' }
+  const pin = parsePin({ pin: await getAccountSettingInTransaction(tx, accountId, PIN_SETTING) })
+  const grant = login.pinGrant
+  const unlocked = grant && login.pinLock && grant.epoch === login.pinLock && grant.salt === pin?.salt
+  return { state: pinState(pin, unlocked), pin, login }
 }
 
 function publish(next) {
@@ -72,71 +38,44 @@ function notifyLocked(accountId) {
   for (const listener of lockedListeners) listener(accountId)
 }
 
-function clearPermission(accountId, broadcast = false) {
-  if (broadcast) {
-    storage('localStorage', store => store?.setItem(lockPrefix + accountId, globalThis.crypto.randomUUID()))
-  }
-  if (permission?.accountId === accountId) setPermission(null)
-  if (currentAccount === accountId) {
-    publish(pinState(verifier))
-    notifyLocked(accountId)
-  }
-}
-
-function unlock(scope, pin) {
-  const { accountId, classId } = scope
-  setPermission({ accountId, classId, salt: pin.salt, epoch: getEpoch(accountId) })
-  if (sameScope(currentScope, scope)) publish('unlocked')
-}
-
 async function refresh() {
-  const { login, scope, db } = appStore.getState()
-  const accountId = login?.accountId
-  if (currentAccount && accountId !== currentAccount) clearPermission(currentAccount)
-  if (permission && accountId && accountId !== permission.accountId) setPermission(null)
-  if (currentScope && !sameScope(currentScope, scope) && !sameScope(permission, scope)) {
-    clearPermission(currentScope.accountId)
-  }
-  if (currentAccount !== accountId || !sameScope(currentScope, scope)) {
-    verifier = null
-    publish('unknown')
-  }
-  currentAccount = accountId
-  currentScope = scope
+  const { db, login: expected } = appStore.getState()
   const version = ++refreshVersion
-  if (!db || !scope || scope.accountId !== accountId) return
-  const pin = await readPin(db, accountId).catch(() => null)
+  if (!db || !expected) {
+    if (currentLogin) notifyLocked(currentLogin.accountId)
+    currentLogin = null
+    publish('unknown')
+    return
+  }
+  const access = await runStorageTransaction(db, stores, 'readonly', tx =>
+    readAccess(tx, expected.accountId)).catch(() => ({ state: 'unknown' }))
   if (version !== refreshVersion) return
   const previous = snapshot
-  verifier = pin
-  publish(pinState(pin, isUnlocked(scope, pin)))
-  if ((previous === 'unlocked' || previous === 'unset') && snapshot !== previous && snapshot !== 'unlocked') {
-    notifyLocked(accountId)
+  if (currentLogin && (!sameLogin(currentLogin, access.login) ||
+      ((previous === 'unlocked' || previous === 'unset') && ['locked', 'unknown'].includes(access.state)))) {
+    notifyLocked(currentLogin.accountId)
   }
+  currentLogin = access.login
+  publish(access.state)
 }
 
 let previousInput = []
 appStore.subscribe(() => {
-  const { db, login, scope, dataVersion } = appStore.getState()
-  const next = [db, login?.accountId, scope, dataVersion]
+  const { db, login, dataVersion } = appStore.getState()
+  const next = [db, login, dataVersion]
   if (next.every((value, index) => value === previousInput[index])) return
   previousInput = next
   void refresh()
 })
 
-globalThis.window?.addEventListener('storage', event => {
-  if (event.key !== lockPrefix + currentAccount) return
-  // 設定 PIN 的分頁會先發新鎖代號再解鎖，延遲消息不能撤掉新授權。
-  if (!permission || permission.epoch !== getEpoch(currentAccount)) clearPermission(currentAccount)
-  void refresh()
-})
+globalThis.window?.addEventListener('ppt-teacher-pin', () => appStore.notifyDataChanged())
 
-globalThis.window?.addEventListener('ppt-teacher-pin', ({ detail }) => {
-  if (detail.previousAccountId && detail.previousAccountId !== detail.accountId) {
-    clearPermission(detail.previousAccountId, true)
-  }
-  appStore.notifyDataChanged()
-})
+async function writeGrant(tx, login, pin, epoch) {
+  const record = { ...login, pinLock: epoch }
+  if (pin) record.pinGrant = { salt: pin.salt, epoch }
+  else delete record.pinGrant
+  await saveLocalLoginInTransaction(tx, record)
+}
 
 export const pinGate = {
   getState: () => snapshot,
@@ -148,8 +87,16 @@ export const pinGate = {
     lockedListeners.add(listener)
     return () => lockedListeners.delete(listener)
   },
-  lock() {
-    if (currentAccount) clearPermission(currentAccount, true)
+  async lock() {
+    const { db, login: expected } = appStore.getState()
+    if (!db || !expected) return
+    const changed = await runStorageTransaction(db, stores, 'readwrite', async tx => {
+      const { pin, login, state } = await readAccess(tx, expected.accountId)
+      if (!sameLogin(login, expected) || state !== 'unlocked' || pin?.status !== 'set') return false
+      await writeGrant(tx, login, null, globalThis.crypto.randomUUID())
+      return true
+    }).catch(() => false)
+    if (changed) appStore.notifyDataChanged()
   },
 }
 
@@ -157,34 +104,28 @@ export function enableDemoPin(accountId) {
   demoAccounts.add(accountId)
 }
 
-async function isCurrentAccount(db, accountId) {
-  return (await getLocalLogin(db))?.accountId === accountId
-}
-
-async function syncMissingPin(db, accountId) {
-  const runtime = getSyncRuntime()
-  const transport = runtime?.getTransport()
-  if (!transport || demoAccounts.has(accountId) || !await isCurrentAccount(db, accountId)) return
-  if (pendingSession?.accountId === accountId) return pendingSession.result
-  const request = { accountId, result: querySession({ db, transport, clock: { now: Date.now } }) }
+async function syncMissingPin(db, accountId, expected) {
+  const transport = getSyncRuntime()?.getTransport()
+  if (!transport || demoAccounts.has(accountId) || !sameLogin(await getLocalLogin(db), expected)) return
+  if (sameLogin(pendingSession?.login, expected)) return pendingSession?.result
+  const request = { login: expected, result: querySession({ db, transport, clock: { now: Date.now } }, { expected }) }
   pendingSession = request
-  await request.result
-  if (pendingSession === request) pendingSession = null
+  try {
+    await request.result
+  } finally {
+    if (pendingSession === request) pendingSession = null
+  }
 }
 
 export async function readPinAccess(db, scope, { sync = false } = {}) {
-  if (!db || !scope || !await isCurrentAccount(db, scope.accountId)) return { state: 'unknown' }
-  let pin = await readPin(db, scope.accountId)
-  if (!pin && sync) {
-    await syncMissingPin(db, scope.accountId)
-    if (!await isCurrentAccount(db, scope.accountId)) return { state: 'unknown' }
-    pin = await readPin(db, scope.accountId)
-  }
-  return { state: pinState(pin, isUnlocked(scope, pin)), pin }
-}
-
-export function leavePinClass(scope) {
-  if (scope && sameScope(permission, scope)) clearPermission(scope.accountId)
+  if (!db || !scope) return { state: 'unknown' }
+  const read = () => runStorageTransaction(db, stores, 'readonly', tx => readAccess(tx, scope.accountId))
+  const access = await read()
+  if (!access.login || (scope.login && !sameLogin(scope.login, access.login))) return { state: 'unknown' }
+  if (access.pin || !sync) return access
+  await syncMissingPin(db, scope.accountId, access.login)
+  const checked = await read()
+  return sameLogin(checked.login, access.login) ? checked : { state: 'unknown' }
 }
 
 export async function readAttempts(db, accountId) {
@@ -194,57 +135,59 @@ export async function readAttempts(db, accountId) {
 export function tryPin(db, scope, digits, stillOpen) {
   const { accountId } = scope
   const check = async () => {
-    const { pin } = await readPinAccess(db, scope)
+    const { pin, login: expected } = await readPinAccess(db, scope)
     if (pin?.status !== 'set' || !stillOpen()) return { kind: 'expired' }
-    const epoch = getEpoch(accountId)
-    const { failedAttempts, lockedUntil } = await readAttempts(db, accountId)
-    if (lockedUntil > Date.now()) return { kind: 'wrong', lockedUntil }
-    const count = (lockedUntil ? 0 : failedAttempts) + 1
-    const next = { failedAttempts: count, lockedUntil: count >= maxAttempts ? Date.now() + cooldown : 0 }
-    await saveAccountSetting(db, accountId, PIN_FAILURES, next)
     const verified = await verifyPin(digits, pin)
-    const current = await readPinAccess(db, scope)
-    if (current.pin?.salt !== pin.salt || epoch !== getEpoch(accountId) || !stillOpen()) return { kind: 'expired' }
-    if (!verified) return { kind: 'wrong', lockedUntil: next.lockedUntil }
-    await saveAccountSetting(db, accountId, PIN_FAILURES, emptyAttempts)
-    if (epoch !== getEpoch(accountId) || !stillOpen()) return { kind: 'expired' }
-    unlock(scope, pin)
-    return { kind: 'success' }
+    const result = await runStorageTransaction(db, stores, 'readwrite', async tx => {
+      const current = await readAccess(tx, accountId)
+      if (!sameLogin(current.login, expected) || current.pin?.salt !== pin.salt ||
+          expected.pinLock !== current.login.pinLock || !stillOpen()) return { kind: 'expired' }
+      const { failedAttempts, lockedUntil } = (await getAccountSettingInTransaction(tx, accountId, PIN_FAILURES)) ?? emptyAttempts
+      if (lockedUntil > Date.now()) return { kind: 'wrong', lockedUntil }
+      if (verified) {
+        await saveAccountSettingInTransaction(tx, accountId, PIN_FAILURES, emptyAttempts)
+        await writeGrant(tx, current.login, pin, expected.pinLock ?? globalThis.crypto.randomUUID())
+        return { kind: 'success' }
+      }
+      const count = (lockedUntil ? 0 : failedAttempts) + 1
+      const until = count >= maxAttempts ? Date.now() + cooldown : 0
+      await saveAccountSettingInTransaction(tx, accountId, PIN_FAILURES, { failedAttempts: count, lockedUntil: until })
+      return { kind: 'wrong', lockedUntil: until }
+    })
+    if (result.kind === 'success') appStore.notifyDataChanged()
+    return result
   }
   if (globalThis.navigator?.locks) return navigator.locks.request('ppt-teacher-pin-verify:' + accountId, check)
   return check()
 }
 
-export async function verifyPinResetPassword(db, { accountId }, passcode) {
-  if (!await isCurrentAccount(db, accountId)) return { kind: 'expired' }
-  if (demoAccounts.has(accountId)) return { kind: passcode === 'demo' ? 'success' : 'login_failed' }
-  return updateTeacherPin({ db, transport: getSyncRuntime()?.getTransport() }, accountId, null, passcode)
+export async function verifyPinResetPassword(db, scope, passcode) {
+  const { login } = await readPinAccess(db, scope)
+  if (!login) return { kind: 'expired' }
+  if (demoAccounts.has(scope.accountId)) return { kind: passcode === 'demo' ? 'success' : 'login_failed' }
+  return updateTeacherPin({ db, transport: getSyncRuntime()?.getTransport() }, scope.accountId, null, passcode, login)
 }
 
 export async function storeTeacherPin(db, scope, digits, passcode, stillOpen) {
   const { accountId } = scope
-  if (!stillOpen() || !await isCurrentAccount(db, accountId)) return { kind: 'expired' }
-  const epoch = getEpoch(accountId)
+  const { login: expected, pin: previousPin } = await readPinAccess(db, scope)
+  if (!expected || !stillOpen()) return { kind: 'expired' }
   const input = await createPinVerifier(digits)
-  if (!stillOpen() || epoch !== getEpoch(accountId)) return { kind: 'expired' }
-  const result = demoAccounts.has(accountId)
-    ? await storeDemoPin(db, accountId, input, passcode)
-    : await updateTeacherPin({ db, transport: getSyncRuntime()?.getTransport() }, accountId, input, passcode)
+  if (!stillOpen()) return { kind: 'expired' }
+  const demo = demoAccounts.has(accountId)
+  if (demo && previousPin?.status === 'set' && passcode !== 'demo') return { kind: 'login_failed' }
+  const result = demo ? { kind: 'success', pin: { status: 'set', ...input } }
+    : await updateTeacherPin({ db, transport: getSyncRuntime()?.getTransport() }, accountId, input, passcode, expected)
   if (result.kind !== 'success') return result
-
-  const canUnlock = stillOpen() && epoch === getEpoch(accountId) && await isCurrentAccount(db, accountId)
-  await saveAccountSetting(db, accountId, PIN_FAILURES, emptyAttempts)
-  storage('localStorage', store => store?.setItem(lockPrefix + accountId, globalThis.crypto.randomUUID()))
-  if (canUnlock && stillOpen()) unlock(scope, result.pin)
-  else clearPermission(accountId)
-  await refresh()
-  return result
-}
-
-async function storeDemoPin(db, accountId, input, passcode) {
-  const current = await readPin(db, accountId)
-  if (current?.status === 'set' && passcode !== 'demo') return { kind: 'login_failed' }
-  const pin = { status: 'set', ...input }
-  await savePin(db, accountId, pin)
-  return { kind: 'success', pin }
+  const applied = await runStorageTransaction(db, stores, 'readwrite', async tx => {
+    const { login, pin } = await readAccess(tx, accountId)
+    if (!sameLogin(login, expected) || login.pinLock !== expected.pinLock || !stillOpen() ||
+        pin?.salt !== (demo ? previousPin?.salt : input.salt)) return false
+    if (demo) await saveAccountSettingInTransaction(tx, accountId, PIN_SETTING, result.pin)
+    await saveAccountSettingInTransaction(tx, accountId, PIN_FAILURES, emptyAttempts)
+    await writeGrant(tx, login, result.pin, globalThis.crypto.randomUUID())
+    return true
+  })
+  if (applied || !demo) appStore.notifyDataChanged()
+  return applied ? result : { kind: 'expired' }
 }

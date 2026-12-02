@@ -59,6 +59,7 @@ export function createReadCoordinator({
     entry.retryAt = null
     entry.controller = new AbortController()
     entry.task = sync.readClass(entry.scope, { signal: entry.controller.signal }).then(result => {
+      if (classes.get(keyOf(entry.scope)) !== entry) return
       entry.task = undefined
       entry.controller = undefined
       entry.result = result
@@ -149,6 +150,14 @@ export function createReadCoordinator({
     await Promise.all(active)
   }
 
+  function clear() {
+    for (const entry of classes.values()) {
+      if (entry.timer !== undefined) clearTimeout(entry.timer)
+      entry.controller?.abort()
+    }
+    classes.clear()
+  }
+
   // 送出端的起點只是提示，實際起點由讀取請求重新取得。
-  return { start, stop, wake, requestRead, onReadNeeded: requestRead, getState }
+  return { start, stop, clear, wake, requestRead, onReadNeeded: requestRead, getState }
 }

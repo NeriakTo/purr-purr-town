@@ -73,8 +73,8 @@ export function createForegroundPolling({ clock, visibility, interval, canRead, 
       const returning = !visible && isVisible()
       visible = isVisible()
       if (returning) {
-        onReturn?.()
-        if (canRead()) requestRead()
+        if (onReturn) onReturn()
+        else if (canRead()) requestRead()
       }
       update()
     })

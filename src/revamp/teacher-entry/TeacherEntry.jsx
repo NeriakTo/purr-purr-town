@@ -131,13 +131,13 @@ function ClassPicker({ db, login, localClassId }) {
   </section>
 }
 
-export default function TeacherEntry({ db, login, localClassId }) {
+export default function TeacherEntry({ db, login, localClassId, focusLogin }) {
   return <div className="ppt-entry">
     <header className="ppt-entry-heading">
       <h1>呼嚕嚕小鎮</h1>
       {login && <p>已登入：{login.teacherName}</p>}
     </header>
     {login ? <ClassPicker key={login.accountId} db={db} login={login} localClassId={localClassId} />
-      : <section className="ppt-entry-login"><h2>登入</h2><AuthForm /></section>}
+      : <section className="ppt-entry-login"><h2>登入</h2><AuthForm focusName={focusLogin} /></section>}
   </div>
 }
