@@ -1,3 +1,5 @@
+import { compareTaskOrder, taskName } from '../today/today-model.js'
+
 export const SUBMISSION_TYPE = 'submission.set_status'
 export const DEFAULT_INTENT = 'missing'
 export const FAILURE_TEXT = '沒送成，請告訴老師'
@@ -26,9 +28,12 @@ export const sameScope = (left, right) => Boolean(left && right &&
 export function todayTasks(rows, date) {
   return rows.filter(row => row.entity === 'task' && !row.incomplete &&
     row.value?.due_on === date && row.value.voided !== true)
-    .sort((left, right) => (left.value.published_on ?? '').localeCompare(right.value.published_on ?? '') ||
-      left.key.task_id.localeCompare(right.key.task_id))
-    .map(row => ({ id: row.key.task_id, title: row.value.title }))
+    .map(({ key, value }) => ({
+      taskId: key.task_id, title: taskName(value),
+      publishedOn: typeof value.published_on === 'string' ? value.published_on : '',
+    }))
+    .sort(compareTaskOrder)
+    .map(({ taskId, title }) => ({ id: taskId, title }))
 }
 
 export function memberGroups(rows) {

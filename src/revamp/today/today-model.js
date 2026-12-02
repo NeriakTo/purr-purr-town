@@ -83,7 +83,7 @@ function cardOf(task, enrolled, submissions, date, today) {
 }
 
 // 順序：發布日由舊到新；同一天照作業名；再照作業編號。
-function byPublished(left, right) {
+export function compareTaskOrder(left, right) {
   if (left.publishedOn !== right.publishedOn) return left.publishedOn < right.publishedOn ? -1 : 1
   const byName = collator.compare(left.title, right.title)
   if (byName !== 0) return byName
@@ -102,7 +102,7 @@ export function buildTodayTasks({ rows, date, today = date }) {
   const cards = of('task')
     .filter(task => task.value.due_on === date && task.value.voided !== true)
     .map(task => cardOf(task, enrolled, submissions, date, today))
-    .sort(byPublished)
+    .sort(compareTaskOrder)
   const taskTypes = taskTypesOf(rows)
   return {
     cards,
