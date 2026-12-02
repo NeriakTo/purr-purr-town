@@ -1,5 +1,6 @@
 import { withRequestClass } from '../storage/queue-storage.js'
 import { withScopeLogin } from '../session/login-identity.js'
+import { CLASS_STATUS_OPERATION } from '../data/class-write-policy.js'
 
 export function notify(callback, value) {
   try {
@@ -16,7 +17,7 @@ export function committedReceiptEvent(scope, operation, receipt) {
   const event = { ...scope, op_id: operation.op_id, type: operation.type, result: receipt.result }
   // 收據有警告才帶 warnings；沒有時事件形狀與原本相同。
   if (Array.isArray(receipt.warnings) && receipt.warnings.length) event.warnings = receipt.warnings
-  return withScopeLogin(event, operation.type === 'class.create' ? scope.login : null)
+  return withScopeLogin(event, operation.type === 'class.create' || operation.type === CLASS_STATUS_OPERATION ? scope.login : null)
 }
 
 const expiredCodes = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED'])

@@ -159,9 +159,9 @@ export function createSender({
       if (retryAt !== undefined) {
         waits.set(head.op_id, { status: 'waiting_cancel', cancelling: true, retryAt })
       }
-      const creationLogin = head.type === 'class.create' ? scope.login : null
-      if (read) notify(onReadNeeded, withScopeLogin(read, read.classStatus ? scope.login : creationLogin))
-      if (outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: head.op_id, outcome }, creationLogin))
+      const effectLogin = head.type === 'class.create' || read?.classStatus ? scope.login : null
+      if (read) notify(onReadNeeded, withScopeLogin(read, effectLogin))
+      if (outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: head.op_id, outcome }, effectLogin))
       if (receiptEvent) notify(onReceipt, receiptEvent)
       if (creationChanged) notify(onClassCreationChanged, scope)
       return true

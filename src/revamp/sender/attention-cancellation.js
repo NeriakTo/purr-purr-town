@@ -34,6 +34,7 @@ export async function retryAttentionCancellation({
       return { login, record }
     })
     if (!pending.record) return pending
+    const bound = withScopeLogin({ ...scope }, pending.login)
 
     const bodyText = JSON.stringify({ class_id: scope.classId, op_id: opId })
     const result = await sendOperationRequest(transport, CANCEL_PATH, pending.login.token, bodyText, scope)
@@ -63,13 +64,14 @@ export async function retryAttentionCancellation({
         }
         return {
           result: { kind: 'settled', code, outcome: settled.outcome }, read: settled.read,
-          receiptEvent: committedReceiptEvent(scope, record.operation, action.receipt),
+          receiptEvent: committedReceiptEvent(bound, record.operation, action.receipt),
           creationChanged,
         }
       },
     )
-    if (read) notify(onReadNeeded, read)
-    if (written.outcome) notify(onSettled, { ...scope, op_id: opId, outcome: written.outcome })
+    const effectLogin = read?.classStatus ? pending.login : null
+    if (read) notify(onReadNeeded, withScopeLogin(read, effectLogin))
+    if (written.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: opId, outcome: written.outcome }, effectLogin))
     if (receiptEvent) notify(onReceipt, receiptEvent)
     if (creationChanged) notify(onClassCreationChanged, withScopeLogin({ ...scope }, pending.login))
     return written

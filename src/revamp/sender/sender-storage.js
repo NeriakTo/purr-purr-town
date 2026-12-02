@@ -255,12 +255,12 @@ async function observeClassRejection(tx, scope, operation, action, observedSeq) 
   const rev = current?.rev
   if (staleStatus && ['active', 'archived'].includes(status) && Number.isSafeInteger(rev) && rev > 0) {
     if (rev < known.rev || (rev === known.rev && status === known.status)) return false
-    if (rev > (state.classStatusConflict?.rev ?? 0)) {
+    if (rev !== known.rev) {
       await saveClassStateInTransaction(tx, scope, { classStatusConflict: { status, rev } })
+      return true
     }
-    return true
   }
-  if (known.status === 'active' && Number.isSafeInteger(observedSeq) &&
+  if (!staleStatus && known.status === 'active' && Number.isSafeInteger(observedSeq) &&
       Math.max(state.readSyncedSeq ?? 0, state.classSummarySeq ?? 0) > observedSeq) return false
   await saveClassStateInTransaction(tx, scope, {
     classStatusReadRequired: { id: action.op_id,
@@ -280,8 +280,8 @@ export async function prepareSettlement(tx, scope, action, applier, now, cancell
     }
     if (await observeClassRejection(tx, scope, operation, action)) {
       settled.read = { ...settled.read, ...scope, classStatus: true }
-    } else if (settled.read && operation.type === CLASS_STATUS_OPERATION) {
-      settled.read.classStatus = true
+    } else if (operation.type === CLASS_STATUS_OPERATION) {
+      settled.read = { ...settled.read, ...scope, classStatus: true }
     }
     await saveUndoReceipt(tx, scope, operation, action.receipt)
     await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
