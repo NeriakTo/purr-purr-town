@@ -1,6 +1,7 @@
 import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
@@ -26,6 +27,18 @@ import { checkinRefundAmount, checkinSaveReason } from './checkin-correction.js'
 import { usePassbook } from './use-passbook.js'
 import './passport.css'
 import './passbook.css'
+
+function PassportConfirm({ scope, label, action, close, writes }) {
+  const reason = useClassWritePolicy(scope)?.reason
+  const blocked = writes && Boolean(reason)
+  return <>
+    {blocked && <p role="status">{reason}</p>}
+    <NestedActions>
+      <NestedButton onClick={close}>取消</NestedButton>
+      <NestedButton primary disabled={blocked} onClick={() => { close(); action() }}>{label}</NestedButton>
+    </NestedActions>
+  </>
+}
 
 const TABS = [['tasks', '任務'], ['passbook', '存摺與操作'], ['edit', '編輯資料']]
 const ERRORS = {
@@ -112,15 +125,10 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   }
   for (const [id, failure] of correctionFailures) correctionFeedback.set(id, { failure })
 
-  function confirm({ title, label, opener, action }) {
+  function confirm({ title, label, opener, action, writes = true }) {
     const id = openNestedDialog({
       title, returnFocus: opener,
-      content: ({ close }) => (
-        <NestedActions>
-          <NestedButton onClick={close}>取消</NestedButton>
-          <NestedButton primary onClick={() => { close(); action() }}>{label}</NestedButton>
-        </NestedActions>
-      ),
+      content: ({ close }) => <PassportConfirm {...{ scope, label, action, close, writes }} />,
     })
     trackChild(id)
     if (tab === 'edit') editChildren.current.add(id)
@@ -129,7 +137,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   function leave(action, opener) {
     if (!dirty) return action()
     confirm({
-      title: '捨棄未儲存的變更？', label: '捨棄變更', opener,
+      title: '捨棄未儲存的變更？', label: '捨棄變更', opener, writes: false,
       action: () => { setEdit(null); setEditConflict(false); setFailure(null); action() },
     })
   }

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { requireText } from '../ops/validation.js'
@@ -18,12 +19,25 @@ export function SettingsIcon({ icon, disabled, onSelect }) {
   </div>
 }
 
+function DeleteCategory({ close, remove }) {
+  const reason = useClassWritePolicy()?.reason
+  return <>
+    {reason && <p role="status">{reason}</p>}
+    <NestedActions>
+      <NestedButton onClick={close}>取消</NestedButton>
+      <NestedButton primary disabled={Boolean(reason)} onClick={remove}>刪除</NestedButton>
+    </NestedActions>
+  </>
+}
+
 function CategoryEditor({ categories, index, onChange, close, afterDelete }) {
   const category = categories[index]
+  const reason = useClassWritePolicy()?.reason
   const [name, setName] = useState(category?.name ?? '')
   const [icon, setIcon] = useState(category?.icon)
   const [problem, setProblem] = useState('')
   function save() {
+    if (reason) return
     const nextName = name.trim()
     try {
       requireText(nextName, 'name', 1, Infinity)
@@ -40,28 +54,26 @@ function CategoryEditor({ categories, index, onChange, close, afterDelete }) {
   function remove(returnFocus) {
     openNestedDialog({
       title: '刪除類別', returnFocus,
-      content: ({ close: closeConfirm }) => <NestedActions>
-        <NestedButton onClick={closeConfirm}>取消</NestedButton>
-        <NestedButton primary onClick={() => {
-          onChange(categories.filter((_, i) => i !== index))
-          closeConfirm()
-          close()
-          requestAnimationFrame(afterDelete)
-        }}>刪除</NestedButton>
-      </NestedActions>,
+      content: ({ close: closeConfirm }) => <DeleteCategory close={closeConfirm} remove={() => {
+        onChange(categories.filter((_, i) => i !== index))
+        closeConfirm()
+        close()
+        requestAnimationFrame(afterDelete)
+      }} />,
     })
   }
   return <div className="ppt-settings-child">
     <div className="ppt-settings__fields">
-      <label>類別名稱<input value={name} onChange={event => { setName(event.target.value); setProblem('') }}
+      <label>類別名稱<input value={name} disabled={Boolean(reason)} onChange={event => { setName(event.target.value); setProblem('') }}
         onKeyDown={event => { if (event.key === 'Enter') save() }} /></label>
-      <SettingsIcon icon={icon} onSelect={setIcon} />
+      <SettingsIcon icon={icon} disabled={Boolean(reason)} onSelect={setIcon} />
     </div>
+    {reason && <p role="status">{reason}</p>}
     {problem && <p role="alert">{problem}</p>}
     <NestedActions>
-      {category && <NestedButton onClick={event => remove(event.currentTarget)}>刪除類別</NestedButton>}
+      {category && <NestedButton disabled={Boolean(reason)} onClick={event => remove(event.currentTarget)}>刪除類別</NestedButton>}
       <NestedButton onClick={close}>取消</NestedButton>
-      <NestedButton primary onClick={save}>確定</NestedButton>
+      <NestedButton primary disabled={Boolean(reason)} onClick={save}>確定</NestedButton>
     </NestedActions>
   </div>
 }
