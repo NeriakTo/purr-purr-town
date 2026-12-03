@@ -6,8 +6,9 @@ import {
 } from './read-response.js'
 import { creationAwaitsServer } from '../storage/class-creation.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
+import { validQuickTagsSnapshot } from '../comments/comment-quick-tags-cache.js'
 import {
-  completeFullRead, startClassList, storeClassList, storeClassRead, storeCursorRead, storeExportForbidden, storeExportTime,
+  completeFullRead, startClassList, storeClassList, storeClassListQuickTags, storeClassRead, storeCursorRead, storeExportForbidden, storeExportTime,
 } from './read-storage.js'
 
 const READ_PATH = '/api/v2/read/'
@@ -157,19 +158,28 @@ export function createReadSync({ db, transport, now, maxCursorPages = DEFAULT_MA
     readClass: (scope, { signal } = {}) => readClassFrom(scope, 'class', signal),
     readFull: scope => readClassFrom(scope, 'state'),
     readChanges: scope => readClassFrom(scope, 'changes'),
-    async readClasses(accountId, { signal, scope, login: expectedLogin } = {}) {
+    async readClasses(accountId, { signal, scope, login: expectedLogin, reportQuickTags = false, quickTagsOnly = false } = {}) {
       if (signal?.aborted) return { kind: 'stopped' }
       try {
-        const { login, snapshots } = await startClassList(db, accountId, scope, expectedLogin, signal)
+        const { login, snapshots } = quickTagsOnly
+          ? { login: await getLocalLogin(db) }
+          : await startClassList(db, accountId, scope, expectedLogin, signal)
         return withRead(withScopeLogin({ accountId }, scope?.login ?? expectedLogin ?? login), async send => {
           if (scope && !await isCurrentClass(db, scope)) return { kind: 'stopped' }
           const response = await send('classes', {})
           if (response.kind !== 'body') return response
           if (!validClasses(response.body)) return invalidResponse()
-          const { classes, server_time } = response.body
-          const result = await storeClassList(db, accountId, classes, now(), response.login, signal, snapshots, scope, server_time)
+          const { classes, server_time, comment_quick_tags } = response.body
+          const quickTags = validQuickTagsSnapshot(comment_quick_tags) ? comment_quick_tags : undefined
+          if (quickTagsOnly) {
+            const stored = await storeClassListQuickTags(db, accountId, response.login, scope, quickTags, signal)
+            return stored ? { kind: 'success', mode: 'classes', quickTagsConfirmed: quickTags !== undefined }
+              : { kind: signal?.aborted ? 'stopped' : 'account_changed' }
+          }
+          const result = await storeClassList(db, accountId, classes, now(), response.login, signal, snapshots, scope, server_time, quickTags)
           if (!result) return { kind: signal?.aborted ? 'stopped' : 'account_changed' }
-          return { kind: 'success', mode: 'classes', ...result }
+          return { kind: 'success', mode: 'classes', ...result,
+            ...(reportQuickTags && { quickTagsConfirmed: quickTags !== undefined }) }
         }, signal, scope)
       } catch {
         return { kind: signal?.aborted ? 'stopped' : 'storage_error' }

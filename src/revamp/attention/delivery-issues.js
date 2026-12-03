@@ -43,6 +43,7 @@ const operations = {
   'seating.save': '座位表存檔',
   'comment.save': '評語',
   'comment_assessment.save': '評語',
+  'comment_quick_tags.save': '快速標籤',
   'comment.set_lock': '評語鎖定',
   'comment.request_generation': '產生評語',
 }

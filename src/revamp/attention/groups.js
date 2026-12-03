@@ -1,5 +1,6 @@
 import { serializeEntityKey } from '../storage/queue-storage.js'
 import { CANCEL_ALREADY_SETTLED, requiresCancellation } from '../sender/cancellation.js'
+import { quickTagsSave } from '../comments/comment-quick-tags.js'
 
 const isolated = reason => reason === CANCEL_ALREADY_SETTLED || requiresCancellation(reason)
 export const compareAttentionOrder = (left, right) => left.operation.client_seq - right.operation.client_seq
@@ -7,6 +8,7 @@ export const compareAttentionOrder = (left, right) => left.operation.client_seq 
 export function canReapply(record) {
   const { code, current, operation, reason } = record
   return !isolated(reason) && code === 'STALE_STATE' && operation.type !== 'submission.propose' &&
+    operation.type !== quickTagsSave &&
     (operation.type !== 'task.update' || (current?.value && current.value.voided !== true)) &&
     Boolean(operation.expect) && Number.isInteger(current?.rev) && current.rev >= 0 &&
     !Object.hasOwn(current, 'proposal') && !Object.hasOwn(current, 'items')

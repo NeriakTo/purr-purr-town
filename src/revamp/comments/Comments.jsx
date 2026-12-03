@@ -56,6 +56,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const [errors, setErrors] = useState({})
   const [notice, setNotice] = useState('')
   const [late, setLate] = useState({})
+  const [quickTagsReadError, setQuickTagsReadError] = useState(false)
   const { syncInputs } = useAppState()
   const offline = syncInputs.offline || getSyncRuntime()?.isConnectionReady() !== true
   const readNumber = useRef(0)
@@ -68,6 +69,13 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const importButton = useRef(null)
   const active = useCallback(() => activeCommentClass(db, scope) &&
     dialogStack.getStack().some(entry => entry.id === parent()), [db, scope, parent])
+  const demoQuickTags = typeof __PPT_TEST_HOOKS__ !== 'undefined' && __PPT_TEST_HOOKS__ &&
+    new URLSearchParams(window.location.search).get('demo') === '1'
+  const refreshQuickTags = useCallback(async () => {
+    const confirmed = await getSyncRuntime()?.refreshQuickTags(scope)
+    if (active()) setQuickTagsReadError(!confirmed)
+    return confirmed
+  }, [active, scope])
   const refresh = useCallback(async () => {
     const version = ++readNumber.current
     try {
@@ -81,6 +89,12 @@ export default function Comments({ db, scope, parent, registerSave }) {
   }, [active, db, scope])
 
   useEffect(() => watchCommentClass(db, scope, parent), [db, scope, parent])
+  useEffect(() => {
+    if (demoQuickTags) return undefined
+    return getSyncRuntime()?.watchQuickTags(scope, confirmed => {
+      if (active()) setQuickTagsReadError(!confirmed)
+    })
+  }, [active, demoQuickTags, scope])
   useEffect(() => {
     const stop = subscribeDataChanged(() => { void refresh() })
     void Promise.resolve().then(refresh)
@@ -357,6 +371,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
           </button>
           {open && <CommentStudentTabs key={student.id + semester} studentName={student.name} beforeChange={saveAll}
             comment={<CommentFields person={{ ...student, pendingFields }} drafts={drafts}
+              quickTags={{ db, scope, parent, active, data: data.quickTags, demo: demoQuickTags,
+                readError: quickTagsReadError || (offline && !data.quickTags?.known), refresh: refreshQuickTags }}
               disabled={!student.expect || (data.writeReason || data.state.notCreated)} errors={errors} change={change} capture={capture} save={save} lock={lock}>
               <button type="button" className="ppt-button ppt-comments__generate"
                 disabled={generationUnavailable || generation.busy || !generationEligible(student, false, drafts.observation?.value)}

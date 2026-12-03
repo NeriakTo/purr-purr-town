@@ -1,6 +1,7 @@
 import { confirmedClassStatus } from '../data/class-write-policy.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import { advanceReadSequenceInTransaction, applyReadRowsInTransaction } from '../data/confirmed-data.js'
+import { mergeQuickTagsInTransaction } from '../comments/comment-quick-tags-cache.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, isCurrentClassInTransaction, requestResult, runStorageTransaction,
   saveClassStateInTransaction, serializeEntityKey, writeClassDataInTransaction,
@@ -59,6 +60,16 @@ export function startClassList(db, accountId, scope, expectedLogin, signal) {
   }, { signal })
 }
 
+export function storeClassListQuickTags(db, accountId, login, scope, entries, signal) {
+  return runStorageTransaction(db, [...STATE_STORES, 'accountSettings'], 'readwrite', async tx => {
+    if (!sameWorkspace(await getLocalLoginInTransaction(tx), login) ||
+        (scope && !await isCurrentClassInTransaction(tx, scope))) return false
+    signal?.throwIfAborted()
+    if (entries) await mergeQuickTagsInTransaction(tx, accountId, entries)
+    return true
+  }, { signal })
+}
+
 function freshClassList(state, snapshot) {
   if ((snapshot?.clearGeneration ?? 0) !== (state.clearGeneration ?? 0)) return false
   if (!state.classCreation) return true
@@ -80,9 +91,9 @@ async function missingCreation(tx, state, { order, revision }) {
   }
 }
 
-export function storeClassList(db, accountId, classes, readAt, login, signal, snapshots, triggerScope, serverTime) {
+export function storeClassList(db, accountId, classes, readAt, login, signal, snapshots, triggerScope, serverTime, quickTags) {
   const hasServerTime = typeof serverTime === 'string' && Number.isFinite(Date.parse(serverTime))
-  return runStorageTransaction(db, [...STATE_STORES, 'queuedOps'], 'readwrite', async tx => {
+  return runStorageTransaction(db, [...STATE_STORES, 'queuedOps', 'accountSettings'], 'readwrite', async tx => {
     if (!sameWorkspace(await getLocalLoginInTransaction(tx), login) ||
         (triggerScope && !await isCurrentClassInTransaction(tx, triggerScope))) return null
     const current = await listClassStatesInTransaction(tx, accountId)
@@ -125,6 +136,7 @@ export function storeClassList(db, accountId, classes, readAt, login, signal, sn
       })
     }
     signal?.throwIfAborted()
+    if (quickTags) await mergeQuickTagsInTransaction(tx, accountId, quickTags)
     return { presentClassIds: [...present], missingClassIds }
   }, { signal })
 }

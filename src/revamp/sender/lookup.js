@@ -1,6 +1,7 @@
 import { withScopeLogin } from "../session/login-identity.js"
 import { chunkLookupIds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
+import { accountReceiptStores } from '../data/confirmed-data.js'
 import { recordClassCreationAction } from '../storage/class-creation.js'
 import {
   getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction, runStorageTransaction,
@@ -34,12 +35,14 @@ function resultMetadata(action) {
 }
 
 function earliestRead(current, proposed) {
-  if (!current || (proposed?.readSinceSeq ?? Infinity) < (current.readSinceSeq ?? Infinity)) return proposed
-  return proposed?.classStatus ? { ...current, classStatus: true } : current
+  if (!current || !proposed) return current ?? proposed
+  const earliest = (proposed.readSinceSeq ?? Infinity) < (current.readSinceSeq ?? Infinity) ? proposed : current
+  return { ...earliest, ...((current.classStatus || proposed.classStatus) && { classStatus: true }),
+    ...((current.quickTags || proposed.quickTags) && { quickTags: true }) }
 }
 
 function writeLookup({ db, receiptApplier, clock }, scope, actions) {
-  const stores = [...new Set([...SETTLE_STORES, ...receiptApplier.stores])]
+  const stores = [...new Set([...SETTLE_STORES, ...receiptApplier.stores, ...accountReceiptStores(actions)])]
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     if (!await isCurrentClassInTransaction(tx, scope)) return { results: [], receiptEvents: new Map() }
@@ -109,7 +112,7 @@ export async function lookupOperations(context, { accountId, classId, clearGener
       await markExpiredRequest(markRequiresLogin, actions, batch.login.token, batch.login, scope, markClassRequiresLogin)
       const written = await writeLookup(context, scope, actions)
 
-      const effectLogin = written.creationChanged || written.read?.classStatus ? scope.login : null
+      const effectLogin = written.creationChanged || written.read?.classStatus || written.read?.quickTags ? scope.login : null
       if (written.read) notify(onReadNeeded, withScopeLogin(written.read, effectLogin))
       if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const item of written.results) {
