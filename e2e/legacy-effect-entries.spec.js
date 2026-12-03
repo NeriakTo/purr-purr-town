@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
-import { button, DAY, DEMO_ROWS, enter, FIRST, openCard, passport, queue, SECOND, submission, task, taskRow } from './passport-fixture.js'
-import { storage } from './teacher-entry-fixture.js'
+import { button, DAY, DEMO_ROWS, DEMO_SCOPE, enter, FIRST, openCard, passport, queue, SECOND, submission, task, taskRow } from './passport-fixture.js'
+import { readLogin, storage } from './teacher-entry-fixture.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
@@ -39,8 +39,23 @@ async function overview(page, id = taskId) {
 const nameButton = (card, state = '缺交', name = '測試01') =>
   card.getByRole('button', { name: new RegExp(name + ' ' + state + '$') })
 const confirm = page => button(question(page), '確定並改狀態')
+async function selectClass(page) {
+  await page.waitForFunction(() => Boolean(window.__pptTest?.passport))
+  await page.evaluate(scope => {
+    window.__pptTest.studentMode.selectClass(scope)
+    window.__pptTest.shell.navigate('work')
+  }, DEMO_SCOPE)
+}
 async function none(page) {
   await question(page).getByRole('radio', { name: '沒有扣分' }).check()
+}
+
+async function clearClass(page) {
+  await revealWorkFunctions(page)
+  await button(page, '村莊設定').click()
+  await button(page.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料').click()
+  await button(page.getByRole('alertdialog', { name: /清除.*在這台裝置的資料/ }), '清除').click()
+  await expect(page.getByRole('heading', { name: '選擇村莊' })).toBeVisible()
 }
 
 function assertPair(ops, { status, student = FIRST, resolution = 'none', extra = {}, expectFirst = { rev: 1 } }) {
@@ -123,7 +138,7 @@ for (const placement of ['所選日期', '歷史補登', '指定任務']) {
     if (placement === '所選日期') await page.evaluate(() => window.__pptTest.passport.showDay('2026-11-12'))
     if (placement === '指定任務') {
       await page.locator('[data-ppt-task="' + taskId + '"] .ppt-today-card__body').click()
-      await page.locator('.ppt-plaza[data-task-overview="' + taskId + '"] [data-ppt-student="' + FIRST + '"]').click()
+      await page.locator('[data-checkin-student="' + FIRST + '"]').getByRole('button', { name: /護照/ }).click()
       const row = taskRow(page, taskId)
       await row.getByRole('combobox', { name: '改狀態' }).selectOption('exempt')
       await expect(question(page)).toHaveCount(0)
@@ -131,14 +146,19 @@ for (const placement of ['所選日期', '歷史補登', '指定任務']) {
       await button(row, '儲存狀態').click()
     } else {
       await openCard(page)
-      await button(taskRow(page, taskId), '免交').click()
+      await button(taskRow(page, taskId), placement === '歷史補登' ? '準時' : '免交').click()
     }
     await expect(question(page)).toBeVisible()
     await none(page)
     await confirm(page).click()
     await expect(question(page)).toHaveCount(0)
     await expect(passport(page).getByText('待送 2', { exact: true })).toBeVisible()
-    assertPair((await queue(page)).pending, { status: 'exempt' })
+    if (placement === '歷史補登') {
+      await expect(taskRow(page, taskId)).toHaveCount(0)
+      await expect(passport(page).getByRole('tab', { name: '任務' })).toBeFocused()
+    }
+    if (placement === '指定任務') await expect(taskRow(page, taskId).getByRole('heading', { name: title })).toBeFocused()
+    assertPair((await queue(page)).pending, { status: placement === '歷史補登' ? 'on_time' : 'exempt' })
   })
 }
 
@@ -161,14 +181,18 @@ for (const notify of [true, false]) {
   })
 }
 
-test('專用示範由真入口完成兩列，本機結算且未送出後端請求', async ({ page }) => {
+test('專用示範由真入口完成兩列，本機結算且未送出後端請求', async ({ page, baseURL }) => {
   const requests = []
-  await page.route('**/api/v2/**', route => {
-    requests.push(new URL(route.request().url()).pathname)
-    return route.abort()
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.origin !== new URL(baseURL).origin || url.pathname.startsWith('/api/') || request.method() !== 'GET') {
+      requests.push(request.method() + ' ' + url.pathname)
+    }
   })
+  await page.clock.setFixedTime(new Date('2026-11-15T01:00:00Z'))
   await page.goto('./?demo=1&scenario=legacy-effect')
-  await page.getByRole('button', { name: '進入小鎮' }).click()
+  await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
+  await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="tasks"]:visible').click()
   const root = page.getByRole('dialog', { name: '任務總覽' })
   const card = root.locator('[data-task-overview-card]').filter({ hasText: '測試舊扣分作業' })
@@ -180,19 +204,46 @@ test('專用示範由真入口完成兩列，本機結算且未送出後端請�
   await expect(root.getByText('退回 7 分')).toBeVisible()
   await button(root, '關閉').click()
   await openCard(page, 2)
-  const row = passport(page).getByRole('region', { name: '測試舊扣分作業' })
+  const row = passport(page).locator('[data-task-id]').filter({ hasText: '測試舊扣分作業' })
   await button(row, '免交').click()
   await none(page)
   await confirm(page).click()
   await expect(passport(page).getByText('已成立 2 筆')).toBeVisible()
+  const address = [DEMO_SCOPE.accountId, DEMO_SCOPE.classId]
+  const readDerived = () => storage(page, 'derivedState', 'get', address)
+  const readLedger = () => storage(page, 'readTransactions', 'getAll')
+  const derived = await readDerived()
+  expect(derived.legacy_effects.map(effect => effect.status)).toEqual(['reversed', 'dismissed'])
+  const ledger = await readLedger()
+  expect(ledger.map(tx => [tx.kind, tx.amount])).toEqual(expect.arrayContaining([['legacy_general', -7], ['reversal', 7]]))
+  expect(ledger).toHaveLength(2)
+  await page.reload()
+  await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
+  expect(await readDerived()).toEqual(derived)
+  expect(await readLedger()).toEqual(ledger)
+  const login = await readLogin(page)
+  await clearClass(page)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '選擇村莊' })).toBeVisible()
+  expect(await readLogin(page)).toEqual(login)
+  expect(await readDerived()).toBeUndefined()
+  expect(await readLedger()).toEqual([])
+  expect(await storage(page, 'checkInDrafts', 'getAll')).toEqual([])
   expect(requests).toEqual([])
+})
+
+test('沒有示範旗標就不播種舊扣分情境', async ({ page }) => {
+  await page.goto('./?scenario=legacy-effect')
+  await page.waitForFunction(() => Boolean(window.__pptTest?.passport))
+  expect(await storage(page, 'derivedState', 'getAll')).toEqual([])
+  expect(await storage(page, 'readTransactions', 'getAll')).toEqual([])
 })
 
 test('批次全數略過仍能逐列回答，補交批次只入一筆', async ({ page }) => {
   await seed(page, { status: 'pending' })
   const { root, card } = await overview(page)
   await button(card, '批次操作').click()
-  await button(root, '全選').click()
+  for (const name of [/測試01/, /測試02/]) await card.getByRole('checkbox', { name }).check()
   await button(root, '遲交').click()
   await expect(card.getByText('這筆舊紀錄的扣分還沒裁決。')).toHaveCount(2)
   expect((await queue(page)).pending).toEqual([])
@@ -213,8 +264,7 @@ test('兩分頁分別由總覽與護照提交，已變更候選及同列輸家�
   const other = await context.newPage()
   await other.clock.setFixedTime(new Date('2026-11-15T01:00:00Z'))
   await other.goto(info.project.use.baseURL)
-  await other.waitForFunction(() => Boolean(window.__pptTest?.passport))
-  await other.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await selectClass(other)
   await openCard(other)
   const exempt = button(taskRow(other, taskId), '免交')
   await exempt.click()
@@ -261,12 +311,30 @@ test('第二筆本機入列失敗時，原列、操作索引、計數器及配�
   await expect(nameButton(card)).toBeEnabled()
 })
 
-for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', '總覽'], ['partial', '護照']]) {
+test('同帳號新登入時舊問答不能入列，舊畫面無成功訊息', async ({ page }) => {
+  await seed(page)
+  const { root, card } = await overview(page)
+  await nameButton(card).click()
+  await none(page)
+  const login = await readLogin(page)
+  await storage(page, 'localLogin', 'put', 'current',
+    { ...login, loggedInAt: login.loggedInAt + 1, workspaceId: '測試新登入工作階段' })
+  await confirm(page).click()
+  await expect(question(page)).toHaveCount(0)
+  await expect(root.getByText('已成立 2 筆')).toHaveCount(0)
+  expect((await queue(page)).pending).toEqual([])
+  expect(await storage(page, 'checkInDrafts', 'getAll')).toEqual([])
+})
+
+for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', '總覽'], ['partial', '護照'],
+  ['clear-committed', '總覽'], ['clear-rejected', '護照']]) {
   test(entry + ' 雙收據 ' + mode + ' 的請求次序、原處結果與需要處理', async ({ page, context }) => {
     const origin = new URL(process.env.PPT_BACKEND_ORIGIN)
     expect(origin.hostname).toBe('127.0.0.1')
     const sent = []
     const held = Promise.withResolvers()
+    const reply = Promise.withResolvers()
+    const clear = mode.startsWith('clear-')
     let row = submission(taskId, 'missing')
     let effectRow = effect(FIRST)
     let seq = 1
@@ -292,7 +360,7 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
       sent.push(body)
       const receipts = body.ops.map(op => {
         const resolve = op.type === 'legacy_effect.resolve'
-        const code = mode === 'reject' ? resolve ? 'TX_NOT_REVERSIBLE' : 'STALE_STATE'
+        const code = ['reject', 'clear-rejected'].includes(mode) ? resolve ? 'TX_NOT_REVERSIBLE' : 'STALE_STATE'
           : mode === 'partial' && !resolve ? 'STALE_STATE' : 'OK'
         const ok = code === 'OK'
         let changes = []
@@ -311,7 +379,10 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
         settled.set(op.op_id, receipt)
         return receipt
       })
-      return json({ receipts, class_seq: seq })
+      if (clear) await reply.promise
+      return json({ receipts, class_seq: seq }).catch(error => {
+        if (!clear) throw error
+      })
     })
     try {
       await seed(page, { token: 'a'.repeat(64) })
@@ -335,7 +406,22 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
         resolution: link ? 'link' : 'none',
         extra: link ? { transaction_id: 'suggested' } : {},
       })
-      if (mode === 'reject') {
+      if (clear) {
+        const other = await context.newPage()
+        await other.clock.setFixedTime(new Date(serverTime))
+        await other.goto('./')
+        await selectClass(other)
+        const login = await readLogin(page)
+        await clearClass(other)
+        await expect(root).toHaveCount(0)
+        expect(await readLogin(other)).toEqual(login)
+        reply.resolve()
+        await expect(page.getByRole('heading', { name: '選擇村莊' })).toBeVisible()
+        const stores = ['confirmedRows', 'derivedState', 'checkInDrafts', 'queuedOps', 'queuedTargets', 'needsAttention']
+        for (const name of stores) expect(await storage(other, name, 'getAll')).toEqual([])
+        const state = await storage(other, 'classState', 'get', [DEMO_SCOPE.accountId, DEMO_SCOPE.classId])
+        expect(state).toMatchObject({ clearGeneration: 1, clearedLocally: true })
+      } else if (mode === 'reject') {
         await expect(root.getByText('這一筆扣分現在不能連結，請重新選擇。')).toBeVisible()
         await expect.poll(async () => (await queue(page)).attention.map(record => record.code).sort())
           .toEqual(['STALE_STATE', 'TX_NOT_REVERSIBLE'])
@@ -351,6 +437,7 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
       }
     } finally {
       held.resolve()
+      reply.resolve()
     }
   })
 }
@@ -367,8 +454,7 @@ test('離線提交後重整保留兩筆原件，另一入口不能追加補交',
   assertPair(first, { status: 'pending' })
   await context.setOffline(false)
   await page.reload()
-  await page.waitForFunction(() => Boolean(window.__pptTest?.passport))
-  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await selectClass(page)
   await openCard(page)
   const row = taskRow(page, taskId)
   await expect(row.getByText('待送')).toBeVisible()
@@ -377,11 +463,24 @@ test('離線提交後重整保留兩筆原件，另一入口不能追加補交',
 })
 
 test('學生點收切換後兩個老師入口皆不可到達', async ({ page }) => {
-  await seed(page)
-  const { card } = await overview(page)
+  await page.clock.setFixedTime(new Date('2026-11-15T01:00:00Z'))
+  await page.goto('./?demo=1&scenario=legacy-effect')
+  await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
+  await revealWorkFunctions(page)
+  await page.locator('[data-ppt-function="tasks"]:visible').click()
+  const root = page.getByRole('dialog', { name: '任務總覽' })
+  const card = root.locator('[data-task-overview-card]').filter({ hasText: '測試舊扣分作業' })
+  await button(card, '展開').click()
   await nameButton(card).click()
   await expect(question(page)).toBeVisible()
-  await page.evaluate(() => window.__pptTest.studentMode.enter())
+  await page.keyboard.press('Escape')
+  await button(root, '關閉').click()
+  await revealWorkFunctions(page)
+  await button(page, '學生點收').click()
+  const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼' })
+  await setup.getByLabel('老師密碼', { exact: true }).fill('2468')
+  await setup.getByLabel('再輸入一次').fill('2468')
+  await button(setup, '設好並進入').click()
   await expect(page.getByRole('button', { name: '退出', exact: true })).toBeVisible()
   await expect(question(page)).toHaveCount(0)
   await expect(page.locator('[data-ppt-function="tasks"]')).toHaveCount(0)
