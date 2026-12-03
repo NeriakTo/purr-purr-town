@@ -1,6 +1,6 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
-import { button, DAY, DEMO_ROWS, DEMO_SCOPE, enter, FIRST, openCard, passport, queue, SECOND, submission, task, taskRow } from './passport-fixture.js'
+import { button, DAY, DEMO_ROWS, DEMO_SCOPE, enter, FIRST, openCard, passport, queue, SECOND, studentIdOf, submission, task, taskRow } from './passport-fixture.js'
 import { readLogin, storage } from './teacher-entry-fixture.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
@@ -185,6 +185,61 @@ for (const notify of [true, false]) {
   })
 }
 
+for (const [state, reason, archiving] of [
+  [{ classSummary: { status: 'archived' }, classSummaryRev: 8 }, '這個班已封存，不能再記'],
+  [{ classStatusReadRequired: true }, '班級資料更新中，請稍候'],
+  [{ classSummary: { status: 'active' }, classSummaryRev: 8 }, '正在封存，暫時不能再記', true],
+]) {
+  test(reason + '，護照已開問答和兩入口只能看', async ({ page }) => {
+    await seed(page)
+    await openCard(page)
+    const row = taskRow(page, taskId)
+    await button(row, '免交').click()
+    await none(page)
+    if (archiving) {
+      await storage(page, 'queuedOps', 'put', undefined, {
+        ...DEMO_SCOPE, type: 'class.set_status', op_id: 'test-archive', client_seq: 1,
+        status: 'queued', payload: { status: 'archived' },
+      })
+    }
+    await page.evaluate(value => window.__pptTest.studentMode.setClassState(value), state)
+    await expect(question(page).getByRole('status')).toHaveText(reason)
+    await expect(confirm(page)).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(row).toBeVisible()
+    await expect(button(row, '補交')).toBeDisabled()
+    await button(passport(page), '關閉').click()
+    const { root, card } = await overview(page)
+    await expect(root.getByText(reason, { exact: true })).toBeVisible()
+    await expect(nameButton(card)).toBeDisabled()
+    expect((await queue(page)).pending.map(op => op.op_id)).toEqual(archiving ? ['test-archive'] : [])
+  })
+}
+
+test('舊效果有讀取缺口時兩入口暫停，補齊空候選後可重新發起', async ({ page }) => {
+  await seed(page, { entries: [] })
+  await page.evaluate(() => window.__pptTest.studentMode.setClassState({ seenSeq: 2 }))
+  const { root, card } = await overview(page)
+  await expect(nameButton(card)).toBeDisabled()
+  await expect(card.getByText('已有較新的紀錄，請核對目前狀態。')).toHaveCount(2)
+  await button(root, '關閉').click()
+  await openCard(page)
+  const row = taskRow(page, taskId)
+  await expect(button(row, '免交')).toBeDisabled()
+  await expect(button(row, '補交')).toBeDisabled()
+  expect((await queue(page)).pending).toEqual([])
+  await page.evaluate(({ rows, effects }) => window.__pptTest.passport.load({ rows, effects, seq: 2 }), {
+    rows: [task(taskId, title, '2026-11-12'), submission(taskId, 'missing'), submission(taskId, 'pending', SECOND)],
+    effects: [effect(FIRST, []), effect(SECOND, [])],
+  })
+  await button(row, '免交').click()
+  await expect(question(page).getByRole('radio')).toHaveCount(1)
+  await none(page)
+  await confirm(page).click()
+  await expect(question(page)).toHaveCount(0)
+  assertPair((await queue(page)).pending, { status: 'exempt' })
+})
+
 test('專用示範由真入口完成兩列，本機結算且未送出後端請求', async ({ page, baseURL }) => {
   const requests = []
   page.on('request', request => {
@@ -282,6 +337,27 @@ test('批次全數略過仍能逐列回答，補交批次只入一筆', async ({
   await card.getByRole('checkbox', { name: /測試01/ }).check()
   await button(root, '補交').click()
   expect((await queue(page)).pending).toMatchObject([{ type: 'submission.set_status', payload: { status: 'makeup' } }])
+})
+
+test('混批略過兩筆舊列，只有一般列入列並列入結果', async ({ page }) => {
+  const third = studentIdOf(3)
+  await enter(page, {
+    rows: [task(taskId, title, '2026-11-12'), ...[FIRST, SECOND, third].map(id => submission(taskId, 'pending', id))],
+    effects: [effect(FIRST, []), effect(SECOND, [])],
+  })
+  const { root, card } = await overview(page)
+  await button(card, '批次操作').click()
+  for (const name of [/測試01/, /測試02/, /測試03/]) await card.getByRole('checkbox', { name }).check()
+  await button(root, '遲交').click()
+  await expect(card.getByText('這筆舊紀錄的扣分還沒裁決。')).toHaveCount(2)
+  await expect(root.getByText('待送 1', { exact: true })).toBeVisible()
+  expect((await queue(page)).pending).toMatchObject([{ type: 'submission.set_status', payload: { student_id: third, status: 'late' } }])
+  for (const name of ['測試01', '測試02']) {
+    await nameButton(card, '待收', name).click()
+    await expect(question(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
+  expect((await queue(page)).pending).toHaveLength(1)
 })
 
 test('兩分頁分別由總覽與護照提交，已變更候選及同列輸家皆零入列', async ({ page, context }, info) => {
@@ -388,6 +464,7 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
       const receipts = body.ops.map(op => {
         if (settled.has(op.op_id)) return { ...settled.get(op.op_id), replayed: true }
         const resolve = op.type === 'legacy_effect.resolve'
+        const undo = op.type === 'op.undo'
         if (mode === 'retry' && !resolve && sent.length === 1) {
           return { op_id: op.op_id, status: 'retry', code: 'SERVER_BUSY' }
         }
@@ -397,11 +474,12 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
         let changes = []
         if (ok) {
           row = { ...row, prev_value: row.value, prev_rev: row.rev, rev: row.rev + 1,
-            value: { ...row.value, status: resolve ? row.value.status : op.payload.status }, last_op_id: op.op_id }
+            value: { ...row.value, status: undo ? row.prev_value.status : resolve ? row.value.status : op.payload.status },
+            last_op_id: op.op_id }
           changes = [row]
           if (resolve) effectRow = { ...effectRow, status: mode === 'link' ? 'active' : 'dismissed', candidates: [] }
         }
-        const refund = mode === 'link' && !resolve && ok
+        const refund = mode === 'link' && !resolve && !undo && ok
         const receipt = { op_id: op.op_id, status: ok ? 'committed' : 'rejected', code, replayed: false,
           class_seq: ok ? ++seq : null, committed_at: ok ? serverTime : null, changes, warning: null,
           warnings: refund ? [{ code: 'LEGACY_DAY_NO_DAILY_QUEST' }] : [],
@@ -476,15 +554,33 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
         await expect(root.getByText('這一筆扣分現在不能連結，請重新選擇。')).toBeVisible()
         await expect.poll(async () => (await queue(page)).attention.map(record => record.code).sort())
           .toEqual(['STALE_STATE', 'TX_NOT_REVERSIBLE'])
+        expect(sent).toHaveLength(1)
+        await nameButton(root.locator('[data-task-overview-card="' + taskId + '"]')).click()
+        await expect(question(page).getByRole('radio', { name: /作業缺交/ })).toHaveCount(0)
+        await expect(question(page).getByRole('radio', { name: /作業遲交/ })).toBeVisible()
+        await expect(confirm(page)).toBeDisabled()
+        await page.keyboard.press('Escape')
       } else if (mode === 'partial') {
         await expect(root.getByText('這筆舊扣分已裁決，狀態未改成。')).toBeVisible()
         await expect(button(taskRow(page, taskId), '免交')).toBeDisabled()
         expect((await queue(page)).attention.map(record => record.code)).toEqual(['STALE_STATE'])
         held.resolve()
-        await expect(button(taskRow(page, taskId), '免交')).toBeEnabled()
+        await button(taskRow(page, taskId), '免交').click()
+        await expect.poll(() => sent.length).toBeGreaterThan(1)
+        expect(sent[1].ops).toMatchObject([{ type: 'submission.set_status', expect: { rev: 2 },
+          payload: { task_id: taskId, student_id: FIRST, status: 'exempt' } }])
+        await expect(question(page)).toHaveCount(0)
       } else {
         await expect(root.getByText('已成立 2 筆')).toBeVisible()
         await expect(root.getByText('退回 7 分')).toHaveCount(link ? 1 : 0)
+        if (link) {
+          held.resolve()
+          await button(root, '復原').click()
+          await expect.poll(() => sent.length).toBeGreaterThan(1)
+          expect(sent[1].ops).toMatchObject([{ type: 'op.undo', payload: { target_op_id: body.ops[1].op_id } }])
+          await expect(root.getByText('已復原 1 筆')).toBeVisible()
+          await expect(nameButton(root.locator('[data-task-overview-card="' + taskId + '"]'))).toBeVisible()
+        }
       }
     } finally {
       held.resolve()
