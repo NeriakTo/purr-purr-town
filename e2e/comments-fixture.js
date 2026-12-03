@@ -86,8 +86,9 @@ export async function enter(page, { width = 1180, demo = false, connected = fals
       const key = { student_id: studentIdOf(seat), semester }
       const previous = rows.get(address({ entity, key }))
       const op_id = crypto.randomUUID()
-      store({ entity, key, rev: (previous?.rev ?? 0) + 1, last_op_id: op_id, value: { ...previous?.value, ...fields } })
+      const row = store({ entity, key, rev: (previous?.rev ?? 0) + 1, last_op_id: op_id, value: { ...previous?.value, ...fields } })
       stream.push({ op_id, type, actor_kind: 'teacher', class_seq: ++seq, payload: { ...key, ...fields } })
+      return row
     },
     finish(request, fields, { asSuggestion = false } = {}) {
       const key = request.payload
