@@ -46,12 +46,16 @@ function rowStatus(person, attention, suggestion, waiting) {
 const rowKey = (person, semester) => ({ student_id: person.id, semester })
 const sameKey = (payload, person, semester) => payload.student_id === person.id && payload.semester === semester
 const locks = ({ comment_locked, motto_locked }) => ({ comment_locked: Boolean(comment_locked), motto_locked: Boolean(motto_locked) })
+const matchesSearch = (student, query) => student.name.includes(query) ||
+  (student.seat != null && String(student.seat).includes(query))
 
 export default function Comments({ db, scope, parent, registerSave }) {
   const [data, setData] = useState()
   const [selected, setSelected] = useState()
   const [showExportOptions, setShowExportOptions] = useState(false)
   const [expanded, setExpanded] = useState(null)
+  const [query, setQuery] = useState('')
+  const [searchText, setSearchText] = useState('')
   const [drafts, setDrafts] = useState({})
   const [errors, setErrors] = useState({})
   const [notice, setNotice] = useState('')
@@ -59,6 +63,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const { syncInputs } = useAppState()
   const offline = syncInputs.offline || getSyncRuntime()?.isConnectionReady() !== true
   const readNumber = useRef(0)
+  const searchNumber = useRef(0)
+  const appliedQuery = useRef('')
   const nextWrite = useRef(Promise.resolve())
   const draftRef = useRef({})
   const focused = useRef({})
@@ -209,13 +215,30 @@ export default function Comments({ db, scope, parent, registerSave }) {
     else if (active()) await refresh()
   }
 
-  async function switchView(run) {
-    if (!await saveAll() || !active()) return
+  async function switchView(run, ready = active) {
+    if (!await saveAll() || !active() || !ready()) return false
     focused.current = {}
     assessmentEditor.reset()
     setErrors({})
     setNotice('')
     run()
+    return true
+  }
+
+  async function searchRoster(value) {
+    const request = ++searchNumber.current
+    setSearchText(value)
+    const apply = () => {
+      appliedQuery.current = value
+      setQuery(value)
+    }
+    if (!person || matchesSearch(person, value)) {
+      apply()
+      return
+    }
+    const current = () => request === searchNumber.current
+    const saved = await switchView(() => { setExpanded(null); apply() }, current)
+    if (!saved && active() && current()) setSearchText(appliedQuery.current)
   }
 
   async function lock(field, value) {
@@ -294,6 +317,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const generationUnavailable = generation.disabled || offline || (data.writeReason || data.state.notCreated)
   const batchAvailable = model.students.some(student => generationEligible(student, true))
   const importBlocked = importReadiness(data)
+  const visibleStudents = model.students.filter(student => matchesSearch(student, query))
   return <div className="ppt-comments" ref={host}>
     <div className="ppt-comments__toolbar">
       <label>學期<select value={semester} onChange={event => {
@@ -337,9 +361,13 @@ export default function Comments({ db, scope, parent, registerSave }) {
         openCommentConflict({ entry, person: student, parent: parent(), returnFocus: event.currentTarget,
           retry: () => issueAction(entry, true, student?.expect), discard: () => issueAction(entry, false) })}>要處理 {issues.length}</button>
     })}
+    <label className="ppt-comments__search">搜尋姓名或座號
+      <input type="search" value={searchText} onChange={event => void searchRoster(event.target.value)} />
+    </label>
     <div className="ppt-comments__scroll" data-comments-scroll>
       {model.students.length === 0 && <p>尚無學生資料</p>}
-      {model.students.map(student => {
+      {model.students.length > 0 && visibleStudents.length === 0 && <p role="status">找不到符合的學生</p>}
+      {visibleStudents.map(student => {
         const open = student === person
         const suggestion = suggestionFor(data, student, semester, late[JSON.stringify(rowKey(student, semester))])
         const status = rowStatus(student, issues.filter(({ operation }) => sameKey(operation.payload, student, semester)),
@@ -348,7 +376,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
           .flatMap(op => commentFields.filter(field => Object.hasOwn(op.payload, field))))
         return <section key={student.id} className="ppt-comments__student">
           <button type="button" className="ppt-comments__person" aria-expanded={open}
-            onClick={() => void switchView(() => setExpanded(open ? null : student.id))}>
+            onClick={() => void switchView(() => setExpanded(open ? null : student.id),
+              () => matchesSearch(student, appliedQuery.current))}>
             <Avatar value={student.avatar} />
             <span className="ppt-comments__name">{student.seat != null && <span>{student.seat} </span>}{student.name}</span>
             <span className="ppt-comments__preview">{student.projected.observation}</span>

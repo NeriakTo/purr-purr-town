@@ -90,6 +90,32 @@
   scrollbar-gutter: stable;
 }
 
+.ppt-comments__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.ppt-comments__search input {
+  flex: 1 1 10rem;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--ppt-card);
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  padding: 8px 10px;
+}
+
+.ppt-comments__search input:focus-visible {
+  outline: 2px solid var(--ppt-button-focus);
+  outline-offset: -2px;
+}
+
 .ppt-comments__student {
   border: 1px solid var(--ppt-line);
   border-radius: var(--ppt-r-2);
