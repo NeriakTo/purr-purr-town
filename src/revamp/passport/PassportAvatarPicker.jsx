@@ -16,8 +16,7 @@ export default function PassportAvatarPicker({ current, value, students, student
   const occupied = occupiedAvatarKeys(students, studentId)
   const currentKey = parseAvatarKey(current)
   const selectedKey = parseAvatarKey(value)
-  const available = AVATAR_CATALOG.filter(({ key }) => !occupied.has(key))
-  const tabKey = occupied.has(selectedKey) ? available[0]?.key : selectedKey ?? available[0]?.key
+  const tabKey = selectedKey ?? AVATAR_CATALOG[0].key
 
   function close() {
     setOpening(null)
@@ -48,7 +47,7 @@ export default function PassportAvatarPicker({ current, value, students, student
   }, [session, savedId])
 
   function select(key) {
-    if (!disabled && !occupied.has(key)) setValue('v2:' + key)
+    if (!disabled) setValue('v2:' + key)
   }
 
   function onKey(event, key) {
@@ -59,10 +58,10 @@ export default function PassportAvatarPicker({ current, value, students, student
       return
     }
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
-    if (!step || !available.length) return
+    if (!step) return
     event.preventDefault()
-    const index = available.findIndex(entry => entry.key === key)
-    const next = available[(index < 0 ? (step > 0 ? 0 : available.length - 1) : index + step + available.length) % available.length].key
+    const index = AVATAR_CATALOG.findIndex(entry => entry.key === key)
+    const next = AVATAR_CATALOG[(index + step + AVATAR_CATALOG.length) % AVATAR_CATALOG.length].key
     select(next)
     group.current?.querySelector('[data-avatar-option="' + next + '"]')?.focus()
   }
@@ -76,16 +75,15 @@ export default function PassportAvatarPicker({ current, value, students, student
       {selectedKey !== currentKey && <span className="ppt-passport-avatar-preview"><Avatar value={value} />{avatarText(value)}</span>}
       <button type="button" className="ppt-button" ref={opener} disabled={disabled}
         aria-expanded={Boolean(opening)} aria-controls={opening ? id : undefined}
-        onClick={() => { if (!opening) setOpening({ value, focusKey: currentKey ?? tabKey, savedId }) }}>更換頭像</button>
+        onClick={() => { if (!opening) setOpening({ value, focusKey: tabKey, savedId }) }}>更換頭像</button>
     </div>
     {opening && <div id={id}>
-      {!available.length && <p role="status">目前沒有可選的頭像</p>}
       <div ref={group} className="ppt-passport-avatar-grid" role="radiogroup" aria-label="選擇頭像" aria-disabled={disabled}>
         {AVATAR_CATALOG.map(({ name, key }) => {
           const taken = occupied.has(key)
           const checked = selectedKey === key
           return <div key={key} className="ppt-passport-avatar-option" role="radio" aria-checked={checked}
-            aria-disabled={disabled || taken} tabIndex={!disabled && key === tabKey ? 0 : -1}
+            aria-disabled={disabled} tabIndex={!disabled && key === tabKey ? 0 : -1}
             data-avatar-option={key} onClick={() => select(key)} onKeyDown={event => onKey(event, key)}>
             <Avatar value={'v2:' + key} /><span>{name}</span>
             {key === currentKey && <span>目前頭像</span>}

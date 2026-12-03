@@ -47,7 +47,6 @@ const ERRORS = {
   invalid_name: '請填寫村民姓名。',
   invalid_seat: '座號須為 1 至 999 的整數。',
   seat_taken: '這個座號已有村民使用。',
-  avatar_taken: '這個頭像已由同班村民使用。',
   invalid_input: '有欄位未填寫或超出字數限制。',
   legacy_restricted: '這批任務有舊資料，未記請假。',
   not_created: LOCKED,

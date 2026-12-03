@@ -1,5 +1,4 @@
 import { parseAvatarKey } from '../avatar/catalog.js'
-import { occupiedAvatarKeys } from '../avatar/roster-avatars.js'
 import { currencyOf } from '../plaza/plaza-model.js'
 import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
 import { taskName, taskTypesOf } from '../today/today-model.js'
@@ -140,9 +139,7 @@ export function editPlan(studentId, base, draft, latest, students) {
     if (String(seat) !== base.seat_number) profile.seat_number = seat
   }
   if (changed.includes('avatar')) {
-    const key = parseAvatarKey(draft.avatar)
-    if (!key) return { kind: 'invalid_input' }
-    if (occupiedAvatarKeys(students, studentId).has(key)) return { kind: 'avatar_taken' }
+    if (!parseAvatarKey(draft.avatar)) return { kind: 'invalid_input' }
     profile.avatar = draft.avatar
   }
   const targetEnrollment = changed.includes('enrollment_status') ? draft.enrollment_status : latest.enrollment_status
