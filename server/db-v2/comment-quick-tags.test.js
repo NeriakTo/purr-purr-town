@@ -136,21 +136,24 @@ describeDatabase('共用快速標籤 SQL', () => {
     ])
   })
 
-  test('班級備份角色無法從原始操作流讀出教師的快速標籤本文或收據', async () => {
+  test('整庫備份角色能讀教師快速標籤及同筆操作的本文與收據', async () => {
     const instance = database()
     const { client } = instance
     const owner = otherTeacher()
     const target = await addClass(client, { owner })
     const ordinary = adjustment(target)
-    const privateTags = '測試備份私有標籤'
+    const operation = save(target, ['測試備份私有標籤'])
     expect(await submit(client, ordinary, owner)).toMatchObject({ status: 'committed' })
-    expect(await submit(client, save(target, [privateTags]), owner)).toMatchObject({ status: 'committed' })
+    const receipt = await submit(client, operation, owner)
+    expect(receipt).toMatchObject({ status: 'committed' })
     const backup = await connectAsRole(instance, 'ppt_backup')
     try {
-      await expect(backup.query('SELECT * FROM ppt.teacher_comment_tags')).rejects.toMatchObject({ code: '42501' })
+      expect(await tagsOf(backup, owner)).toEqual([
+        { subject, tags: operation.payload.tags, rev: 1, last_op_id: operation.op_id },
+      ])
       const { rows } = await backup.query(
         'SELECT op_id, payload, receipt FROM ppt.operations WHERE class_id = $1', [target.classId])
-      expect(JSON.stringify(rows).includes(privateTags)).toBe(false)
+      expect(rows).toContainEqual({ op_id: operation.op_id, payload: operation.payload, receipt })
       expect(rows).toContainEqual(expect.objectContaining({ op_id: ordinary.op_id, payload: ordinary.payload }))
     } finally { await backup.end() }
   })
@@ -224,7 +227,7 @@ describeDatabase('共用快速標籤 SQL', () => {
       const upgraded = await exercise(legacy.client, true)
       expect(await exercise(fresh.client, false)).toEqual(upgraded)
       expect(upgraded.acl).toEqual(['ppt_agent', 'ppt_backup', 'ppt_web'].map(role => ({
-        role, readable: role === 'ppt_web', writable: false, applicable: false,
+        role, readable: role !== 'ppt_agent', writable: false, applicable: false,
       })))
       await legacy.client.query('DROP FUNCTION ppt.operation_definition_before_comment_quick_tags(jsonb)')
       await expect(migrate(legacy.client)).rejects.toThrow()

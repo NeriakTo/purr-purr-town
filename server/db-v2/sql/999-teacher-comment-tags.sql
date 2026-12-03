@@ -51,6 +51,8 @@ BEGIN
        OR to_regprocedure('ppt.apply_comment_quick_tags(jsonb,jsonb)') IS NULL THEN
       RAISE EXCEPTION '共用快速標籤遷移的內部函式不完整';
     END IF;
+    REVOKE ALL ON ppt.teacher_comment_tags FROM PUBLIC, ppt_web, ppt_agent, ppt_backup;
+    GRANT SELECT ON ppt.teacher_comment_tags TO ppt_web, ppt_backup;
     RETURN;
   END IF;
   IF to_regprocedure('ppt.valid_comment_quick_tags(jsonb)') IS NOT NULL
@@ -210,7 +212,7 @@ END;
 $fn$;
 
 REVOKE ALL ON ppt.teacher_comment_tags FROM PUBLIC, ppt_web, ppt_agent, ppt_backup;
-GRANT SELECT ON ppt.teacher_comment_tags TO ppt_web;
+GRANT SELECT ON ppt.teacher_comment_tags TO ppt_web, ppt_backup;
 REVOKE ALL ON FUNCTION
   ppt.valid_comment_quick_tags(jsonb), ppt.check_comment_quick_tags(jsonb, jsonb),
   ppt.apply_comment_quick_tags(jsonb, jsonb), ppt.operation_definition(jsonb),
