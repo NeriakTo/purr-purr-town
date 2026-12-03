@@ -2,6 +2,7 @@ import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useS
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
+import { classWriteMessages } from '../data/class-write-policy.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
@@ -21,11 +22,11 @@ import PassportEdit from './PassportEdit.jsx'
 import PassportPassbook, { PassportCorrection } from './PassportPassbook.jsx'
 import PassportTasks from './PassportTasks.jsx'
 import PassportUse from './PassportUse.jsx'
-import { activePassport, lookupPassportCorrectionReceipt, readPassport, refreshPassport, usePassportData, usePassportOffline,
+import { activePassport, currentPassportEdit, lookupPassportCorrectionReceipt, readPassport, refreshPassport, usePassportData, usePassportOffline,
   usePassportSettlements, writePassport } from './passport-data.js'
 import { CANCEL, UNDO, confirmationChange, correctionConflictPaths, correctionEvidence, correctionPlan,
   correctionRefund, passportCorrectionRows } from './passport-correction.js'
-import { changedEditFields, EDIT_LABELS, editFields, editPlan, LOCKED, monthDay, passportModel, submissionPlan } from './passport-model.js'
+import { changedEditFields, editFields, editOperationLabel, editPlan, LOCKED, monthDay, passportModel, submissionPlan } from './passport-model.js'
 import { taskUndoConflicts } from './passport-undo.js'
 import { passbookConflicts, passbookConflictPaths } from './passbook-conflicts.js'
 import { passbookModel, undoUseTarget } from './passbook-model.js'
@@ -76,6 +77,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const [editConflict, setEditConflict] = useState(false)
   const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [editSavedId, setEditSavedId] = useState(null)
+  const cancelAvatarPicker = useRef(null)
   const writing = useRef(false)
   const editChildren = useRef(new Set())
   const tabId = useId()
@@ -151,8 +154,9 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   }
 
   useLayoutEffect(() => {
-    bindClose(close => {
+    bindClose((close, viaEscape) => {
       if (writing.current) return
+      if (viaEscape && cancelAvatarPicker.current) { cancelAvatarPicker.current(); return }
       const menu = taskPanel.current?.querySelector('[data-correction-more][aria-expanded="true"]')
       if (menu) { menu.focus(); menu.click(); return }
       leave(close, document.activeElement)
@@ -198,16 +202,22 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     select(next, event.currentTarget, true)
   }
 
-  async function save(plan, { single, labels, checkin = false, taskWrite = false } = {}) {
+  async function save(plan, { single, labels, checkin = false, taskWrite = false, editing = false } = {}) {
     if (!db || !scope || locked || writing.current) return
     writing.current = true
     setBusy(true)
     setFailure(null)
-    const result = await writePassport({ db, scope, studentId, plan, single, taskContext: taskWrite ? taskContext : undefined })
+    const result = await writePassport({
+      db, scope, studentId, plan, single, taskContext: taskWrite ? taskContext : undefined, editing,
+    })
     if (taskWrite && !taskContext.isActive()) return result
+    if (editing && (!latest.current || !await currentPassportEdit(db, scope).catch(() => false) || !latest.current)) {
+      writing.current = false
+      return
+    }
     if (result.kind === 'created') {
       setSaved(result.operations.map(operation => ({
-        operation, checkin, label: labels?.get(operation.payload.task_id) ?? EDIT_LABELS[operation.type],
+        operation, checkin, label: labels?.get(operation.payload.task_id) ?? editOperationLabel(operation),
       })))
     } else if (result.kind !== 'ready' && result.kind !== 'busy') {
       setFailure(result.kind)
@@ -222,8 +232,11 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     const result = await save(snapshot => {
       const fresh = passportModel(snapshot, studentId, date, today)
       return fresh ? editPlan(studentId, edit.base, edit.draft, editFields(fresh.student), fresh.students) : { kind: 'changed' }
-    })
-    if (result?.kind === 'created') setSavedEdit(edit.draft)
+    }, { editing: true })
+    if (result?.kind === 'created') {
+      setSavedEdit(edit.draft)
+      setEditSavedId(result.operations[0].op_id)
+    }
     if (result?.kind === 'changed') setEditConflict(true)
     if (result?.kind === 'created' || result?.kind === 'ready') setEdit(null)
   }
@@ -602,7 +615,9 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     const id = operation.op_id
     const attention = data?.attention.find(row => row.op_id === id)
     const event = events[id]?.outcome
-    const confirmed = event === 'committed' || data?.operations.some(row => row.op_id === id)
+    const confirmed = event === 'committed' || data?.operations.some(row => row.op_id === id) ||
+      (operation.type === 'student.update_profile' && 'avatar' in operation.payload && data?.confirmed.some(row =>
+        row.entity === 'student' && row.key.student_id === studentId && row.last_op_id === id))
     const rejected = attention || ['rejected', 'programmer_error', 'cancelled'].includes(event)
     return { id, label, operation, checkin, outcome: confirmed ? '已存好' : rejected ? '沒存成' : '待送', code: attention?.code }
   })
@@ -628,6 +643,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       if (type === 'student.update_profile') {
         if ('name' in payload) restored.name = savedEdit.name
         if ('seat_number' in payload) restored.seat_number = savedEdit.seat_number
+        if ('avatar' in payload) restored.avatar = savedEdit.avatar
       } else if (type === 'student.set_enrollment') restored.enrollment_status = savedEdit.enrollment_status
       else if (type === 'student.set_exempt_rules') restored.rules = savedEdit.rules
     }
@@ -635,7 +651,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     setSavedEdit(null)
   }
 
-  const rereadKey = results.filter(row => row.outcome === '沒存成').map(row => row.id).join(':')
+  const rereadKey = results.filter(row => row.outcome === '沒存成' &&
+    !(row.operation.type === 'student.update_profile' && 'avatar' in row.operation.payload)).map(row => row.id).join(':')
   const reread = useRef('')
   useLayoutEffect(() => {
     if (!rereadKey || rereadKey === reread.current) return
@@ -663,7 +680,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
               ))}
             </div>
             {locked && <p className="ppt-passport-notice" role="status">{data?.writeReason || LOCKED}</p>}
-            {failure && !(locked && failure === 'not_created') && <p role="alert">{ERRORS[failure] ?? ERRORS.save_failed}</p>}
+            {failure && !(locked && (failure === 'not_created' || failure === data?.writeCode)) &&
+              <p role="alert">{ERRORS[failure] ?? classWriteMessages[failure] ?? ERRORS.save_failed}</p>}
             {ordinaryResults.length > 0 && (
               <ul className="ppt-passport-results" aria-live="polite">
                 {ordinaryResults.map(({ id, label, outcome, code }) => (
@@ -713,7 +731,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                     </button>
                   ))} />
               ) : (
-                <PassportEdit model={model} draft={draft} disabled={locked || busy}
+                <PassportEdit model={model} draft={draft} disabled={locked || busy} studentId={studentId}
+                  cancelAvatarPicker={cancelAvatarPicker} editSavedId={editSavedId}
                   setDraft={next => { if (!editConflict) setFailure(null); setEdit({ base: edit?.base ?? draft, draft: next }) }}
                   conflictFields={conflictFields} latest={latestEdit}
                   onReview={() => {

@@ -1,4 +1,4 @@
-import catalog from './avatar-catalog.json'
+import catalog from './avatar-catalog.json' with { type: 'json' }
 
 // 頭像目錄：頭像圖庫定案的 50 種，圖檔鍵與中文名照定案名單的順序（順序不代表分配順序）。
 // 名單與尺寸表放在 avatar-catalog.json，出圖程式 scripts/revamp/make-avatar-images.py 讀同一份。

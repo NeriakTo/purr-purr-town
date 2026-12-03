@@ -3,7 +3,7 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { classWriteMessages } from '../data/class-write-policy.js'
-import { createOperation } from '../ops/index.js'
+import { addVillagerWithAvatar } from './add-villager-avatar.js'
 import { StorageError } from '../storage/queue-storage.js'
 import './add-villager.css'
 
@@ -44,7 +44,7 @@ export default function AddVillagerForm({ db, scope, groups, initialPolicy, requ
     setFailure(null)
     const runtime = getSyncRuntime()
     try {
-      const result = await createOperation(db, scope, 'student.add', {
+      const result = await addVillagerWithAvatar(db, scope, {
         name: trimmed, seat_number: number, ...(group && { group_key: group }),
       }, {
         randomUUID: () => globalThis.crypto.randomUUID(),

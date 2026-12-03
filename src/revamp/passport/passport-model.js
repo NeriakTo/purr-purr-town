@@ -1,3 +1,4 @@
+import { parseAvatarKey } from '../avatar/catalog.js'
 import { currencyOf } from '../plaza/plaza-model.js'
 import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
 import { taskName, taskTypesOf } from '../today/today-model.js'
@@ -14,6 +15,13 @@ export const EDIT_LABELS = {
   'student.set_enrollment': '在學狀態',
   'student.set_exempt_rules': '自動免交規則',
 }
+export function editOperationLabel({ type, payload }) {
+  if (type === 'student.update_profile' && 'avatar' in payload) {
+    return 'name' in payload || 'seat_number' in payload ? '村民姓名、座號、頭像' : '頭像'
+  }
+  return EDIT_LABELS[type]
+}
+
 export const LOCKED = '這個班沒有建成，不能再記'
 const DONE = new Set(['on_time', 'late', 'makeup'])
 const EXCUSED = new Set(['leave', 'exempt'])
@@ -103,12 +111,14 @@ export function editFields(student) {
   return {
     name: student.name ?? '',
     seat_number: String(student.seat_number ?? ''),
+    avatar: student.avatar ?? null,
     enrollment_status: student.enrollment_status,
     rules: student.exempt_rules ?? [],
   }
 }
 
 function sameField(left, right, key) {
+  if (key === 'avatar') return JSON.stringify(left.avatar) === JSON.stringify(right.avatar)
   if (key !== 'rules') return left[key] === right[key]
   return left.rules.length === right.rules.length && left.rules.every((rule, index) =>
     rule.keyword === right.rules[index].keyword && rule.taskType === right.rules[index].taskType)
@@ -132,6 +142,10 @@ export function editPlan(studentId, base, draft, latest, students) {
   if (changed.includes('seat_number')) {
     if (!/^\d+$/.test(draft.seat_number) || seat < 1 || seat > 999) return { kind: 'invalid_seat' }
     if (String(seat) !== base.seat_number) profile.seat_number = seat
+  }
+  if (changed.includes('avatar')) {
+    if (!parseAvatarKey(draft.avatar)) return { kind: 'invalid_input' }
+    profile.avatar = draft.avatar
   }
   const targetEnrollment = changed.includes('enrollment_status') ? draft.enrollment_status : latest.enrollment_status
   const targetSeat = profile.seat_number ?? Number(latest.seat_number)

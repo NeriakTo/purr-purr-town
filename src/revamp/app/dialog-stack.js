@@ -62,8 +62,7 @@ export function createDialogStack() {
     const top = stack.at(-1)
     if (!top || top.id !== id) return false
     if (!top.onRequestClose) return close(id)
-    if (top.variant === 'fullscreen') top.onRequestClose(() => close(id), viaEscape)
-    else top.onRequestClose(() => close(id))
+    top.onRequestClose(() => close(id), viaEscape)
     return true
   }
 

@@ -1,14 +1,17 @@
+import { avatarName, parseAvatarKey } from '../avatar/catalog.js'
+import PassportAvatarPicker from './PassportAvatarPicker.jsx'
 import { ENROLLMENT } from './passport-model.js'
 
-const FIELD_LABELS = { name: '村民姓名', seat_number: '座號', enrollment_status: '在學狀態', rules: '自動免交規則' }
+const FIELD_LABELS = { name: '村民姓名', seat_number: '座號', avatar: '頭像', enrollment_status: '在學狀態', rules: '自動免交規則' }
 
 function formatField(value, key) {
+  if (key === 'avatar') return avatarName(parseAvatarKey(value)) ?? '沒有頭像'
   if (key === 'enrollment_status') return ENROLLMENT[value]
   if (key === 'rules') return value.map(rule => rule.keyword + '（' + rule.taskType + '）').join('、') || '尚未設定任何規則'
   return value
 }
 
-export default function PassportEdit({ model, draft, setDraft, disabled, conflictFields, latest, onReview, onRestore, canSave, onSave, onCancel }) {
+export default function PassportEdit({ model, draft, setDraft, disabled, conflictFields, latest, onReview, onRestore, canSave, onSave, onCancel, studentId, cancelAvatarPicker, editSavedId }) {
   const set = (name, value) => setDraft({ ...draft, [name]: value })
   const setRule = (index, key, value) => set('rules', draft.rules.map((rule, position) =>
     position === index ? { ...rule, [key]: value } : rule))
@@ -32,6 +35,11 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
           <label>座號<input className="ppt-passport-seat" inputMode="numeric" value={draft.seat_number} onChange={event => set('seat_number', event.target.value)} /></label>
           <label>所屬小隊<select disabled value={model.group} onChange={() => {}}><option>{model.group}</option></select></label>
         </div>
+      </fieldset>
+      <PassportAvatarPicker current={model.student.avatar ?? null} value={draft.avatar} students={model.students}
+        studentId={studentId} disabled={disabled} setValue={avatar => set('avatar', avatar)}
+        cancelOnEscapeRef={cancelAvatarPicker} savedId={editSavedId} />
+      <fieldset disabled={disabled}>
         <fieldset className="ppt-passport-enrollment">
           <legend>在學狀態</legend>
           <div className="ppt-passport-actions">

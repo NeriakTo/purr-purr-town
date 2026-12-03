@@ -37,8 +37,8 @@ function resultMetadata(action) {
 function earliestRead(current, proposed) {
   if (!current || !proposed) return current ?? proposed
   const earliest = (proposed.readSinceSeq ?? Infinity) < (current.readSinceSeq ?? Infinity) ? proposed : current
-  return { ...earliest, ...((current.classStatus || proposed.classStatus) && { classStatus: true }),
-    ...((current.quickTags || proposed.quickTags) && { quickTags: true }) }
+  return withScopeLogin({ ...earliest, ...((current.classStatus || proposed.classStatus) && { classStatus: true }),
+    ...((current.quickTags || proposed.quickTags) && { quickTags: true }) }, current.login ?? proposed.login)
 }
 
 function writeLookup({ db, receiptApplier, clock }, scope, actions) {
@@ -112,12 +112,12 @@ export async function lookupOperations(context, { accountId, classId, clearGener
       await markExpiredRequest(markRequiresLogin, actions, batch.login.token, batch.login, scope, markClassRequiresLogin)
       const written = await writeLookup(context, scope, actions)
 
-      const effectLogin = written.creationChanged || written.read?.classStatus || written.read?.quickTags ? scope.login : null
+      const effectLogin = written.creationChanged || written.read?.classStatus || written.read?.quickTags ? scope.login : written.read?.login
       if (written.read) notify(onReadNeeded, withScopeLogin(written.read, effectLogin))
       if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const item of written.results) {
-        if (item.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: item.op_id, outcome: item.outcome }, effectLogin))
         const event = written.receiptEvents.get(item.op_id)
+        if (item.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: item.op_id, outcome: item.outcome }, event?.login ?? effectLogin))
         if (event) notify(onReceipt, event)
       }
       let index = 0

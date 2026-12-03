@@ -5,6 +5,7 @@ import {
 } from '../storage/queue-storage.js'
 import { compareAttentionOrder } from './groups.js'
 import { correctionRoundActions } from '../ops/correction.definitions.js'
+import { isAvatarUpdate } from '../avatar/roster-avatars.js'
 
 const reasons = {
   RELAY_FORBIDDEN: '轉送服務未開放',
@@ -74,7 +75,8 @@ export function deliveryIssue(operation, code, fallback = '系統無法處理這
   const staleSetting = code === 'STALE_STATE' && settingName
   return {
     opId: operation.op_id, studentId: student_id, taskId: task_id,
-    operation: operation.type === 'class.set_status' ? (operation.payload.status === 'archived' ? '封存這個班' : '取消封存') : settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
+    operation: isAvatarUpdate(operation) ? '頭像' :
+      operation.type === 'class.set_status' ? (operation.payload.status === 'archived' ? '封存這個班' : '取消封存') : settingName ?? (Object.hasOwn(operations, operation.type) ? operations[operation.type] :
       (typeof title === 'string' ? title : '班級操作')),
     reason: code === 'STALE_STATE' && Object.hasOwn(correctionRoundActions, operation.type) ? '訂正狀態已更新。' :
       code === 'STALE_STATE' && operation.type === 'class.set_status' ? '班級狀態已更新，請重新確認' :

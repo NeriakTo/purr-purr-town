@@ -90,7 +90,7 @@ function storageErrorResult(error) {
   throw error
 }
 
-async function createWithTransaction(db, scope, queueInput, definition, options) {
+async function createWithTransaction(db, scope, queueInput, definition, options, prepareFollowUp) {
   const stores = [...new Set([...CREATE_STORES, ...(definition.createStores ?? []), ...(options.extraStores ?? [])])]
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     if (definition.requiresConnection || definition.checkInTransaction || options.checkCreateInTransaction) {
@@ -108,10 +108,17 @@ async function createWithTransaction(db, scope, queueInput, definition, options)
       const callerProblem = await options.checkCreateInTransaction?.(tx, scope, queueInput.payload)
       if (callerProblem) return callerProblem
     }
-    const [operation] = await createOperationsInTransaction(tx, scope, [queueInput], options)
+    const inputs = [queueInput]
+    if (prepareFollowUp) {
+      const followUp = await prepareFollowUp(tx, scope)
+      if (followUp.problem) return followUp.problem
+      inputs.push(followUp.queueInput)
+    }
+    const operations = await createOperationsInTransaction(tx, scope, inputs, options)
+    const [operation] = operations
     await definition.afterSaveInTransaction?.(tx, scope, operation, options)
-    await options.afterCreateInTransaction?.(tx, scope, [operation])
-    return { kind: 'created', operation }
+    await options.afterCreateInTransaction?.(tx, scope, operations)
+    return { kind: 'created', operation, ...(prepareFollowUp && { operations }) }
   })
 }
 
@@ -131,10 +138,30 @@ export function buildCreateOperation(definitions) {
     })
     if (blocked) return { kind: blocked.reason }
 
+    const prepareFollowUp = options.followUpInTransaction && (async (tx, txScope) => {
+      const { type: nextType, input: nextInput } = await options.followUpInTransaction(tx, txScope, queueInput.payload)
+      const next = index.get(nextType)
+      if (!next || next.requiresConnection || next.afterSaveInTransaction || next.createStores?.length) {
+        return { problem: { kind: 'unsupported_in_batch', type: nextType, index: 1 } }
+      }
+      const followUp = await prepareResult(next, nextInput, txScope, options)
+      if (followUp.problem) return followUp
+      if (followUp.scope.classId !== txScope.classId) return { problem: { kind: 'mixed_class', index: 1 } }
+      const { blocked } = splitSubmitBatches({ classId: txScope.classId,
+        operations: [queueInput, followUp.queueInput].map((item, index) => ({
+          ...item, v: 1, op_id: SIZE_PROBE_ID, client_seq: index + 1, batch_id: SIZE_PROBE_ID,
+        })),
+      })
+      if (blocked) return { problem: { kind: blocked.reason, index: blocked.clientSeq - 1 } }
+      const problem = await checkClassInTransaction(tx, txScope, () =>
+        next.checkInTransaction?.(tx, txScope, followUp.queueInput.payload, [queueInput], options))
+      return problem ? { problem } : followUp
+    })
+
     try {
       if (definition.requiresConnection || definition.checkInTransaction || definition.afterSaveInTransaction ||
-          options.checkCreateInTransaction || options.afterCreateInTransaction) {
-        return await createWithTransaction(db, prepared.scope, queueInput, definition, options)
+          options.checkCreateInTransaction || options.afterCreateInTransaction || prepareFollowUp) {
+        return await createWithTransaction(db, prepared.scope, queueInput, definition, options, prepareFollowUp)
       }
       const [operation] = await createOperations(db, prepared.scope, [queueInput], options)
       return { kind: 'created', operation }

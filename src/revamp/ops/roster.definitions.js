@@ -9,8 +9,12 @@ const CLASS_STATUSES = new Set(['active', 'archived'])
 const ENROLLMENT_STATUSES = new Set(['enrolled', 'home_study', 'transferred', 'archived'])
 const OCCUPYING_STATUSES = new Set(['enrolled', 'home_study'])
 
+export function occupiesRoster(student) {
+  return OCCUPYING_STATUSES.has(student?.enrollment_status)
+}
+
 export function occupiesSeat(student, seat) {
-  return student?.seat_number === seat && OCCUPYING_STATUSES.has(student?.enrollment_status)
+  return student?.seat_number === seat && occupiesRoster(student)
 }
 
 function classTarget(class_id) {
