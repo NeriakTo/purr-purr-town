@@ -20,9 +20,18 @@ export async function queryOwnedClasses(client, teacherId) {
   return rows
 }
 
-export function buildClassesResponse(clock, classes) {
+export async function queryTeacherCommentTags(client, teacherId) {
+  const { rows } = await client.query(`
+    SELECT subject, tags, rev, last_op_id FROM ppt.teacher_comment_tags
+    WHERE teacher_id = $1 ORDER BY subject COLLATE "C"
+  `, [teacherId])
+  return rows
+}
+
+export function buildClassesResponse(clock, classes, commentQuickTags) {
   return {
     server_time: clock().toISOString(),
+    comment_quick_tags: commentQuickTags,
     classes: classes.map(row => ({
       ...row,
       class_seq: Number(row.class_seq),

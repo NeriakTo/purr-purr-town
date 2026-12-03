@@ -3,7 +3,8 @@ const transactionProjection = `to_jsonb(tx) - 'class_id'
 const operationProjection = `jsonb_build_object(
   'op_id', op.op_id, 'type', op.type, 'actor_kind', op.actor_kind,
   'class_seq', op.class_seq, 'committed_at', op.committed_at,
-  'batch_id', op.batch_id, 'client_time', op.client_time, 'payload', op.payload
+  'batch_id', op.batch_id, 'client_time', op.client_time,
+  'payload', CASE WHEN op.type = 'comment_quick_tags.save' THEN '{}'::jsonb ELSE op.payload END
 )`
 
 const transactionOrder = 'coalesce(op.class_seq, 0), tx.occurred_at, tx.transaction_id COLLATE "C"'
