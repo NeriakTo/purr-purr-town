@@ -2,7 +2,7 @@ import process from 'node:process'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { button, DEMO_SCOPE, enter, FIRST, openCard, passport, queue, row, student, tab } from './passport-fixture.js'
+import { button, DEMO_SCOPE, enter, FIRST, openCard, passport, queue, row, SECOND, student, tab } from './passport-fixture.js'
 import { storage } from './teacher-entry-fixture.js'
 
 const catalog = JSON.parse(readFileSync(new URL('../src/revamp/avatar/avatar-catalog.json', import.meta.url))).avatars
@@ -24,7 +24,7 @@ for (const [width, height, columns] of [[1180, 820, 8], [820, 1180, 6], [390, 84
     await opener(page).press('Enter')
     await expect(option(page, 'cat')).toBeFocused()
     await expect(option(page, 'cat')).toContainText('目前頭像')
-    await expect(option(page, 'fox')).toBeDisabled()
+    await expect(option(page, 'fox')).toBeEnabled()
     await expect(option(page, 'fox')).toContainText('同班已使用')
     const radios = picker(page).getByRole('radio')
     await expect(radios).toHaveCount(50)
@@ -42,7 +42,6 @@ for (const [width, height, columns] of [[1180, 820, 8], [820, 1180, 6], [390, 84
     })
     expect(overflow).toBe(0)
     await info.attach('選圖格尺寸', { body: JSON.stringify(metrics), contentType: 'application/json' })
-    if (process.env.PPT_AVATAR_SHOTS) await page.screenshot({ path: join(process.env.PPT_AVATAR_SHOTS, width + '-護照選圖.png') })
     await page.keyboard.press('ArrowRight')
     await expect(option(page, 'cat')).not.toBeFocused()
     await page.keyboard.press('Space')
@@ -63,13 +62,18 @@ for (const [width, height, columns] of [[1180, 820, 8], [820, 1180, 6], [390, 84
     await option(page, 'raccoon').click()
     await option(page, 'cat').click()
     await expect(save(page)).toBeDisabled()
-    await option(page, 'raccoon').click()
+    await option(page, 'fox').press('Space')
+    await expect(option(page, 'fox')).toHaveAttribute('aria-checked', 'true')
+    await option(page, 'cat').click()
+    await option(page, 'fox').click()
+    await expect(option(page, 'fox')).toHaveAttribute('aria-checked', 'true')
+    if (process.env.PPT_AVATAR_SHOTS) await page.screenshot({ path: join(process.env.PPT_AVATAR_SHOTS, width + '-護照選圖.png') })
     expect((await queue(page)).pending).toEqual([])
     await save(page).evaluate(node => { node.click(); node.form.requestSubmit(); node.click() })
     await expect(opener(page)).toBeFocused()
     await expect(passport(page).getByText('頭像 · 待送')).toBeVisible()
-    expect((await queue(page)).pending).toMatchObject([{ type: 'student.update_profile', payload: { student_id: FIRST, avatar: 'v2:raccoon' } }])
-    expect(((await queue(page)).pending)[0].payload).toEqual({ student_id: FIRST, avatar: 'v2:raccoon' })
+    expect((await queue(page)).pending).toMatchObject([{ type: 'student.update_profile', payload: { student_id: FIRST, avatar: 'v2:fox' } }])
+    expect(((await queue(page)).pending)[0].payload).toEqual({ student_id: FIRST, avatar: 'v2:fox' })
     await opener(page).click()
     await page.evaluate(() => window.__pptTest.passport.lock())
     await expect(opener(page)).toBeDisabled()
@@ -80,7 +84,7 @@ for (const [width, height, columns] of [[1180, 820, 8], [820, 1180, 6], [390, 84
   })
 }
 
-test('舊頭像及空值可換，合併姓名、座號，同裝置的占用競態只准一筆', async ({ page, context }) => {
+test('舊頭像及空值可換，同裝置雙頁合併姓名、座號並存入同一張頭像', async ({ page, context }) => {
   const rows = [student(1, { avatar: '🐱' }), student(2, { avatar: null }), student(3, { avatar: 'v2:raccoon', enrollment_status: 'transferred' }),
     student(4, { avatar: 'v2:cat', enrollment_status: 'archived' })]
   const other = await context.newPage()
@@ -96,11 +100,15 @@ test('舊頭像及空值可換，合併姓名、座號，同裝置的占用競�
     await passport(tabPage).getByLabel('座號').fill(tabPage === page ? '91' : '92')
   }
   await Promise.all([save(page).click(), save(other).click()])
-  await expect.poll(async () => ((await queue(page)).pending).length).toBe(1)
-  const loser = ((await queue(page)).pending)[0].payload.student_id === FIRST ? other : page
-  await expect(passport(loser).getByRole('alert').filter({ hasText: '這個頭像已由同班村民使用。' })).toBeVisible()
-  expect(((await queue(page)).pending)[0].payload).toEqual(expect.objectContaining({ name: '測試91', avatar: 'v2:raccoon' }))
-  expect(Object.keys(((await queue(page)).pending)[0].payload).sort()).toEqual(['avatar', 'name', 'seat_number', 'student_id'])
+  await expect.poll(async () => ((await queue(page)).pending).length).toBe(2)
+  for (const tabPage of [page, other]) {
+    await expect(passport(tabPage).getByText('頭像 · 待送')).toBeVisible()
+    await expect(passport(tabPage).getByRole('alert').filter({ hasText: '這個頭像已由同班村民使用。' })).toHaveCount(0)
+  }
+  expect((await queue(page)).pending.map(op => op.payload)).toEqual(expect.arrayContaining([
+    { student_id: FIRST, name: '測試91', seat_number: 91, avatar: 'v2:raccoon' },
+    { student_id: SECOND, name: '測試91', seat_number: 92, avatar: 'v2:raccoon' },
+  ]))
 })
 
 test('普通示範換頭像，確認列於重整後保留，後端零請求', async ({ page }) => {
@@ -111,8 +119,9 @@ test('普通示範換頭像，確認列於重整後保留，後端零請求', as
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await edit(page)
   await opener(page).click()
-  const available = picker(page).getByRole('radio', { checked: false }).filter({ hasNotText: '同班已使用' }).first()
-  await available.click()
+  const occupied = picker(page).getByRole('radio', { checked: false }).filter({ hasText: '同班已使用' }).first()
+  await expect(occupied).toBeEnabled()
+  await occupied.click()
   const selected = await picker(page).getByRole('radio', { checked: true }).textContent()
   const key = catalog.find(({ name }) => selected.startsWith(name)).key
   await save(page).click()
@@ -125,7 +134,7 @@ test('普通示範換頭像，確認列於重整後保留，後端零請求', as
   expect(calls).toEqual([])
 })
 
-test('50 圖占用時仍可改姓名，村民轉出釋出一圖', async ({ page }) => {
+test('50 圖占用時都可選並存檔，村民轉出後移除已使用標示', async ({ page }) => {
   const roster = catalog.map(({ key }, i) => row('student', { student_id: 'test-avatar-' + i }, {
     name: '測試' + (i + 101), seat_number: i + 101, enrollment_status: 'enrolled', avatar: 'v2:' + key,
   }))
@@ -133,24 +142,24 @@ test('50 圖占用時仍可改姓名，村民轉出釋出一圖', async ({ page 
   await edit(page)
   await opener(page).click()
   await expect(picker(page).getByRole('radio')).toHaveCount(50)
-  await expect(picker(page).locator('[aria-disabled="true"]')).toHaveCount(50)
-  await expect(passport(page).getByText('目前沒有可選的頭像')).toBeVisible()
-  await expect(button(passport(page), '取消選圖')).toBeFocused()
+  await expect(picker(page).getByRole('radio', { disabled: false }).filter({ hasText: '同班已使用' })).toHaveCount(50)
+  await expect(passport(page).getByText('目前沒有可選的頭像')).toHaveCount(0)
+  const firstKey = catalog[0].key
+  await expect(option(page, firstKey)).toBeFocused()
+  await option(page, firstKey).click()
   const name = passport(page).getByLabel('村民姓名')
   await name.fill('測試90')
   await save(page).click()
   await expect.poll(async () => (await queue(page)).pending.length).toBe(1)
-  expect((await queue(page)).pending.map(op => op.payload)).toEqual([{ student_id: FIRST, name: '測試90' }])
+  const [op] = (await queue(page)).pending
+  expect(op.type).toBe('student.update_profile')
+  expect(op.payload).toEqual({ student_id: FIRST, name: '測試90', avatar: 'v2:' + firstKey })
   await opener(page).click()
+  const lastOption = option(page, catalog.at(-1).key)
+  await expect(lastOption).toContainText('同班已使用')
   const released = { ...roster.at(-1), rev: 2, value: { ...roster.at(-1).value, enrollment_status: 'transferred' } }
   await page.evaluate(member => window.__pptTest.passport.load({ rows: [member] }), released)
-  await expect(passport(page).getByText('目前沒有可選的頭像')).toHaveCount(0)
-  await expect(picker(page).locator('[aria-disabled="false"]')).toHaveCount(1)
-  await option(page, catalog.at(-1).key).click()
-  await save(page).click()
-  await expect.poll(async () => (await queue(page)).pending.length).toBe(2)
-  const [nameOp, avatarOp] = (await queue(page)).pending
-  expect(avatarOp).toMatchObject({ expect: { after_op: nameOp.op_id }, payload: { avatar: 'v2:' + catalog.at(-1).key, student_id: FIRST } })
+  await expect(lastOption).not.toContainText('同班已使用')
 })
 
 test('雙頁同一村民舊頭像草稿不覆蓋，明確保留後依前筆操作續送', async ({ page, context }) => {

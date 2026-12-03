@@ -16,10 +16,10 @@ it('頭像單欄最小 payload，舊格式原值與無圖不送，非法鍵不�
   expect(plan('v2:unknown').kind).toBe('invalid_input')
 })
 
-it('同欄過期與在校、自學占用不可覆蓋，轉出、封存、無效值可略過', () => {
+it('同欄過期仍需核對，在校、自學及其他名冊狀態皆可選同一頭像', () => {
   expect(plan('v2:cat', [], { ...base, avatar: 'v2:dog' }).kind).toBe('changed')
   for (const status of ['enrolled', 'home_study']) {
-    expect(plan('v2:cat', [row('other', 'v2:cat', status)]).kind).toBe('avatar_taken')
+    expect(plan('v2:cat', [row('other', 'v2:cat', status)]).kind).toBe('ready')
   }
   expect(plan('v2:cat', [
     row('own', 'v2:cat', 'enrolled'), row('retired', 'v2:cat', 'transferred'),
