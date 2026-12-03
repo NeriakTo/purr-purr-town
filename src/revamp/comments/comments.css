@@ -210,6 +210,12 @@
   font-weight: 650;
 }
 
+.ppt-comments__comment-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .ppt-comments__copy-feedback:empty {
   position: absolute;
 }

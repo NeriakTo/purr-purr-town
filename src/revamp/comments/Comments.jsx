@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { notifyDataChanged } from '../app/data-access.js'
@@ -21,6 +21,7 @@ import CommentFields from './CommentFields.jsx'
 import CommentStopped from './CommentStopped.jsx'
 import CommentSuggestion from './CommentSuggestion.jsx'
 import { generationEligible, sameCommentTarget, suggestionFields, suggestionFor } from './comment-generation.js'
+import { alignCommentHistory, appendCommentHistory, commentBody, commentHistoryKey, createCommentHistory, stepCommentHistory } from './comment-history.js'
 import { useCommentGeneration } from './use-comment-generation.js'
 import './comments.css'
 
@@ -49,6 +50,19 @@ const locks = ({ comment_locked, motto_locked }) => ({ comment_locked: Boolean(c
 const matchesSearch = (student, query) => student.name.includes(query) ||
   (student.seat != null && String(student.seat).includes(query))
 
+function currentStudent(data, target) {
+  const view = data && buildComments({ ...data, semester: target.semester })
+  return view?.semester === target.semester ? view.students.find(student => student.id === target.student_id) : null
+}
+
+function showStopped({ finished, remaining, person, sent }, parent, returnFocus) {
+  const id = openDialog({
+    title: '已停止生成', variant: 'compact', parent, returnFocus,
+    content: <CommentStopped finished={finished} remaining={remaining} person={person} sent={sent}
+      close={() => dialogStack.closeTree(id)} />,
+  })
+}
+
 export default function Comments({ db, scope, parent, registerSave }) {
   const [data, setData] = useState()
   const [selected, setSelected] = useState()
@@ -60,12 +74,15 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const [errors, setErrors] = useState({})
   const [notice, setNotice] = useState('')
   const [late, setLate] = useState({})
+  const [history] = useState(createCommentHistory)
   const { syncInputs } = useAppState()
   const offline = syncInputs.offline || getSyncRuntime()?.isConnectionReady() !== true
   const readNumber = useRef(0)
   const searchNumber = useRef(0)
   const appliedQuery = useRef('')
   const nextWrite = useRef(Promise.resolve())
+  const commentSave = useRef(null)
+  const currentTarget = useRef(null)
   const draftRef = useRef({})
   const focused = useRef({})
   const host = useRef(null)
@@ -78,13 +95,16 @@ export default function Comments({ db, scope, parent, registerSave }) {
     const version = ++readNumber.current
     try {
       const current = await readCommentData(db, scope)
-      if (active() && version === readNumber.current) setData(current)
+      if (active() && version === readNumber.current) {
+        if (current) history.reconcile(current)
+        setData(current && { ...current, commentHistory: history.snapshot() })
+      }
       return current
     } catch {
       if (active() && version === readNumber.current) setData(null)
       return null
     }
-  }, [active, db, scope])
+  }, [active, db, history, scope])
 
   useEffect(() => watchCommentClass(db, scope, parent), [db, scope, parent])
   useEffect(() => {
@@ -96,6 +116,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const model = data && buildComments({ ...data, semester: selected })
   const person = model?.students.find(student => student.id === expanded)
   const semester = model?.semester
+  const targetKey = person ? commentHistoryKey(rowKey(person, semester)) : null
+  useLayoutEffect(() => { currentTarget.current = targetKey }, [targetKey])
   const assessmentEditor = useAssessmentEditor({
     db, scope, person, semester, notCreated: (data?.writeReason || data?.state.notCreated), active, refresh,
   })
@@ -113,7 +135,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
     focused.current[field] = { person, semester, expect: person.expect, base: person.projected[field] ?? '' }
   }
   const change = (field, value) => {
-    if (!person?.expect || (data.writeReason || data.state.notCreated)) return
+    if (!person?.expect || (data.writeReason || data.state.notCreated) ||
+        (field === 'comment' && person.projected.comment_locked)) return
     const original = draftRef.current[field] ?? focused.current[field] ??
       { person, semester, expect: person.expect, base: person.projected[field] ?? '' }
     setEditable(field, value === original.base ? null : { ...original, value })
@@ -122,16 +145,35 @@ export default function Comments({ db, scope, parent, registerSave }) {
 
   const queue = (type, input, options) => queueComment(db, scope, type, input, active, options)
 
-  const save = useCallback(field => {
-    const write = nextWrite.current.then(async () => {
+  function serialize(run) {
+    const write = nextWrite.current.then(run)
+    nextWrite.current = write
+    return write
+  }
+
+  function save(field) {
+    const requested = draftRef.current[field]
+    if (field === 'comment' && requested && commentSave.current?.draft === requested) return commentSave.current.write
+    const write = serialize(async () => {
       delete focused.current[field]
       const draft = draftRef.current[field]
       if (!draft) return true
       if (!active()) return false
+      const target = rowKey(draft.person, draft.semester)
       let queued
+      let current
       try {
+        if (field === 'comment') {
+          const latest = await refresh()
+          current = currentStudent(latest, target)
+          if (!active()) return false
+          if (!current?.expect || latest.writeReason || latest.state.notCreated || current.projected.comment_locked) {
+            setError(field, localFailure)
+            return false
+          }
+        }
         queued = await queueComment(db, scope, 'comment.save', {
-          ...rowKey(draft.person, draft.semester), [field]: draft.value, expect: draft.expect,
+          ...target, [field]: draft.value, expect: draft.expect,
         }, active)
       } catch {
         queued = null
@@ -141,6 +183,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
         setError(field, localFailure)
         return false
       }
+      if (field === 'comment') history.record(target, commentBody(current.projected), draft.value, queued)
       // 同一批本機操作以錄到的前置版串接，外來更新仍交由原版本拒收。
       const updated = { ...draftRef.current }
       for (const other of commentFields) {
@@ -157,18 +200,50 @@ export default function Comments({ db, scope, parent, registerSave }) {
       await refresh()
       return true
     })
-    nextWrite.current = write
+    if (field === 'comment' && requested) {
+      const pending = { draft: requested, write }
+      commentSave.current = pending
+      void write.then(() => { if (commentSave.current === pending) commentSave.current = null })
+    }
     return write
-  }, [active, db, refresh, scope])
+  }
 
-  const saveAll = useCallback(async () => {
+  function moveHistory(direction) {
+    const target = rowKey(person, semester)
+    const alive = () => active() && currentTarget.current === commentHistoryKey(target)
+    const saving = save('comment')
+    return serialize(async () => {
+      if (!await saving || !alive()) return
+      const latest = await refresh()
+      const current = currentStudent(latest, target)
+      if (!alive() || !current?.expect || latest.writeReason || latest.state.notCreated || current.projected.comment_locked) return
+      const before = commentBody(current.projected)
+      const { timeline, awaitingAdoption } = history.read(target)
+      const step = stepCommentHistory(alignCommentHistory(timeline, before), direction)
+      if (awaitingAdoption || !step || step.values[step.index] === before) return
+      const queued = await queueComment(db, scope, 'comment.save', {
+        ...target, comment: step.values[step.index], expect: current.expect,
+      }, alive).catch(() => null)
+      if (!alive()) return
+      if (!queued) {
+        setError('comment', localFailure)
+        return
+      }
+      history.write(target, step, queued)
+      setError('comment', '')
+      await refresh()
+    })
+  }
+
+  async function saveAll(skipComment = false) {
     for (const field of commentFields) {
+      if (skipComment && field === 'comment') continue
       if (!await save(field)) return false
     }
     return active() && await saveAssessments()
-  }, [active, save, saveAssessments])
+  }
 
-  useEffect(() => { registerSave(saveAll) }, [registerSave, saveAll])
+  useLayoutEffect(() => { registerSave(saveAll) })
 
   function offerLate(student, term, { result, current, snapshot }, startedAt) {
     if (!active() || !current?.confirmedRow || startedAt.rev == null) return
@@ -189,34 +264,37 @@ export default function Comments({ db, scope, parent, registerSave }) {
     setLate(previous => ({ ...previous, [JSON.stringify(key)]: result.payload }))
   }
 
-  function showStopped({ finished, remaining, person: student, sent }) {
-    const id = openDialog({
-      title: '已停止生成', variant: 'compact', parent: parent(), returnFocus: batchButton.current,
-      content: <CommentStopped finished={finished} remaining={remaining} person={student} sent={sent}
-        close={() => dialogStack.closeTree(id)} />,
-    })
-  }
-
   const generation = useCommentGeneration({ db, scope, model, data, active, refresh,
-    saveObservation: () => save('observation'), onLate: offerLate, openStopped: showStopped, offline })
+    saveObservation: () => save('observation'), onLate: offerLate, onRequest: history.watchGeneration,
+    openStopped: details => showStopped(details, parent(), batchButton.current), offline })
 
   async function adopt(suggested) {
     if (!person || !await saveAll() || !active()) return
-    const latest = await refresh()
-    const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
-    if (!current?.expect || (latest.writeReason || latest.state.notCreated) || !active()) return
-    const suggestion = suggestionFor(latest, current, semester, suggested)
-    if (!suggestion || suggestion.pending) return
-    const fields = suggestionFields(current.projected, suggestion.candidate)
-    if (!Object.keys(fields).length) return
-    const queued = await queue('comment.save', { ...rowKey(current, semester), ...fields, expect: current.expect },
-      { suggestion: suggested.request_op_id }).catch(() => null)
-    if (active() && queued === null) setNotice(localFailure)
-    else if (active()) await refresh()
+    const target = rowKey(person, semester)
+    const alive = () => active() && currentTarget.current === commentHistoryKey(target)
+    return serialize(async () => {
+      const latest = await refresh()
+      const current = currentStudent(latest, target)
+      if (!alive() || !current?.expect || latest.writeReason || latest.state.notCreated) return
+      const suggestion = suggestionFor(latest, current, semester, suggested)
+      if (!suggestion || suggestion.pending) return
+      const fields = suggestionFields(current.projected, suggestion.candidate)
+      if (!Object.keys(fields).length) return
+      const queued = await queueComment(db, scope, 'comment.save', { ...target, ...fields, expect: current.expect },
+        alive, { suggestion: suggested.request_op_id }).catch(() => null)
+      if (!alive()) return
+      if (queued === null) setNotice(localFailure)
+      else {
+        if (queued && Object.hasOwn(fields, 'comment')) history.record(target, commentBody(current.projected), fields.comment, queued, true)
+        setNotice('')
+        await refresh()
+      }
+    })
   }
 
   async function switchView(run, ready = active) {
     if (!await saveAll() || !active() || !ready()) return false
+    currentTarget.current = null
     focused.current = {}
     assessmentEditor.reset()
     setErrors({})
@@ -242,7 +320,9 @@ export default function Comments({ db, scope, parent, registerSave }) {
   }
 
   async function lock(field, value) {
-    if (!await saveAll() || !person || !active()) return
+    if (!person) return
+    const unlockDraft = field === 'comment' && !value && person.projected.comment_locked && draftRef.current.comment
+    if (!await saveAll(Boolean(unlockDraft)) || !active()) return
     const latest = await refresh()
     const current = latest && buildComments({ ...latest, semester }).students.find(student => student.id === person.id)
     if (!current?.expect || (latest.writeReason || latest.state.notCreated)) return
@@ -250,7 +330,14 @@ export default function Comments({ db, scope, parent, registerSave }) {
       ...rowKey(person, semester), ...locks(current.projected), [field + '_locked']: value, expect: current.expect,
     }).catch(() => null)
     if (active() && !queued) setError(field, localFailure)
-    if (queued) await refresh()
+    if (queued) {
+      if (unlockDraft && unlockDraft === draftRef.current.comment && current.projected.comment_locked &&
+          unlockDraft.base === commentBody(current.projected)) {
+        setEditable('comment', { ...unlockDraft, expect: { after_op: queued.op_id } })
+        setError('comment', '')
+      }
+      await refresh()
+    }
   }
 
   async function issueAction(entry, retry, reviewed) {
@@ -280,8 +367,13 @@ export default function Comments({ db, scope, parent, registerSave }) {
     if (commentFields.some(field => Object.hasOwn(operation.payload, field) && current.projected[field + '_locked'])) return false
     const suggestion = latest.drafts.find(({ draft }) =>
       draft?.kind === 'comment-suggestion' && draft.operationId === operation.op_id)?.draft.requestId
-    return Boolean(await queue(operation.type, { ...operation.payload, expect: current.expect },
-      { replacement: operation.op_id, suggestion }).catch(() => null))
+    const queued = await queue(operation.type, { ...operation.payload, expect: current.expect },
+      { replacement: operation.op_id, suggestion }).catch(() => null)
+    if (queued && suggestion && Object.hasOwn(operation.payload, 'comment')) {
+      history.record(operation.payload, commentBody(current.projected), operation.payload.comment, queued, true)
+      await refresh()
+    }
+    return Boolean(queued)
   }
 
   async function download(school) {
@@ -318,6 +410,9 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const batchAvailable = model.students.some(student => generationEligible(student, true))
   const importBlocked = importReadiness(data)
   const visibleStudents = model.students.filter(student => matchesSearch(student, query))
+  const commentHistory = data.commentHistory.get(targetKey)
+  const timeline = person && appendCommentHistory(commentHistory?.timeline,
+    commentBody(person.projected), drafts.comment?.value ?? commentBody(person.projected))
   return <div className="ppt-comments" ref={host}>
     <div className="ppt-comments__toolbar">
       <label>學期<select value={semester} onChange={event => {
@@ -386,7 +481,10 @@ export default function Comments({ db, scope, parent, registerSave }) {
           </button>
           {open && <CommentStudentTabs key={student.id + semester} studentName={student.name} beforeChange={saveAll}
             comment={<CommentFields person={{ ...student, pendingFields }} drafts={drafts}
-              disabled={!student.expect || (data.writeReason || data.state.notCreated)} errors={errors} change={change} capture={capture} save={save} lock={lock}>
+              disabled={!student.expect || (data.writeReason || data.state.notCreated)} errors={errors} change={change} capture={capture} save={save} lock={lock}
+              canUndo={!commentHistory?.awaitingAdoption && Boolean(stepCommentHistory(timeline, -1))}
+              canRedo={!commentHistory?.awaitingAdoption && Boolean(stepCommentHistory(timeline, 1))}
+              moveHistory={moveHistory}>
               <button type="button" className="ppt-button ppt-comments__generate"
                 disabled={generationUnavailable || generation.busy || !generationEligible(student, false, drafts.observation?.value)}
                 onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>

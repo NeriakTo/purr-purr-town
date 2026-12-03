@@ -69,7 +69,7 @@ async function requestGeneration({ db, scope, person, term, active }) {
 
 const stateOf = (data, semester, id) => buildComments({ ...data, semester }).students.find(person => person.id === id)
 
-export function useCommentGeneration({ db, scope, model, data, active, refresh, saveObservation, onLate, openStopped, offline }) {
+export function useCommentGeneration({ db, scope, model, data, active, refresh, saveObservation, onLate, onRequest, openStopped, offline }) {
   const [disabled, setDisabled] = useState(false)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(null)
@@ -159,6 +159,7 @@ export function useCommentGeneration({ db, scope, model, data, active, refresh, 
         run.inserting = null
         if (!alive() || !run.request) break
         const request = run.request
+        onRequest(request, checked.current.confirmed.comment ?? '', checked.current.expect.rev)
         const outcome = await awaitData(refresh, alive, signal, snapshot => {
           if (snapshot.attention.some(entry => entry.operation.op_id === request.op_id)) return { kind: 'rejected' }
           if (snapshot.queued.some(op => op.op_id === request.op_id)) return null
