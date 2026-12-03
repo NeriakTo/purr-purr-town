@@ -476,8 +476,15 @@
   cursor: pointer;
 }
 
-.ppt-plaza-add:hover {
+.ppt-plaza-add:where(:not(:disabled)):hover {
   background: var(--ppt-ocean-tint);
+}
+
+.ppt-plaza-add:disabled {
+  border-color: var(--ppt-button-disabled-edge);
+  background: var(--ppt-button-disabled-face);
+  color: var(--ppt-button-disabled-ink);
+  cursor: not-allowed;
 }
 
 .ppt-plaza-add > .ppt-line-icon {
