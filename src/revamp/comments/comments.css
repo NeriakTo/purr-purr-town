@@ -210,6 +210,10 @@
   font-weight: 650;
 }
 
+.ppt-comments__copy-feedback:empty {
+  position: absolute;
+}
+
 .ppt-comments textarea {
   width: 100%;
   box-sizing: border-box;
