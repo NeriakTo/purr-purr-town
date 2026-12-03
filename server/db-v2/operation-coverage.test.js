@@ -6,7 +6,7 @@ const contract = new URL('../../docs/revamp/operation-contract/02-操作規格-v
 
 function readOperations(document) {
   const rows = document.split('\n').filter(line => /^\| OP-\d{2} \| `/.test(line))
-  expect(rows).toHaveLength(54)
+  expect(rows).toHaveLength(55)
   const operations = rows.map(line => {
     const columns = line.split('|').slice(1, -1).map(column => column.trim())
     expect(columns).toHaveLength(9)
@@ -53,19 +53,22 @@ function assessmentFunctionBody(sql, name) {
   return body.trim().replace(/\s+/g, ' ')
 }
 
-test('52 種操作與規格的角色、版本條件、分派及撤銷白名單逐項一致', async () => {
-  const [document, definitions, submit, undo, assessmentSql] = await Promise.all([
+test('53 種操作與規格的角色、版本條件、分派及撤銷白名單逐項一致', async () => {
+  const [document, definitions, submit, undo, assessmentSql, tagsSql] = await Promise.all([
     readFile(contract, 'utf8'),
     readFile(new URL('sql/045-operation-input.sql', root), 'utf8'),
     readFile(new URL('sql/090-submit.sql', root), 'utf8'),
     readFile(new URL('sql/340-undo-operation.sql', root), 'utf8'),
     readFile(new URL('sql/998-comment-assessments.sql', root), 'utf8'),
+    readFile(new URL('sql/999-teacher-comment-tags.sql', root), 'utf8'),
   ])
   const operations = readOperations(document)
-  expect(operations).toHaveLength(52)
+  expect(operations).toHaveLength(53)
   const assessment = operations.find(({ id }) => id === 'OP-54')
   expect(assessment).toMatchObject({ type: 'comment_assessment.save', undo: '否（再改一次）' })
-  const originalOperations = operations.filter(({ id }) => id !== 'OP-54')
+  const tags = operations.find(({ id }) => id === 'OP-55')
+  expect(tags).toMatchObject({ type: 'comment_quick_tags.save', undo: '否（再改一次）' })
+  const originalOperations = operations.filter(({ id }) => !['OP-54', 'OP-55'].includes(id))
   expect(originalOperations).toHaveLength(51)
   const byType = (left, right) => left.type.localeCompare(right.type)
   const originalDefinitions = parseDefinitions(definitions).sort(byType)
@@ -82,7 +85,16 @@ test('52 種操作與規格的角色、版本條件、分派及撤銷白名單�
   expect(delegatedExcept).toBe(type)
   const assessmentDefinition = { type, roles: quotedValues(roleList).sort(), expectMode }
   expect(assessmentDefinition).toEqual(expectedDefinition(assessment))
-  expect([...originalDefinitions, assessmentDefinition].sort(byType)).toEqual(operations.map(expectedDefinition).sort(byType))
+  const tagsDefinition = assessmentFunctionBody(tagsSql, 'operation_definition').match(
+    /^SELECT ARRAY\[([^\]]+)\], '([^']+)'::text WHERE p_type = '"([a-z_.]+)"'::jsonb UNION ALL SELECT \* FROM operation_definition_before_comment_quick_tags\(p_type\) WHERE p_type IS DISTINCT FROM '"([a-z_.]+)"'::jsonb;$/,
+  )
+  expect(tagsDefinition).not.toBeNull()
+  const [, tagsRoles, tagsExpect, tagsType, tagsExcept] = tagsDefinition
+  expect(tagsExcept).toBe(tagsType)
+  const quickTagsDefinition = { type: tagsType, roles: quotedValues(tagsRoles).sort(), expectMode: tagsExpect }
+  expect(quickTagsDefinition).toEqual(expectedDefinition(tags))
+  expect([...originalDefinitions, assessmentDefinition, quickTagsDefinition].sort(byType))
+    .toEqual(operations.map(expectedDefinition).sort(byType))
 
   const originalTypes = originalOperations.map(({ type }) => type).sort()
   const types = operations.map(({ type }) => type).sort()
@@ -107,7 +119,14 @@ test('52 種操作與規格的角色、版本條件、分派及撤銷白名單�
     const ownDispatch = wrapper.match(new RegExp(patternParts.join(' ')))
     expect(ownDispatch, `998 的 ${name} 須自行分派一種操作，並將其餘類型交給原函式`).not.toBeNull()
     expect(ownDispatch[1]).toBe(assessment.type)
-    expect([...cases, ownDispatch[1]].sort()).toEqual(types)
+    const tagsWrapper = assessmentFunctionBody(tagsSql, name)
+    const tagsDispatch = name === 'apply_operation'
+      ? /^BEGIN IF p_op->>'type' = '([a-z_.]+)' THEN RETURN apply_comment_quick_tags\(p_op, p_actor\); END IF; RETURN apply_operation_before_comment_quick_tags\(p_op, p_actor, p_time\); END;$/
+      : /^BEGIN IF p_op->>'type' = '([a-z_.]+)' THEN IF EXISTS \([^;]+\) THEN PERFORM reject_operation\('[^']+'\); END IF; PERFORM validate_operation_expect\(p_op\); PERFORM check_comment_quick_tags\(p_op, p_actor\); ELSE PERFORM check_operation_input_and_target_before_comment_quick_tags\(p_op, p_actor\); END IF; END;$/
+    const ownTagsDispatch = tagsWrapper.match(tagsDispatch)
+    expect(ownTagsDispatch).not.toBeNull()
+    expect(ownTagsDispatch[1]).toBe(tags.type)
+    expect([...cases, ownDispatch[1], ownTagsDispatch[1]].sort()).toEqual(types)
   }
   const undoable = operations.filter(({ id, undo: cell }) => id === 'OP-16' || cell.startsWith('可'))
     .map(({ type }) => type).sort()

@@ -18,15 +18,24 @@ export async function assertAccountTotals(client) {
   expect(rows).toEqual([])
 }
 
-export async function classSnapshot(client, classId, { ignoreClassSequence = false } = {}) {
+export async function classTables(client) {
   const { rows: tables } = await client.query(`
     SELECT tablename, format('%I.%I', schemaname, tablename) AS qualified
-    FROM pg_catalog.pg_tables
-    WHERE schemaname = 'ppt' AND tablename NOT IN ('operations', 'agent_calls')
+    FROM pg_catalog.pg_tables AS t
+    WHERE schemaname = 'ppt' AND EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute
+      WHERE attrelid = format('%I.%I', t.schemaname, t.tablename)::regclass
+        AND attname = 'class_id' AND NOT attisdropped
+    )
     ORDER BY tablename
   `)
+  return tables
+}
+
+export async function classSnapshot(client, classId, { ignoreClassSequence = false } = {}) {
   const snapshot = createHash('sha256')
-  for (const { tablename, qualified } of tables) {
+  for (const { tablename, qualified } of await classTables(client)) {
+    if (tablename === 'operations' || tablename === 'agent_calls') continue
     const value = ignoreClassSequence && tablename === 'classes' ? "to_jsonb(t) - 'class_seq'" : 'to_jsonb(t)'
     const { rows } = await client.query(`
       SELECT (${value})::text AS value
