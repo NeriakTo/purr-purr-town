@@ -16,8 +16,9 @@ import {
 } from '../storage/queue-storage.js'
 import { assessmentVersion } from './comment-model.js'
 import { planCommentImport } from './comment-import-plan.js'
+import { readQuickTagsInTransaction } from './comment-quick-tags-storage.js'
 
-const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'needsAttention', 'readOperations', 'checkInDrafts']
+const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState', 'needsAttention', 'readOperations', 'checkInDrafts', 'accountSettings']
 const knownMissingAt = state => Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
 
 export const activeCommentClass = (db, scope) => {
@@ -39,6 +40,7 @@ export function readCommentData(db, scope) {
     const operations = withLocalClassCreation(queued, state)
     return {
       state, confirmed, queued, writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queued).reason, attention: attention.filter(({ operation }) => operation.type.startsWith('comment.')),
+      quickTags: await readQuickTagsInTransaction(tx, scope),
       assessmentAttention: attention.filter(({ operation }) => operation.type === saveAssessmentType),
       stream, drafts,
       rows: projectRows(confirmed, operations, projectors).rows,

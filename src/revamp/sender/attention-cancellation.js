@@ -1,5 +1,6 @@
 import { sameWorkspace, withScopeLogin } from "../session/login-identity.js"
 import { decideReceipts } from '../queue/receipts.js'
+import { accountReceiptStores } from '../data/confirmed-data.js'
 import { recordClassCreationAction } from '../storage/class-creation.js'
 import {
   deleteNeedsAttentionInTransaction, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listNeedsAttentionInTransaction,
@@ -45,7 +46,7 @@ export async function retryAttentionCancellation({
     await markExpiredRequest(markRequiresLogin, [action], pending.login.token, pending.login, scope, markClassRequiresLogin)
 
     const { result: written, read, receiptEvent, creationChanged } = await runStorageTransaction(
-      db, settlementStores([...ATTENTION_STORES, ...receiptApplier.stores]), 'readwrite', async tx => {
+      db, settlementStores([...ATTENTION_STORES, ...receiptApplier.stores, ...accountReceiptStores([action])]), 'readwrite', async tx => {
         requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, pending.login)
         if (!await isCurrentClassInTransaction(tx, scope)) return { result: { kind: 'not_found' } }
         const record = await findRecord(tx, scope, opId)
@@ -69,7 +70,7 @@ export async function retryAttentionCancellation({
         }
       },
     )
-    const effectLogin = read?.classStatus ? pending.login : null
+    const effectLogin = read?.classStatus || read?.quickTags ? pending.login : null
     if (read) notify(onReadNeeded, withScopeLogin(read, effectLogin))
     if (written.outcome) notify(onSettled, withScopeLogin({ ...scope, op_id: opId, outcome: written.outcome }, effectLogin))
     if (receiptEvent) notify(onReceipt, receiptEvent)

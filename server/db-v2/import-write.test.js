@@ -2,7 +2,7 @@ import { beforeAll, expect, it } from 'vitest'
 import { importConvertedClass } from './import/index.js'
 import { IMPORTER_VERSION, planImport } from './import/plan.js'
 import { writeImport } from './import/write.js'
-import { classSnapshot } from './test-support/checks.js'
+import { classSnapshot, classTables } from './test-support/checks.js'
 import { updateStudentProfile } from './test-support/class-student-group.js'
 import { submit } from './test-support/operations.js'
 import { connectAsRole } from './test-support/roles.js'
@@ -10,10 +10,7 @@ import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 import { convertForImport, importOptions, importSource, importStudent } from './test-support/import-fixtures.js'
 
 async function expectNoClassRows(client, classId) {
-  const { rows: tables } = await client.query(`
-    SELECT format('%I.%I', schemaname, tablename) AS qualified
-    FROM pg_catalog.pg_tables WHERE schemaname = 'ppt'
-  `)
+  const tables = (await classTables(client)).map(({ qualified }) => ({ qualified }))
   expect(tables).toContainEqual({ qualified: 'ppt.migration_batches' })
   for (const { qualified } of tables) {
     const { rows } = await client.query(`SELECT 1 FROM ${qualified} WHERE class_id = $1`, [classId])

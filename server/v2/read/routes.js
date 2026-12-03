@@ -1,6 +1,6 @@
 import { readClassSnapshot } from '../db.js'
 import { precheckClassAccess } from '../ops/class-access.js'
-import { buildClassesResponse, queryOwnedClasses } from './classes.js'
+import { buildClassesResponse, queryOwnedClasses, queryTeacherCommentTags } from './classes.js'
 import { buildChangesResponse, loadClassChanges } from './changes.js'
 import { loadCheckinRound } from './checkin-round.js'
 import { readChangesEnvelope, readCheckinRoundEnvelope, readClassEnvelope, readStateEnvelope } from './envelope.js'
@@ -12,8 +12,11 @@ export function registerReadRoutes(app, { pool, config, clock, hooks, authentica
 
   app.post('/api/v2/read/classes', auth, async function readClasses(request) {
     const { id } = request.teacherSession.actor
-    const classes = await readClassSnapshot(pool, config, client => queryOwnedClasses(client, id))
-    return buildClassesResponse(clock, classes)
+    const { classes, tags } = await readClassSnapshot(pool, config, async client => ({
+      classes: await queryOwnedClasses(client, id),
+      tags: await queryTeacherCommentTags(client, id),
+    }))
+    return buildClassesResponse(clock, classes, tags)
   })
 
   app.post('/api/v2/read/state', auth, async function readState(request) {

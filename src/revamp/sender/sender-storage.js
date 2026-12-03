@@ -1,5 +1,7 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
 import { CLASS_STATUS_OPERATION, confirmedClassStatus } from '../data/class-write-policy.js'
+import { quickTagsSave } from '../comments/comment-quick-tags.js'
+import { accountReceiptStores } from '../data/confirmed-data.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { creationAwaitsServer, recordClassCreationAction } from '../storage/class-creation.js'
 import {
@@ -283,6 +285,9 @@ export async function prepareSettlement(tx, scope, action, applier, now, cancell
     } else if (operation.type === CLASS_STATUS_OPERATION) {
       settled.read = { ...settled.read, ...scope, classStatus: true }
     }
+    if (operation.type === quickTagsSave && action.code === 'STALE_STATE') {
+      settled.read = { ...settled.read, ...scope, quickTags: true }
+    }
     await saveUndoReceipt(tx, scope, operation, action.receipt)
     await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? settled.outcome,
       settled.attention?.reason ?? action.code, action.receipt, Boolean(settled.attention))
@@ -327,7 +332,7 @@ async function resolveSettlement(tx, scope, action, applier, now, cancellation, 
 }
 
 export function writeReceipts(db, scope, decision, applier, now) {
-  const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
+  const stores = settlementStores([...SETTLE_STORES, ...applier.stores, ...accountReceiptStores(decision.actions)])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     const waiting = []
@@ -337,6 +342,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     let read
     let creationChanged = false
     let classStatusRead = false
+    let quickTagsRead = false
     let rosterRead = false
     for (const action of decision.actions) {
       const operation = operations.get(action.op_id)
@@ -382,6 +388,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
       if (removed) {
+        quickTagsRead ||= operation.type === quickTagsSave && action.code === 'STALE_STATE'
         classStatusRead = await observeClassRejection(tx, scope, operation, action, decision.submitClassSeq) ||
           operation.type === CLASS_STATUS_OPERATION || classStatusRead
         await saveUndoReceipt(tx, scope, operation, action.receipt)
@@ -394,6 +401,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
       await applier.observeSubmitSequence(tx, scope, decision.submitClassSeq)
     }
     if (classStatusRead) read = { ...read, ...scope, classStatus: true }
+    if (quickTagsRead) read = withScopeLogin({ ...read, ...scope, quickTags: true }, scope.login)
     if (rosterRead) {
       const state = await getClassStateInTransaction(tx, scope)
       if ((state.readSyncedSeq ?? 0) < state.seenSeq) read = withScopeLogin(read ?? { ...scope }, scope.login)

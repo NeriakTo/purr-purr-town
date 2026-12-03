@@ -1,4 +1,6 @@
 import { classifyReceiptSequence, observeSubmitSequence } from '../queue/queue-rules.js'
+import { quickTagsEntity } from '../comments/comment-quick-tags.js'
+import { mergeQuickTagsInTransaction, validQuickTagsRow } from '../comments/comment-quick-tags-cache.js'
 import {
   getClassStateInTransaction, requestResult, runStorageTransaction, saveClassStateInTransaction,
   serializeEntityKey, StorageError, writeClassDataInTransaction,
@@ -6,6 +8,11 @@ import {
 
 const ROWS_STORE = 'confirmedRows'
 export const RECEIPT_APPLY_STORES = Object.freeze(['localLogin', 'classState', ROWS_STORE])
+
+export function accountReceiptStores(actions) {
+  return actions.some(({ receipt }) => receipt?.status === 'committed' &&
+    receipt.changes?.some(change => change.entity === quickTagsEntity)) ? ['accountSettings'] : []
+}
 
 function requireReceiptStores(tx) {
   for (const store of RECEIPT_APPLY_STORES) {
@@ -63,7 +70,18 @@ export async function applyReceiptInTransaction(tx, scope, receipt) {
 
   return writeClassDataInTransaction(tx, scope, async () => {
     requireReceiptStores(tx)
-    await applyReceiptChanges(tx.objectStore(ROWS_STORE), scope, receipt.changes)
+    const quickTags = []
+    const classChanges = []
+    for (const change of receipt.changes) {
+      if (change.entity !== quickTagsEntity) classChanges.push(change)
+      else if (change.rev !== 0) {
+        const row = { subject: change.key, tags: change.value, rev: change.rev, last_op_id: change.last_op_id }
+        if (!validQuickTagsRow(row)) throw new StorageError('INVALID_RECEIPT', '快速標籤收據格式錯誤')
+        quickTags.push(row)
+      }
+    }
+    if (quickTags.length) await mergeQuickTagsInTransaction(tx, scope.accountId, quickTags)
+    await applyReceiptChanges(tx.objectStore(ROWS_STORE), scope, classChanges)
     const current = await getClassStateInTransaction(tx, scope)
     const decision = classifyReceiptSequence(receipt.class_seq, {
       maxSeenSeq: current.seenSeq, appliedSeq: current.appliedSeq,
@@ -91,6 +109,7 @@ export function applyReadRowsInTransaction(tx, scope, rows) {
   return writeClassDataInTransaction(tx, scope, async () => {
     const store = tx.objectStore(ROWS_STORE)
     for (const input of rows) {
+      if (input.entity === quickTagsEntity) continue
       const row = confirmedRow(scope, input)
       const current = await getConfirmedRow(store, row)
       if (!current || row.rev > current.rev) {

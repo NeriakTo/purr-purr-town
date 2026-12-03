@@ -1,4 +1,5 @@
 import { expect } from 'vitest'
+import { classTables } from './checks.js'
 import { importSource, importStudent } from './import-fixtures.js'
 
 export function classroomSource() {
@@ -35,10 +36,7 @@ export function commentSource() {
 }
 
 export async function expectNoClassRows(client, classId) {
-  const { rows: tables } = await client.query(`
-    SELECT format('%I.%I', schemaname, tablename) AS qualified
-    FROM pg_catalog.pg_tables WHERE schemaname = 'ppt'
-  `)
+  const tables = (await classTables(client)).map(({ qualified }) => ({ qualified }))
   expect(tables).toContainEqual({ qualified: 'ppt.migration_batches' })
   for (const { qualified } of tables) {
     const { rows } = await client.query(`SELECT 1 FROM ${qualified} WHERE class_id = $1`, [classId])

@@ -49,6 +49,9 @@ export function createSyncRuntime({
   let connectionReady
   let queriedToken
   const creationListRequests = new Map()
+  const classListRequests = new Map()
+  const quickTagsWatchers = new Map()
+  let scopeAbort
   const isConnectionReady = () => connectionReady === true
   const requestCurrentRead = () => {
     const scope = previousScope
@@ -67,6 +70,51 @@ export function createSyncRuntime({
     if (active) {
       parts.sender.nudge()
       requestCurrentRead()
+      if (quickTagsWatchers.has(previousScope)) void refreshQuickTags(previousScope)
+    }
+  }
+
+  function requestClassList(db, scope, login, signal, quickTagsOnly = false) {
+    const key = JSON.stringify([scope.accountId, scope.classId, scope.clearGeneration ?? 0,
+      login.workspaceId, login.loggedInAt, login.token, quickTagsOnly])
+    const existing = classListRequests.get(key)
+    if (existing && !existing.signal?.aborted) return existing.task
+    const baseTransport = parts.requestContext.transport
+    const transport = quickTagsOnly ? { send: request => baseTransport.send(request, false) } : baseTransport
+    const sync = createReadSync({ db, transport, now: clock.now })
+    const task = sync.readClasses(scope.accountId, {
+      scope: withScopeLogin({ ...scope }, login), signal, reportQuickTags: true, quickTagsOnly,
+    }).finally(() => {
+      if (classListRequests.get(key)?.task === task) classListRequests.delete(key)
+    })
+    classListRequests.set(key, { task, signal })
+    return task
+  }
+
+  async function refreshQuickTags(scope) {
+    if (!active || !scope || previousScope !== scope || !scopeAbort) return false
+    const signal = scopeAbort.signal
+    const { db } = store.getState()
+    const login = previousLogin
+    if (!isToken(login?.token) || login.requiresLogin || scope.accountId !== login.accountId) return false
+    const result = onlineEvents?.navigator?.onLine === false
+      ? { kind: 'offline' }
+      : await requestClassList(db, scope, login, signal, true)
+    if (signal.aborted || !active || previousScope !== scope) return false
+    const confirmed = result.kind === 'success' && result.quickTagsConfirmed
+    if (confirmed) store.notifyDataChanged()
+    for (const listener of quickTagsWatchers.get(scope) ?? []) notify(listener, confirmed)
+    return confirmed
+  }
+
+  function watchQuickTags(scope, listener) {
+    const watchers = quickTagsWatchers.get(scope) ?? new Set()
+    quickTagsWatchers.set(scope, watchers)
+    watchers.add(listener)
+    void refreshQuickTags(scope)
+    return () => {
+      watchers.delete(listener)
+      if (!watchers.size) quickTagsWatchers.delete(scope)
     }
   }
 
@@ -82,8 +130,7 @@ export function createSyncRuntime({
     const key = JSON.stringify([scope.accountId, scope.classId, scope.clearGeneration, login.workspaceId,
       login.loggedInAt, state.classCreation?.evidenceRevision, classStatus])
     if (creationListRequests.has(key)) return
-    const sync = createReadSync({ db, transport: parts.requestContext.transport, now: clock.now })
-    const task = sync.readClasses(scope.accountId, { scope: requestScope })
+    const task = requestClassList(db, requestScope, login, scope === previousScope ? scopeAbort?.signal : undefined)
     creationListRequests.set(key, task)
     try {
       const result = await task
@@ -188,7 +235,7 @@ export function createSyncRuntime({
     const transport = Object.freeze({
       getRememberedRoute: trackedTransport.getRememberedRoute,
       // 假資料的權杖格式不合規。這裡也擋住登入紀錄剛切換、迴圈仍持鎖的請求。
-      async send(request) {
+      async send(request, observe = true) {
         if (request.token != null && !isToken(request.token)) {
           return { kind: 'lost', via: 'direct', reason: 'invalid_request' }
         }
@@ -205,7 +252,7 @@ export function createSyncRuntime({
         if (scope && !await isCurrent()) return { kind: 'lost', reason: 'invalid_request' }
         const result = await trackedTransport.send(request, expected, isCurrent ? { isCurrent } : undefined)
         if (isCurrent && !await isCurrent()) return result
-        observeConnection(result, ready => {
+        if (observe) observeConnection(result, ready => {
           if (onlineEvents?.navigator?.onLine !== false) updateConnection(ready)
         })
         return result
@@ -237,6 +284,7 @@ export function createSyncRuntime({
         : active && scope.accountId === previousLogin?.accountId && previousLogin
       if (!login) return
       const bound = withScopeLogin({ ...scope }, login)
+      if (scope.quickTags && previousScope?.accountId === scope.accountId) void refreshQuickTags(previousScope)
       read.onReadNeeded(bound)
       if (scope.classStatus) void refreshCreationList(bound, true)
     }
@@ -281,6 +329,8 @@ export function createSyncRuntime({
   function stopWorkers() {
     if (!active) return stopping ?? Promise.resolve()
     active = false
+    scopeAbort?.abort()
+    scopeAbort = undefined
     // 先設停止標記。兩個元件停下來時都可能同步通知訂閱者。
     polling.update()
     const pending = Promise.resolve().then(() => Promise.all([parts.sender.stop(), parts.read.stop()]))
@@ -309,6 +359,11 @@ export function createSyncRuntime({
     const endedWorkspace = previousLogin && !sameWorkspace(previousLogin, login) &&
       (previousLogin.accountId !== login?.accountId || previousLogin.workspaceId || login?.workspaceId)
     const scopeChanged = previousScope?.accountId !== scope?.accountId || previousScope?.classId !== scope?.classId
+    const quickTagsScopeChanged = scope !== previousScope
+    if (quickTagsScopeChanged || identityChanged) {
+      scopeAbort?.abort()
+      scopeAbort = undefined
+    }
     previousLogin = login
     previousScope = scope
     if (identityChanged) pausedForLogout = false
@@ -343,6 +398,10 @@ export function createSyncRuntime({
       if ((entering || scopeChanged || shouldWake) && !(wasPaused && (entering || shouldWake))) {
         requestRead(scope)
       }
+      if (scope && !scopeAbort) {
+        scopeAbort = new AbortController()
+        void refreshQuickTags(scope)
+      }
       polling.update()
       publish()
       return
@@ -368,6 +427,7 @@ export function createSyncRuntime({
         store.setSyncInputs({ offline: false })
         if (active) parts.sender.reconnect()
         requestCurrentRead()
+        void refreshQuickTags(previousScope)
       },
       onOffline: () => updateConnection(false, false),
     })
@@ -415,7 +475,7 @@ export function createSyncRuntime({
   }
 
   return Object.freeze({
-    start, stopAndWait, resume, wake, requestRead, saveRelayPass, isConnectionReady,
+    start, stopAndWait, resume, wake, requestRead, saveRelayPass, isConnectionReady, refreshQuickTags, watchQuickTags,
     signalDataChange: () => publishDataChange?.() ?? false,
     getState: () => state,
     subscribe: listener => subscribeTo(listeners, listener),

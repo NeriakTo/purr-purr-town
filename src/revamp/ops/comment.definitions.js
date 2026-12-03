@@ -4,7 +4,7 @@ export const commentLimits = Object.freeze({ observation: 5000, comment: 2000, m
 export const commentLockFields = Object.freeze(['comment_locked', 'motto_locked'])
 export const validCommentSemester = value => typeof value === 'string' && /^[0-9]{2,3}-[12]$/.test(value)
 
-function versionCondition(expect) {
+export function versionCondition(expect) {
   if (expect && !Array.isArray(expect) && Object.keys(expect).length === 1) {
     if (Number.isSafeInteger(expect.rev) && expect.rev >= 0) return { rev: expect.rev }
     if (Object.hasOwn(expect, 'after_op')) {

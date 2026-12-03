@@ -1,6 +1,7 @@
 import { sameWorkspace, withScopeLogin } from "../session/login-identity.js"
 import { retryDelaySeconds } from '../queue/queue-rules.js'
 import { decideReceipts } from '../queue/receipts.js'
+import { accountReceiptStores } from '../data/confirmed-data.js'
 import { recordClassCreationAction } from '../storage/class-creation.js'
 import {
   getLocalLogin, getLocalLoginInTransaction, isCurrentClass, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
@@ -114,7 +115,7 @@ function cancellationWait(action) {
 }
 
 function writeCancellation(db, scope, sent, action, applier, now) {
-  const stores = settlementStores([...SETTLE_STORES, ...applier.stores])
+  const stores = settlementStores([...SETTLE_STORES, ...applier.stores, ...accountReceiptStores([action])])
   return runStorageTransaction(db, stores, 'readwrite', async tx => {
     requireAccount(await getLocalLoginInTransaction(tx), scope.accountId, scope.login)
     const operation = await readOperation(tx, scope, sent.op_id)
