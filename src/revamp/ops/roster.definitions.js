@@ -9,6 +9,10 @@ const CLASS_STATUSES = new Set(['active', 'archived'])
 const ENROLLMENT_STATUSES = new Set(['enrolled', 'home_study', 'transferred', 'archived'])
 const OCCUPYING_STATUSES = new Set(['enrolled', 'home_study'])
 
+export function occupiesSeat(student, seat) {
+  return student?.seat_number === seat && OCCUPYING_STATUSES.has(student?.enrollment_status)
+}
+
 function classTarget(class_id) {
   return { entity: 'class', key: { class_id } }
 }
@@ -165,8 +169,7 @@ async function checkSeat(tx, scope, { student_id, seat_number }, editing) {
     if (!OCCUPYING_STATUSES.has(current?.enrollment_status) || seat_number === current.seat_number) return
   }
   const occupant = students.find(({ key, value }) =>
-    key.student_id !== student_id && value.seat_number === seat_number
-    && OCCUPYING_STATUSES.has(value.enrollment_status))
+    key.student_id !== student_id && occupiesSeat(value, seat_number))
   if (occupant) return { kind: 'seat_taken', studentId: occupant.key.student_id }
 }
 

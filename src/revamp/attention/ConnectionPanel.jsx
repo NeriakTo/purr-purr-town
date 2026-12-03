@@ -175,7 +175,7 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
   const writeReason = useClassWritePolicy(scope)?.reason
   const reapply = actions.includes('reapply')
   const retryCancellation = actions.includes('retry_cancellation')
-  const programmerError = record.programmerError === true
+  const programmerError = record.programmerError === true && !item.seatRejection
   const undo = record.code === 'UNDO_CONFLICT' && connectionUndoEvidence(connection, record)
   const className = connection.entities.class?.find(row => row.value?.name)?.value.name
   const disabled = members.some(member => busy.has(member.op_id))
@@ -184,7 +184,7 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
     <p>{retryCancellation ? (className ? `這一筆屬於${className}，再試放棄要連線` : line.reason)
         : programmerError ? (record.operation.cancelSource
           ? '程式問題：放棄的回覆是程式錯誤，內容保留' : '程式問題：這一筆送不出去，請回報維護者')
-        : record.retriedCancellation ? `再試放棄被拒絕：${line.reason}，這一筆沒有成立` : line.reason}</p>
+        : record.retriedCancellation ? `再試放棄被拒絕：${line.reason}，這一筆沒有成立` : item.seatRejection ?? line.reason}</p>
     {record.reason === 'CANCEL_CLASS_FORBIDDEN' && <ClearClassGuidance connection={connection} />}
     {reapply && (record.operation.type === 'task.update'
       ? <TaskEditConflict record={record} accountId={scope.accountId} />

@@ -225,7 +225,8 @@ export function createSender({
       if (written.invalidIds.length) {
         publishClass({ ...view, status: 'error', opId: written.invalidIds[0], reason: 'invalid_transition' })
       }
-      if (written.read) notify(onReadNeeded, withScopeLogin(written.read, written.read.classStatus || head.type === 'class.create' ? scope.login : null))
+      if (written.read) notify(onReadNeeded, withScopeLogin(written.read,
+        written.read.classStatus || head.type === 'class.create' ? scope.login : written.read.login))
       if (written.creationChanged) notify(onClassCreationChanged, scope)
       for (const event of events) notify(onReceipt, event)
     } catch (error) {

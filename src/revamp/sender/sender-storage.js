@@ -1,6 +1,6 @@
 import { retryDelaySeconds, transitionQueueState } from '../queue/queue-rules.js'
 import { CLASS_STATUS_OPERATION, confirmedClassStatus } from '../data/class-write-policy.js'
-import { sameWorkspace } from '../session/login-identity.js'
+import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { creationAwaitsServer, recordClassCreationAction } from '../storage/class-creation.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
@@ -337,6 +337,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     let read
     let creationChanged = false
     let classStatusRead = false
+    let rosterRead = false
     for (const action of decision.actions) {
       const operation = operations.get(action.op_id)
       if (!operation) continue
@@ -372,6 +373,10 @@ export function writeReceipts(db, scope, decision, applier, now) {
         }
       } else if (action.type === 'needs_attention') {
         attention = attentionForAction(action, now)
+        if (operation.type === 'student.add' && action.receipt?.status === 'rejected' && action.code === 'INVALID_PAYLOAD') {
+          attention.rosterRequiredSeq = decision.submitClassSeq
+          rosterRead = true
+        }
       } else if (action.type === 'remove_and_read' && retainConfirmationRejection(action, operation)) {
         attention = attentionForAction({ ...action, programmerError: false, current: action.receipt.current }, now)
       }
@@ -389,6 +394,10 @@ export function writeReceipts(db, scope, decision, applier, now) {
       await applier.observeSubmitSequence(tx, scope, decision.submitClassSeq)
     }
     if (classStatusRead) read = { ...read, ...scope, classStatus: true }
+    if (rosterRead) {
+      const state = await getClassStateInTransaction(tx, scope)
+      if ((state.readSyncedSeq ?? 0) < state.seenSeq) read = withScopeLogin(read ?? { ...scope }, scope.login)
+    }
     return { waiting, invalidIds, read, creationChanged }
   })
 }

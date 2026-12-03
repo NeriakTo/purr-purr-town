@@ -35,5 +35,6 @@ export async function readConnectionDetails(tx, scope, operations, records) {
     operations, results, otherAccounts, originals,
     entities: Object.fromEntries(displayEntities.map((entity, index) => [entity, entities[index]])),
     transactions: transactions.flat(), hasRelayPass: Boolean(relayPass), notCreated: knownClass?.notCreated === true,
+    rosterReadSeq: knownClass?.readSyncedSeq ?? 0,
   }
 }

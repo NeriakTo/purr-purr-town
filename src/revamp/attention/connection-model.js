@@ -2,6 +2,7 @@ import { STATUSES } from '../checkin/checkin-model.js'
 import { taskName } from '../today/today-model.js'
 import { deliveryIssue } from './delivery-issues.js'
 import { correctionRoundActions } from '../ops/correction.definitions.js'
+import { occupiesSeat } from '../ops/roster.definitions.js'
 
 const dateFormat = new Intl.DateTimeFormat('zh-TW', {
   month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -25,7 +26,9 @@ export function lineOf(connection, operation, code) {
   const student = studentId && rowOf(connection, 'student', 'student_id', studentId)
   const task = taskId && rowOf(connection, 'task', 'task_id', taskId)
   const assignees = operation.type === 'task.create' && operation.payload?.assignee_ids
-  const description = student ? [student.value.seat_number, student.value.name].filter(value => value != null).join(' ')
+  const added = operation.type === 'student.add' ? operation.payload : null
+  const description = added ? [added.seat_number, added.name].filter(value => value != null).join(' ')
+    : student ? [student.value.seat_number, student.value.name].filter(value => value != null).join(' ')
     : studentId ? '學生資料已無法顯示' : '全班'
   const subject = Array.isArray(assignees) && !operation.publishForClass ? `選了 ${assignees.length} 人` : description
   const pending = connection.operations.includes(operation)
@@ -37,9 +40,20 @@ export function lineOf(connection, operation, code) {
     ? statusText(operation.payload?.status) : null
   return {
     ...base, student, task, subject, created: timeText(operation.createdAt),
-    action: title && mark ? `${title} 記${mark}`
+    action: added ? '新增村民' : title && mark ? `${title} 記${mark}`
       : publishTitle || [title, base.operation].filter(Boolean).join(' · '),
   }
+}
+
+function addVillagerRejection(connection, record) {
+  if (record.operation.type !== 'student.add' || record.code !== 'INVALID_PAYLOAD' ||
+      record.level !== 'receipt' || record.operation.cancelSource ||
+      (connection.rosterReadSeq ?? 0) < (record.rosterRequiredSeq ?? 0)) return null
+  const { student_id, seat_number, name } = record.operation.payload
+  if (!Number.isInteger(seat_number) || typeof name !== 'string') return null
+  const occupant = connection.entities.student?.some(row => !row.incomplete &&
+    row.key.student_id !== student_id && occupiesSeat(row.value, seat_number))
+  return occupant ? `座號 ${seat_number} 已有村民使用，${name} 沒有新增。` : null
 }
 
 export function pendingStatus(operation, summary) {
@@ -91,7 +105,7 @@ export function attentionSections(connection) {
       ? original.actions.filter(action => action !== 'reapply') : original.actions
     const group = { ...original, actions }
     const line = lineOf(connection, latest.operation, latest.code)
-    const item = { group, line }
+    const item = { group, line, seatRejection: addVillagerRejection(connection, latest) }
     if (actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
       standalone.push(item)
       continue
