@@ -8,7 +8,8 @@ import Plaza from './Plaza.jsx'
 globalThis.React = React
 const h = React.createElement
 
-const probe = vi.hoisted(() => ({ projected: undefined, projectors: null }))
+const probe = vi.hoisted(() => ({ projected: undefined, projectors: null, policy: {} }))
+vi.mock('../app/use-class-write-policy.js', () => ({ useClassWritePolicy: () => probe.policy }))
 vi.mock('../read/use-assignment-rows.js', () => ({
   useAssignmentRows: projectors => {
     probe.projectors = projectors
@@ -111,6 +112,16 @@ describe('村民廣場的畫面', () => {
     expect(html).toMatch(/<div class="ppt-plaza-unassigned"><div class="ppt-plaza-unassigned__head"><h3 class="ppt-plaza-unassigned__name">待分配<\/h3><span class="ppt-plaza-unassigned__count">1 人<\/span><\/div><div class="ppt-plaza-grid"><button type="button" class="ppt-plaza-card[^"]*" data-ppt-flag="none" data-ppt-student="s9"[^>]*>.*?<\/button><button type="button" class="ppt-plaza-add" title="新增村民"><svg [^>]*>.*?<\/svg><span>新增村民<\/span><\/button><\/div><\/div>/)
     const empty = render({ rows: ROWS, unprojectedOperations: [] })
     expect(empty).toMatch(/<span class="ppt-plaza-unassigned__count">0 人<\/span><\/div><div class="ppt-plaza-grid"><button type="button" class="ppt-plaza-add"/)
+  })
+
+  it('班級寫入政策尚未讀到時保留廣場並停用新增入口', () => {
+    probe.policy = undefined
+    try {
+      const html = render({ rows: ROWS, unprojectedOperations: [] })
+      expect(html).toMatch(/class="ppt-plaza-add" title="新增村民" disabled=""/)
+    } finally {
+      probe.policy = {}
+    }
   })
 
   it('在家自學與轉出封存兩條收合列：人數照算、0 人照樣出現、預設收起（不畫卡片）；順序在待分配之後', async () => {

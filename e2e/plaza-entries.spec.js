@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 // 村民廣場的標題列、兩個入口與鍵盤焦點：
-// 標題列左邊立體小圖加「村民廣場」、右邊五格；卡片、「新增村民」各開一個只有標題的共用視窗，
+// 標題列左邊立體小圖加「村民廣場」、右邊五格；卡片、「新增村民」各開一個共用視窗，
 // 關閉後焦點回到按的那一個、不產生待送；可點元件用全站焦點框，卡片拿到焦點時窄條與硬底陰影照留。
 const READY = '.ppt-app[data-app-status="ready"]'
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
@@ -112,7 +112,12 @@ test('兩個入口：卡片、「新增村民」用滑鼠、Enter、空白鍵各
         await expect(dialog.getByRole('tab', { name: '任務' })).toBeVisible()
         await expect(dialog.getByRole('tab', { name: '編輯資料' })).toBeVisible()
       } else {
-        expect(await dialog.locator('.ppt-dialog__body').count(), '視窗只有標題與關閉鈕').toBe(0)
+        const form = dialog.getByRole('form', { name: '新增村民' })
+        await expect(form.locator('label')).toHaveText(['村民姓名', '座號', /^所屬小隊待分配/])
+        await expect(form.getByLabel('村民姓名')).toBeFocused()
+        await expect(form.getByLabel('所屬小隊')).toHaveValue('')
+        await expect(form.getByRole('button', { name: '取消', exact: true })).toBeVisible()
+        await expect(form.getByRole('button', { name: '新增', exact: true })).toBeEnabled()
       }
       await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
       await page.keyboard.press('Escape')

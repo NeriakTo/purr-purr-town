@@ -29,6 +29,7 @@ describe('村民廣場的既有入口', () => {
   it('「新增村民」：共用視窗預設寬度，標題「新增村民」', () => {
     const opener = { id: 'add' }
     openAddVillager(opener)
-    expect(top()).toMatchObject({ title: '新增村民', size: 'M', content: null, key: null, returnFocus: opener })
+    expect(top()).toMatchObject({ title: '新增村民', size: 'M', key: null, returnFocus: opener })
+    expect(top().content).toBeTruthy()
   })
 })
