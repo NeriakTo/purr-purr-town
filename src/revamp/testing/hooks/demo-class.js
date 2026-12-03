@@ -17,6 +17,7 @@ import { sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
 import { readMode } from '../../student-mode/student-mode-session.js'
 import { demoClassId, DEMO_REVIEW_SCOPE, DEMO_ROWS, DEMO_SCOPE, seedDemoClass, studentIdOf } from '../demo/demo-class.js'
 import { seedDemoComments } from '../demo/demo-comments.js'
+import { demoLegacyStores, seedDemoLegacyEffect, settleDemoLegacyEffect } from '../demo/demo-legacy-effect.js'
 import { reviewDeviceDay, seedDemoReview } from '../demo/demo-review.js'
 import { seedDemoTaskOverview } from '../demo/demo-task-overview.js'
 import { seedDemoVillageHistory } from '../demo/demo-village-history.js'
@@ -36,7 +37,8 @@ function requireCount(count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('筆數要是正整數')
 }
 
-async function enter({ taskOverview = false, villageHistory = false, comments = false, projection = false, today = false } = {}) {
+async function enter({ taskOverview = false, villageHistory = false, legacyEffect = false,
+  comments = false, projection = false, today = false } = {}) {
   const db = await appStore.whenDatabaseReady()
   const previousLogin = await getLocalLogin(db)
   const demo = demoEnabled()
@@ -44,6 +46,7 @@ async function enter({ taskOverview = false, villageHistory = false, comments = 
   if (demo && today) await seedDemoToday(db, true)
   if (demo && taskOverview) await seedDemoTaskOverview(db, Date.now())
   if (demo && villageHistory) await seedDemoVillageHistory(db, Date.now())
+  if (demo && legacyEffect) await seedDemoLegacyEffect(db, Date.now())
   if (demo && comments) await seedDemoComments(db, Date.now())
   if (demo && projection) await seedDemoProjection(db, Date.now())
   await appStore.notifyDataChanged()
@@ -144,9 +147,12 @@ function reportDemoError(error) {
 
 export function observeDemoCancellation(db, scope) {
   if (!db || !scope || !demoEnabled()) return undefined
+  const scenario = new URLSearchParams(globalThis.location?.search).get('scenario')
+  const stores = [...new Set([...SETTLE_STORES, ...RECEIPT_APPLY_STORES,
+    ...(scenario === 'legacy-effect' ? demoLegacyStores : [])])]
 
   async function settle() {
-    const changed = await runStorageTransaction(db, [...new Set([...SETTLE_STORES, ...RECEIPT_APPLY_STORES])], 'readwrite', async tx => {
+    const changed = await runStorageTransaction(db, stores, 'readwrite', async tx => {
       const login = await getLocalLoginInTransaction(tx)
       const originalClass = demoClassId(login)
       if (login?.accountId !== scope.accountId || !originalClass) return false
@@ -159,11 +165,12 @@ export function observeDemoCancellation(db, scope) {
         await observeSettlement(tx, scope, op_id, 'cancelled', 'OK', undefined, false)
       }
       const settled = scope.classId === DEMO_SCOPE.classId && scope.accountId === DEMO_SCOPE.accountId &&
-        !new URLSearchParams(globalThis.location?.search).get('scenario')
+        !scenario
         ? await settleDemoCorrections(tx, scope, operations) : false
-      const added = !new URLSearchParams(globalThis.location?.search).get('scenario') &&
+      const legacy = scenario === 'legacy-effect' && await settleDemoLegacyEffect(tx, scope, operations)
+      const added = !scenario &&
         (!scope.login || sameWorkspace(scope.login, login)) && await settleDemoStudentAdds(tx, scope, operations)
-      return cancellations.length > 0 || settled || added
+      return cancellations.length > 0 || settled || legacy || added
     })
     if (changed) appStore.notifyDataChanged()
   }
@@ -292,6 +299,7 @@ export function create() {
       if (classId && (await getClassState(db, { accountId: login.accountId, classId })).clearedLocally) return
       await open({ today: !scenario && !globalThis.__pptTestSkipDefaultDemoTasks,
         taskOverview: scenario === 'task-overview', villageHistory: scenario === 'village-history',
+        legacyEffect: scenario === 'legacy-effect',
         comments: scenario === 'comments', projection: scenario === 'v33-projection' })
     }).catch(reportDemoError)
   }

@@ -13,6 +13,10 @@ export function historyOutcome(data, events, id) {
   if (outcome.attention?.reason === CANCEL_ALREADY_SETTLED && outcome.attention.receipt?.status === 'committed') {
     return { kind: 'committed', receipt: outcome.attention.receipt }
   }
+  if (outcome.kind === 'unknown') {
+    const receipt = data?.operations?.find(operation => operation.op_id === id)?.receipt
+    if (receipt?.status === 'committed') return { kind: 'committed', receipt }
+  }
   return outcome
 }
 
