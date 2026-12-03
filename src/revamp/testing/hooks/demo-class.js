@@ -5,7 +5,9 @@ import {
   applyReadRowsInTransaction, applyReceiptInTransaction, listConfirmedRowsByEntityInTransaction, RECEIPT_APPLY_STORES,
 } from '../../data/confirmed-data.js'
 import { SET_CORRECTION_DUE, REDO_CORRECTION } from '../../ops/correction.definitions.js'
+import { projectors } from '../../ops/index.js'
 import { observeSettlement, SETTLE_STORES } from '../../sender/sender-storage.js'
+import { sameWorkspace } from '../../session/login-identity.js'
 import {
   createOperations, getClassState, getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
   removeOperationInTransaction, runStorageTransaction,
@@ -146,9 +148,11 @@ export function observeDemoCancellation(db, scope) {
   async function settle() {
     const changed = await runStorageTransaction(db, [...new Set([...SETTLE_STORES, ...RECEIPT_APPLY_STORES])], 'readwrite', async tx => {
       const login = await getLocalLoginInTransaction(tx)
-      if (login?.accountId !== scope.accountId || demoClassId(login) !== scope.classId) return false
+      const originalClass = demoClassId(login)
+      if (login?.accountId !== scope.accountId || !originalClass) return false
       const operations = await listOperationsInTransaction(tx, scope)
-      const cancellations = operations.filter(op => op.status === 'cancelling' && op.cancelSource === 'teacher')
+      const cancellations = originalClass === scope.classId
+        ? operations.filter(op => op.status === 'cancelling' && op.cancelSource === 'teacher') : []
       // 假權杖不會啟動送出器。示範班只結案老師已標記放棄的原筆。
       for (const { op_id } of cancellations) {
         await removeOperationInTransaction(tx, scope, op_id)
@@ -157,7 +161,9 @@ export function observeDemoCancellation(db, scope) {
       const settled = scope.classId === DEMO_SCOPE.classId && scope.accountId === DEMO_SCOPE.accountId &&
         !new URLSearchParams(globalThis.location?.search).get('scenario')
         ? await settleDemoCorrections(tx, scope, operations) : false
-      return cancellations.length > 0 || settled
+      const added = !new URLSearchParams(globalThis.location?.search).get('scenario') &&
+        (!scope.login || sameWorkspace(scope.login, login)) && await settleDemoStudentAdds(tx, scope, operations)
+      return cancellations.length > 0 || settled || added
     })
     if (changed) appStore.notifyDataChanged()
   }
@@ -165,6 +171,26 @@ export function observeDemoCancellation(db, scope) {
   const refresh = () => { void settle().catch(reportDemoError) }
   refresh()
   return appStore.subscribeDataChanged(refresh)
+}
+
+async function settleDemoStudentAdds(tx, scope, operations) {
+  const eligible = operations.filter(op => op.status === 'queued' && op.type === 'student.add')
+  if (!eligible.length) return false
+  const state = await getClassStateInTransaction(tx, scope)
+  if (state.clearedLocally || (state.clearGeneration ?? 0) !== (scope.clearGeneration ?? 0)) return false
+  let sequence = Math.max(state.appliedSeq, state.seenSeq)
+  for (const operation of eligible) {
+    const changes = projectors['student.add'](operation, () => null).map(row => ({
+      ...row, prev_rev: 0, rev: 1, prev_basis_rev: 0, basis_rev: 1, last_op_id: operation.op_id,
+    }))
+    const receipt = { op_id: operation.op_id, status: 'committed', code: 'OK', replayed: false,
+      class_seq: ++sequence, committed_at: new Date().toISOString(), changes, warnings: [],
+      result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }
+    await applyReceiptInTransaction(tx, scope, receipt)
+    await removeOperationInTransaction(tx, scope, operation.op_id)
+    await observeSettlement(tx, scope, operation.op_id, 'committed', 'OK', receipt, false)
+  }
+  return true
 }
 
 async function settleDemoCorrections(tx, scope, operations) {
