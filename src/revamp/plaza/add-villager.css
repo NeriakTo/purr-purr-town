@@ -1,0 +1,45 @@
+.ppt-add-villager {
+  display: grid;
+  gap: 10px;
+  color: var(--ppt-text);
+  font-size: 14px;
+}
+
+.ppt-add-villager__field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.ppt-add-villager__field :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--ppt-btn-line);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: var(--ppt-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.ppt-add-villager p {
+  margin: 0;
+}
+
+.ppt-add-villager__error {
+  color: var(--ppt-miss-fg);
+}
+
+.ppt-add-villager__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ppt-add-villager__actions .ppt-button {
+  min-height: 44px;
+}

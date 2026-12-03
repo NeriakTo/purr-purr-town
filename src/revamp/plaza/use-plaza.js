@@ -3,6 +3,7 @@ import { useAssignmentRows } from '../read/use-assignment-rows.js'
 import { assignmentSummary } from '../read/task-assignments.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { projectors } from '../ops/index.js'
+import { squadSnapshot } from '../squad-management/squad-model.js'
 import { buildPlaza } from './plaza-model.js'
 
 // 村民廣場讀整班的預估結果（老師剛改、還在待送的也算進去），依日誌條選取的日期計算。
@@ -14,6 +15,7 @@ export function usePlaza(taskId) {
   return useMemo(() => {
     if (projected === undefined) return undefined
     const plaza = buildPlaza({ rows: projected.rows, date, today })
-    return taskId ? { ...plaza, assignment: assignmentSummary(projected.rows, plaza.taskStatuses.tasks.get(taskId)) } : plaza
+    if (taskId) return { ...plaza, assignment: assignmentSummary(projected.rows, plaza.taskStatuses.tasks.get(taskId)) }
+    return { ...plaza, addGroups: [...squadSnapshot(projected.rows).groups.values()] }
   }, [projected, date, today, taskId])
 }
