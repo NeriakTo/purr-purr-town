@@ -1,4 +1,4 @@
-import { classNotCreated, classWritePolicy } from '../data/class-write-policy.js'
+import { classNotCreated, classWriteMessages, classWritePolicy } from '../data/class-write-policy.js'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
@@ -9,9 +9,10 @@ import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
+import { sameWorkspace } from '../session/login-identity.js'
 import { sendOperationRequest } from '../sender/request-effects.js'
 import {
-  getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
+  getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, isCurrentClassInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 
@@ -45,6 +46,21 @@ export function activePassport(db, scope) {
   return db === current.db && sameScope(scope, current.scope) && current.login?.accountId === scope.accountId
 }
 
+function activePassportEdit(db, scope) {
+  const { scope: current, login } = appStore.getState()
+  return activePassport(db, scope) && (scope.clearGeneration ?? 0) === (current.clearGeneration ?? 0) &&
+    (!scope.login || sameWorkspace(scope.login, login))
+}
+
+export async function currentPassportEdit(db, scope) {
+  if (!activePassportEdit(db, scope)) return false
+  return runStorageTransaction(db, ['localLogin', 'classState'], 'readonly', async tx => {
+    const [login, current] = await Promise.all([getLocalLoginInTransaction(tx), isCurrentClassInTransaction(tx, scope)])
+    return current && login?.accountId === scope.accountId && (!scope.login || sameWorkspace(scope.login, login)) &&
+      activePassportEdit(db, scope)
+  })
+}
+
 async function readPassportRows(tx, scope) {
   const [confirmed, queue, attention, state, login, derived, operations] = await Promise.all([
     listConfirmedRowsInTransaction(tx, scope), listOperationsInTransaction(tx, scope),
@@ -52,11 +68,13 @@ async function readPassportRows(tx, scope) {
     getLocalLoginInTransaction(tx), requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
     listReadOperationsInTransaction(tx, scope),
   ])
-  if (login?.accountId !== scope.accountId) return null
+  if (login?.accountId !== scope.accountId || (scope.login && !sameWorkspace(scope.login, login)) ||
+      (state.clearGeneration ?? 0) !== (scope.clearGeneration ?? 0)) return null
   const projected = withLocalClassCreation(queue, state)
   const { rows } = projectRows(confirmed, projected, projectors)
+  const policy = classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queue)
   return { confirmed, rows: withTaskAssignments(rows, confirmed, queue, operations, state), queue, operations, attention, state,
-    writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queue).reason,
+    writeReason: policy.reason, writeCode: policy.code,
     effects: derived?.legacy_effects ?? [], readSequence: derived?.class_seq }
 }
 
@@ -136,13 +154,13 @@ function wake(runtime) {
   runtime?.wake()
 }
 
-export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false, includeLedger = false, includeCorrections = false }) {
+export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false, includeLedger = false, includeCorrections = false, editing = false }) {
   const key = JSON.stringify(['passport', scope.accountId, scope.classId, studentId])
   if (writes.has(key)) return { kind: 'busy' }
   writes.add(key)
   const runtime = getSyncRuntime()
   let rejected
-  const isCurrent = () => activePassport(db, scope)
+  const isCurrent = () => editing ? activePassportEdit(db, scope) : activePassport(db, scope)
   const stores = includeLedger ? [...STORES, ...LEDGER_STORES] : STORES
   const readRows = tx => includeLedger ? readPassportWithLedger(tx, scope, studentId) : readPassportRows(tx, scope)
   const read = () => runStorageTransaction(db, stores, 'readonly', readRows)
@@ -154,7 +172,7 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
     ])
     if (!result || !isCurrent()) return { kind: 'changed' }
     if (result.writeReason) {
-      return { kind: classNotCreated(result.state) ? 'not_created' : 'changed' }
+      return { kind: classNotCreated(result.state) ? 'not_created' : editing ? result.writeCode : 'changed' }
     }
     const prepared = plan(includeCorrections ? { ...result, correctionBatches } : result)
     if (prepared.kind !== 'ready' || !prepared.items.length) return prepared
@@ -192,6 +210,9 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
         },
       })
     if (resultOfWrite.kind === 'created') wake(runtime)
+    if (editing && resultOfWrite.code !== 'CLASS_NOT_CREATED' && classWriteMessages[resultOfWrite.code]) {
+      return { kind: resultOfWrite.code }
+    }
     return operationResult(resultOfWrite)
   }
   try {
