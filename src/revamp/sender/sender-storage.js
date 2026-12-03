@@ -4,6 +4,7 @@ import { quickTagsSave } from '../comments/comment-quick-tags.js'
 import { accountReceiptStores } from '../data/confirmed-data.js'
 import { sameWorkspace, withScopeLogin } from '../session/login-identity.js'
 import { creationAwaitsServer, recordClassCreationAction } from '../storage/class-creation.js'
+import { isAvatarUpdate } from '../avatar/roster-avatars.js'
 import {
   getClassStateInTransaction, getLocalLoginInTransaction, isCurrentClassInTransaction, listOperationsInTransaction, removeOperationInTransaction,
   requestResult, runStorageTransaction, saveClassStateInTransaction, saveNeedsAttentionInTransaction, serializeEntityKey, updateOperationInTransaction,
@@ -221,10 +222,6 @@ export function attentionForAction(action, now, reason = action.code) {
   return attention
 }
 
-function avatarUpdate(operation) {
-  return operation?.type === 'student.update_profile' && Object.hasOwn(operation.payload, 'avatar')
-}
-
 function retainConfirmationRejection(action, operation) {
   return action.code === 'CONFIRMATION_NOT_PENDING' &&
     ['confirmation.confirm', 'confirmation.reject'].includes(operation?.type)
@@ -289,7 +286,7 @@ export async function prepareSettlement(tx, scope, action, applier, now, cancell
     } else if (operation.type === CLASS_STATUS_OPERATION) {
       settled.read = { ...settled.read, ...scope, classStatus: true }
     }
-    if (avatarUpdate(operation) && action.receipt?.status === 'rejected') {
+    if (isAvatarUpdate(operation) && action.receipt?.status === 'rejected') {
       settled.read = withScopeLogin(settled.read ?? { ...scope }, scope.login)
     }
     if (operation.type === quickTagsSave && action.code === 'STALE_STATE') {
@@ -311,7 +308,7 @@ async function resolveSettlement(tx, scope, action, applier, now, cancellation, 
     }
   }
   if (action.type === 'remove_and_read') {
-    const attention = cancellation?.retainRereadRejection || retainConfirmationRejection(action, operation) || avatarUpdate(operation)
+    const attention = cancellation?.retainRereadRejection || retainConfirmationRejection(action, operation) || isAvatarUpdate(operation)
       ? attentionForAction({ ...action, programmerError: false, current: action.receipt.current }, now)
       : undefined
     return { attention, read: { ...scope }, outcome: 'rejected' }
@@ -390,7 +387,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
           attention.rosterRequiredSeq = decision.submitClassSeq
           rosterRead = true
         }
-      } else if (action.type === 'remove_and_read' && (retainConfirmationRejection(action, operation) || avatarUpdate(operation))) {
+      } else if (action.type === 'remove_and_read' && (retainConfirmationRejection(action, operation) || isAvatarUpdate(operation))) {
         attention = attentionForAction({ ...action, programmerError: false, current: action.receipt.current }, now)
       }
       const removed = await removeOperationInTransaction(tx, scope, action.op_id, attention)
@@ -402,7 +399,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
         await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? 'rejected',
           attention?.reason ?? action.code, action.receipt, Boolean(attention))
         if (action.type === 'remove_and_read') read ??= { ...scope }
-        if (avatarUpdate(operation) && action.receipt?.status === 'rejected') read = withScopeLogin(read ?? { ...scope }, scope.login)
+        if (isAvatarUpdate(operation) && action.receipt?.status === 'rejected') read = withScopeLogin(read ?? { ...scope }, scope.login)
       }
     }
     if (decision.submitClassSeq !== undefined) {
