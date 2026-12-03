@@ -1,3 +1,4 @@
+import { parseAvatarKey } from '../../avatar/catalog.js'
 import { appStore } from '../../app/app-store.js'
 import { enterClass } from '../../app/entry-page.js'
 import { enableDemoPin } from '../../pin/pin-gate.js'
@@ -11,7 +12,7 @@ import { sameWorkspace } from '../../session/login-identity.js'
 import {
   createOperations, getClassState, getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listOperations, listOperationsInTransaction,
   removeOperationInTransaction, runStorageTransaction,
-  saveLocalLogin, saveNeedsAttention, updateOperation,
+  saveLocalLogin, saveNeedsAttention, saveNeedsAttentionInTransaction, updateOperation,
 } from '../../storage/queue-storage.js'
 import { sameScope, todayTasks } from '../../student-mode/student-mode-model.js'
 import { readMode } from '../../student-mode/student-mode-session.js'
@@ -162,7 +163,7 @@ export function observeDemoCancellation(db, scope) {
         !new URLSearchParams(globalThis.location?.search).get('scenario')
         ? await settleDemoCorrections(tx, scope, operations) : false
       const added = !new URLSearchParams(globalThis.location?.search).get('scenario') &&
-        (!scope.login || sameWorkspace(scope.login, login)) && await settleDemoStudentAdds(tx, scope, operations)
+        (!scope.login || sameWorkspace(scope.login, login)) && await settleDemoRoster(tx, scope, operations)
       return cancellations.length > 0 || settled || added
     })
     if (changed) appStore.notifyDataChanged()
@@ -173,15 +174,33 @@ export function observeDemoCancellation(db, scope) {
   return appStore.subscribeDataChanged(refresh)
 }
 
-async function settleDemoStudentAdds(tx, scope, operations) {
-  const eligible = operations.filter(op => op.status === 'queued' && op.type === 'student.add')
+async function settleDemoRoster(tx, scope, operations) {
+  const eligible = operations.filter(op => op.status === 'queued' && (op.type === 'student.add' ||
+    (op.type === 'student.update_profile' && parseAvatarKey(op.payload.avatar))))
   if (!eligible.length) return false
   const state = await getClassStateInTransaction(tx, scope)
   if (state.clearedLocally || (state.clearGeneration ?? 0) !== (scope.clearGeneration ?? 0)) return false
   let sequence = Math.max(state.appliedSeq, state.seenSeq)
   for (const operation of eligible) {
-    const changes = projectors['student.add'](operation, () => null).map(row => ({
-      ...row, prev_rev: 0, rev: 1, prev_basis_rev: 0, basis_rev: 1, last_op_id: operation.op_id,
+    const profile = operation.type === 'student.update_profile'
+    const { student_id } = operation.payload
+    const student = profile && (await listConfirmedRowsByEntityInTransaction(tx, scope, 'student'))
+      .find(row => row.key.student_id === student_id)
+    const expected = operation.expect
+    const matched = student && (expected?.after_op ? student.last_op_id === expected.after_op : student.rev === expected?.rev)
+    if (profile && !matched) {
+      const code = student ? 'STALE_STATE' : 'NOT_FOUND'
+      const receipt = { op_id: operation.op_id, status: 'rejected', code, class_seq: null, committed_at: null,
+        changes: [], warnings: [], ...(student && { current: { rev: student.rev, value: student.value } }) }
+      await saveNeedsAttentionInTransaction(tx, scope, operation, { reason: code, code, level: 'receipt', receipt, movedAt: Date.now() })
+      await removeOperationInTransaction(tx, scope, operation.op_id)
+      await observeSettlement(tx, scope, operation.op_id, 'rejected', code, receipt, true)
+      continue
+    }
+    const rev = student?.rev ?? 0
+    const basis = student?.basis_rev ?? rev
+    const changes = projectors[operation.type](operation, () => student?.value ?? null).map(row => ({
+      ...row, prev_rev: rev, rev: rev + 1, prev_basis_rev: basis, basis_rev: rev + 1, last_op_id: operation.op_id,
     }))
     const receipt = { op_id: operation.op_id, status: 'committed', code: 'OK', replayed: false,
       class_seq: ++sequence, committed_at: new Date().toISOString(), changes, warnings: [],
