@@ -25,7 +25,8 @@ export function useLegacyEffectChange(context, data, events, allowRestore = fals
       if (!isActive() || dialogStack.getStack().at(-1)?.id !== result.parentId) return
       const { trigger, fallback } = result
       const focused = document.activeElement
-      if ((focused === document.body || focused === trigger || focused?.dataset.pptDialog === result.parentId) &&
+      if ((focused === document.body || focused === trigger || focused?.matches(':disabled') ||
+          focused?.dataset.pptDialog === result.parentId) &&
           (!trigger.isConnected || trigger.disabled)) {
         fallback()?.focus({ preventScroll: true })
       }
