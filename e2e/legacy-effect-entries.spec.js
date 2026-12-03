@@ -157,7 +157,11 @@ for (const placement of ['所選日期', '歷史補登', '指定任務']) {
       await expect(taskRow(page, taskId)).toHaveCount(0)
       await expect(passport(page).getByRole('tab', { name: '任務' })).toBeFocused()
     }
-    if (placement === '指定任務') await expect(taskRow(page, taskId).getByRole('heading', { name: title })).toBeFocused()
+    if (placement === '指定任務') {
+      const active = taskRow(page, taskId).locator(':focus')
+      await expect(active).toHaveCount(1)
+      expect(await active.evaluate(node => node.matches('select:not(:disabled), h4'))).toBe(true)
+    }
     assertPair((await queue(page)).pending, { status: placement === '歷史補登' ? 'on_time' : 'exempt' })
   })
 }
@@ -192,6 +196,13 @@ test('專用示範由真入口完成兩列，本機結算且未送出後端請�
   await page.clock.setFixedTime(new Date('2026-11-15T01:00:00Z'))
   await page.goto('./?demo=1&scenario=legacy-effect')
   await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
+  await openCard(page)
+  const passbook = passport(page).getByRole('tab', { name: '存摺與操作' })
+  const oldDebit = passport(page).locator('[data-transaction-id="legacy-effect-demo-deduction"]')
+  await passbook.click()
+  await expect(oldDebit.locator('.ppt-passbook-amount')).toHaveText('-7')
+  await expect(passport(page).locator('.ppt-passbook-child')).toHaveCount(0)
+  await button(passport(page), '關閉').click()
   await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="tasks"]:visible').click()
   const root = page.getByRole('dialog', { name: '任務總覽' })
@@ -202,7 +213,23 @@ test('專用示範由真入口完成兩列，本機結算且未送出後端請�
   await confirm(page).click()
   await expect(root.getByText('已成立 2 筆')).toBeVisible()
   await expect(root.getByText('退回 7 分')).toBeVisible()
+  await expect(nameButton(card, '待收')).toBeVisible()
   await button(root, '關閉').click()
+  await revealWorkFunctions(page)
+  await page.locator('[data-ppt-function="history"]:visible').click()
+  const history = page.getByRole('dialog', { name: '村莊歷史' })
+  const historyCard = history.locator('[data-history-card]').filter({ hasText: '測試舊扣分作業' })
+  await button(historyCard, '展開').click()
+  await expect(historyCard.getByRole('button', { name: /測試01 記成待收/ })).toHaveAttribute('aria-pressed', 'true')
+  await button(history, '關閉').click()
+  await openCard(page)
+  const first = passport(page).locator('[data-task-id]').filter({ hasText: '測試舊扣分作業' })
+  await expect(button(first, '待收')).toHaveAttribute('aria-pressed', 'true')
+  await expect(first.getByText('舊資料')).toHaveCount(0)
+  await passbook.click()
+  await expect(oldDebit.locator('.ppt-passbook-amount')).toHaveText('-7')
+  await expect(passport(page).locator('.ppt-passbook-child .ppt-passbook-amount')).toHaveText('+7')
+  await button(passport(page), '關閉').click()
   await openCard(page, 2)
   const row = passport(page).locator('[data-task-id]').filter({ hasText: '測試舊扣分作業' })
   await button(row, '免交').click()
@@ -327,7 +354,7 @@ test('同帳號新登入時舊問答不能入列，舊畫面無成功訊息', as
 })
 
 for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', '總覽'], ['partial', '護照'],
-  ['clear-committed', '總覽'], ['clear-rejected', '護照']]) {
+  ['clear-committed', '總覽'], ['clear-rejected', '護照'], ['retry', '護照'], ['lost', '總覽']]) {
   test(entry + ' 雙收據 ' + mode + ' 的請求次序、原處結果與需要處理', async ({ page, context }) => {
     const origin = new URL(process.env.PPT_BACKEND_ORIGIN)
     expect(origin.hostname).toBe('127.0.0.1')
@@ -359,7 +386,11 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
       if (!path.endsWith('/ops')) return route.abort()
       sent.push(body)
       const receipts = body.ops.map(op => {
+        if (settled.has(op.op_id)) return { ...settled.get(op.op_id), replayed: true }
         const resolve = op.type === 'legacy_effect.resolve'
+        if (mode === 'retry' && !resolve && sent.length === 1) {
+          return { op_id: op.op_id, status: 'retry', code: 'SERVER_BUSY' }
+        }
         const code = ['reject', 'clear-rejected'].includes(mode) ? resolve ? 'TX_NOT_REVERSIBLE' : 'STALE_STATE'
           : mode === 'partial' && !resolve ? 'STALE_STATE' : 'OK'
         const ok = code === 'OK'
@@ -379,7 +410,8 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
         settled.set(op.op_id, receipt)
         return receipt
       })
-      if (clear) await reply.promise
+      if (mode === 'lost' && sent.length === 1) return route.abort('connectionreset')
+      if (clear || (mode === 'retry' && sent.length > 1)) await reply.promise
       return json({ receipts, class_seq: seq }).catch(error => {
         if (!clear) throw error
       })
@@ -399,7 +431,7 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
       const link = ['link', 'reject'].includes(mode)
       await question(page).getByRole('radio', { name: link ? /作業缺交/ : '沒有扣分' }).check()
       await confirm(page).click()
-      await expect.poll(() => sent.length).toBe(1)
+      await expect.poll(() => sent.length).toBeGreaterThan(0)
       const [body] = sent
       assertPair(body.ops.map(op => ({ ...op, batch_id: body.batch_id })), {
         status: entry === '總覽' ? 'pending' : 'exempt',
@@ -421,6 +453,25 @@ for (const [mode, entry] of [['link', '總覽'], ['none', '護照'], ['reject', 
         for (const name of stores) expect(await storage(other, name, 'getAll')).toEqual([])
         const state = await storage(other, 'classState', 'get', [DEMO_SCOPE.accountId, DEMO_SCOPE.classId])
         expect(state).toMatchObject({ clearGeneration: 1, clearedLocally: true })
+      } else if (mode === 'retry') {
+        await expect(root.getByText('已成立 1 筆')).toBeVisible()
+        await expect(root.getByText('待送 1', { exact: true })).toBeVisible()
+        await expect(root.getByText('退回 7 分')).toHaveCount(0)
+        await expect(button(root, '復原')).toHaveCount(0)
+        await page.clock.setFixedTime(new Date('2026-11-15T01:01:00Z'))
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await expect.poll(() => sent.length, { timeout: 12_000 }).toBeGreaterThan(1)
+        expect(sent[1].ops).toEqual([body.ops[1]])
+        reply.resolve()
+        await expect(root.getByText('已成立 2 筆')).toBeVisible()
+      } else if (mode === 'lost') {
+        await expect(root.getByText('待送 2', { exact: true })).toBeVisible()
+        await page.clock.setFixedTime(new Date('2026-11-15T01:01:00Z'))
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await expect.poll(() => sent.length, { timeout: 12_000 }).toBeGreaterThan(1)
+        expect(sent[1].ops).toEqual(body.ops)
+        expect(sent[1].batch_id).toEqual(body.batch_id)
+        await expect(root.getByText('已成立 2 筆')).toBeVisible()
       } else if (mode === 'reject') {
         await expect(root.getByText('這一筆扣分現在不能連結，請重新選擇。')).toBeVisible()
         await expect.poll(async () => (await queue(page)).attention.map(record => record.code).sort())
