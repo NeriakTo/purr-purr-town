@@ -3,6 +3,7 @@ import { appStore, PAGES } from '../app/app-store.js'
 import { showDay } from '../journal/viewed-day.js'
 import { STATUS } from '../passport/passport-model.js'
 import { openRecordCorrection } from '../today/today-entries.js'
+import HistoryResult from '../village-history/HistoryResult.jsx'
 import { openTaskVoid } from './open-task-void.js'
 import StatusResult from './StatusResult.jsx'
 import { TaskLifecycleResult } from './TaskLifecycle.jsx'
@@ -65,6 +66,7 @@ export default function ConnectedTaskOverview({ context, close }) {
       <StatusResult result={status.result} card={status.card} error={status.error} busy={actions.busy}
         outcomes={status.outcomes} restores={status.restores} onRestore={event => void status.restore(event.currentTarget)}
         onLocate={status.locate} onClose={status.dismiss} />
+      <HistoryResult actions={status.legacy} onClose={status.legacy.closeResult} />
       <TaskLifecycleResult lifecycle={lifecycle} />
       {downloadError && <p role="alert">匯出失敗，請再試一次。</p>}
     </>} />

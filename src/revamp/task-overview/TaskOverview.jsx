@@ -28,32 +28,39 @@ function TaskPeople({ card, disabled, actions, batch, restrictedIds }) {
   const activeBatch = batch?.taskId === card.id
   return <div className="ppt-task-overview__people">
     {!card.voided && !activeBatch && <OverviewButton onClick={event => actions?.startBatch(card, event.currentTarget)}
-      disabled={disabled || !card.people.some(person => person.version && person.status === 'pending')}>批次操作</OverviewButton>}
+      disabled={disabled || !actions.candidates(card).length}>批次操作</OverviewButton>}
     {peopleGroups(card).map(group => <section key={group.key}>
       <h4><LineIcon name={icons[group.key]} />{group.label} {group.people.length}</h4>
       <div className="ppt-task-overview__chips">
         {group.people.map(person => {
           const label = [person.seat, person.name, STATUS[person.status]].join(' ')
+          const blocked = actions.blocked(card, person)
           const content = <>
             <span className="ppt-task-overview__seat">{person.seat}</span>
             <span>{person.name}</span>
             {person.automatic && <small>自動</small>}
             {person.queued && <small>待送</small>}
           </>
-          return <div className="ppt-task-overview__person" key={person.id}>
+          return <div className="ppt-task-overview__person" key={person.id} data-overview-student={person.id}>
             {card.voided || (activeBatch && person.status !== 'pending')
               ? <span className="ppt-task-overview__chip">{content}</span>
               : activeBatch
                 ? <label className="ppt-task-overview__chip">
-                  <input type="checkbox" aria-label={label} disabled={disabled || !person.version}
+                  <input type="checkbox" aria-label={label} disabled={disabled || !person.version || blocked}
                     checked={batch.selected.has(person.id)} onChange={() => actions.toggleSelected(person)} />
                   {content}
                 </label>
                 : <OverviewButton aria-label={label} className="ppt-button--status"
-                  data-ppt-status={person.status} disabled={disabled || !person.version}
+                  data-ppt-status={person.status} disabled={disabled || !person.version || blocked ||
+                    (person.restricted && !actions.canAsk(card, person))}
                   onClick={event => actions?.mark(card, [person], person.status === 'pending' ? 'on_time' : 'pending', event.currentTarget)}>
                   {content}
                 </OverviewButton>}
+            {!card.voided && !activeBatch && person.restricted && person.status !== 'makeup' && person.version?.rev !== 0 &&
+              <OverviewButton aria-label={person.seat + ' ' + person.name + ' 記成補交'}
+                className="ppt-button--status" data-ppt-status="makeup" disabled={disabled || blocked || !person.version}
+                onClick={event => actions.mark(card, [person], 'makeup', event.currentTarget)}>補交</OverviewButton>}
+            {!card.voided && blocked && actions.readGap && <small role="status">已有較新的紀錄，請核對目前狀態。</small>}
             {restrictedIds?.has(person.id) && <small role="alert">這筆舊紀錄的扣分還沒裁決。</small>}
           </div>
         })}

@@ -4,18 +4,30 @@ import { STATUS } from '../passport/passport-model.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import { usePassportSettlements } from '../passport/passport-data.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
+import { legacyQuestionEffect } from '../village-history/history-data.js'
+import { staleHistory } from '../village-history/history-write.js'
+import { useLegacyEffectChange } from '../village-history/use-legacy-effect-change.js'
 import { findTask } from './task-overview-data.js'
 import {
   abandonOverviewOperations, changeOverviewStatus, estimateStatusDeduction, outcomeOf, overviewWriteMessage,
-  undoOverviewOperations,
+  sameVersion, undoOverviewOperations,
 } from './task-overview-write.js'
 
-const candidates = card => card.people.filter(person => person.version && person.status === 'pending')
 const focus = node => requestAnimationFrame(() => node?.isConnected && node.focus({ preventScroll: true }))
+
+function focusFallback(trigger, taskId, studentId) {
+  const parent = trigger.closest('[data-ppt-dialog]') ??
+    document.querySelector('.ppt-task-overview')?.closest('[data-ppt-dialog]')
+  const article = parent?.querySelector('[data-task-overview-card="' + CSS.escape(taskId) + '"]')
+  return article?.querySelector('[data-overview-student="' + CSS.escape(studentId) + '"] button:not(:disabled)') ??
+    article?.querySelector('button[aria-expanded]') ??
+    parent?.querySelector('.ppt-task-overview__filters button[aria-pressed="true"]')
+}
 
 export function useOverviewStatus(context, data) {
   const { scope, isActive } = context
   const events = usePassportSettlements(scope)
+  const legacy = useLegacyEffectChange(context, data, events, true)
   const [batch, setBatch] = useState(null)
   const [result, setResult] = useState(null)
   const [restricted, setRestricted] = useState(null)
@@ -28,6 +40,8 @@ export function useOverviewStatus(context, data) {
   const card = findTask(data, result?.taskId)
   const outcomes = result?.operations.map(op => outcomeOf(data, events, op.op_id)) ?? []
   const restores = result?.undo?.map(op => outcomeOf(data, events, op.op_id)) ?? []
+  const blocked = (card, person) => data.blocked(card, person)
+  const candidates = card => card.people.filter(person => person.version && person.status === 'pending' && !blocked(card, person))
 
   useEffect(() => {
     const ids = data?.attention.filter(record =>
@@ -90,8 +104,32 @@ export function useOverviewStatus(context, data) {
   }
 
   async function mark(target, people, status, trigger) {
-    if (flight.current || !isActive()) return
+    if (flight.current || legacy.busy || !isActive()) return
+    const [person] = people
+    if (trigger && person.status === status) return
+    if (trigger && person.restricted && status !== 'makeup') {
+      const parent = trigger.closest('[data-ppt-dialog]')
+      legacy.ask({
+        card: target, person, status, trigger,
+        fallback: () => parent.isConnected ? focusFallback(trigger, target.id, person.id) : null,
+        checkSource(latest, expect) {
+          const current = findTask(latest, target.id)
+          const row = current?.people.find(item => item.id === person.id)
+          if (!row || current.voided || !sameVersion(current.version, target.version) ||
+              row.status !== person.status || !sameVersion(row.version, person.version) ||
+              !sameVersion(row.version, expect)) throw staleHistory()
+          return { current, row }
+        },
+        onSubmit() {
+          setResult(null)
+          setError('')
+          setRestricted(null)
+        },
+      })
+      return
+    }
     flight.current = true
+    legacy.dismiss()
     setBusy(true)
     setError('')
     setResult(null)
@@ -123,7 +161,10 @@ export function useOverviewStatus(context, data) {
             fallback?.focus({ preventScroll: true })
           }
         })
-      } else if (change.kind !== 'empty' || change.plan.unavailable.length) setError(overviewWriteMessage(change))
+      } else if (change.kind !== 'empty' || change.plan.unavailable.length) {
+        setError(overviewWriteMessage(change))
+        if (change.code === 'HISTORY_STALE') getSyncRuntime()?.requestRead(scope)
+      }
     } finally {
       flight.current = false
       if (isActive()) setBusy(false)
@@ -182,7 +223,8 @@ export function useOverviewStatus(context, data) {
   }
 
   return {
-    batch, result, restricted, error, busy, outcomes, restores, card, focusSelection,
+    batch, result, restricted, error, busy: busy || legacy.busy, outcomes, restores, card, focusSelection, legacy,
+    blocked, candidates, readGap: data?.readGap != null, canAsk: (card, person) => Boolean(legacyQuestionEffect(data, card, person)),
     startBatch, cancelBatch, toggleSelected, chooseAll, mark, restore, locate,
     releaseSelection: () => setFocusSelection(null),
     dismiss() {

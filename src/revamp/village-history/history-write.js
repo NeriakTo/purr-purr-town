@@ -47,6 +47,13 @@ const sameCandidate = (current, previous) => current.transaction_id === previous
   current.reason === previous.reason && current.default_listed === previous.default_listed
 
 export async function answerLegacyEffect(context, card, person, status, effect, answer) {
+  return enqueueLegacyEffectChange(context, card, person, status, effect, answer, (data, expect) => {
+    const current = checkHistoryTask(data, card)
+    return { current, row: checkHistoryPerson(current, person, expect) }
+  })
+}
+
+export async function enqueueLegacyEffectChange(context, card, person, status, effect, answer, checkSource) {
   const { resolution, candidate, event } = answer
   const first = { type: 'legacy_effect.resolve', input: {
     effect_id: effect.effect_id, task_id: card.id, student_id: person.id, status: person.status, resolution,
@@ -54,13 +61,17 @@ export async function answerLegacyEffect(context, card, person, status, effect, 
   } }
   const result = await enqueueOverview(context, [first, statusItem(card, person, status)],
     async (data, [resolve, update], tx) => {
-      const current = checkHistoryTask(data, card)
-      const row = checkHistoryPerson(current, person, resolve.expect)
+      const { current, row } = checkSource(data, resolve.expect)
       const guard = await loadHistoryGuards(tx, context.scope, data)
       const liveEffect = guard.activeEffects.get(historyRowKey(card.id, person.id))
-      if (guard.blocked(current, row) || !row.restricted || liveEffect?.effect_id !== effect.effect_id ||
+      const confirmed = data.confirmed.find(item => item.entity === 'submission' &&
+        item.key.task_id === card.id && item.key.student_id === person.id)
+      if (!confirmed || confirmed.incomplete || !Number.isSafeInteger(confirmed.rev) || confirmed.rev < 1 ||
+          status === row.status || status === 'makeup' || guard.blocked(current, row) ||
+          !row.restricted || liveEffect?.effect_id !== effect.effect_id ||
           (row.version.after_op && !data.queue.some(op => op.op_id === row.version.after_op &&
-            op.type === 'submission.set_status' && op.payload.status === 'makeup')) ||
+            op.status !== 'cancelling' && op.type === 'submission.set_status' && op.payload.status === 'makeup' &&
+            op.payload.task_id === card.id && op.payload.student_id === person.id)) ||
           !sameVersion(update.expect, { after_op: resolve.op_id })) throw staleHistory()
       if (candidate && (guard.rejectedLinks.get(effect.effect_id)?.has(candidate.transaction_id) ||
           !historyCandidates(liveEffect, current.published, true).some(item => sameCandidate(item, candidate)))) {

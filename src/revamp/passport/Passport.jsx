@@ -9,7 +9,13 @@ import { createUndoOperation } from '../ops/undo.js'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
 import { pinGate } from '../pin/pin-gate.js'
 import { appStore } from '../app/app-store.js'
+import { activeOverviewClass } from '../task-overview/task-overview-data.js'
+import { sameVersion } from '../task-overview/task-overview-write.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
+import HistoryResult from '../village-history/HistoryResult.jsx'
+import { legacyQuestionEffect } from '../village-history/history-data.js'
+import { HISTORY_CHANGED, staleHistory } from '../village-history/history-write.js'
+import { useLegacyEffectChange } from '../village-history/use-legacy-effect-change.js'
 import PassportBackpack from './PassportBackpack.jsx'
 import PassportEdit from './PassportEdit.jsx'
 import PassportPassbook, { PassportCorrection } from './PassportPassbook.jsx'
@@ -84,6 +90,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
   const latest = useRef(null)
   useLayoutEffect(() => { latest.current = { book, model, passbook } })
   useLayoutEffect(() => () => { latest.current = null }, [])
+  const taskContext = { db, scope, isActive: () => Boolean(latest.current) && activeOverviewClass(db, scope) }
+  const legacy = useLegacyEffectChange(taskContext, data, events)
   const conflicts = model ? taskUndoConflicts(data, studentId, model) : []
   const locked = Boolean(data?.writeReason || data?.state.notCreated)
   const draft = edit?.draft ?? (model && editFields(model.student))
@@ -190,12 +198,13 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     select(next, event.currentTarget, true)
   }
 
-  async function save(plan, { single, labels, checkin = false } = {}) {
+  async function save(plan, { single, labels, checkin = false, taskWrite = false } = {}) {
     if (!db || !scope || locked || writing.current) return
     writing.current = true
     setBusy(true)
     setFailure(null)
-    const result = await writePassport({ db, scope, studentId, plan, single })
+    const result = await writePassport({ db, scope, studentId, plan, single, taskContext: taskWrite ? taskContext : undefined })
+    if (taskWrite && !taskContext.isActive()) return result
     if (result.kind === 'created') {
       setSaved(result.operations.map(operation => ({
         operation, checkin, label: labels?.get(operation.payload.task_id) ?? EDIT_LABELS[operation.type],
@@ -228,7 +237,50 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     } else void persistEdit()
   }
 
+  function legacyBasis(task, student = model.student) {
+    return {
+      card: { id: task.id, title: task.title, published: task.published, version: task.taskVersion },
+      person: { id: studentId, name: student.name, status: task.status, version: task.submissionVersion },
+    }
+  }
+
+  function canAsk(task) {
+    const { card, person } = legacyBasis(task)
+    return Boolean(legacyQuestionEffect(data, card, person))
+  }
+
+  function askLegacy(task, status, trigger, directed, clearDraft) {
+    if (locked || writing.current || !taskContext.isActive() || task.incomplete || task.blocked) return
+    const id = legacy.ask({
+      ...legacyBasis(task), status, trigger,
+      fallback: () => {
+        if (!taskContext.isActive()) return null
+        const row = taskPanel.current?.querySelector('[data-task-id="' + CSS.escape(task.id) + '"]')
+        return row?.querySelector('button[data-ppt-status]:not(:disabled), select:not(:disabled)') ??
+          row?.querySelector('h4') ?? tabs.current.tasks
+      },
+      checkSource(snapshot, expect) {
+        const fresh = passportModel(snapshot, studentId, date, today, taskId)
+        const checked = directed ? fresh?.checkinTask :
+          [...(fresh?.current ?? []), ...(fresh?.history ?? [])].find(item => item.id === task.id)
+        if (!checked || checked.incomplete || checked.status !== task.status ||
+            !sameVersion(checked.taskVersion, task.taskVersion) ||
+            !sameVersion(checked.submissionVersion, task.submissionVersion) ||
+            !sameVersion(checked.submissionVersion, expect)) throw staleHistory()
+        const { card: current, person: row } = legacyBasis(checked, fresh.student)
+        return { current, row: { ...row, restricted: checked.restricted } }
+      },
+      onSubmit() {
+        clearDraft?.()
+        setSaved([])
+        setFailure(null)
+      },
+    })
+    if (id != null) trackChild(id)
+  }
+
   function mark(ids, status, batch = false) {
+    legacy.dismiss()
     setSavedEdit(null)
     const viewed = new Map([...model.current, ...model.history].map(task => [task.id, task]))
     const labels = new Map([...viewed.values()].map(task => [task.id, task.title]))
@@ -237,9 +289,21 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
       if (!fresh) return { kind: 'changed' }
       if (batch && (fresh.current.length !== ids.length || fresh.current.some(row => !ids.includes(row.id)))) return { kind: 'changed' }
       const tasks = [...fresh.current, ...fresh.history]
-      if (ids.some(id => tasks.find(task => task.id === id)?.status !== viewed.get(id)?.status)) return { kind: 'changed' }
+      for (const id of ids) {
+        const current = tasks.find(task => task.id === id)
+        const before = viewed.get(id)
+        if (!current || !before || current.status !== before.status || (!batch &&
+          (!sameVersion(current.taskVersion, before.taskVersion) ||
+           !sameVersion(current.submissionVersion, before.submissionVersion)))) return { kind: 'changed' }
+      }
       return submissionPlan(studentId, tasks, ids, status)
-    }, { labels })
+    }, { labels, taskWrite: true })
+  }
+
+  function markTask(task, status, trigger) {
+    if (task.status === status) return
+    if (task.restricted && status !== 'makeup') askLegacy(task, status, trigger, false)
+    else void mark([task.id], status)
   }
 
   function onBatch(opener) {
@@ -249,14 +313,26 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     })
   }
 
-  async function correctCheckin(base, status) {
+  async function correctCheckin(base, status, trigger, clearDraft) {
+    const current = model.checkinTask
+    if (base.restricted && status !== 'makeup') {
+      if (current.version !== base.version || current.status !== base.status ||
+          !sameVersion(current.taskVersion, base.taskVersion) || !current.restricted) {
+        setFailure('changed')
+        getSyncRuntime()?.requestRead(scope)
+        return 'changed'
+      }
+      askLegacy(base, status, trigger, true, clearDraft)
+      return
+    }
+    legacy.dismiss()
     setSavedEdit(null)
     const result = await save(snapshot => {
       const task = passportModel(snapshot, studentId, date, today, taskId)?.checkinTask
       if (!task || task.version !== base.version || task.status !== base.status ||
           task.restricted !== base.restricted) return { kind: 'changed' }
       return submissionPlan(studentId, [task], [taskId], status)
-    }, { checkin: true })
+    }, { checkin: true, taskWrite: true })
     return result?.kind
   }
 
@@ -538,6 +614,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     reason: checkinResult.outcome === '沒存成' ? checkinSaveReason(checkinResult.code, events[checkinResult.id]?.outcome) : null,
     refund,
   }
+  const legacyResult = <HistoryResult actions={legacy} onClose={legacy.closeResult} />
+  const directedLegacy = legacy.result && legacy.result.taskId === model?.checkinTask?.id
 
   const rejectedEdit = savedEdit && results.filter(row => row.outcome === '沒存成')
   const latestEdit = model && editFields(model.student)
@@ -607,6 +685,9 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
             <div role="tabpanel" id={tabId + '-panel'} aria-labelledby={tabId + tab} ref={taskPanel}>
               {tab === 'tasks' ? (
                 <>
+                {!directedLegacy && legacyResult}
+                {data.readGap != null && [...model.current, ...model.history, model.checkinTask].some(task => task?.blocked) &&
+                  <p role="status">{HISTORY_CHANGED}</p>}
                 {conflicts.map(conflict => (
                   <button type="button" className="ppt-button" key={conflict.id}
                     onClick={event => showUndoConflict(conflict, event.currentTarget)}>
@@ -615,7 +696,8 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                 ))}
                 <PassportTasks model={model} date={date} today={today}
                   supplement={import.meta.env.MODE === 'test' ? supplement : undefined}
-                  disabled={locked || busy} onStatus={(id, status) => mark([id], status)} onBatch={onBatch}
+                  disabled={locked || busy || legacy.busy} onStatus={markTask} onBatch={onBatch} canAsk={canAsk}
+                  checkinResult={directedLegacy ? legacyResult : null}
                   onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback}
                   correction={{ rounds: correctionRows, feedback: correctionFeedback, conflicts: correctionConflicts,
                     disabled: !correctionActive, onSave: saveCorrection, onCancel: cancelCorrection,

@@ -2,6 +2,7 @@ import { currencyOf } from '../plaza/plaza-model.js'
 import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
 import { taskName, taskTypesOf } from '../today/today-model.js'
 import { correctionRoundNumber } from '../ops/correction.definitions.js'
+import { overviewVersion } from '../task-overview/task-overview-model.js'
 
 export const STATUS = {
   pending: '待收', on_time: '準時', late: '遲交', missing: '缺交',
@@ -22,7 +23,7 @@ export function monthDay(date) {
   return date ? date.slice(5, 10).split('-').map(Number).join('/') : ''
 }
 
-export function passportModel({ rows, confirmed, effects, transactions = [], operations = [] }, studentId, date, today, taskId) {
+export function passportModel({ rows, confirmed, effects, transactions = [], operations = [], blocked }, studentId, date, today, taskId) {
   const of = entity => rows.filter(row => row.entity === entity && row.value)
   const students = of('student').filter(row => !row.incomplete)
   const student = students.find(row => row.key.student_id === studentId)
@@ -39,10 +40,14 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
       const submission = submissions.get(id)
       const status = assignmentStatus(task, studentId, submission?.value)
       if (!hasAssignedStatus(status)) return []
+      const legacy = restricted.has(id)
+      const submissionVersion = overviewVersion(submission, !legacy)
+      const taskVersion = overviewVersion(task, false)
       return [{
-        id, title: taskName(value), date: value.due_on,
-        status, restricted: restricted.has(id),
-        pending: Boolean(submission?.pendingOperations?.length), incomplete: submission?.incomplete === true,
+        id, title: taskName(value), date: value.due_on, published: value.published_on, taskVersion, submissionVersion,
+        status, restricted: legacy, blocked: Boolean(blocked?.({ id }, { id: studentId })),
+        pending: Boolean(submission?.pendingOperations?.length), incomplete: submission?.incomplete === true ||
+          (legacy && (!submissionVersion || !taskVersion)),
       }]
     })
   const checkinTask = tasks.find(task => task.id === taskId)
@@ -147,7 +152,7 @@ export function submissionPlan(studentId, tasks, ids, status) {
   const items = []
   for (const id of ids) {
     const task = tasks.find(row => row.id === id)
-    if (!task || task.incomplete) return { kind: 'changed' }
+    if (!task || task.incomplete || task.blocked) return { kind: 'changed' }
     if (task.status === status) continue
     if (task.restricted && status !== 'makeup') return { kind: 'legacy_restricted' }
     items.push({ type: 'submission.set_status', input: { student_id: studentId, task_id: id, status } })

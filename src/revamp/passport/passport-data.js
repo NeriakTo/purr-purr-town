@@ -9,6 +9,7 @@ import { projectRows, withLocalClassCreation } from '../data/predicted-data.js'
 import { createOperationBatch, projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
+import { historyExtraStores, loadHistoryGuards } from '../village-history/history-data.js'
 import { sendOperationRequest } from '../sender/request-effects.js'
 import {
   getClassStateInTransaction, getLocalLogin, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
@@ -76,7 +77,10 @@ async function readPassportWithLedger(tx, scope, studentId) {
 
 export async function readPassport(db, scope, studentId) {
   const [snapshot, correctionBatches] = await Promise.all([
-    runStorageTransaction(db, [...STORES, ...LEDGER_STORES], 'readonly', tx => readPassportWithLedger(tx, scope, studentId)),
+    runStorageTransaction(db, [...STORES, ...LEDGER_STORES, ...historyExtraStores], 'readonly', async tx => {
+      const data = await readPassportWithLedger(tx, scope, studentId)
+      return data && { ...data, ...await loadHistoryGuards(tx, scope, data) }
+    }),
     readCorrectionResults(db, scope),
   ])
   return snapshot && { ...snapshot, correctionBatches }
@@ -136,16 +140,19 @@ function wake(runtime) {
   runtime?.wake()
 }
 
-export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false, includeLedger = false, includeCorrections = false }) {
+export async function writePassport({ db, scope, studentId, plan, single, requiresConnection = false,
+  includeLedger = false, includeCorrections = false, taskContext }) {
   const key = JSON.stringify(['passport', scope.accountId, scope.classId, studentId])
   if (writes.has(key)) return { kind: 'busy' }
   writes.add(key)
   const runtime = getSyncRuntime()
   let rejected
-  const isCurrent = () => activePassport(db, scope)
-  const stores = includeLedger ? [...STORES, ...LEDGER_STORES] : STORES
+  const isCurrent = taskContext?.isActive ?? (() => activePassport(db, scope))
+  const extra = [...(includeLedger ? LEDGER_STORES : []), ...(taskContext ? historyExtraStores : [])]
+  const stores = [...STORES, ...extra]
   const readRows = tx => includeLedger ? readPassportWithLedger(tx, scope, studentId) : readPassportRows(tx, scope)
-  const read = () => runStorageTransaction(db, stores, 'readonly', readRows)
+  const withGuards = async (tx, data) => data && taskContext ? { ...data, ...await loadHistoryGuards(tx, scope, data) } : data
+  const read = () => runStorageTransaction(db, stores, 'readonly', async tx => withGuards(tx, await readRows(tx)))
   const build = async () => {
     if (!isCurrent()) return { kind: 'changed' }
     const [result, correctionBatches] = await Promise.all([
@@ -173,7 +180,7 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
       ? await single(db, scope, first.input, checkedOptions)
       : await createOperationBatch(db, scope, prepared.items, {
         ...checkedOptions,
-        extraStores: ['needsAttention', 'derivedState', 'readOperations', ...(includeLedger ? LEDGER_STORES : [])],
+        extraStores: ['needsAttention', 'derivedState', 'readOperations', ...extra],
         async afterCreateInTransaction(tx, scope, operations) {
           const saved = await readRows(tx)
           if (!saved || !isCurrent()) {
@@ -183,8 +190,8 @@ export async function writePassport({ db, scope, studentId, plan, single, requir
           const ids = new Set(operations.map(operation => operation.op_id))
           const priorQueue = saved.queue.filter(operation => !ids.has(operation.op_id))
           const { rows } = projectRows(saved.confirmed, priorQueue, projectors)
-          const verified = plan({ ...saved, queue: priorQueue,
-            rows: withTaskAssignments(rows, saved.confirmed, priorQueue, saved.operations, saved.state) })
+          const verified = plan(await withGuards(tx, { ...saved, queue: priorQueue,
+            rows: withTaskAssignments(rows, saved.confirmed, priorQueue, saved.operations, saved.state) }))
           if (verified.kind !== 'ready' || JSON.stringify(prepared.items) !== JSON.stringify(verified.items)) {
             rejected = verified.kind === 'ready' ? { kind: 'changed' } : verified
             throw new Error('資料已更新')

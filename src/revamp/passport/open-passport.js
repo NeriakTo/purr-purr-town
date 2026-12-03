@@ -1,6 +1,7 @@
 import { createElement, lazy, Suspense } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
+import { sameWorkspace } from '../session/login-identity.js'
 
 const Passport = lazy(() => import('./Passport.jsx'))
 
@@ -24,7 +25,7 @@ export function openVillagerPassport({ studentId, title }, opener, options = {})
   const exists = () => dialogStack.getStack().some(entry => entry.id === id)
   const stopApp = appStore.subscribe(() => {
     const current = appStore.getState()
-    if (current.scope === scope && current.db === db && current.login?.accountId === login?.accountId) return
+    if (current.scope === scope && current.db === db && (!login || sameWorkspace(login, current.login))) return
     for (const child of children) closeDialog(child)
     closeDialog(id)
   })

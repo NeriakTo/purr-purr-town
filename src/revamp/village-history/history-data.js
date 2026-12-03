@@ -7,7 +7,6 @@ import { OVERVIEW_STORES, readOverviewInTransaction } from '../task-overview/tas
 
 export const resolutionDraft = 'village-history-resolutions'
 export const historyExtraStores = ['checkInDrafts', 'needsAttention']
-const stores = [...OVERVIEW_STORES, ...historyExtraStores]
 export const historyRowKey = (task, student) => JSON.stringify([task, student])
 
 export async function loadHistoryGuards(tx, scope, data) {
@@ -17,7 +16,7 @@ export async function loadHistoryGuards(tx, scope, data) {
   ])
   const behind = !Number.isSafeInteger(state.readSyncedSeq) || state.readSyncedSeq < state.seenSeq
   const opIds = new Set(data.queue.map(op => op.op_id))
-  const pendingPairs = (pairs ?? []).filter(pair => opIds.has(pair.resolution) || opIds.has(pair.update))
+  const pendingPairs = (pairs ?? []).filter(pair => behind || opIds.has(pair.resolution) || opIds.has(pair.update))
   const pendingRows = new Set(pendingPairs.map(pair => historyRowKey(pair.task, pair.student)))
   const pendingEffects = new Set(data.queue.filter(op => op.type === 'legacy_effect.resolve').map(op => op.payload.effect_id))
   const activeEffects = new Map(data.effects.filter(effect => effect.status === 'legacy_unresolved')
@@ -31,7 +30,7 @@ export async function loadHistoryGuards(tx, scope, data) {
     rejectedLinks.set(operation.payload.effect_id, ids)
   }
   return {
-    attention, behind, readGap: behind ? state.seenSeq : null, pendingPairs, activeEffects, rejectedLinks,
+    attention, behind, readGap: behind ? state.seenSeq : null, pendingPairs, pendingRows, activeEffects, rejectedLinks,
     blocked(card, person) {
       const key = historyRowKey(card.id, person.id)
       const effect = activeEffects.get(key)
@@ -40,13 +39,23 @@ export async function loadHistoryGuards(tx, scope, data) {
   }
 }
 
+export function legacyQuestionEffect(data, card, person) {
+  if (!card.version || !card.published || !person.version || person.version.rev === 0 || data.blocked(card, person)) return
+  if (person.version.after_op && !data.queue.some(op => op.op_id === person.version.after_op &&
+      op.type === 'submission.set_status' && op.payload.status === 'makeup' && op.status !== 'cancelling')) return
+  const effect = data.activeEffects.get(historyRowKey(card.id, person.id))
+  if (!effect) return
+  const rejected = data.rejectedLinks.get(effect.effect_id)
+  return { ...effect, candidates: effect.candidates?.filter(item => !rejected?.has(item.transaction_id)) }
+}
+
 export function useHistoryData(db, scope) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   useEffect(() => {
     if (!db || !scope) return undefined
     let current = true
-    runStorageTransaction(db, stores, 'readonly', async tx => {
+    runStorageTransaction(db, [...OVERVIEW_STORES, ...historyExtraStores], 'readonly', async tx => {
       const base = await readOverviewInTransaction(tx, scope)
       return base && { ...base, ...await loadHistoryGuards(tx, scope, base) }
     }).then(

@@ -7,6 +7,8 @@ import { createUndoOperations } from '../ops/undo.js'
 import { lookupPassportCorrectionReceipt } from '../passport/passport-data.js'
 import { markCancellationInTransaction } from '../sender/cancellation.js'
 import { getDraftInTransaction, runStorageTransaction, saveDraftInTransaction, StorageError } from '../storage/queue-storage.js'
+import { historyExtraStores, loadHistoryGuards } from '../village-history/history-data.js'
+import { HISTORY_CHANGED, staleHistory } from '../village-history/history-write.js'
 import { findTask, OVERVIEW_STORES, readOverviewInTransaction } from './task-overview-data.js'
 import { planStatus } from './task-overview-model.js'
 
@@ -45,21 +47,23 @@ export async function enqueueOverview(context, items, verify, extraStores = []) 
 }
 
 export async function changeOverviewStatus(context, card, selected, status) {
-  const plan = planStatus(card, selected, status)
+  const plan = planStatus(card, selected.filter(person => person.status !== status), status)
   const items = plan.allowed.map(person => ({
     type: 'submission.set_status', input: { task_id: card.id, student_id: person.id, status },
   }))
   if (!items.length) return { kind: 'empty', plan }
-  const result = await enqueueOverview(context, items, (latest, operations) => {
+  const result = await enqueueOverview(context, items, async (latest, operations, tx) => {
     const target = findTask(latest, card.id)
     if (!target || target.voided || !sameVersion(card.version, target.version)) throw stale()
+    const guard = await loadHistoryGuards(tx, context.scope, latest)
     const byPerson = new Map(target.people.map(person => [person.id, person]))
     for (const [index, person] of plan.allowed.entries()) {
       const row = byPerson.get(person.id)
       if (!row || !sameVersion(row.version, person.version) || !sameVersion(row.version, operations[index].expect) ||
-          (row.restricted && status !== 'makeup')) throw stale()
+          (row.restricted && (status !== 'makeup' || row.version.rev === 0))) throw stale()
+      if (guard.blocked(target, row)) throw staleHistory()
     }
-  })
+  }, historyExtraStores)
   return { ...result, plan }
 }
 
@@ -186,6 +190,7 @@ export async function undoOverviewOperations(context, operations, lookup = looku
 
 export function overviewWriteMessage(result) {
   if (classWriteMessages[result.code]) return classWriteMessages[result.code]
+  if (result.code === 'HISTORY_STALE') return HISTORY_CHANGED
   if (result.code === 'OVERVIEW_STALE') return '資料已變更，請重新確認。'
   return '有變更未送成。'
 }

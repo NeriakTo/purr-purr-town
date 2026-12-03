@@ -8,8 +8,10 @@ import { projectors } from '../ops/index.js'
 import { listReadOperationsInTransaction } from '../read/read-queries.js'
 import { withTaskAssignments } from '../read/task-assignments.js'
 import { getLocalSessionState } from '../session/session.js'
+import { sameWorkspace } from '../session/login-identity.js'
+import { historyExtraStores, loadHistoryGuards } from '../village-history/history-data.js'
 import {
-  getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction,
+  getClassStateInTransaction, getLocalLoginInTransaction, listOperationsInTransaction,
   requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import { buildTaskOverview } from './task-overview-model.js'
@@ -19,7 +21,8 @@ export const OVERVIEW_STORES = ['localLogin', 'confirmedRows', 'queuedOps', 'cla
 export function activeOverviewClass(db, scope) {
   const current = appStore.getState()
   return Boolean(db && scope && current.db === db && current.scope === scope &&
-    current.login?.accountId === scope.accountId && getLocalSessionState(current.login, Date.now()) === 'valid')
+    current.login?.accountId === scope.accountId && (!scope.login || sameWorkspace(scope.login, current.login)) &&
+    getLocalSessionState(current.login, Date.now()) === 'valid')
 }
 
 export async function readOverviewInTransaction(tx, scope, excluded = new Set()) {
@@ -29,7 +32,9 @@ export async function readOverviewInTransaction(tx, scope, excluded = new Set())
     requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
     listReadOperationsInTransaction(tx, scope),
   ])
-  if (login?.accountId !== scope.accountId || getLocalSessionState(login, Date.now()) !== 'valid') return null
+  if (login?.accountId !== scope.accountId || (scope.login && !sameWorkspace(scope.login, login)) ||
+      (state.clearGeneration ?? 0) !== (scope.clearGeneration ?? 0) ||
+      getLocalSessionState(login, Date.now()) !== 'valid') return null
   const queue = allQueued.filter(operation => !excluded.has(operation.op_id))
   const projected = projectRows(confirmedRows, withLocalClassCreation(queue, state), projectors)
   const confirmed = withTaskAssignments(confirmedRows, confirmedRows, [], operations, state)
@@ -38,7 +43,7 @@ export async function readOverviewInTransaction(tx, scope, excluded = new Set())
   const effects = derived?.legacy_effects ?? []
   const classroom = confirmed.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
   return {
-    confirmed, rows, queue, effects, notCreated: state.notCreated,
+    confirmed, rows, queue, effects, operations, notCreated: state.notCreated,
     writeReason: classWritePolicy(state, confirmedRows.find(row => row.entity === 'class'), queue).reason,
     classroomName: classroom?.value?.name ?? state.classSummary?.name ?? '',
     overview: buildTaskOverview({ confirmed, rows, effects, knownMissing, queue }),
@@ -47,9 +52,9 @@ export async function readOverviewInTransaction(tx, scope, excluded = new Set())
 
 export function readOverview(db, scope) {
   if (!db || !scope) return Promise.resolve(null)
-  return runStorageTransaction(db, [...OVERVIEW_STORES, 'needsAttention'], 'readonly', async tx => {
+  return runStorageTransaction(db, [...OVERVIEW_STORES, ...historyExtraStores], 'readonly', async tx => {
     const data = await readOverviewInTransaction(tx, scope)
-    return data && { ...data, attention: await listNeedsAttentionInTransaction(tx, scope) }
+    return data && { ...data, ...await loadHistoryGuards(tx, scope, data) }
   })
 }
 

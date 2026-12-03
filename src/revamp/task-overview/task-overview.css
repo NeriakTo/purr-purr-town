@@ -138,7 +138,13 @@
 }
 .ppt-task-overview__people { display: grid; gap: 8px; padding-block: 8px 2px; }
 .ppt-task-overview__people > button { justify-self: start; }
-.ppt-task-overview__person { max-width: 100%; }
+.ppt-task-overview__person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
 
 .ppt-task-overview__chip,
 .ppt-task-overview__person button {

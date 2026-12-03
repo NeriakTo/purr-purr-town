@@ -4,9 +4,11 @@ import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { STATUS } from '../passport/passport-model.js'
 import { digits, taipeiDate } from '../passport/passbook-model.js'
 import { historyCandidates } from './history-model.js'
+import './legacy-effect-question.css'
 
-export default function LegacyEffectQuestion({ card, person, status, effect, onAnswer, close }) {
-  const reason = useClassWritePolicy()?.reason
+export default function LegacyEffectQuestion({ card, person, status, effect, scope, onAnswer, close }) {
+  const policy = useClassWritePolicy(scope)
+  const reason = policy?.reason ?? (scope && !policy ? '班級資料更新中，請稍候' : undefined)
   const id = useId()
   const [all, setAll] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -64,7 +66,8 @@ export default function LegacyEffectQuestion({ card, person, status, effect, onA
       </div>
     </fieldset>
     <label className="ppt-history__check">
-      <input type="checkbox" checked={all} disabled={saving} onChange={eventObject => showAll(eventObject.target.checked)} />
+      <input type="checkbox" checked={all} disabled={saving || Boolean(scope && reason)}
+        onChange={eventObject => showAll(eventObject.target.checked)} />
       也列其他扣分
     </label>
     {needsEvent && <fieldset>

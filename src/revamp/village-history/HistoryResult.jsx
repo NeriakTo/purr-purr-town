@@ -2,6 +2,7 @@ import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { STATUS } from '../passport/passport-model.js'
 import { summarizeStatusResult } from '../task-overview/task-overview-write.js'
 import { historySummary } from './history-result.js'
+import './history-result.css'
 
 export default function HistoryResult({ actions, onClose }) {
   const reason = useClassWritePolicy()?.reason
@@ -27,7 +28,7 @@ export default function HistoryResult({ actions, onClose }) {
       {undo.rejected > 0 && <div role="alert">復原失敗，請再試一次。</div>}
     </div>
     <div className="ppt-history__actions">
-      {summary.restorable && <button type="button" className="ppt-button" disabled={busy || Boolean(reason && !summary.pending)}
+      {summary.restorable && actions.restore && <button type="button" className="ppt-button" disabled={busy || Boolean(reason && !summary.pending)}
         onClick={event => void actions.restore(event.currentTarget)}>復原</button>}
       <button type="button" className="ppt-button" onClick={onClose}>關掉</button>
     </div>
