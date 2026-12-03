@@ -348,6 +348,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     let classStatusRead = false
     let quickTagsRead = false
     let rosterRead = false
+    let avatarRead = false
     for (const action of decision.actions) {
       const operation = operations.get(action.op_id)
       if (!operation) continue
@@ -399,7 +400,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
         await observeSettlement(tx, scope, action.op_id, action.receipt?.status ?? 'rejected',
           attention?.reason ?? action.code, action.receipt, Boolean(attention))
         if (action.type === 'remove_and_read') read ??= { ...scope }
-        if (isAvatarUpdate(operation) && action.receipt?.status === 'rejected') read = withScopeLogin(read ?? { ...scope }, scope.login)
+        avatarRead ||= isAvatarUpdate(operation) && action.receipt?.status === 'rejected'
       }
     }
     if (decision.submitClassSeq !== undefined) {
@@ -407,6 +408,7 @@ export function writeReceipts(db, scope, decision, applier, now) {
     }
     if (classStatusRead) read = withScopeLogin({ ...read, ...scope, classStatus: true }, scope.login)
     if (quickTagsRead) read = withScopeLogin({ ...read, ...scope, quickTags: true }, scope.login)
+    if (avatarRead) read = withScopeLogin(read ?? { ...scope }, scope.login)
     if (rosterRead) {
       const state = await getClassStateInTransaction(tx, scope)
       if ((state.readSyncedSeq ?? 0) < state.seenSeq) read = withScopeLogin(read ?? { ...scope }, scope.login)
