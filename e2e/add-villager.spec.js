@@ -1,11 +1,15 @@
 import { join } from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { deliveryDetails } from './delivery-fixture.js'
 import { DEMO_SCOPE, enter, row, student } from './passport-fixture.js'
 import { pinHeader, saveTestPin } from './pin-fixture.js'
 import { active, back, boot, button, cardButton, intercept, password, renewedToken, response, secondTeacher, secondToken,
   signIn, storage, teacher, token } from './teacher-entry-fixture.js'
+
+const avatars = JSON.parse(readFileSync(new URL('../src/revamp/avatar/avatar-catalog.json', import.meta.url), 'utf8')).avatars
+const validAvatar = value => avatars.some(({ key }) => value === 'v2:' + key)
 
 const opener = page => button(page, '新增村民')
 const dialog = page => page.getByRole('dialog', { name: '新增村民', exact: true })
@@ -15,6 +19,18 @@ const submit = form => button(form, '新增')
 const card = (page, text) => page.locator('.ppt-plaza-card').filter({ hasText: text })
 const classKey = [DEMO_SCOPE.accountId, DEMO_SCOPE.classId]
 const queue = async page => (await storage(page, 'queuedOps', 'getAll')).sort((a, b) => a.client_seq - b.client_seq)
+function expectPair(operations) {
+  expect(operations).toHaveLength(2)
+  const [add, avatar] = operations
+  expect(add.type).toBe('student.add')
+  expect(add.expect).toBeUndefined()
+  expect(avatar).toMatchObject({ type: 'student.update_profile', expect: { after_op: add.op_id },
+    client_seq: add.client_seq + 1, payload: { student_id: add.payload.student_id } })
+  expect(Object.keys(avatar.payload).sort()).toEqual(['avatar', 'student_id'])
+  expect(validAvatar(avatar.payload.avatar)).toBeTruthy()
+  expect(avatar.op_id).not.toBe(add.op_id)
+  return [add, avatar]
+}
 const readState = page => storage(page, 'classState', 'get', classKey)
 const notifyPolicy = (page, state) => page.evaluate(({ state, scope }) => window.__pptTest.studentMode.setClassState(state, scope),
   { state, scope: DEMO_SCOPE })
@@ -74,9 +90,8 @@ for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
     await expect(form).toHaveCount(0)
     await expect(opener(page)).toBeFocused()
     await expect(card(page, '測試26')).toHaveAccessibleName(/，待送$/)
-    await expect(page.locator('.ppt-work-topbar')).toContainText('待送 1')
-    const [operation] = await queue(page)
-    expect(await queue(page)).toHaveLength(1)
+    await expect(page.locator('.ppt-work-topbar')).toContainText('待送 2')
+    const [operation] = expectPair(await queue(page))
     expect(operation).toMatchObject({ type: 'student.add', payload: { name: '測試26', seat_number: 26 } })
     expect(Object.keys(operation.payload).sort()).toEqual(['name', 'seat_number', 'student_id'])
     expect(operation.payload.student_id).not.toBe(operation.op_id)
@@ -130,7 +145,11 @@ test('欄位上下界與小隊鍵，轉出座號可用，在家自學與待送�
   await seat(form).fill('999')
   await submit(form).click()
   await expect(form).toHaveCount(0)
-  expect((await queue(page)).map(op => op.payload)).toEqual([
+  const operations = await queue(page)
+  expect(operations).toHaveLength(4)
+  const [first] = expectPair(operations.slice(0, 2))
+  const [second] = expectPair(operations.slice(2))
+  expect([first.payload, second.payload]).toEqual([
     { student_id: expect.any(String), name: '測', seat_number: 1, group_key: 'F' },
     { student_id: expect.any(String), name: '測'.repeat(100), seat_number: 999 },
   ])
@@ -146,7 +165,7 @@ test('同份本機兩頁只新增一筆，輸家欄位保留', async ({ page, co
   const loser = await forms[0].count() ? forms[0] : forms[1]
   await expect(seat(loser)).toHaveAccessibleDescription('這個座號已有村民使用。')
   await expect(seat(loser)).toHaveValue('26')
-  expect(await queue(page)).toHaveLength(1)
+  expectPair(await queue(page))
 })
 
 for (const [label, patch, reason] of [
@@ -246,6 +265,27 @@ const rejected = op => ({
   ...accepted(op).receipts[0], status: 'rejected', code: 'INVALID_PAYLOAD', class_seq: null, committed_at: null, changes: [],
 })
 
+function avatarReceipt(previous, op) {
+  const { student_id, avatar } = op.payload
+  return {
+    ...previous, op_id: op.op_id, class_seq: previous.class_seq + 1,
+    changes: [{ ...row('student', { student_id }, { avatar }, 2),
+      basis_rev: 2, prev_rev: 1, prev_basis_rev: 1, last_op_id: op.op_id }],
+  }
+}
+
+function settlePair([add, avatar], committed = true) {
+  const result = accepted(add)
+  if (avatar) {
+    result.receipts.push(committed ? avatarReceipt(result.receipts[0], avatar) : {
+      ...rejected(avatar), code: 'NOT_FOUND',
+    })
+    if (committed) result.class_seq++
+  }
+  if (!committed) result.receipts[0] = rejected(add)
+  return result
+}
+
 async function enterOnline(page) {
   await boot(page)
   await signIn(page)
@@ -285,7 +325,7 @@ test('離線建班可先新增村民，復線用原信封依建班與新增順�
           ...row('class', { class_id: body.class_id }, village.value), prev_rev: 0, prev_basis_rev: 0, basis_rev: 1, last_op_id: op.op_id,
         }] })
         await route.fulfill({ json: result })
-      } else await route.fulfill({ json: accepted(op) })
+      } else await route.fulfill({ json: settlePair(body.ops) })
     } else return false
     return true
   })
@@ -304,15 +344,18 @@ test('離線建班可先新增村民，復線用原信封依建班與新增順�
   await submit(await open(page, '測試26', '26')).click()
   await expect(card(page, '測試26')).toHaveAccessibleName(/，待送$/)
   const queued = await queue(page)
-  expect(queued.map(op => op.type)).toEqual(['class.create', 'student.add'])
+  expect(queued[0].type).toBe('class.create')
+  const [add, avatar] = expectPair(queued.slice(1))
   expect(received).toEqual([])
   offline = false
   await page.evaluate(setOnline, true)
   await expect.poll(() => received.flatMap(envelope => envelope.ops.map(op => op.op_id))).toEqual(queued.map(op => op.op_id))
   expect(received).toHaveLength(2)
   await expect.poll(() => queue(page)).toEqual([])
-  const changes = (await storage(page, 'confirmedRows', 'getAll')).filter(row => row.last_op_id === queued[1].op_id)
+  const changes = (await storage(page, 'confirmedRows', 'getAll')).filter(row => row.key.student_id === add.payload.student_id)
   expect(changes.map(row => row.entity).sort()).toEqual(['account', 'student'])
+  expect(changes.find(row => row.entity === 'student')).toMatchObject({ value: { avatar: avatar.payload.avatar }, last_op_id: avatar.op_id })
+  expect(changes.find(row => row.entity === 'account')).toMatchObject({ value: { balance: 0 }, last_op_id: add.op_id })
 })
 
 test('離線入列，先失去回應再重整，重送原信封且確認列只有一組', async ({ page, context }) => {
@@ -331,7 +374,7 @@ test('離線入列，先失去回應再重整，重送原信封且確認列只�
     }
     attempts++
     if (!recovered) await route.abort('internetdisconnected')
-    else await route.fulfill({ json: accepted(body.ops[0]) })
+    else await route.fulfill({ json: settlePair(body.ops) })
     return true
   })
   await enterOnline(page)
@@ -345,14 +388,14 @@ test('離線入列，先失去回應再重整，重送原信封且確認列只�
   const beforeLogin = await storage(page, 'localLogin', 'get', 'current')
   await submit(form).click()
   await expect(card(page, '測試26')).toHaveAccessibleName(/，待送$/)
-  expect((await storage(page, 'queuedOps', 'getAll'))).toHaveLength(1)
+  const original = expectPair(await queue(page))
   expect(attempts).toBe(0)
   await expect(button(pinHeader(page), '已解鎖')).toBeVisible()
   await context.setOffline(false)
   offline = false
   await page.evaluate(setOnline, true)
   await expect.poll(() => attempts).toBeGreaterThan(0)
-  expect(await queue(page)).toHaveLength(1)
+  expect((await queue(page)).map(op => op.op_id)).toEqual(original.map(op => op.op_id))
   await page.clock.setFixedTime(new Date('2026-12-02T00:01:00Z'))
   recovered = true
   await page.reload()
@@ -360,11 +403,18 @@ test('離線入列，先失去回應再重整，重送原信封且確認列只�
   const envelopes = calls.filter(call => call.path.endsWith('/ops')).map(call => call.body)
   expect(envelopes.length).toBeGreaterThanOrEqual(2)
   for (const envelope of envelopes) expect(envelope).toEqual(envelopes[0])
-  const op = envelopes[0].ops[0]
+  const [op, avatar] = envelopes[0].ops
+  expect(envelopes[0].ops.map(item => item.op_id)).toEqual(original.map(item => item.op_id))
   const confirmed = await storage(page, 'confirmedRows', 'getAll')
-  expect(confirmed.filter(item => item.key.student_id === op.payload.student_id)).toEqual(expect.arrayContaining(
-    addedRows(op).map(item => expect.objectContaining({ key: item.key, value: item.value, last_op_id: op.op_id })),
-  ))
+  const own = confirmed.filter(item => item.key.student_id === op.payload.student_id)
+  expect(own.map(item => item.entity).sort()).toEqual(['account', 'student'])
+  for (const item of addedRows(op)) {
+    const isStudent = item.entity === 'student'
+    expect(own.find(row => row.entity === item.entity)).toMatchObject({
+      key: item.key, value: { ...item.value, ...(isStudent && { avatar: avatar.payload.avatar }) },
+      last_op_id: isStudent ? avatar.op_id : op.op_id,
+    })
+  }
   expect(await storage(page, 'localLogin', 'get', 'current')).toEqual(beforeLogin)
   expect(await Promise.all(['deviceSettings', 'accountSettings'].map(store => storage(page, store, 'getAll')))).toEqual(pinBefore)
   expect(calls.filter(call => /\/auth\/(logout|pin)$/.test(call.path))).toEqual(pinCalls)
@@ -390,10 +440,10 @@ for (const sameAccount of [true, false]) {
         if (auth === token) {
           sent.resolve(body)
           await release.promise
-          await route.fulfill({ json: accepted(body.ops[0]) })
+          await route.fulfill({ json: settlePair(body.ops) })
           returned.resolve()
         } else {
-          await route.fulfill({ json: accepted(body.ops[0]) })
+          await route.fulfill({ json: settlePair(body.ops) })
         }
       } else return false
       return true
@@ -403,17 +453,18 @@ for (const sameAccount of [true, false]) {
       const originalLogin = await storage(page, 'localLogin', 'get', 'current')
       await submit(await open(page, '測試26', '26')).click()
       const original = await sent.promise
+      expectPair(original.ops)
       await expect(card(page, '測試26')).toBeVisible()
       await button(pinHeader(page), '村莊設定').click()
       const settings = page.getByRole('dialog', { name: '村莊設定', exact: true })
       await settings.getByRole('tab', { name: '雲端同步', exact: true }).click()
       await button(settings, '登出').click()
       await expect(button(page, '登入')).toBeVisible()
-      expect((await queue(page)).map(op => op.op_id)).toEqual([original.ops[0].op_id])
+      expect((await queue(page)).map(op => op.op_id)).toEqual(original.ops.map(op => op.op_id))
       release.resolve()
       await returned.promise
-      expect((await queue(page)).map(op => op.op_id)).toEqual([original.ops[0].op_id])
-      expect((await storage(page, 'confirmedRows', 'getAll')).filter(row => row.last_op_id === original.ops[0].op_id)).toEqual([])
+      expect((await queue(page)).map(op => op.op_id)).toEqual(original.ops.map(op => op.op_id))
+      expect((await storage(page, 'confirmedRows', 'getAll')).filter(row => original.ops.some(op => row.last_op_id === op.op_id))).toEqual([])
       await page.getByLabel('老師名稱', { exact: true }).fill(sameAccount ? teacher.name : secondTeacher.name)
       await password(page).fill('測試01')
       await button(page, '登入').click()
@@ -429,7 +480,7 @@ for (const sameAccount of [true, false]) {
       } else {
         await expect(opener(page)).toBeEnabled()
         await expect(card(page, '測試26')).toHaveCount(0)
-        expect((await queue(page)).map(op => op.op_id)).toEqual([original.ops[0].op_id])
+        expect((await queue(page)).map(op => op.op_id)).toEqual(original.ops.map(op => op.op_id))
         expect(calls.filter(call => call.auth === secondToken && call.path.endsWith('/ops'))).toEqual([])
       }
       expect(calls.filter(call => call.path.endsWith('/logout'))).toHaveLength(1)
@@ -447,16 +498,19 @@ for (const committed of [true, false]) {
     let serverRows = []
     const calls = await intercept(context, async ({ route, path, body }) => {
       if (path.endsWith('/read/state')) {
-        await route.fulfill({ json: classRead(serverRows, serverRows.length ? 2 : 1) })
+        await route.fulfill({ json: classRead(serverRows, serverRows.length ? 3 : 1) })
         return true
       }
       if (!path.endsWith('/ops')) return false
       const [op] = body.ops
       sent.resolve(op)
       await release.promise
-      const result = accepted(op)
-      if (committed) serverRows = addedRows(op)
-      else result.receipts = [rejected(op)]
+      const result = settlePair(body.ops, committed)
+      if (committed) {
+        serverRows = addedRows(op)
+        const updated = result.receipts[1]?.changes[0]
+        if (updated) serverRows[0] = { ...updated, value: { ...serverRows[0].value, ...updated.value } }
+      }
       try { await route.fulfill({ json: result }) } finally { replied.resolve() }
       return true
     })
@@ -527,8 +581,8 @@ test('拒收先結案到需要處理，清除後才回的名冊補讀不能復�
     if (path.endsWith('/read/state') && !operation) {
       await route.fulfill({ json: classRead() })
     } else if (path.endsWith('/ops')) {
-      operation = body.ops[0]
-      await route.fulfill({ json: { class_seq: 2, server_time: committedAt, receipts: [rejected(operation)] } })
+      operation = body.ops
+      await route.fulfill({ json: settlePair(operation, false) })
     } else if (path.endsWith('/read/changes') && operation) {
       started.resolve()
       await release.promise
@@ -544,7 +598,9 @@ test('拒收先結案到需要處理，清除後才回的名冊補讀不能復�
     await enterOnline(page)
     await submit(await open(page, '測試26', '26')).click()
     await started.promise
-    await expect.poll(() => storage(page, 'needsAttention', 'getAll')).toMatchObject([{ op_id: operation.op_id }])
+    await expect.poll(() => storage(page, 'needsAttention', 'getAll')).toEqual(expect.arrayContaining(operation.map(op => expect.objectContaining({ op_id: op.op_id }))))
+    expect((await storage(page, 'needsAttention', 'getAll'))).toHaveLength(2)
+    await expect(card(page, '測試26')).toHaveCount(0)
     await button(pinHeader(page), '村莊設定').click()
     await button(page.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料').click()
     await button(page.getByRole('alertdialog'), '清除').click()
@@ -579,8 +635,11 @@ test('普通示範結算新增兩列、保留測試待送且重新開啟後無�
   const confirmed = await storage(page, 'confirmedRows', 'getAll')
   const citizen = confirmed.find(row => row.entity === 'student' && row.value?.name === '測試88')
   expect(citizen).toMatchObject({ value: { seat_number: 88, group_key: null } })
-  expect(confirmed.find(row => row.entity === 'account' && row.key.student_id === citizen.key.student_id))
-    .toMatchObject({ last_op_id: citizen.last_op_id, value: { balance: 0, total_earned: 0 } })
+  const account = confirmed.find(row => row.entity === 'account' && row.key.student_id === citizen.key.student_id)
+  expect(account).toMatchObject({ value: { balance: 0, total_earned: 0 } })
+  expect(account.last_op_id).not.toBe(citizen.last_op_id)
+  expect(citizen.rev).toBe(account.rev + 1)
+  expect(validAvatar(citizen.value.avatar)).toBeTruthy()
   expect(await storage(page, 'localLogin', 'get', 'current')).toEqual(login)
   await page.reload()
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
