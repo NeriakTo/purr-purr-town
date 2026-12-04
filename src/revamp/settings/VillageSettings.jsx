@@ -4,6 +4,7 @@ import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { readEntryPage, saveEntryPage } from '../app/entry-page.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
+import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { schoolCommentClassKey } from '../ops/settings.definitions.js'
 import { ConnectedPayroll } from './PayrollPreview.jsx'
 import { canAssign } from './payroll-preview.js'
@@ -320,8 +321,8 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
       if (current.pendingJobs) return setNotice('職務設定待送')
       const info = current.confirmed.byAddress.get('class')?.value
       await exportConfirmedJobs(current.confirmed, info?.alias || info?.name || '班級', host)
-    } catch {
-      if (isActive()) setNotice('無法匯出職務表')
+    } catch (error) {
+      if (isActive()) setNotice(spreadsheetErrorMessage(error, '無法匯出職務表'))
     }
   }
 

@@ -1,3 +1,4 @@
+import { loadExcel } from '../export/load-excel.js'
 import { cellContent, displayPositions } from './seating-model.js'
 
 function seatingMatrix(value, students, objects) {
@@ -10,8 +11,8 @@ function documentTitle(classroomName) {
 }
 
 export async function exportSeating(host, classroomName, value, students, objects) {
-  const { default: ExcelJS } = await import('exceljs')
-  const workbook = new ExcelJS.Workbook()
+  const { Workbook } = await loadExcel()
+  const workbook = new Workbook()
   const sheetTitle = documentTitle(classroomName.replace(/[\\/*?:[\]]/g, '_').slice(0, 27).replace(/^'+|'+$/g, ''))
   const sheet = workbook.addWorksheet(sheetTitle, { pageSetup: { paperSize: 9, orientation: 'landscape' } })
   const podium = () => {

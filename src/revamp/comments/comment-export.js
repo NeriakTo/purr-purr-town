@@ -1,3 +1,4 @@
+import { loadExcel } from '../export/load-excel.js'
 import { downloadBuffer, downloadSpreadsheet } from '../export/spreadsheet.js'
 import { assessmentFieldOrder, behaviorGroups, recordFields } from './comment-assessment-fields.js'
 import { exportCommentRows } from './comment-model.js'
@@ -42,7 +43,7 @@ function schoolText(value) {
 }
 
 export async function exportSchoolComments({ schoolClass: { grade, classNum }, students, downloadHost }) {
-  const { Workbook } = await import('exceljs')
+  const { Workbook } = await loadExcel()
   const workbook = new Workbook()
   const sheet = workbook.addWorksheet('日常表現與導師評語')
   sheet.addRows(schoolHeaders)

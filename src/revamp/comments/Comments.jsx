@@ -4,6 +4,7 @@ import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { notifyDataChanged } from '../app/data-access.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
+import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { confirmedSchoolCommentClass, settingsSnapshot } from '../settings/settings-data.js'
 import { deleteNeedsAttention } from '../storage/queue-storage.js'
 import { saveAssessmentType } from '../ops/comment-assessment.definitions.js'
@@ -402,8 +403,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
       } else {
         await exportComments({ ...options, classroomName: data.classroomName, semester })
       }
-    } catch {
-      if (active()) setNotice('匯出失敗，請再試')
+    } catch (error) {
+      if (active()) setNotice(spreadsheetErrorMessage(error, '匯出失敗，請再試'))
     }
   }
 

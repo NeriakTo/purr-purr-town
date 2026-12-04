@@ -33,7 +33,7 @@ await build({
   configFile: fileURLToPath(new URL('../../vite.revamp.config.js', import.meta.url)),
   mode,
   logLevel: 'error',
-  build: { outDir, emptyOutDir: true },
+  build: { outDir, emptyOutDir: true, manifest: true },
   plugins: [recordBundledModules(modules)],
 })
 await writeFile(reportFile, `${JSON.stringify([...modules].sort(), null, 2)}\n`)

@@ -130,6 +130,53 @@ describe('新版網頁的建置產物', () => {
     }
   })
 
+  it('正式建置：四個視窗各自保留獨立的動態匯入檔', async () => {
+    const html = await readFile(join(production.dir, 'index.html'), 'utf8')
+    const scripts = moduleScriptSources(html).map(source => source.split('/').at(-1))
+    for (const name of ['Passport', 'Wealth', 'Comments', 'SquadManagement']) {
+      const chunks = production.files.filter(({ file }) => new RegExp(`/assets/${name}-[\\w-]+\\.js$`).test(file))
+      expect(chunks, name).toHaveLength(1)
+      const chunk = relative(production.dir, chunks[0].file).split('/').at(-1)
+      expect(scripts).not.toContain(chunk)
+      expect(html).not.toContain(chunk)
+      expect(production.files.some(({ content }) => content.includes(`import("./${chunk}")`)), chunk).toBe(true)
+      expect(production.files.some(({ content }) => new RegExp(`(?:from|import)\\s*"\\./${chunk}"`).test(content.toString())), chunk).toBe(false)
+    }
+  })
+
+  it('正式建置：五個可重試檔各有自己的雜湊網址，且只依賴入口與最多一張專屬樣式表', async () => {
+    const manifest = JSON.parse(await readFile(join(production.dir, '.vite/manifest.json'), 'utf8'))
+    const chunks = [
+      'passport/Passport.jsx',
+      'wealth/Wealth.jsx',
+      'comments/Comments.jsx',
+      'squad-management/SquadManagement.jsx',
+      'export/exceljs.js',
+    ]
+    const entry = manifest['index.html']
+    const files = chunks.map(id => manifest[id]?.file)
+    expect(new Set(files).size).toBe(chunks.length)
+    for (const id of chunks) {
+      const chunk = manifest[id]
+      expect(chunk, id).toMatchObject({ isDynamicEntry: true, file: /^assets\/.+-[\w-]+\.js$/ })
+      expect(entry.dynamicImports, id).toContain(id)
+      expect((chunk.imports ?? []).filter(key => key !== 'index.html'), id).toEqual([])
+      const css = chunk.css ?? []
+      expect(css.length, id).toBeLessThanOrEqual(1)
+      for (const stylesheet of css) {
+        expect(Object.entries(manifest)
+          .filter(([, asset]) => asset.css?.includes(stylesheet))
+          .map(([key]) => key), stylesheet).toEqual([id])
+      }
+    }
+
+    const code = await readFile(join(production.dir, entry.file), 'utf8')
+    for (const file of files) {
+      const path = './' + relative('assets', file)
+      expect(code.includes(`new URL("${path}",import.meta.url)`), `${file} 缺少重試網址`).toBe(true)
+    }
+  })
+
   it('測試建置：網址路徑依 PPT_BASE_PATH 改成 /', async () => {
     const html = await readFile(join(testBuild.dir, 'index.html'), 'utf8')
     const sources = moduleScriptSources(html)

@@ -1,15 +1,14 @@
-import { createElement, lazy, Suspense } from 'react'
+import { createElement } from 'react'
 import { appStore } from '../app/app-store.js'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
+import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 import './squad-management.css'
 
-const ConnectedSquadManagement = lazy(async () => {
-  const { ConnectedSquadManagement } = await import('./SquadManagement.jsx')
-  return { default: ConnectedSquadManagement }
-})
 const fallback = createElement('div', { className: 'ppt-squad-management' },
   createElement('div', { className: 'ppt-squad-management__scroll' },
     createElement('p', { role: 'status' }, '載入中')))
+const squadContent = createDeferredDialog(() => import('./SquadManagement.jsx'), () => import.meta.resolve('./SquadManagement.jsx'), fallback,
+  module => module.ConnectedSquadManagement)
 
 export function openSquadManagement({ returnFocus } = {}) {
   const { db, scope, login } = appStore.getState()
@@ -28,7 +27,7 @@ export function openSquadManagement({ returnFocus } = {}) {
   const isActive = () => inCurrentClass() && dialogStack.getStack().some(entry => entry.id === id)
   const id = openDialog({
     title: '小隊管理', size: 'L', key, returnFocus,
-    content: createElement(Suspense, { fallback }, createElement(ConnectedSquadManagement, { db, scope, close, isActive })),
+    content: squadContent({ db, scope, close, isActive }, () => dialogStack.requestClose(id)),
   })
   const stopApp = appStore.subscribe(() => {
     if (!inCurrentClass()) close()

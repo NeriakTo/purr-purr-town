@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
+import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { SeatingGrid } from './SeatingGrid.jsx'
@@ -125,7 +126,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
         onExport={async () => {
           setProblem('')
           try { await onExport(value, students, objects) }
-          catch { if (isActive()) setProblem('匯出失敗，請再試一次') }
+          catch (error) { if (isActive()) setProblem(spreadsheetErrorMessage(error, '匯出失敗，請再試一次')) }
         }}
         onPrint={() => {
           setProblem('')
