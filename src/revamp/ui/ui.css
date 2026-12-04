@@ -203,6 +203,12 @@
   line-height: 1;
 }
 
+.ppt-dialog-load-error {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
 .ppt-dialog__body {
   flex: 1 1 auto;
   min-height: 0;

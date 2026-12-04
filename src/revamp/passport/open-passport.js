@@ -1,9 +1,9 @@
-import { createElement, lazy, Suspense } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { sameWorkspace } from '../session/login-identity.js'
+import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 
-const Passport = lazy(() => import('./Passport.jsx'))
+const passportContent = createDeferredDialog(() => import('./Passport.jsx'))
 
 export function openVillagerPassport({ studentId, title }, opener, options = {}) {
   const { scope, db, login } = appStore.getState()
@@ -15,12 +15,12 @@ export function openVillagerPassport({ studentId, title }, opener, options = {})
   const id = openDialog({
     title, size: 'L', key,
     returnFocus: opener, onRequestClose: (close, viaEscape) => requestClose(close, viaEscape),
-    content: createElement(Suspense, { fallback: null }, createElement(Passport, {
+    content: passportContent({
       scope, db, studentId, transactionId: options.transactionId, taskId: options.taskId, correctionId: options.correctionId,
       bindClose: handler => { requestClose = handler },
       trackChild: id => children.add(id),
       ...(import.meta.env.MODE === 'test' ? { supplement: options.supplement } : {}),
-    })),
+    }, () => dialogStack.requestClose(id)),
   })
   const exists = () => dialogStack.getStack().some(entry => entry.id === id)
   const stopApp = appStore.subscribe(() => {

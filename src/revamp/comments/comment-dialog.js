@@ -1,12 +1,13 @@
-import { Suspense, createElement, lazy } from 'react'
+import { dialogStack } from '../app/dialog-stack.js'
+import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 
-const Comments = lazy(() => import('./Comments.jsx'))
+const commentContent = createDeferredDialog(() => import('./Comments.jsx'))
 
 export function commentDialog({ db, scope, parent }) {
   let save
   return {
-    content: createElement(Suspense, { fallback: null },
-      createElement(Comments, { db, scope, parent, registerSave: callback => { save = callback } })),
+    content: commentContent({ db, scope, parent, registerSave: callback => { save = callback } },
+      () => dialogStack.requestClose(parent())),
     onRequestClose(close) {
       if (!save) close()
       else void save().then(ok => { if (ok) close() })

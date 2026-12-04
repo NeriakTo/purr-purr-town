@@ -1,11 +1,12 @@
-import { createElement, lazy, Suspense } from 'react'
+import { createElement } from 'react'
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
+import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 import './wealth.css'
 
-const Wealth = lazy(() => import('./Wealth.jsx'))
 const loading = createElement('div', { className: 'ppt-wealth' },
   createElement('p', { className: 'ppt-wealth__status', role: 'status' }, '載入中'))
+const wealthContent = createDeferredDialog(() => import('./Wealth.jsx'), loading)
 
 export function openWealth({ returnFocus } = {}) {
   const { db, scope, login } = appStore.getState()
@@ -16,7 +17,7 @@ export function openWealth({ returnFocus } = {}) {
   if (existing) return existing.id
   const id = openDialog({
     title: '財富榜', size: 'S', key, returnFocus,
-    content: createElement(Suspense, { fallback: loading }, createElement(Wealth, { db, scope })),
+    content: wealthContent({ db, scope }, () => dialogStack.requestClose(id)),
   })
   const stopApp = appStore.subscribe(() => {
     const current = appStore.getState()
