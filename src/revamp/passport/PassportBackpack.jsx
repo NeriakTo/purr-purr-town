@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import { formatDeviceDate, machineDate } from '../map/today.js'
-import { ENROLLMENT, monthDay } from './passport-model.js'
+import { ENROLLMENT, monthDay, passportAssetAmount } from './passport-model.js'
 import { undoUseTarget } from './passbook-model.js'
 
 const number = new Intl.NumberFormat('zh-TW')
@@ -42,7 +42,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   const fish = currencyNames?.tier1?.name || '小魚乾'
   const cookie = currencyNames?.tier2?.name || '貓餅乾'
   const digits = value => Number.isFinite(value) ? number.format(value) : '—'
-  const tier = rate => digits(Number.isFinite(balance) ? Math.floor(balance / rate) : null)
+  const tier = rate => digits(passportAssetAmount(balance, rate))
 
   return (
     <aside className="ppt-passport-side" data-expanded={expanded}>

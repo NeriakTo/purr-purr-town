@@ -31,6 +31,11 @@ export function monthDay(date) {
   return date ? date.slice(5, 10).split('-').map(Number).join('/') : ''
 }
 
+export function passportAssetAmount(balance, rate) {
+  if (!Number.isFinite(balance)) return null
+  return balance > 0 ? Math.floor(balance / rate) : 0
+}
+
 export function passportModel({ rows, confirmed, effects, transactions = [], operations = [], blocked }, studentId, date, today, taskId) {
   const of = entity => rows.filter(row => row.entity === entity && row.value)
   const students = of('student').filter(row => !row.incomplete)
