@@ -76,6 +76,8 @@ async function openProductionWork(page, testInfo) {
   const { web } = origins()
   await page.route(`${web.origin}/**`, route => {
     const name = new URL(route.request().url()).pathname.slice(1) || 'index.html'
+    // 網頁與後端設成同一個位址時，後端請求交給下面的受控後端處理。
+    if (name.startsWith('api/')) return route.fallback()
     return route.fulfill({ path: join(outDir, name) })
   })
   await backend(page.context())
