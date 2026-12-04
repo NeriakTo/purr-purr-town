@@ -6,6 +6,7 @@ import {
   button, compact, enter, FIRST, itemButton, openCard, passport, queue, revealBackpack, SAMPLE,
   SIZE, student, tab, taskRow, DAY, DEMO_SCOPE, SECOND, NOW,
 } from './passport-fixture.js'
+import { bank } from './passbook-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
 const shots = process.env.PPT_PASSPORT_SCREENSHOTS
@@ -98,6 +99,17 @@ for (const [width, height] of SIZE) {
     if (shots) await writeFile(join(shots, '..', '尺寸-' + width + '.json'), JSON.stringify(data, null, 2))
   })
 }
+
+test('負積分照實顯示，兩種資產顯示為零', async ({ page }) => {
+  await enter(page, { rows: [...SAMPLE, bank(-13)] })
+  await openCard(page)
+  await revealBackpack(page)
+
+  const assets = passport(page).locator('.ppt-passport-assets')
+  await expect(assets).toBeVisible()
+  await expect(assets.locator('dt, dd')).toHaveText(['積分', '-13', '小魚乾', '0', '貓餅乾', '0'])
+  await expect(assets).not.toContainText(/[-−](?:0|1)(?!\d)/)
+})
 
 test('窄版放大等效重排、前後循環、焦點框與三個分頁', async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 })
