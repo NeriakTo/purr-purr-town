@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { load } from 'js-yaml'
 import { expect, test } from 'vitest'
 
@@ -53,7 +55,7 @@ test('正式組合隔離資源、秘密與通道，並要求全部主機專屬�
   expect(tunnel.secrets).toEqual(['tunnel_credentials'])
   expect(tunnel.volumes[0]).toMatchObject({ read_only: true, bind: { create_host_path: false } })
   expect(tunnel.networks).toHaveProperty('egress')
-  expect(web).toMatchObject({ user: 'nginx', build: { context: '.', dockerfile: '../test-env/Dockerfile.web' } })
+  expect(web).toMatchObject({ user: 'nginx', build: { context: '.', dockerfile: 'Dockerfile.web' } })
   expect(web.secrets).toBeUndefined()
   expect(Object.keys(secrets).sort()).toEqual([
     'postgres_password', 'relay_key', 'setup_admin_url', 'tunnel_credentials', 'web_password',
@@ -63,6 +65,36 @@ test('正式組合隔離資源、秘密與通道，並要求全部主機專屬�
     expect(service).toMatchObject({ restart: 'unless-stopped', mem_limit: limit })
   }
   for (const service of [db, api, web, setup]) expect(service.networks).toEqual(['backend'])
+})
+
+test('正式網頁服務掛載 /run 與 /var/cache/nginx 暫存空間', async () => {
+  const { services: { web } } = load(await read('compose.yaml'))
+  expect(web.tmpfs).toEqual(expect.arrayContaining(['/run:mode=1777', '/var/cache/nginx:mode=1777']))
+})
+
+test('正式網頁 Dockerfile 位於建置範圍內且忽略規則只放行網頁檔', async () => {
+  const { services: { web } } = load(await read('compose.yaml'))
+  const context = await realpath(resolve(fileURLToPath(production), web.build.context))
+  const dockerfile = resolve(context, web.build.dockerfile)
+  const pathInContext = relative(context, await realpath(dockerfile))
+  expect(pathInContext).toBeTruthy()
+  expect(isAbsolute(pathInContext)).toBe(false)
+  expect(pathInContext.split(sep)[0]).not.toBe('..')
+  expect((await readFile(`${dockerfile}.dockerignore`, 'utf8')).trimEnd().split('\n')).toEqual([
+    '**',
+    '!web.conf',
+    '!dist/',
+    'dist/**',
+    '!dist/index.html',
+    '!dist/version.json',
+    '!dist/assets/',
+    'dist/assets/**',
+    '!dist/assets/*.css',
+    '!dist/assets/*.js',
+    '!dist/assets/*.png',
+    '!dist/assets/*.svg',
+    '!dist/assets/*.webp',
+  ])
 })
 
 test('正式 nginx 只在原本 CSP 的 connect-src 加入兩個 GAS 來源', async () => {

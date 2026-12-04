@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 
 const script = fileURLToPath(new URL('../../deploy/production/backup.sh', import.meta.url))
+const dockerLookup = 'ps --filter label=com.docker.compose.project=purrtown-prod --filter label=com.docker.compose.service=db --format {{.ID}}'
 
 function withBackupFixture(work) {
   const fixture = mkdtempSync(join(tmpdir(), 'ppt-backup-'))
@@ -32,16 +33,41 @@ case "$*" in
   *) exit 24 ;;
 esac
 `, { mode: 0o700 })
-    const run = (label = 'daily', retain = 2, contents = 'backup contents', fail = '') => execFileSync(
+    const run = (label = 'daily', retain = 2, contents = 'backup contents', fail = '', options = {}) => execFileSync(
       'bash', [script, root, label, String(retain)], {
-        env: { ...process.env, PPT_BACKUP_EXEC: command, FIXTURE_CONTENTS: contents, FIXTURE_FAIL: fail },
+        env: { ...process.env, PPT_BACKUP_EXEC: command, FIXTURE_CONTENTS: contents, FIXTURE_FAIL: fail, ...options },
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     )
     const directories = () => readdirSync(root).sort()
     const dump = directory => readFileSync(join(root, directory, 'ppt_prod.dump'), 'utf8')
-    work({ root, run, directories, dump })
+    const dockerLog = join(fixture, 'docker.log')
+    const runWithDocker = ({ containers = 'fixture-db', failure = '' } = {}) => {
+      writeFileSync(join(fixture, 'docker'), `#!/bin/bash
+set -eu
+printf '%s\\n' "$*" >> "$FIXTURE_DOCKER_LOG"
+case "$*" in
+  '${dockerLookup}')
+    [[ "$FIXTURE_FAIL" != ps ]] || exit 25
+    printf '%s\\n' "$FIXTURE_CONTAINERS"
+    ;;
+  'exec -i fixture-db '*)
+    shift 3
+    exec "$FIXTURE_DB_EXEC" "$@"
+    ;;
+  *) exit 26 ;;
+esac
+`, { mode: 0o700 })
+      return run('daily', 1, 'backup contents', failure, {
+        PATH: `${fixture}:${process.env.PATH}`,
+        PPT_BACKUP_EXEC: undefined,
+        FIXTURE_DOCKER_LOG: dockerLog,
+        FIXTURE_CONTAINERS: containers,
+        FIXTURE_DB_EXEC: command,
+      })
+    }
+    work({ root, run, directories, dump, runWithDocker, dockerLog })
   } finally {
     rmSync(fixture, { recursive: true, force: true })
   }
@@ -108,5 +134,67 @@ test('拒絕路徑型用途標籤及無效保留數', () => {
     expect(() => run('../fixture', 2)).toThrow(/用法/)
     expect(() => run('daily', 0)).toThrow(/用法/)
     expect(directories()).toEqual([])
+  })
+})
+
+test('備份鎖已被占用時保留既有備份及他人的鎖', () => {
+  withBackupFixture(({ root, run, directories, dump, runWithDocker, dockerLog }) => {
+    run('daily', 2, 'first')
+    run('daily', 2, 'second')
+    const good = directories()
+    const lock = join(root, '.backup.lock')
+    // Keep the lock empty so an accidental rmdir can remove it and fail this test.
+    mkdirSync(lock)
+    const lockInode = statSync(lock).ino
+    const before = directories()
+    expect(() => runWithDocker()).toThrow(/無法取得備份鎖/)
+    expect(existsSync(dockerLog)).toBe(false)
+    expect(directories()).toEqual(before)
+    expect(good.map(dump)).toEqual(['first', 'second'])
+    expect(statSync(lock).ino).toBe(lockInode)
+  })
+})
+
+test('預設備份依兩個標籤查找容器並直接執行傾印與清單命令', () => {
+  withBackupFixture(({ runWithDocker, dockerLog, directories, dump }) => {
+    runWithDocker()
+    expect(readFileSync(dockerLog, 'utf8').trimEnd().split('\n')).toEqual([
+      dockerLookup,
+      'exec -i fixture-db pg_dump -U postgres -d ppt_prod -Fc --create',
+      'exec -i fixture-db pg_restore -l',
+    ])
+    expect(directories().map(dump)).toEqual(['backup contents'])
+  })
+})
+
+test.each([
+  ['零個容器', '', '', /找不到.*資料庫容器/],
+  ['兩個容器', 'fixture-db\nother-db', '', /找到 2 個.*資料庫容器/],
+  ['查找失敗', '', 'ps', /無法查詢.*資料庫容器/],
+])('預設備份遇到%s時不建立備份目錄也不輪替', (_label, containers, failure, message) => {
+  withBackupFixture(({ run, runWithDocker, dockerLog, directories, dump }) => {
+    run('daily', 2, 'first')
+    run('daily', 2, 'second')
+    const before = directories()
+    expect(() => runWithDocker({ containers, failure })).toThrow(message)
+    expect(readFileSync(dockerLog, 'utf8')).toBe(`${dockerLookup}\n`)
+    expect(directories()).toEqual(before)
+    expect(directories().map(dump)).toEqual(['first', 'second'])
+  })
+})
+
+test.each([
+  ['dump', /pg_dump.*失敗/],
+  ['list', /pg_restore.*失敗/],
+])('預設備份的 %s 指令失敗時回報命令且不發布或輪替', (failure, message) => {
+  withBackupFixture(({ root, run, runWithDocker, directories, dump }) => {
+    run('daily', 2, 'first')
+    run('daily', 2, 'second')
+    const good = directories()
+    expect(() => runWithDocker({ failure })).toThrow(message)
+    const failed = directories().filter(directory => !good.includes(directory))
+    expect(failed).toHaveLength(1)
+    expect(readdirSync(join(root, failed[0]))).not.toContain('ppt_prod.dump')
+    expect(good.map(dump)).toEqual(['first', 'second'])
   })
 })
