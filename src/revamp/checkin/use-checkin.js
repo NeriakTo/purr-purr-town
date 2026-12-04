@@ -75,9 +75,11 @@ export function useCheckin() {
   useEffect(() => {
     if (!active?.taskId) return
     const title = heading.current
-    if (window.matchMedia('(max-width: 610px)').matches) {
+    const panel = section.current
+    const workPage = panel?.closest('.ppt-work-page')
+    if (workPage && getComputedStyle(workPage).flexDirection === 'column') {
       title?.focus({ preventScroll: true })
-      section.current?.scrollIntoView({ block: 'start' })
+      panel.scrollIntoView({ block: 'start' })
     } else {
       title?.focus()
     }
