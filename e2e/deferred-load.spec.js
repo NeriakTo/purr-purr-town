@@ -31,6 +31,32 @@ async function failAsset(page, chunk, extension = 'js') {
   return { requests, remove: () => page.unroute(asset, abort) }
 }
 
+async function useModuleErrorWithoutUrl(page) {
+  await page.addInitScript(() => {
+    // 保留 Chromium 的實際資源失敗及模組快取，模擬 Safari 回報給載入器的訊息。
+    window.addEventListener('vite:preloadError', ({ payload }) => {
+      if (payload instanceof TypeError && payload.message.startsWith('Failed to fetch dynamically imported module: ')) {
+        payload.message = 'Importing a module script failed.'
+        window.__pptTestOmittedModuleUrl = true
+      }
+    })
+  })
+}
+
+async function expectFreshModuleRequest(page, blocked, retry) {
+  expect(await page.evaluate(() => window.__pptTestOmittedModuleUrl)).toBe(true)
+  const original = new URL(blocked.requests[0])
+  expect(original.search).toBe('')
+  await blocked.remove()
+  const requests = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.origin === original.origin && url.pathname === original.pathname) requests.push(url)
+  })
+  await retry()
+  await expect.poll(() => requests.map(url => url.searchParams.get('ppt-retry')).filter(Boolean)).not.toEqual([])
+}
+
 async function openWork(page) {
   await page.clock.setFixedTime(new Date(NOW))
   await page.goto('./?demo=1')
@@ -147,6 +173,17 @@ test('護照 JS 失敗後重開會成功，載入後離線可再開', async ({ p
   expect(offline.requests).toEqual([])
 })
 
+test('護照收到不含網址的 JS 錯誤後，以同一雜湊檔的新查詢網址重試', async ({ page }) => {
+  await useModuleErrorWithoutUrl(page)
+  const blocked = await failAsset(page, 'Passport')
+  await openWork(page)
+  await passportEntry(page).click()
+  await expect(body(page).getByText(onlineFailure, { exact: true })).toBeVisible()
+  await button(body(page), '關閉').click()
+  await expectFreshModuleRequest(page, blocked, () => passportEntry(page).click())
+  await expect(passport(page).getByRole('tab', { name: '任務' })).toBeVisible()
+})
+
 test('護照的 CSS 與預載 JS 同時中斷，恢復後第一次重開成功', async ({ page }) => {
   const js = await failAsset(page, 'Passport')
   const css = await failAsset(page, 'Passport', 'css')
@@ -182,6 +219,22 @@ test('首次載入 Excel 失敗沿用匯出位置的提示，工作頁仍可操�
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/)
   await page.keyboard.press('Escape')
   await expectWorkUsable(page)
+})
+
+test('Excel 收到不含網址的 JS 錯誤後，以同一雜湊檔的新查詢網址重試', async ({ page }) => {
+  await useModuleErrorWithoutUrl(page)
+  const blocked = await failAsset(page, 'exceljs(?:\\.min)?')
+  await openWork(page)
+  await page.evaluate(() => window.__pptTest.passport.load({ rows: [] }))
+  await workEntry(page, '財富榜').click()
+  const dialog = page.getByRole('dialog', { name: '財富榜' })
+  await button(dialog, '匯出').click()
+  await expect(dialog.getByRole('alert')).toHaveText('匯出失敗，請再試一次。')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    expectFreshModuleRequest(page, blocked, () => button(dialog, '匯出').click()),
+  ])
+  expect(download.suggestedFilename()).toMatch(/\.xlsx$/)
 })
 
 test('延後載入的護照元件自行丟錯仍交給整站錯誤邊界', async ({ page }) => {
