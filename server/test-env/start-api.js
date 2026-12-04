@@ -24,6 +24,9 @@ export function buildDatabaseUrl(base, password) {
 async function main() {
   const password = await readSecret('PPT_V2_DATABASE_PASSWORD_FILE')
   process.env.PPT_V2_DATABASE_URL = buildDatabaseUrl(process.env.PPT_V2_DATABASE_URL_NO_PASSWORD, password)
+  if (process.env.PPT_V2_RELAY_KEY_FILE !== undefined) {
+    process.env.PPT_V2_RELAY_KEY = await readSecret('PPT_V2_RELAY_KEY_FILE')
+  }
   await import('../v2/index.js')
 }
 
