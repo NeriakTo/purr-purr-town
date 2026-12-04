@@ -1,6 +1,6 @@
-import { fixtureJob } from '../../db-v2/test-support/import-duty-fixtures.js'
-import { importSource, importStudent } from '../../db-v2/test-support/import-fixtures.js'
-import { fixtureProduct } from '../../db-v2/test-support/import-shop-fixtures.js'
+import { fixtureJob } from './import-duty-fixtures.js'
+import { importSource, importStudent } from './import-fixtures.js'
+import { fixtureProduct } from './import-shop-fixtures.js'
 
 const studentCount = 29
 const taskCount = 310

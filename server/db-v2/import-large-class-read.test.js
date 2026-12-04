@@ -1,9 +1,9 @@
 import { beforeAll, expect, test } from 'vitest'
-import { importConvertedClass } from '../db-v2/import/index.js'
-import { convertForImport, importOptions } from '../db-v2/test-support/import-fixtures.js'
-import { connectAsRole } from '../db-v2/test-support/roles.js'
-import { describeDatabase, useTestDatabase } from '../db-v2/test-support/suite.js'
-import { queryLegacyEffects } from './read/legacy-effects.js'
+import { importConvertedClass } from './import/index.js'
+import { convertForImport, importOptions } from './test-support/import-fixtures.js'
+import { connectAsRole } from './test-support/roles.js'
+import { describeDatabase, useTestDatabase } from './test-support/suite.js'
+import { queryLegacyEffects } from '../v2/read/legacy-effects.js'
 import { largeLegacyClass } from './test-support/large-legacy-class.js'
 
 function transactionScanLoops(node) {
