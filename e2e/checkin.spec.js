@@ -483,6 +483,21 @@ for (const width of [1024, 820, 1175, 1163]) {
   })
 }
 
+for (const [width, height] of [[820, 1180], [390, 844]]) {
+  test(`${width}×${height} 進入點收時首排點收鈕可直接按`, async ({ page }) => {
+    await prepare(page, { width, height })
+    await seed(page)
+    await open(page)
+    const position = await mark(page, 1).evaluate(node => {
+      const rect = node.getBoundingClientRect()
+      const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      return { hit: node.contains(target), target: target?.className, sectionTop: node.closest('.ppt-checkin').getBoundingClientRect().top }
+    })
+    expect(position, JSON.stringify(position)).toMatchObject({ hit: true })
+    expect(Math.abs(position.sectionTop)).toBeLessThanOrEqual(1)
+  })
+}
+
 test('受控送出器逐人收據：自動準時遇學生先成立進需要處理，明確標記正常收據', async ({ page, context }, testInfo) => {
   const origin = process.env.PPT_BACKEND_ORIGIN
   test.skip(!origin, '需要指定本機受控收據位址')
