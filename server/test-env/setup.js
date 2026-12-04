@@ -250,7 +250,7 @@ export async function verifyDatabase({ adminUrl, database = defaultDatabase, web
   ))
 }
 
-async function seedDemoTeacher(client, { teacherId, teacherName, demoPassword }) {
+async function seedDemoTeacher(client, { teacherId, teacherName = defaultTeacherName, demoPassword }) {
   if (typeof teacherId !== 'string' || !teacherId || typeof teacherName !== 'string'
     || !teacherName || teacherName.length > 50 || typeof demoPassword !== 'string'
     || !demoPassword || Buffer.byteLength(demoPassword) > 72) {
@@ -269,8 +269,11 @@ async function seedDemoTeacher(client, { teacherId, teacherName, demoPassword })
 
 export async function setupDatabase({
   adminUrl, database = defaultDatabase, webPassword,
-  teacherId, teacherName = defaultTeacherName, demoPassword,
+  teacherId, teacherName, demoPassword, skipDemoTeacher = false,
 }) {
+  if (skipDemoTeacher && [teacherId, teacherName, demoPassword].some(value => value !== undefined)) {
+    throw new ConfigError('SETUP_DEMO_TEACHER_OPTIONS_CONFLICT')
+  }
   checkDatabaseName(database)
   await atStep('1', 'ROLE_SETUP_FAILED', () => withClient(adminUrl, async admin => {
     // ensureRoles 會先收回 ppt_web 的 LOGIN，鎖涵蓋整次設定。
@@ -281,7 +284,11 @@ export async function setupDatabase({
       connectUrl(adminUrl, database), async client => {
         await prepareTarget(client, database, webPassword)
         await verifyTarget(client, { adminUrl, database, webPassword })
-        await atStep('9', 'DEMO_TEACHER_FAILED', () => seedDemoTeacher(client, { teacherId, teacherName, demoPassword }))
+        if (!skipDemoTeacher) {
+          await atStep('9', 'DEMO_TEACHER_FAILED', () => seedDemoTeacher(client, {
+            teacherId, teacherName, demoPassword,
+          }))
+        }
       },
     ))
   }))
@@ -307,6 +314,7 @@ async function main() {
         database: { type: 'string' },
         'teacher-id': { type: 'string' },
         'teacher-name': { type: 'string' },
+        'skip-demo-teacher': { type: 'boolean' },
       },
     })
   } catch {
@@ -316,6 +324,13 @@ async function main() {
   if (positionals.length > 1 || (positionals.length && positionals[0] !== 'status')) {
     throw new ConfigError('SETUP_ARGUMENTS_INVALID')
   }
+  const skipDemoTeacher = values['skip-demo-teacher']
+  const teacherId = values['teacher-id']
+  const teacherName = values['teacher-name']
+  if (skipDemoTeacher && (teacherId !== undefined || teacherName !== undefined
+    || process.env.PPT_DEMO_TEACHER_PASSWORD_FILE !== undefined)) {
+    throw new ConfigError('SETUP_DEMO_TEACHER_OPTIONS_CONFLICT')
+  }
   const adminUrl = await readSecret('PPT_SETUP_ADMIN_URL_FILE')
   const database = values.database
   if (positionals[0] === 'status') {
@@ -323,13 +338,10 @@ async function main() {
     console.log(counts.join('\n'))
     return
   }
-  if (!values['teacher-id']) throw new ConfigError('SETUP_TEACHER_ID_REQUIRED')
+  if (!skipDemoTeacher && !teacherId) throw new ConfigError('SETUP_TEACHER_ID_REQUIRED')
   const webPassword = await readSecret('PPT_WEB_PASSWORD_FILE')
-  const demoPassword = await readSecret('PPT_DEMO_TEACHER_PASSWORD_FILE')
-  await setupDatabase({
-    adminUrl, database, webPassword, demoPassword,
-    teacherId: values['teacher-id'], teacherName: values['teacher-name'],
-  })
+  const demoPassword = skipDemoTeacher ? undefined : await readSecret('PPT_DEMO_TEACHER_PASSWORD_FILE')
+  await setupDatabase({ adminUrl, database, webPassword, demoPassword, teacherId, teacherName, skipDemoTeacher })
 }
 
 export async function runCli(work, { stderr = console.error } = {}) {

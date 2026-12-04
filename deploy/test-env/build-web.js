@@ -6,28 +6,45 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
-import { resolveBackendOrigin } from '../../config/revamp-endpoints.js'
+import { resolveBackendOrigin, resolveGasUrl } from '../../config/revamp-endpoints.js'
 import { TEST_HOOK_GLOBAL } from '../../src/revamp/testing/constants.js'
 import { PROBE_DB_NAME } from '../../src/revamp/testing/hooks/idb-probe.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const revampRoot = join(root, 'src', 'revamp')
-const apiVersion = '11a5f53'
+const defaultApiVersion = '11a5f53'
 const markers = [TEST_HOOK_GLOBAL, PROBE_DB_NAME]
 const productMarkers = ['ppt-student-mode__card']
 
-function configureBuild(mode, origin) {
+function requireGasUrl(value) {
+  const message = 'PPT_GAS_URL 須為 HTTPS 的 /exec 網址'
+  let url
+  try {
+    url = resolveGasUrl(value)
+  } catch {
+    throw new Error(message)
+  }
+  if (!url || !new URL(url).pathname.endsWith('/exec')) throw new Error(message)
+  return url
+}
+
+function configureBuild(mode, origin, withGas) {
   if (!['production', 'test'].includes(mode)) throw new Error('建置模式須為 production 或 test')
   if (URL.parse(origin)?.origin !== origin || !resolveBackendOrigin(origin)) {
     throw new Error('站台來源須為 HTTPS origin 或本機 loopback HTTP origin')
   }
   const inheritedOrigin = process.env.PPT_BACKEND_ORIGIN
   if (inheritedOrigin && inheritedOrigin !== origin) throw new Error('PPT_BACKEND_ORIGIN 與站台來源不同')
-  if (process.env.PPT_GAS_URL) throw new Error('PPT_GAS_URL 必須留空')
+  if (withGas && mode !== 'production') throw new Error('--with-gas 只允許 production 模式')
+  if (!withGas && process.env.PPT_GAS_URL) throw new Error('PPT_GAS_URL 必須留空')
+  const gasUrl = withGas ? requireGasUrl(process.env.PPT_GAS_URL) : ''
+  const version = mode === 'production' ? process.env.PPT_API_VERSION?.trim() : undefined
+  if (withGas && !version) throw new Error('--with-gas 須設定 PPT_API_VERSION')
 
   Object.assign(process.env, {
-    NODE_ENV: 'production', PPT_BASE_PATH: '/', PPT_BACKEND_ORIGIN: origin, PPT_GAS_URL: '',
+    NODE_ENV: 'production', PPT_BASE_PATH: '/', PPT_BACKEND_ORIGIN: origin, PPT_GAS_URL: gasUrl,
   })
+  return { gasUrl, apiVersion: version || defaultApiVersion }
 }
 
 function captureModules(modules) {
@@ -43,7 +60,7 @@ function captureModules(modules) {
   }
 }
 
-async function inspectOutput(dir, modules, mode, origin) {
+async function inspectOutput(dir, modules, mode, origin, gasUrl) {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true })
   const files = []
   for (const entry of entries) {
@@ -66,17 +83,22 @@ async function inspectOutput(dir, modules, mode, origin) {
   const foundMarkers = new Set()
   const outputMarkers = [...markers, ...productMarkers]
   let foundOrigin = false
+  let foundGasUrl = false
   for (const name of files.sort()) {
     const path = join(dir, name)
     const contents = await readFile(path)
     await chmod(path, 0o644)
-    if (name.endsWith('.js') && contents.includes(JSON.stringify(origin))) foundOrigin = true
+    if (name.endsWith('.js')) {
+      if (contents.includes(JSON.stringify(origin))) foundOrigin = true
+      if (gasUrl && contents.includes(JSON.stringify(gasUrl))) foundGasUrl = true
+    }
     for (const marker of outputMarkers) {
       if (contents.includes(marker)) foundMarkers.add(marker)
     }
     manifest.push(`${createHash('sha256').update(contents).digest('hex')}  ${name}\n`)
   }
   if (!foundOrigin) throw new Error('JavaScript 產物缺少指定的同源端點')
+  if (gasUrl && !foundGasUrl) throw new Error('JavaScript 產物缺少指定的轉送端點')
 
   const hasModeModule = folder => [...modules].some(id => id.startsWith(join(revampRoot, folder) + sep))
   const expectedTestBuild = mode === 'test'
@@ -91,10 +113,11 @@ async function inspectOutput(dir, modules, mode, origin) {
 
 async function main() {
   const [mode, origin, output, ...extra] = process.argv.slice(2)
-  if (!mode || !origin || !output || extra.length) {
+  const withGas = extra.length === 1 && extra[0] === '--with-gas'
+  if (!mode || !origin || !output || (extra.length && !withGas)) {
     throw new Error('用法：node deploy/test-env/build-web.js <production|test> <站台來源> <新產物目錄>')
   }
-  configureBuild(mode, origin)
+  const { gasUrl, apiVersion } = configureBuild(mode, origin, withGas)
   const target = resolve(output)
   if (lstatSync(target, { throwIfNoEntry: false })) throw new Error('產物目錄已存在')
 
@@ -114,7 +137,7 @@ async function main() {
       build: { outDir: dist, emptyOutDir: true, sourcemap: false },
       plugins: [captureModules(modules)],
     })
-    const sha256 = await inspectOutput(dist, modules, mode, origin)
+    const sha256 = await inspectOutput(dist, modules, mode, origin, gasUrl)
     const version = { revision, mode, apiVersion, sha256 }
     const versionPath = join(dist, 'version.json')
     await writeFile(versionPath, JSON.stringify(version, null, 2) + '\n')

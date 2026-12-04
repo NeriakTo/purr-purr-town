@@ -1,0 +1,13 @@
+**
+!web.conf
+!dist/
+dist/**
+!dist/index.html
+!dist/version.json
+!dist/assets/
+dist/assets/**
+!dist/assets/*.css
+!dist/assets/*.js
+!dist/assets/*.png
+!dist/assets/*.svg
+!dist/assets/*.webp

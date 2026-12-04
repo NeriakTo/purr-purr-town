@@ -1,0 +1,12 @@
+tunnel: <TUNNEL_ID>
+credentials-file: /run/secrets/tunnel_credentials
+ingress:
+  - hostname: ppt.example.com
+    path: ^/api/v2/
+    service: http://api:3011
+  - hostname: ppt.example.com
+    path: ^/api(/|$)
+    service: http_status:404
+  - hostname: ppt.example.com
+    service: http://web:8080
+  - service: http_status:404

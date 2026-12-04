@@ -1,0 +1,130 @@
+name: purrtown-prod
+
+services:
+  db:
+    image: ${PPT_PROD_POSTGRES_IMAGE:?set a PostgreSQL 16 image tag or digest}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
+    secrets:
+      - postgres_password
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 768m
+    networks:
+      - backend
+
+  api:
+    image: ${PPT_PROD_API_IMAGE:?set the production API image tag}
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: deploy/test-env/Dockerfile
+      args:
+        NODE_IMAGE: ${PPT_PROD_NODE_IMAGE:?set the Node base image tag or digest}
+    command: ["node", "test-env/start-api.js"]
+    group_add:
+      - "${PPT_PROD_SECRETS_GID:?set the production secrets group ID}"
+    environment:
+      PPT_V2_HOST: "0.0.0.0"
+      PPT_V2_PORT: "3011"
+      PPT_V2_TRUST_PROXY: "${PPT_PROD_TUNNEL_IP:?set the tunnel static IP}"
+      PPT_V2_ALLOWED_ORIGINS: "https://${PPT_PROD_HOSTNAME:?set the production hostname}"
+      PPT_V2_DATABASE_PASSWORD_FILE: /run/secrets/web_password
+      PPT_V2_DATABASE_URL_NO_PASSWORD: "postgresql://db:5432/ppt_prod?user=ppt_web"
+      PPT_V2_RELAY_KEY_FILE: /run/secrets/relay_key
+    secrets:
+      - web_password
+      - relay_key
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 384m
+    networks:
+      - backend
+
+  web:
+    image: ${PPT_PROD_WEB_IMAGE:?set the production web image tag}
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    user: nginx
+    tmpfs:
+      - /run:mode=1777
+      - /var/cache/nginx:mode=1777
+    mem_limit: 64m
+    networks:
+      - backend
+
+  tunnel:
+    image: ${PPT_PROD_CLOUDFLARED_IMAGE:?set a cloudflared image tag or digest}
+    profiles: [publication]
+    restart: unless-stopped
+    command: ["tunnel", "--config", "/etc/cloudflared/config.yml", "run"]
+    group_add:
+      - "${PPT_PROD_SECRETS_GID:?set the production secrets group ID}"
+    volumes:
+      - type: bind
+        source: ./secrets/cloudflared-config.yml
+        target: /etc/cloudflared/config.yml
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - tunnel_credentials
+    mem_limit: 128m
+    networks:
+      backend:
+        ipv4_address: "${PPT_PROD_TUNNEL_IP:?set the tunnel static IP}"
+      egress: {}
+
+  setup:
+    image: ${PPT_PROD_API_IMAGE:?set the production API image tag}
+    profiles: [setup]
+    entrypoint: ["node", "test-env/setup.js"]
+    command: ["--database", "ppt_prod", "--skip-demo-teacher"]
+    group_add:
+      - "${PPT_PROD_SECRETS_GID:?set the production secrets group ID}"
+    environment:
+      PPT_SETUP_ADMIN_URL_FILE: /run/secrets/setup_admin_url
+      PPT_WEB_PASSWORD_FILE: /run/secrets/web_password
+    secrets:
+      - setup_admin_url
+      - web_password
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+
+volumes:
+  db_data:
+
+networks:
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${PPT_PROD_SUBNET:?set the production backend subnet}"
+  egress: {}
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres-password
+  setup_admin_url:
+    file: ./secrets/setup-admin-url
+  web_password:
+    file: ./secrets/web-password
+  relay_key:
+    file: ./secrets/relay-key
+  tunnel_credentials:
+    file: ./secrets/tunnel-credentials.json
