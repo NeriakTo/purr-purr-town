@@ -6,7 +6,7 @@ import { adjustment, submit } from '../db-v2/test-support/operations.js'
 import { addImportedJob, assignJob, runPayroll, saveJob, setCutover } from '../db-v2/test-support/payroll.js'
 import { classInfo, updateClassInfo } from '../db-v2/test-support/class-student-group.js'
 import { undo } from '../db-v2/test-support/undo.js'
-import { correct } from '../db-v2/test-support/transactions.js'
+import { correct, reverse } from '../db-v2/test-support/transactions.js'
 import { createTestClass, createTestSession, createTestTeacher } from './test-support/fixtures.js'
 import { expectNoNeighbor } from './test-support/read-boundaries.js'
 import { commitReadOperation } from './test-support/read-entities.js'
@@ -135,6 +135,42 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('讀取候選、期別與寫
     const result = await readJson(context, 'changes', { since_seq: seed.class_seq })
     expect(result.rows.some(row => row.entity === 'submission')).toBe(false)
     expect(result.legacy_effects).toMatchObject([{ effect_id: effect.effectId, candidates: [] }])
+  })
+
+  test('部分更正後仍為負數，整班和增量都列入更正後的金額', async () => {
+    const context = fixture()
+    const { client, target, teacher } = context
+    const root = await addImportedDeduction(client, target, { amount: -10 })
+    const effect = await makeLegacyEffect(client, target)
+    const seed = await commitReadOperation(client, adjustment(target, 1), teacher)
+    await commitReadOperation(client, correct(target.classId, root, -10, -6), teacher)
+    const expected = [{ effect_id: effect.effectId, candidates: [{ transaction_id: root, effective_amount: -6 }] }]
+    const state = await readJson(context, 'state')
+    const changes = await readJson(context, 'changes', { since_seq: seed.class_seq })
+    expect(state.legacy_effects).toMatchObject(expected)
+    expect(changes.full).toBe(false)
+    expect(changes.legacy_effects).toEqual(state.legacy_effects)
+  })
+
+  test('同一筆根交易的多筆更正都計入候選金額', async () => {
+    const context = fixture()
+    const { client, target, teacher } = context
+    const root = await addImportedDeduction(client, target, { amount: -10 })
+    const effect = await makeLegacyEffect(client, target)
+    await commitReadOperation(client, correct(target.classId, root, -10, -6), teacher)
+    await commitReadOperation(client, correct(target.classId, root, -6, -3), teacher)
+    const { legacy_effects: effects } = await readJson(context, 'state')
+    expect(effects).toMatchObject([{ effect_id: effect.effectId, candidates: [{ transaction_id: root, effective_amount: -3 }] }])
+  })
+
+  test('沖回後有效金額為零，整班讀取排除該候選', async () => {
+    const context = fixture()
+    const { client, target, teacher } = context
+    const root = await addImportedDeduction(client, target, { amount: -10 })
+    const effect = await makeLegacyEffect(client, target)
+    await commitReadOperation(client, reverse(target.classId, root, -10), teacher)
+    const { legacy_effects: effects } = await readJson(context, 'state')
+    expect(effects).toMatchObject([{ effect_id: effect.effectId, candidates: [] }])
   })
 
   test('只有效果接到新序號時，以建立及沖回操作重帶該學生未裁決效果', async () => {
