@@ -15,15 +15,25 @@ fi
 backup_root=$(CDPATH= cd -- "$1" && pwd -P)
 purpose=$2
 retain=$3
-script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-db_exec=(docker compose --project-directory "$script_dir" -f "$script_dir/compose.yaml" -p purrtown-prod exec -T db)
-if [[ -n ${PPT_BACKUP_EXEC:-} ]]; then
-  db_exec=("$PPT_BACKUP_EXEC")
-fi
-
 lock="$backup_root/.backup.lock"
 mkdir -m 700 -- "$lock" || fail '無法取得備份鎖，請確認是否已有備份執行中'
 trap 'rmdir -- "$lock"' EXIT
+
+if [[ -n ${PPT_BACKUP_EXEC:-} ]]; then
+  db_exec=("$PPT_BACKUP_EXEC")
+else
+  container_ids=$(docker ps \
+    --filter label=com.docker.compose.project=purrtown-prod \
+    --filter label=com.docker.compose.service=db \
+    --format '{{.ID}}') || fail '無法查詢 purrtown-prod 的資料庫容器，請確認 Docker 可用'
+  [[ -n $container_ids ]] || fail '找不到 purrtown-prod 正在執行的資料庫容器'
+  containers=()
+  while IFS= read -r container; do
+    containers+=("$container")
+  done <<< "$container_ids"
+  [[ ${#containers[@]} -eq 1 ]] || fail "找到 ${#containers[@]} 個 purrtown-prod 資料庫容器，預期恰好 1 個"
+  db_exec=(docker exec -i "${containers[0]}")
+fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 sequence=0
@@ -36,8 +46,10 @@ done
 mkdir -m 700 -- "$backup_dir"
 cd -- "$backup_dir"
 
-"${db_exec[@]}" pg_dump -U postgres -d ppt_prod -Fc --create > ppt_prod.dump.partial
-"${db_exec[@]}" pg_restore -l < ppt_prod.dump.partial > ppt_prod.dump.list
+"${db_exec[@]}" pg_dump -U postgres -d ppt_prod -Fc --create > ppt_prod.dump.partial \
+  || fail 'pg_dump 傾印失敗，備份未發布'
+"${db_exec[@]}" pg_restore -l < ppt_prod.dump.partial > ppt_prod.dump.list \
+  || fail 'pg_restore 讀取備份清單失敗，備份未發布'
 if ! grep -Eq '^;[[:space:]]+Format: CUSTOM$' ppt_prod.dump.list \
   || ! grep -Eq '^;[[:space:]]+Dumped from database version: [0-9]' ppt_prod.dump.list \
   || ! grep -Eq '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA public teachers ' ppt_prod.dump.list \
