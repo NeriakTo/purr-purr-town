@@ -7,15 +7,22 @@ const taskCount = 310
 const product = fixtureProduct()
 
 function legacyTransactions(studentIndex) {
-  return Array.from({ length: 96 + Number(studentIndex < 4) }, (_, index) => {
+  const transactions = Array.from({ length: 96 + Number(studentIndex < 4) }, (_, index) => {
     const deduction = index < 39
     return {
       id: `假交易-${studentIndex}-${index}`,
       amount: deduction ? -10 : 20,
       reason: deduction ? '作業遲交' : '【虛構課堂獎勵】',
-      date: new Date(Date.UTC(2026, 8, 1 + index, 8)).toISOString(),
+      date: new Date(Date.UTC(2026, 8, 1 + index - (studentIndex === 1 && deduction ? 39 : 0), 8)).toISOString(),
     }
   })
+  if (studentIndex === 0) {
+    transactions.push({
+      id: '假交易-0-更正', type: 'correction', correctedTxId: transactions[0].id,
+      amount: 4, reason: '修正：作業遲交', date: '2026-09-02T08:00:00Z',
+    })
+  }
+  return transactions
 }
 
 export function largeLegacyClass() {
