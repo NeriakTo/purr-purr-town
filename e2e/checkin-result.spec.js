@@ -3,7 +3,7 @@ import { expectCheckinReturn } from './checkin-fixture.js'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
-import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
+import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
@@ -139,6 +139,82 @@ function expectGeometry(value, width) {
   }
   if (width !== 390) expect(value.height).toBeLessThanOrEqual(width === 1440 ? 72 : 120)
 }
+
+async function expectCenterHit(locator) {
+  const hit = await locator.evaluate(node => {
+    const rect = node.getBoundingClientRect()
+    const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    return { hit: node.contains(target), target: target?.className, top: rect.top }
+  })
+  expect(hit, JSON.stringify(hit)).toMatchObject({ hit: true })
+}
+
+for (const method of ['scrollIntoView', 'Tab']) {
+  test(`390×844 結果條開著時，${method} 帶入的訂正追蹤第 2 列可按`, async ({ page }) => {
+    const [taskId] = await openWork(page, [390, 844])
+    await page.evaluate(({ taskId, students }) => window.__pptTest.studentMode.writeRows(students.map(studentId => ({
+      entity: 'correction', key: { correction_id: crypto.randomUUID() }, rev: 1,
+      value: { round: 1, task_id: taskId, student_id: studentId, status: 'required', due_on: null, note: null },
+    }))), { taskId, students: [studentIdOf(1), studentIdOf(2)] })
+    await button(task(page, title), '更多').click()
+    await page.getByRole('menuitemcheckbox', { name: '訂正追蹤' }).click()
+    const tracking = page.locator('.ppt-correction-tracking')
+    const second = tracking.getByRole('button', { name: /^02 .*要訂正$/ })
+    await expect(second).toBeVisible()
+    await show(page, taskId)
+
+    if (method === 'Tab') {
+      // Place the next row inside the viewport but in the space occupied by the fixed bar.
+      await second.evaluate(node => {
+        const rect = node.getBoundingClientRect()
+        window.scrollBy(0, rect.bottom - innerHeight + 12)
+      })
+      await tracking.getByRole('button', { name: /^更多，01 / }).evaluate(node => node.focus({ preventScroll: true }))
+      await page.keyboard.press('Tab')
+      await expect(second).toBeFocused()
+    } else {
+      await second.evaluate(node => node.scrollIntoView({ block: 'end' }))
+    }
+    await expectCenterHit(second)
+
+    const taskBody = task(page, title).locator('.ppt-today-card__body')
+    await taskBody.evaluate(node => node.scrollIntoView({ block: 'end' }))
+    await expectCenterHit(taskBody)
+
+    const lastRow = page.getByRole('button', { name: /^轉出與封存/ })
+    await lastRow.evaluate(node => node.scrollIntoView({ block: 'end' }))
+    await expectCenterHit(lastRow)
+  })
+}
+
+test('結果條開著與關掉後都顯示新增村民，進入點收編輯時隱藏', async ({ page }) => {
+  const [taskId] = await openWork(page)
+  const add = button(page, '新增村民')
+  await show(page, taskId)
+  await expect(page.locator('.ppt-plaza__result-task')).toContainText(title)
+  await expect(add).toBeVisible()
+  await expect(add).toBeEnabled()
+  await button(result(page), '關掉').click()
+  await expect(result(page)).toHaveCount(0)
+  await expect(add).toBeVisible()
+  await expect(add).toBeEnabled()
+  await task(page, otherTitle).locator('.ppt-today-card__body').click()
+  await expect(page.getByRole('heading', { name: `點收：${otherTitle}` })).toBeFocused()
+  await expect(add).toHaveCount(0)
+})
+
+test('結果條開著時封存班仍顯示停用的新增村民與原因', async ({ page }) => {
+  const [taskId] = await openWork(page)
+  await page.evaluate(scope => window.__pptTest.studentMode.setClassState(
+    { classSummary: { status: 'archived' }, classSummaryRev: 8 }, scope,
+  ), DEMO_SCOPE)
+  await show(page, taskId)
+  const area = page.locator('.ppt-plaza-unassigned')
+  const add = button(area, '新增村民')
+  await expect(add).toBeVisible()
+  await expect(add).toBeDisabled()
+  await expect(area.getByRole('status')).toHaveText('這個班已封存，不能再記')
+})
 
 test('正式本機紀錄隨點收完成保存，重載維持顯示與收起，僅最近作業可由更多重開', async ({ page, context }) => {
   await openWork(page)

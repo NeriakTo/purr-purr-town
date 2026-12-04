@@ -349,11 +349,12 @@ export default function CheckinResult({ result }) {
     const node = root.current
     const bar = footer.current
     const column = node.closest('.ppt-work-col--plaza')
+    const viewport = document.documentElement
     function measure() {
       const rect = column.getBoundingClientRect()
       node.style.setProperty('--checkin-result-left', `${rect.left}px`)
       node.style.setProperty('--checkin-result-width', `${rect.width}px`)
-      node.style.setProperty('--checkin-result-space', `${bar.offsetHeight + 16}px`)
+      viewport.style.setProperty('--checkin-result-space', `${bar.offsetHeight + 16}px`)
     }
     const observer = new ResizeObserver(measure)
     observer.observe(column)
@@ -363,6 +364,7 @@ export default function CheckinResult({ result }) {
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', measure)
+      viewport.style.removeProperty('--checkin-result-space')
     }
   }, [open])
 
