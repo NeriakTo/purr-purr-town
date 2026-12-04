@@ -22,8 +22,8 @@ class DeferredDialogBoundary extends Component {
   }
 }
 
-export function createDeferredDialog(importModule, fallback = null, select = module => module.default) {
-  const load = createRetryableImport(importModule)
+export function createDeferredDialog(importModule, getModuleUrl, fallback = null, select = module => module.default) {
+  const load = createRetryableImport(importModule, getModuleUrl)
   let Content = lazy(importContent)
 
   async function importContent() {
@@ -31,7 +31,7 @@ export function createDeferredDialog(importModule, fallback = null, select = mod
       return { default: select(await load()) }
     } catch (error) {
       // 已開的視窗保留原結果。重開時給 React.lazy 一個新的載入嘗試。
-      if (error instanceof DeferredLoadError) Content = lazy(importContent)
+      Content = lazy(importContent)
       throw error
     }
   }

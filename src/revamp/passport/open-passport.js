@@ -3,7 +3,7 @@ import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 
-const passportContent = createDeferredDialog(() => import('./Passport.jsx'))
+const passportContent = createDeferredDialog(() => import('./Passport.jsx'), () => import.meta.resolve('./Passport.jsx'))
 
 export function openVillagerPassport({ studentId, title }, opener, options = {}) {
   const { scope, db, login } = appStore.getState()

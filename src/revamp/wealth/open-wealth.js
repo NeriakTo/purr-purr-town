@@ -6,7 +6,7 @@ import './wealth.css'
 
 const loading = createElement('div', { className: 'ppt-wealth' },
   createElement('p', { className: 'ppt-wealth__status', role: 'status' }, '載入中'))
-const wealthContent = createDeferredDialog(() => import('./Wealth.jsx'), loading)
+const wealthContent = createDeferredDialog(() => import('./Wealth.jsx'), () => import.meta.resolve('./Wealth.jsx'), loading)
 
 export function openWealth({ returnFocus } = {}) {
   const { db, scope, login } = appStore.getState()

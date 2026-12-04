@@ -7,7 +7,7 @@ import './squad-management.css'
 const fallback = createElement('div', { className: 'ppt-squad-management' },
   createElement('div', { className: 'ppt-squad-management__scroll' },
     createElement('p', { role: 'status' }, '載入中')))
-const squadContent = createDeferredDialog(() => import('./SquadManagement.jsx'), fallback,
+const squadContent = createDeferredDialog(() => import('./SquadManagement.jsx'), () => import.meta.resolve('./SquadManagement.jsx'), fallback,
   module => module.ConnectedSquadManagement)
 
 export function openSquadManagement({ returnFocus } = {}) {

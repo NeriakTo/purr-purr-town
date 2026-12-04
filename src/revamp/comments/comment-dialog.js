@@ -1,7 +1,7 @@
 import { dialogStack } from '../app/dialog-stack.js'
 import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 
-const commentContent = createDeferredDialog(() => import('./Comments.jsx'))
+const commentContent = createDeferredDialog(() => import('./Comments.jsx'), () => import.meta.resolve('./Comments.jsx'))
 
 export function commentDialog({ db, scope, parent }) {
   let save

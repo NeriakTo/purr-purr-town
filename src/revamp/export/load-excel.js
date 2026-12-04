@@ -1,6 +1,6 @@
 import { createRetryableImport, DeferredLoadError } from '../ui/deferred-load.js'
 
-const load = createRetryableImport(() => import('./exceljs.js'))
+const load = createRetryableImport(() => import('./exceljs.js'), () => import.meta.resolve('./exceljs.js'))
 
 export async function loadExcel() {
   const { default: excel } = await load()
