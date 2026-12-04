@@ -56,7 +56,7 @@ services:
     restart: unless-stopped
     build:
       context: .
-      dockerfile: ../test-env/Dockerfile.web
+      dockerfile: Dockerfile.web
     user: nginx
     tmpfs:
       - /run:mode=1777
