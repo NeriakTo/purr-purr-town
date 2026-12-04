@@ -1,6 +1,7 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
+import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { useDeviceDate, machineDate } from '../map/today.js'
 import { LOCKED, STATUS } from '../passport/passport-model.js'
 import { downloadTaskWorkbook } from '../task-overview/task-overview-export.js'
@@ -106,7 +107,7 @@ export default function VillageHistory({ context }) {
   const today = machineDate(useDeviceDate())
   const [filters, setFilters] = useState(emptyFilters)
   const [expanded, setExpanded] = useState(null)
-  const [downloadError, setDownloadError] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
   const [batch, setBatch] = useState(null)
   const actions = useHistoryActions(context, data, focusFallback, locateReview)
   const cards = data ? historyCards(data.overview, today).map(card => ({
@@ -156,11 +157,11 @@ export default function VillageHistory({ context }) {
   }
 
   async function download(card, opener) {
-    setDownloadError(false)
+    setDownloadError('')
     try {
       await downloadTaskWorkbook(data.confirmed, card.id, data.classroomName, opener.closest('[data-ppt-dialog]'))
-    } catch {
-      if (isActive()) setDownloadError(true)
+    } catch (error) {
+      if (isActive()) setDownloadError(spreadsheetErrorMessage(error))
     }
   }
 
@@ -172,7 +173,7 @@ export default function VillageHistory({ context }) {
     <div className="ppt-history__scroll">
       {data === null && <p role="alert">讀不到村莊歷史。</p>}
       {(reason || data?.notCreated) && <p role="alert">{reason || LOCKED}</p>}
-      {downloadError && <p role="alert">有變更未送成。</p>}
+      {downloadError && <p role="alert">{downloadError}</p>}
       <HistoryResult actions={actions} onClose={() => {
         focusHistoryControl(actions.result?.trigger, () => focusFallback(actions.result?.taskId))
         actions.dismiss()

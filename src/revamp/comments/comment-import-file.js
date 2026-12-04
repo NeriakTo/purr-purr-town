@@ -1,3 +1,4 @@
+import { loadExcel } from '../export/load-excel.js'
 import { behaviorGroups, recordFields } from './comment-assessment-fields.js'
 
 const schoolSheet = '日常表現與導師評語'
@@ -64,7 +65,7 @@ export async function inspectSchoolFile(file) {
   if (!/\.xlsx$/i.test(file.name)) return { error: '只接受 .xlsx 檔案' }
   if (!file.size) return { error: emptyFile }
   try {
-    const { Workbook, ValueType } = await import('exceljs')
+    const { Workbook, ValueType } = await loadExcel()
     const workbook = new Workbook()
     await workbook.xlsx.load(await file.arrayBuffer())
     const sheet = workbook.getWorksheet(schoolSheet)

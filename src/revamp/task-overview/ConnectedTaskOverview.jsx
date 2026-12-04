@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { appStore, PAGES } from '../app/app-store.js'
+import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { showDay } from '../journal/viewed-day.js'
 import { STATUS } from '../passport/passport-model.js'
 import { openRecordCorrection } from '../today/today-entries.js'
@@ -19,7 +20,7 @@ export default function ConnectedTaskOverview({ context, close }) {
   const data = useOverview(db, scope)
   const status = useOverviewStatus(context, data)
   const lifecycle = useTaskLifecycle(context, data)
-  const [downloadError, setDownloadError] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
   const target = findTask(data, status.batch?.taskId)
   const actions = {
     ...status,
@@ -34,11 +35,11 @@ export default function ConnectedTaskOverview({ context, close }) {
       appStore.navigateTo(PAGES.work)
     },
     async download(card, opener) {
-      setDownloadError(false)
+      setDownloadError('')
       try {
         await downloadTaskWorkbook(data.confirmed, card.id, data.classroomName, opener.closest('[data-ppt-dialog]'))
-      } catch {
-        if (isActive()) setDownloadError(true)
+      } catch (error) {
+        if (isActive()) setDownloadError(spreadsheetErrorMessage(error))
       }
     },
   }
@@ -68,6 +69,6 @@ export default function ConnectedTaskOverview({ context, close }) {
         onLocate={status.locate} onClose={status.dismiss} />
       <HistoryResult actions={status.legacy} onClose={status.legacy.closeResult} />
       <TaskLifecycleResult lifecycle={lifecycle} />
-      {downloadError && <p role="alert">匯出失敗，請再試一次。</p>}
+      {downloadError && <p role="alert">{downloadError}</p>}
     </>} />
 }

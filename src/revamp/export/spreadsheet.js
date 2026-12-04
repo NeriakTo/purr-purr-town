@@ -1,3 +1,5 @@
+import { loadExcel } from './load-excel.js'
+
 const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } })
 const center = { horizontal: 'center', vertical: 'middle' }
 const filenameLimit = 240
@@ -49,7 +51,7 @@ export function downloadBuffer(buffer, filename, host) {
 // rowStyle 可依列序回傳 { fillColor, bold }。儲存格維持值的型別，字串會寫成文字。
 // downloadHost 是啟動匯出的畫面容器；視窗開啟時，下載連結須在該視窗內才能操作。
 export async function downloadSpreadsheet({ filename, sheetName, title, columns, rows, rowStyle, downloadHost }) {
-  const { Workbook } = await import('exceljs')
+  const { Workbook } = await loadExcel()
   const workbook = new Workbook()
   const sheet = workbook.addWorksheet(sheetName)
   sheet.columns = columns.map(({ width }) => ({ width }))

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { subscribeDataChanged } from '../app/data-access.js'
 import Avatar from '../avatar/Avatar.jsx'
+import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { digits } from '../passport/passbook-model.js'
 import { readWealth } from './wealth-data.js'
 import { exportWealth } from './wealth-export.js'
@@ -63,7 +64,7 @@ function WealthTable({ rows, period, pointsLabel, currency, listRef }) {
 function Board({ model }) {
   const [selected, setSelected] = useState('all')
   const [exporting, setExporting] = useState(false)
-  const [exportFailed, setExportFailed] = useState(false)
+  const [exportError, setExportError] = useState('')
   const list = useRef(null)
   const { periods, students, currency, pointName, className } = model
   const period = periods.find(item => item.key === selected)
@@ -76,7 +77,7 @@ function Board({ model }) {
 
   function select(key) {
     setSelected(key)
-    setExportFailed(false)
+    setExportError('')
     if (list.current) list.current.scrollTop = 0
   }
 
@@ -96,11 +97,11 @@ function Board({ model }) {
   async function download(event) {
     const host = event.currentTarget.parentElement
     setExporting(true)
-    setExportFailed(false)
+    setExportError('')
     try {
       await exportWealth(rows, className, period ?? null, host)
-    } catch {
-      setExportFailed(true)
+    } catch (error) {
+      setExportError(spreadsheetErrorMessage(error))
     } finally {
       setExporting(false)
     }
@@ -124,7 +125,7 @@ function Board({ model }) {
       </div>
       <WealthTable rows={rows} period={period} pointsLabel={pointsLabel} currency={currency} listRef={list} />
       <footer className="ppt-wealth__footer">
-        {exportFailed && <p role="alert">匯出失敗，請再試一次。</p>}
+        {exportError && <p role="alert">{exportError}</p>}
         <button type="button" className="ppt-button" disabled={exporting || rows.length === 0}
           title={`匯出 Excel，檔名帶班名與${period ? label + '日期' : '「累計」'}`} onClick={download}>匯出</button>
       </footer>
