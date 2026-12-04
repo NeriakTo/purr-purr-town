@@ -1,3 +1,7 @@
+:root {
+  scroll-padding-block-end: var(--checkin-result-space, 0px);
+}
+
 .ppt-checkin-result-space {
   min-height: var(--checkin-result-space, 88px);
 }
