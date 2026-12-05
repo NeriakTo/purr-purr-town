@@ -8,6 +8,11 @@ const viewColumns = {
   students: {
     class_id: 'text', student_id: 'text', seat_number: 'int4', group_key: 'text', enrollment_status: 'text', name: 'text',
   },
+  comments: {
+    class_id: 'text', student_id: 'text', semester: 'text', observation: 'text', comment: 'text', motto: 'text',
+    locked_comment: 'jsonb', locked_motto: 'jsonb', suggestion_comment: 'text', suggestion_motto: 'text',
+    suggestion_id: 'text', rev: 'int4', last_op_id: 'text',
+  },
   groups: {
     class_id: 'text', group_key: 'text', name: 'text', leader_student_id: 'text',
   },
