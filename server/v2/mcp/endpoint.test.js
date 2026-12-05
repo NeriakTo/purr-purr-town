@@ -225,30 +225,37 @@ test('未認證失敗共用每分鐘門檻，封鎖時跳過資料庫且時間�
   expect(fixture.query).toHaveBeenCalledTimes(queries + 1)
 })
 
-test('同時查核的權杖保留剩餘額度，查核成功後釋出', async () => {
-  let finishLookup
-  let lookupStarted
-  const started = new Promise(resolve => { lookupStarted = resolve })
-  const pending = new Promise(resolve => { finishLookup = resolve })
-  const fixture = mockPool(undefined, () => {
-    lookupStarted()
-    return pending
+test.each([200, 401])('平行查核等候最後的額度，首個查核回 %i', async firstStatus => {
+  const started = Promise.withResolvers()
+  const pending = Promise.withResolvers()
+  const queued = Promise.withResolvers()
+  const lookup = vi.fn().mockImplementationOnce(() => {
+    started.resolve()
+    return pending.promise
   })
-  const app = makeApp({ pool: fixture.pool, clock: () => 100 })
+  const clock = vi.fn(() => 100)
+  const fixture = mockPool(undefined, lookup)
+  const app = makeApp({ pool: fixture.pool, clock })
   for (let count = 0; count < 30; count++) {
     expect((await post(app, rpc('ping'), { headers: {} })).statusCode).toBe(401)
   }
   const first = post(app, rpc('ping'))
+  await started.promise
+  clock.mockImplementationOnce(() => {
+    queued.resolve()
+    return 100
+  })
+  const second = post(app, rpc('ping'), {
+    headers: { ...headers, authorization: 'Bearer ' + 'b'.repeat(64) },
+  })
   try {
-    await started
-    const queries = fixture.query.mock.calls.length
-    expect((await post(app, rpc('ping'), { headers: {} })).statusCode).toBe(429)
-    expect(fixture.query).toHaveBeenCalledTimes(queries)
+    await queued.promise
   } finally {
-    finishLookup({ token_id: '有效權杖', class_ids: ['測試班'], needs_touch: false })
-    expect((await first).statusCode).toBe(200)
+    pending.resolve(firstStatus === 200 ? { token_id: '有效權杖', class_ids: ['測試班'] } : undefined)
   }
-  expect((await post(app, rpc('ping'), { headers: {} })).statusCode).toBe(401)
+  expect((await first).statusCode).toBe(firstStatus)
+  expect((await second).statusCode).toBe(firstStatus === 200 ? 401 : 429)
+  expect(lookup).toHaveBeenCalledTimes(firstStatus === 200 ? 2 : 1)
 })
 
 test('評語大小提早結頁，續頁排序不重不漏，游標不透明且綁班級與學期', async () => {
