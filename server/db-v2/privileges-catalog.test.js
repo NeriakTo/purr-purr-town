@@ -8,7 +8,7 @@ const connectionRoles = databaseRoles.filter((role) => role !== 'ppt_owner')
 const checkedRoles = [...connectionRoles, 'public']
 const schemaUsage = {
   ppt: ['ppt_web', 'ppt_backup'],
-  ppt_agent: ['ppt_agent', 'ppt_backup'],
+  ppt_agent: ['ppt_agent', 'ppt_backup', 'ppt_web'],
 }
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE']
@@ -21,6 +21,8 @@ const entrypointRoles = {
   'ppt.submit_checkin_operation(jsonb, jsonb, jsonb)': 'ppt_web',
   'ppt.read_checkin_round(text, text, text, jsonb)': 'ppt_web',
   'ppt_agent.agent_submit(text, text, jsonb, text)': 'ppt_agent',
+  'ppt_agent.mcp_list_classes(text[])': 'ppt_web',
+  'ppt_agent.mcp_read_comments(text[], text, text, text, integer, text, integer)': 'ppt_web',
 }
 const invokerFunctionRoles = {
   'ppt.can_access_class(text, jsonb)': 'ppt_web',
@@ -149,7 +151,10 @@ async function assertFunctionSettings(client) {
   `, [applicationSchemas])
   const definers = new Set()
   for (const { object, owner, prosecdef, proconfig, body } of rows) {
-    if (prosecdef) definers.add(object)
+    if (prosecdef) {
+      definers.add(object)
+      expect(owner, object).toBe('ppt_owner')
+    }
     expect(prosecdef, `${owner} SECURITY DEFINER ${object}`).toBe(Object.hasOwn(entrypointRoles, object))
     const config = proconfig?.find((setting) => setting.startsWith('search_path='))
     expect(config, `${owner} search_path ${object}`).toBe('search_path=pg_catalog, ppt, pg_temp')
@@ -371,11 +376,13 @@ describeDatabase('資料庫權限清點', () => {
     }
   })
 
-  it('小野 schema 只包含契約的十九個檢視表與兩支函式', async () => {
+  it('小野 schema 只包含契約的十九個檢視表與四支函式', async () => {
     expect(await agentSchemaObjects(database().client)).toEqual([
       ...expectedAgentViews.map(name => 'v:' + name),
       'f:agent_submit(text, text, jsonb, text)',
       'f:mask_student_names(text, jsonb)',
+      'f:mcp_list_classes(text[])',
+      'f:mcp_read_comments(text[], text, text, text, integer, text, integer)',
     ].sort())
   })
 
