@@ -104,7 +104,7 @@ test('商店卡只在餘額不足時顯示千分位差額', async ({ page, conte
   const item = card(page)
   await choose(page, '測試02')
   await expect(item).toBeDisabled()
-  await expect(exact(item, '餘額不足，還差 1,100 積分')).toBeVisible()
+  await expect(exact(item, '餘額不足，還差 1,100 測試點')).toBeVisible()
   await choose(page)
   await expect(item).toBeEnabled()
   await expect(item).not.toContainText('還差')
