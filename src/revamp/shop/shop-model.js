@@ -1,4 +1,5 @@
 import { productPricePoints } from '../ops/index.js'
+import { sumAmounts } from '../ops/ledger-state.js'
 import { settingsSnapshot } from '../settings/settings-data.js'
 
 export const SHOP_NAME = '橘喵商店'
@@ -46,6 +47,10 @@ export function purchaseBlock(student, product) {
   if (!student) return 'unselected'
   if (!product.ready || !Number.isFinite(student.balance)) return 'price_unavailable'
   return student.balance < product.points ? 'insufficient' : null
+}
+
+export function purchaseShortfall(student, product) {
+  return sumAmounts([product.points, -student.balance])
 }
 
 export function shopAvailability(data, offline, connected) {

@@ -1,7 +1,7 @@
 const isTransactionChange = ({ kind }) => kind === 'correction' || kind === 'reversal'
 
 // 以十進位對齊小數位再加總，避免浮點誤差使有效金額比對失敗。
-function sumAmounts(amounts) {
+export function sumAmounts(amounts) {
   let total = 0n
   let places = 0
   for (const amount of amounts) {
