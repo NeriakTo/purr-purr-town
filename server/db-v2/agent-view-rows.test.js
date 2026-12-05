@@ -47,6 +47,10 @@ describeDatabase('小野檢視表的資料列', () => {
     visible = await addSchoolworkViewFixture(database())
     operationsFixture = await addOperationsViewFixture(database())
     hidden = await addOperationsViewFixture(database())
+    for (const { classId, studentId } of [operationsFixture, hidden]) {
+      await client.query("INSERT INTO ppt.comments (class_id, student_id, semester) VALUES ($1, $2, '115-1')",
+        [classId, studentId])
+    }
     await revokeViewAuthorization(client, hidden.classId)
   })
 

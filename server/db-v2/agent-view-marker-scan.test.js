@@ -7,7 +7,7 @@ import {
 } from './test-support/agent-views.js'
 import { saveAnnouncement, saveSeating } from './test-support/announcement-seating.js'
 import { classInfo, saveGroup, updateClassInfo } from './test-support/class-student-group.js'
-import { saveComment } from './test-support/comments.js'
+import { commentSemester, saveComment } from './test-support/comments.js'
 import { confirm } from './test-support/confirmations.js'
 import { changeRound, requireRound } from './test-support/correction-rounds.js'
 import { addClass, adjustment, submit } from './test-support/operations.js'
@@ -22,12 +22,18 @@ import { undo } from './test-support/undo.js'
 
 const markers = {
   studentName: '測試01', comment: '評語記號甲', motto: '箴言記號甲', observation: '觀察記號甲',
+  suggestionComment: '候選評語記號丙', suggestionMotto: '候選箴言記號丙',
+  generationError: '生成錯誤記號甲', analysis: '分析記號甲', model: '模型記號甲',
   announcement: '公告記號甲', seating: '座位表記號甲', reason: '交易理由記號甲',
   teacherName: '導師姓名記號乙', className: '班名記號甲', teacherId: '老師編號記號甲',
   productName: '商品記號甲', setting: '設定記號甲', teacherNote: '老師備註記號乙',
   correctionNote: '訂正記號甲請測試01重寫',
 }
 const projectedMarkers = [markers.studentName, markers.className, markers.reason, markers.correctionNote]
+const commentMarkers = {
+  observation: markers.observation, comment: markers.comment, motto: markers.motto,
+  suggestion_comment: markers.suggestionComment, suggestion_motto: markers.suggestionMotto,
+}
 const allMarkers = Object.values(markers)
 const forbiddenMarkers = allMarkers.filter(marker => !projectedMarkers.includes(marker))
 const schoolYear = '115'
@@ -37,6 +43,10 @@ const teacher = { kind: 'teacher', id: markers.teacherId }
 const identifiersAndEnums = {
   classes: { ids: ['class_id'], enums: ['status', 'school_year'], source: ['name'] },
   students: { ids: ['class_id', 'student_id'], enums: ['enrollment_status'], source: ['name'] },
+  comments: {
+    ids: ['class_id', 'student_id', 'suggestion_id', 'last_op_id'], enums: ['semester'],
+    source: Object.keys(commentMarkers).concat('locked_comment', 'locked_motto'),
+  },
   class_settings: { ids: ['class_id'], enums: ['key'], source: ['value'] },
   groups: { ids: ['class_id', 'leader_student_id'] },
   accounts: { ids: ['class_id', 'student_id'] },
@@ -152,6 +162,7 @@ function approvedCells({ classId, studentId, taskId, correctionId, ruleId, adjus
   const ruleName = markers.studentName + '加分'
   return {
     classes: [[{ class_id: classId }, { name: markers.className, school_year: schoolYear }]],
+    comments: [[{ class_id: classId, student_id: studentId, semester: commentSemester }, commentMarkers]],
     students: [[{ class_id: classId, student_id: studentId }, { name: markers.studentName }]],
     rules: [[{ class_id: classId, rule_id: ruleId }, { name: ruleName }]],
     rule_versions: [[{ class_id: classId, rule_id: ruleId, rev: 1 }, { name: ruleName }]],
@@ -183,7 +194,11 @@ async function scanViewRows(agent, stage, target) {
     }
     for (const row of rows) {
       const path = stage + '｜' + view
-      expectMarkerFree(row, path, forbiddenMarkers)
+      for (const [column, value] of Object.entries(row)) {
+        const allowed = view === 'comments' && approvedColumnsByRow.get(row)?.includes(column)
+          ? commentMarkers[column] : undefined
+        expectMarkerFree(value, path + '.' + column, forbiddenMarkers.filter(marker => marker !== allowed))
+      }
       const outsideApprovedCells = { ...row }
       for (const column of approvedColumnsByRow.get(row) ?? []) delete outsideApprovedCells[column]
       expectMarkerFree(outsideApprovedCells, path, projectedMarkers)
@@ -258,6 +273,13 @@ describeDatabase('小野檢視表的記號掃描與文字欄位登記', () => {
     await authorizeAgent(client, fixture.classId)
     await withViewRole(database(), 'ppt_web', async (web) => {
       const target = await seedMarkerRecords(web, fixture)
+      await client.query(`
+        UPDATE ppt.comments SET generation_error = $4, analysis = $5, model = $6, suggestion = $7
+        WHERE class_id = $1 AND student_id = $2 AND semester = $3
+      `, [fixture.classId, fixture.studentId, commentSemester, markers.generationError, markers.analysis, markers.model, {
+        request_op_id: randomUUID(), comment: markers.suggestionComment, motto: markers.suggestionMotto,
+        analysis: markers.analysis, model: markers.model,
+      }])
       await withViewRole(database(), 'ppt_agent', async (agent) => {
         await scanViewRows(agent, '操作前', target)
         const exercised = await exerciseMarkerOperations(agent, target)

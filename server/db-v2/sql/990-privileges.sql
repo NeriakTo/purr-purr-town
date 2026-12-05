@@ -45,4 +45,4 @@ GRANT SELECT ON ppt_agent.classes, ppt_agent.class_settings, ppt_agent.students,
 GRANT SELECT ON ppt_agent.tasks, ppt_agent.submissions, ppt_agent.corrections, ppt_agent.jobs,
   ppt_agent.job_assignees, ppt_agent.daily_duties TO ppt_agent;
 GRANT SELECT ON ppt_agent.confirmations, ppt_agent.held_batches, ppt_agent.operations,
-  ppt_agent.agent_calls TO ppt_agent;
+  ppt_agent.agent_calls, ppt_agent.comments TO ppt_agent;

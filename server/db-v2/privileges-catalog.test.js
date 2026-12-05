@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
+import { install as installWebState } from '../v2/install.js'
 import { connectAsRole, databaseRoles } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 
@@ -8,7 +9,7 @@ const connectionRoles = databaseRoles.filter((role) => role !== 'ppt_owner')
 const checkedRoles = [...connectionRoles, 'public']
 const schemaUsage = {
   ppt: ['ppt_web', 'ppt_backup'],
-  ppt_agent: ['ppt_agent', 'ppt_backup'],
+  ppt_agent: ['ppt_agent', 'ppt_backup', 'ppt_web'],
 }
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE']
@@ -21,6 +22,8 @@ const entrypointRoles = {
   'ppt.submit_checkin_operation(jsonb, jsonb, jsonb)': 'ppt_web',
   'ppt.read_checkin_round(text, text, text, jsonb)': 'ppt_web',
   'ppt_agent.agent_submit(text, text, jsonb, text)': 'ppt_agent',
+  'ppt_agent.mcp_list_classes(text[])': 'ppt_web',
+  'ppt_agent.mcp_read_comments(text[], text, text, text, integer, text, integer)': 'ppt_web',
 }
 const invokerFunctionRoles = {
   'ppt.can_access_class(text, jsonb)': 'ppt_web',
@@ -149,7 +152,10 @@ async function assertFunctionSettings(client) {
   `, [applicationSchemas])
   const definers = new Set()
   for (const { object, owner, prosecdef, proconfig, body } of rows) {
-    if (prosecdef) definers.add(object)
+    if (prosecdef) {
+      definers.add(object)
+      expect(owner, object).toBe('ppt_owner')
+    }
     expect(prosecdef, `${owner} SECURITY DEFINER ${object}`).toBe(Object.hasOwn(entrypointRoles, object))
     const config = proconfig?.find((setting) => setting.startsWith('search_path='))
     expect(config, `${owner} search_path ${object}`).toBe('search_path=pg_catalog, ppt, pg_temp')
@@ -211,7 +217,7 @@ async function assertRoleSettings(client) {
 }
 
 const expectedAgentViews = [
-  'accounts', 'agent_calls', 'class_settings', 'classes', 'confirmations', 'corrections', 'daily_duties',
+  'accounts', 'agent_calls', 'class_settings', 'classes', 'comments', 'confirmations', 'corrections', 'daily_duties',
   'groups', 'held_batches', 'job_assignees', 'jobs', 'operations', 'rule_versions', 'rules',
   'students', 'submissions', 'tasks', 'transactions',
 ]
@@ -256,6 +262,26 @@ describeDatabase('資料庫權限清點', () => {
     const { client } = database()
     await assertTablePrivileges(client)
     await assertColumnPrivileges(client)
+  })
+
+  it('MCP 權杖表由 ppt_owner 擁有，只授予網站角色四項資料權限', async () => {
+    await withOwnerTransaction(database(), async client => {
+      await installWebState(client)
+      const { rows } = await client.query(`
+        SELECT role, privilege, pg_get_userbyid(c.relowner) AS owner,
+               has_table_privilege(role, c.oid, privilege) AS allowed
+        FROM pg_class c
+        CROSS JOIN unnest($1::text[]) AS roles(role)
+        CROSS JOIN unnest($2::text[]) AS privileges(privilege)
+        WHERE c.oid = 'ppt_web_state.mcp_tokens'::regclass
+      `, [checkedRoles, tablePrivileges])
+      expect(rows).toHaveLength(checkedRoles.length * tablePrivileges.length)
+      for (const { owner, role, privilege, allowed } of rows) {
+        expect(owner).toBe('ppt_owner')
+        expect(allowed, role + ' ' + privilege).toBe(role === 'ppt_web'
+          && ['SELECT', 'INSERT', 'UPDATE', 'DELETE'].includes(privilege))
+      }
+    })
   })
 
   it('C03 能抓到序列的 USAGE、SELECT 與 UPDATE 授權', async () => {
@@ -371,11 +397,13 @@ describeDatabase('資料庫權限清點', () => {
     }
   })
 
-  it('小野 schema 只包含契約的十八個檢視表與兩支函式', async () => {
+  it('小野 schema 只包含契約的十九個檢視表與四支函式', async () => {
     expect(await agentSchemaObjects(database().client)).toEqual([
       ...expectedAgentViews.map(name => 'v:' + name),
       'f:agent_submit(text, text, jsonb, text)',
       'f:mask_student_names(text, jsonb)',
+      'f:mcp_list_classes(text[])',
+      'f:mcp_read_comments(text[], text, text, text, integer, text, integer)',
     ].sort())
   })
 

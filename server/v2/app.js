@@ -58,6 +58,9 @@ export function buildV2App({
     logController: new Fastify.LogController({ disableRequestLogging: true }),
     ...(logger === true ? { logger: { base: null } } : { loggerInstance: logger }),
   })
+  app.addHook('onRequest', async (request, reply) => {
+    if (/^\/mcp(?:\/|$)/.test(request.url.split('?', 1)[0])) return sendError(reply, 'NOT_FOUND')
+  })
   app.register(cors, { origin: allowedOrigins })
   app.addHook('onRequest', createOriginCheck(allowedOrigins, isGasRelay))
   app.setErrorHandler(handleError)
