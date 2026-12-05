@@ -30,6 +30,7 @@ test.each(['test-env', 'production'])('%s 說明包含固定 IP、啟停與權�
   const docs = await read(site, 'README.md')
   expect(docs).toMatch(/\.250/)
   expect(docs).toMatch(/docker compose -f compose\.yaml -f compose\.mcp\.yaml up -d --no-deps --force-recreate api/)
+  expect(docs).toContain('啟用後檢查 `api` 容器日誌沒有 `MCP_LISTEN_FAILED`，再用不帶權杖的請求確認回 `401`。')
   expect(docs).toMatch(/docker compose -f compose\.yaml up -d --no-deps --force-recreate api/)
   expect(docs).toMatch(/token-cli\.js/)
   expect(docs).toMatch(/mcp_token issue[\s\S]*mcp_token revoke/)

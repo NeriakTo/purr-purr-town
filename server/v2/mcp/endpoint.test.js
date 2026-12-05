@@ -7,6 +7,7 @@ import { buildConfiguredV2App, registerV2Shutdown } from '../configured-app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp, startMcpListener } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
+import { hashMcpToken } from './tokens.js'
 
 const headers = {
   authorization: 'Bearer ' + 'a'.repeat(64),
@@ -19,13 +20,17 @@ const tool = (name, args) => rpc('tools/call', { name, arguments: args })
 const comments = (args = {}) => tool('get_comments', { class_id: '測試班', semester: '115-1', ...args })
 const post = (app, payload, options = {}) => app.inject({ method: 'POST', url: '/mcp', headers, payload, ...options })
 
-function mockPool(read = () => { throw new Error('不應查詢讀取工具') }) {
+function mockPool(
+  read = () => { throw new Error('不應查詢讀取工具') },
+  token = hash => ({ token_id: hash, class_ids: ['測試班'], needs_touch: false }),
+) {
   const pool = new EventEmitter()
   const client = new EventEmitter()
   client.release = vi.fn()
   client.query = vi.fn(async (sql, args) => {
-    if (sql.includes('UPDATE ppt_web_state.mcp_tokens')) {
-      return { rows: [{ token_id: args[0], class_ids: ['測試班'] }] }
+    if (sql.includes('ppt_web_state.mcp_tokens')) {
+      const row = await token(args[0])
+      return { rows: row ? [row] : [] }
     }
     if (/^(BEGIN|SET LOCAL|COMMIT|ROLLBACK)\b/.test(sql)) return { command: sql }
     return read(sql, args)
@@ -185,6 +190,67 @@ test('每個權杖一分鐘內只准 60 次，逾期復原且新權杖另計', a
   expect((await post(app, rpc('ping'))).statusCode).toBe(200)
 })
 
+test('未認證失敗共用每分鐘門檻，封鎖時跳過資料庫且時間到恢復', async () => {
+  const clock = vi.fn(() => 100)
+  const validHash = hashMcpToken(headers.authorization.slice('Bearer '.length))
+  const fixture = mockPool(undefined, hash => hash === validHash
+    ? { token_id: '有效權杖', class_ids: ['測試班'], needs_touch: false }
+    : undefined)
+  const app = makeApp({ pool: fixture.pool, clock })
+  const send = authorization => post(app, rpc('ping'), {
+    headers: { 'content-type': 'application/json', ...(authorization && { authorization }) },
+  })
+  const wrong = 'Bearer ' + 'b'.repeat(64)
+  expect((await send()).statusCode).toBe(401)
+  expect((await send('Bearer malformed')).statusCode).toBe(401)
+  expect(fixture.query).not.toHaveBeenCalled()
+  for (let count = 0; count < 28; count++) {
+    expect((await send(wrong)).statusCode).toBe(401)
+  }
+  expect((await send(headers.authorization)).statusCode).toBe(200)
+  expect((await send(wrong)).statusCode).toBe(401)
+
+  const queries = fixture.query.mock.calls.length
+  for (const authorization of [wrong, headers.authorization, undefined]) {
+    const response = await send(authorization)
+    expect(response.statusCode).toBe(429)
+    expect(response.headers['retry-after']).toBe('60')
+  }
+  expect(fixture.query).toHaveBeenCalledTimes(queries)
+  expect(fixture.query.mock.calls.map(([sql]) => sql.trim())).toEqual(
+    Array.from({ length: 30 }, () => expect.stringMatching(/^SELECT\b/)),
+  )
+  clock.mockReturnValue(60_000)
+  expect((await send(wrong)).statusCode).toBe(401)
+  expect(fixture.query).toHaveBeenCalledTimes(queries + 1)
+})
+
+test('同時查核的權杖保留剩餘額度，查核成功後釋出', async () => {
+  let finishLookup
+  let lookupStarted
+  const started = new Promise(resolve => { lookupStarted = resolve })
+  const pending = new Promise(resolve => { finishLookup = resolve })
+  const fixture = mockPool(undefined, () => {
+    lookupStarted()
+    return pending
+  })
+  const app = makeApp({ pool: fixture.pool, clock: () => 100 })
+  for (let count = 0; count < 30; count++) {
+    expect((await post(app, rpc('ping'), { headers: {} })).statusCode).toBe(401)
+  }
+  const first = post(app, rpc('ping'))
+  try {
+    await started
+    const queries = fixture.query.mock.calls.length
+    expect((await post(app, rpc('ping'), { headers: {} })).statusCode).toBe(429)
+    expect(fixture.query).toHaveBeenCalledTimes(queries)
+  } finally {
+    finishLookup({ token_id: '有效權杖', class_ids: ['測試班'], needs_touch: false })
+    expect((await first).statusCode).toBe(200)
+  }
+  expect((await post(app, rpc('ping'), { headers: {} })).statusCode).toBe(401)
+})
+
 test('評語大小提早結頁，續頁排序不重不漏，游標不透明且綁班級與學期', async () => {
   const roster = Array.from({ length: 6 }, (_, index) => ({
     student_id: '測試學生-' + (index + 1),
@@ -285,7 +351,7 @@ test('設定缺項或不合法時停用 MCP，主服務的 /mcp 保持 404', asy
   }
 })
 
-test('正式入口掛上獨立監聽，收到停止訊號後兩個埠一起關閉', async () => {
+test('掛上獨立 MCP 監聽後，停止訊號會關閉主服務與 MCP 兩個埠', async () => {
   const { pool } = mockPool()
   const app = buildConfiguredV2App({ pool }, {})
   onTestFinished(() => app.close())
@@ -304,17 +370,25 @@ test('正式入口掛上獨立監聽，收到停止訊號後兩個埠一起關�
   for (const url of [mainUrl, mcpUrl]) await expect(fetch(url, options)).rejects.toThrow()
 })
 
-test('網站主服務的 /mcp 對瀏覽器來源與預檢也固定回 404', async () => {
+test('網站主服務的 /mcp 與子路徑對 POST 和允許來源預檢都回 404', async () => {
   const allowed = 'https://mcp-main.example.test'
   const { pool } = mockPool()
   const app = buildConfiguredV2App({ pool, config: { allowedOrigins: [allowed] } }, {})
   onTestFinished(() => app.close())
-  for (const [method, origin] of [['POST', 'https://other.example.test'], ['OPTIONS', allowed]]) {
-    const response = await app.inject({
-      method, url: '/mcp?probe=main', headers: { origin, 'access-control-request-method': 'POST' },
-    })
-    expect(response.statusCode).toBe(404)
+  for (const url of ['/mcp?probe=main', '/mcp/', '/mcp/foo']) {
+    for (const [method, origin] of [['POST', 'https://other.example.test'], ['POST', allowed], ['OPTIONS', allowed]]) {
+      const response = await app.inject({
+        method, url, headers: { origin, 'access-control-request-method': 'POST' },
+      })
+      expect(response.statusCode, method + ' ' + url).toBe(404)
+    }
   }
+  const api = await app.inject({
+    method: 'OPTIONS', url: '/api/v2/read/classes',
+    headers: { origin: allowed, 'access-control-request-method': 'POST' },
+  })
+  expect(api.statusCode).toBe(204)
+  expect(api.headers['access-control-allow-origin']).toBe(allowed)
   expect(pool.connect).not.toHaveBeenCalled()
 })
 
@@ -358,6 +432,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 與本機合成資料�
     const { token_id } = JSON.parse(print.mock.calls[0][0]).find(row => row.label === '撤銷')
     const initialize = rpc('initialize', { protocolVersion: '2025-11-25' })
     expect((await post(app, initialize, { headers: revocable })).statusCode).toBe(200)
+    expect((await post(app, initialize, { headers: expiring })).statusCode).toBe(200)
     await runTokenCommand(pool, ['revoke', token_id], print)
     await pool.query("UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE label = '到期'")
     for (const invalid of [revocable, expiring, headers]) {
@@ -365,6 +440,32 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 與本機合成資料�
       expect(response.statusCode).toBe(401)
       expect(response.headers['www-authenticate']).toBe('Bearer')
     }
+    for (let count = 0; count < 28; count++) {
+      expect((await post(app, initialize, { headers: {} })).statusCode).toBe(401)
+    }
+    expect((await post(app, initialize, { headers: {} })).statusCode).toBe(429)
+  })
+
+  test('有效權杖只在末次使用空白或超過 60 秒時更新時間', async () => {
+    const app = makeApp({ pool })
+    const options = { headers: await issue('節流更新') }
+    const readLastUsed = async () => (await pool.query(
+      "SELECT last_used_at::text FROM ppt_web_state.mcp_tokens WHERE label = '節流更新'",
+    )).rows[0].last_used_at
+    const ageLastUsed = async seconds => (await pool.query(
+      "UPDATE ppt_web_state.mcp_tokens SET last_used_at = clock_timestamp() - make_interval(secs => $1) WHERE label = '節流更新' RETURNING last_used_at::text",
+      [seconds],
+    )).rows[0].last_used_at
+
+    expect(await readLastUsed()).toBeNull()
+    expect((await post(app, rpc('ping'), options)).statusCode).toBe(200)
+    const firstUse = await readLastUsed()
+    expect(firstUse).toEqual(expect.any(String))
+    expect((await post(app, rpc('ping'), options)).statusCode).toBe(200)
+    expect(await readLastUsed()).toBe(firstUse)
+    const old = await ageLastUsed(90)
+    expect((await post(app, rpc('ping'), options)).statusCode).toBe(200)
+    expect(await readLastUsed()).not.toBe(old)
   })
 
   test('工具以真實 ppt_web 角色走固定函式，跨班拒絕且續頁重新驗權', async () => {
