@@ -68,8 +68,8 @@ describeDatabase('小野評語固定讀取函式', () => {
     )
     await web(async client => {
       expect((await client.query(list, [visibleHash])).rows).toEqual([
-        { class_id: 'calendar', name: null, school_year: null, semesters: [current_term] },
-        { class_id: 'visible', name: '甲班', school_year: '115', semesters: ['116-1', '115-1', '114-2', '114-1'] },
+        { class_id: 'calendar', name: null, school_year: null, status: 'active', current_semester: current_term, semesters: [current_term] },
+        { class_id: 'visible', name: '甲班', school_year: '115', status: 'active', current_semester: '114-2', semesters: ['116-1', '115-1', '114-2', '114-1'] },
       ])
       expect((await client.query(list, [hiddenHash])).rows).toEqual([])
     })

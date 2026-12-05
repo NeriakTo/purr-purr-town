@@ -134,11 +134,13 @@ test('只收 JSON POST，GET 與 DELETE 宣告 Allow，拒絕陣列和無效訊�
   expectRpcError(await post(app, '{}', { headers: { ...headers, 'content-type': 'text/plain' } }), -32600, 415, null)
 })
 
-test('只列兩個工具，放行協定擴充欄位並嚴格驗證工具參數', async () => {
+test('只列五個工具，放行協定擴充欄位並嚴格驗證工具參數', async () => {
   const app = makeApp({ pool: mockPool(() => ({ rows: [] })).pool })
   const list = await post(app, { ...rpc('tools/list', { _meta: {}, future: true }), extension: 7 })
   const tools = list.json().result.tools
-  expect(tools.map(({ name }) => name)).toEqual(['list_classes', 'get_comments'])
+  expect(tools.map(({ name }) => name)).toEqual([
+    'list_classes', 'get_comments', 'get_students', 'get_rules', 'get_tasks_and_submissions',
+  ])
   expect(tools[0].inputSchema).toMatchObject({ type: 'object', additionalProperties: false, properties: {} })
   expect(tools[1].inputSchema).toMatchObject({
     type: 'object', additionalProperties: false, required: ['class_id', 'semester'],
