@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
+import { install as installWebState } from '../v2/install.js'
 import { connectAsRole, databaseRoles } from './test-support/roles.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 
@@ -261,6 +262,26 @@ describeDatabase('資料庫權限清點', () => {
     const { client } = database()
     await assertTablePrivileges(client)
     await assertColumnPrivileges(client)
+  })
+
+  it('MCP 權杖表由 ppt_owner 擁有，只授予網站角色四項資料權限', async () => {
+    await withOwnerTransaction(database(), async client => {
+      await installWebState(client)
+      const { rows } = await client.query(`
+        SELECT role, privilege, pg_get_userbyid(c.relowner) AS owner,
+               has_table_privilege(role, c.oid, privilege) AS allowed
+        FROM pg_class c
+        CROSS JOIN unnest($1::text[]) AS roles(role)
+        CROSS JOIN unnest($2::text[]) AS privileges(privilege)
+        WHERE c.oid = 'ppt_web_state.mcp_tokens'::regclass
+      `, [checkedRoles, tablePrivileges])
+      expect(rows).toHaveLength(checkedRoles.length * tablePrivileges.length)
+      for (const { owner, role, privilege, allowed } of rows) {
+        expect(owner).toBe('ppt_owner')
+        expect(allowed, role + ' ' + privilege).toBe(role === 'ppt_web'
+          && ['SELECT', 'INSERT', 'UPDATE', 'DELETE'].includes(privilege))
+      }
+    })
   })
 
   it('C03 能抓到序列的 USAGE、SELECT 與 UPDATE 授權', async () => {
