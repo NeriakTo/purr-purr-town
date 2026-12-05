@@ -8,6 +8,8 @@ const defaultVersion = '2025-03-26'
 const methodNames = new Set(['initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call'])
 const versionMismatch = '不支援的 MCP 協定版本'
 const invalidRequest = '無效的 JSON-RPC 訊息'
+const minuteMs = 60_000
+const authFailureLimit = 30
 
 function rateCheck(clock) {
   const windows = new Map()
@@ -62,6 +64,16 @@ export function buildMcpApp({ pool, logger, clock = () => performance.now() }) {
   })
   const tools = createMcpTools(pool)
   const retryAfter = rateCheck(clock)
+  // The process has one private MCP listener, so all callers share this window.
+  let authWindow = { endsAt: 0, failures: 0 }
+  let pendingAuth = 0
+
+  function currentAuthWindow(now) {
+    if (now >= authWindow.endsAt) {
+      authWindow = { endsAt: now + minuteMs - now % minuteMs, failures: 0 }
+    }
+    return authWindow
+  }
 
   app.decorateRequest('mcpToken', null)
   app.decorateRequest('mcpMethod', null)
@@ -74,7 +86,23 @@ export function buildMcpApp({ pool, logger, clock = () => performance.now() }) {
     reply.header('Cache-Control', 'no-store')
     if (Object.hasOwn(request.headers, 'origin')) return rpcError(reply, 403, -32600, '禁止 Origin 標頭')
 
-    const token = await authenticateToken(pool, request.headers.authorization)
+    const now = clock()
+    const window = currentAuthWindow(now)
+    if (window.failures + pendingAuth > authFailureLimit) {
+      const retrySeconds = window.failures > authFailureLimit ? Math.ceil((window.endsAt - now) / 1000) : 1
+      reply.header('Retry-After', retrySeconds)
+      return rpcError(reply, 429, -32600, '超過權杖驗證失敗上限')
+    }
+
+    // Reserve a slot before awaiting PostgreSQL so parallel retries cannot overrun the limit.
+    pendingAuth++
+    let token
+    try {
+      token = await authenticateToken(pool, request.headers.authorization)
+      if (!token) currentAuthWindow(clock()).failures++
+    } finally {
+      pendingAuth--
+    }
     if (!token) {
       reply.header('WWW-Authenticate', 'Bearer')
       return rpcError(reply, 401, -32600, '需要有效的 Bearer 權杖')
