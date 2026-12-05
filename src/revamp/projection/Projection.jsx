@@ -21,7 +21,9 @@ function TaskColumn({ title, items, empty, showDate, checked, toggle }) {
                   {checked.has(item.id) && <Check size={20} />}
                 </span>
                 {showDate && <time dateTime={item.due}>{item.dueLabel}</time>}
-                <span className="ppt-projection__label">{item.title}</span>
+                <span className="ppt-projection__label">
+                  {item.title}{item.partialAssigneeCount !== null && ` 只派給部分同學（${item.partialAssigneeCount} 位）`}
+                </span>
               </button>
             </li>
           ))}

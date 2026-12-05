@@ -1,4 +1,5 @@
 import { nextDay, taskName } from '../today/today-model.js'
+import { assignmentCoverage } from '../read/task-assignments.js'
 
 const names = new Intl.Collator('zh-Hant-TW')
 const compare = (left, right) => left < right ? -1 : Number(left > right)
@@ -11,15 +12,28 @@ function isCalendarDay(value) {
 
 export function buildProjection(rows, today) {
   const next = nextDay(today)
+  const students = []
+  const submissions = new Map()
+  for (const row of rows) {
+    if (row.entity === 'student') students.push(row)
+    if (row.entity === 'submission') {
+      const taskId = row.key?.task_id
+      if (!submissions.has(taskId)) submissions.set(taskId, [])
+      submissions.get(taskId).push(row)
+    }
+  }
   const active = []
-  for (const { entity, key, value } of rows) {
+  for (const task of rows) {
+    const { entity, key, value } = task
     if (entity !== 'task' || !key?.task_id || !value || value.voided === true) continue
     const { due_on: due, published_on: published } = value
     if (!isCalendarDay(due) || due < next) continue
     const [, month, day] = due.split('-')
+    const coverage = assignmentCoverage(students, task, submissions.get(key.task_id) ?? [])
     active.push({
       id: key.task_id, due, dueLabel: Number(month) + '/' + Number(day), title: taskName(value),
       published: typeof published === 'string' ? published : '',
+      partialAssigneeCount: coverage && !coverage.all ? coverage.count : null,
     })
   }
   active.sort((left, right) => compare(left.due, right.due) || compare(left.published, right.published) ||

@@ -22,11 +22,17 @@ export function assignmentStatus(task, studentId, submission) {
 export function assignmentSummary(rows, task) {
   if (!task || task.incomplete) return ''
   const students = rows.filter(row => row.entity === 'student')
-  if (students.some(row => row.incomplete && !row.value?.enrollment_status)) return ''
+  const submissions = rows.filter(row => row.entity === 'submission' && row.key.task_id === task.key.task_id)
+  const coverage = assignmentCoverage(students, task, submissions)
+  if (!coverage) return ''
+  return coverage.all ? '全班' : `選了 ${coverage.count} 人`
+}
+
+export function assignmentCoverage(students, task, taskSubmissions) {
+  if (task.incomplete || students.some(row => row.incomplete && !row.value?.enrollment_status)) return null
   const roster = students.filter(row => row.value?.enrollment_status === 'enrolled')
-  if (!roster.length) return ''
-  const submissions = new Map(rows.filter(row => row.entity === 'submission' && row.key.task_id === task.key.task_id)
-    .map(row => [row.key.student_id, row]))
+  if (!roster.length) return null
+  const submissions = new Map(taskSubmissions.map(row => [row.key.student_id, row]))
   const assigned = new Set(task.assignmentEvidence?.assignees)
   for (const [id, row] of submissions) {
     if (row.incomplete || row.value?.assignment_active === false) assigned.delete(id)
@@ -36,16 +42,14 @@ export function assignmentSummary(rows, task) {
   for (const row of roster) {
     const id = row.key.student_id
     const submission = submissions.get(id)
-    if (row.incomplete || submission?.incomplete) return ''
+    if (row.incomplete || submission?.incomplete) return null
     if (assigned.has(id)) continue
     const status = assignmentStatus(task, id, submission?.value)
     if (hasAssignedStatus(status)) assigned.add(id)
     else if (status === NOT_ASSIGNED) all = false
-    else return ''
+    else return null
   }
-  if (all) return '全班'
-  const assignedCount = roster.filter(row => assigned.has(row.key.student_id)).length
-  return `選了 ${assignedCount} 人`
+  return { all, count: all ? roster.length : roster.filter(row => assigned.has(row.key.student_id)).length }
 }
 
 export function withTaskAssignments(rows, confirmed, queue, operations, state) {
