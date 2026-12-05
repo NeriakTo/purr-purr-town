@@ -10,7 +10,8 @@ export PPT_V2_MCP_PORT=3012
 docker compose -f compose.yaml -f compose.mcp.yaml up -d --no-deps --force-recreate api
 ```
 
-從小野所在主機直連 `http://<api 固定 IP>:<私用埠>/mcp`，使用 Streamable HTTP。重建 `api` 後再測一次。對私用網址送未帶權杖的 POST 應得到 `401`，接著從公開入口測試 `/mcp` 及其子路徑，確認無法連到 MCP。
+啟用後檢查 `api` 容器日誌沒有 `MCP_LISTEN_FAILED`，再用不帶權杖的請求確認回 `401`。
+從小野所在主機對 `http://<api 固定 IP>:<私用埠>/mcp` 送出上述 POST，重建 `api` 後再測一次。從公開入口測試 `/mcp` 及其子路徑，確認無法連到 MCP。小野使用 Streamable HTTP 直連私用網址。
 
 停用時移除覆寫檔的參數，用原本的 Compose 重建 `api`。
 
