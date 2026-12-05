@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildShop, purchaseBlock, purchaseOutcome, purchaseShortfall, rejectionMessage } from './shop-model.js'
+import { buildShop, purchaseBlock, purchaseOutcome, purchaseShortfall, rejectionMessage, shortfallText } from './shop-model.js'
 
 const row = (entity, field, id, value, extra) => ({ entity, key: { [field]: id }, value, rev: 1, ...extra })
 const student = (id, enrollment_status, extra) => row('student', 'student_id', id,
@@ -70,6 +70,14 @@ it.each([
     student('01', 'enrolled'), account('01', balance), product('01', { price, price_unit }),
   ])
   expect(purchaseShortfall(buyer, item)).toBe(expected)
+})
+
+it('差額單位跟著老師自訂的最小單位名稱', () => {
+  const { students: [buyer], products: [item], baseName } = buildShop([
+    setting('currency', { base: { name: '測試點' }, tier1: { rate: 80 }, tier2: { rate: 500 } }),
+    student('01', 'enrolled'), account('01', 75), product('01', { price: 1200, price_unit: 'point' }),
+  ])
+  expect(shortfallText(buyer, item, baseName)).toBe('還差 1,125 測試點')
 })
 
 it('正常首次在途等候，回應遺失、接手與逾時改確認中', () => {
