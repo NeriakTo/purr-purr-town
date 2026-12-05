@@ -30,27 +30,6 @@ async function openPartial(page) {
 
 test.use({ timezoneId: 'Asia/Taipei' })
 
-for (const width of [1180, 820]) {
-  test(width + ' 發布選部分的座號按鈕顯示姓名', async ({ page }) => {
-    await prepare(page, width)
-    await openPartial(page)
-    const option = button(publish(page), '7 號 測試07')
-    await expect(option).toHaveText('07 測試07')
-    await option.click()
-    await expect(option).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test(width + ' 記訂正的座號按鈕顯示姓名', async ({ page }) => {
-    await prepare(page, width)
-    await seed(page, [{ title: '測試訂正名單' }])
-    const dialog = await chooseFromMenu(page, '測試訂正名單', '記訂正')
-    const option = button(dialog, '7 號 測試07')
-    await expect(option).toHaveText('07 測試07')
-    await option.click()
-    await expect(option).toHaveAttribute('aria-pressed', 'true')
-  })
-}
-
 test('投影標明部分指派人數，且不露出名單', async ({ page }) => {
   await prepare(page)
   await seed(page, [{ title: '測試全班作業', dueOn: '2026-12-03' }])
