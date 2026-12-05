@@ -1,4 +1,4 @@
-CREATE FUNCTION ppt.agent_actor()
+CREATE OR REPLACE FUNCTION ppt.agent_actor()
 RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -6,7 +6,7 @@ AS $$
   SELECT jsonb_build_object('kind', 'agent', 'id', 'agent');
 $$;
 
-CREATE FUNCTION ppt.valid_agent_envelope(p_class_id text, p_ops jsonb, p_note text)
+CREATE OR REPLACE FUNCTION ppt.valid_agent_envelope(p_class_id text, p_ops jsonb, p_note text)
 RETURNS boolean
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -32,7 +32,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.valid_agent_ids(p_call_id text, p_ops jsonb)
+CREATE OR REPLACE FUNCTION ppt.valid_agent_ids(p_call_id text, p_ops jsonb)
 RETURNS boolean
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -42,7 +42,7 @@ AS $$
   );
 $$;
 
-CREATE FUNCTION ppt.agent_retry_receipt(p_call_id text, p_code ppt.operation_code)
+CREATE OR REPLACE FUNCTION ppt.agent_retry_receipt(p_call_id text, p_code ppt.operation_code)
 RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -50,8 +50,16 @@ AS $$
   SELECT jsonb_build_object('call_id', p_call_id, 'status', 'retry', 'code', p_code);
 $$;
 
-CREATE FUNCTION ppt.submit_locked_agent_batch(
-  p_class_id text, p_call_id text, p_ops jsonb, p_actor jsonb, p_note text
+CREATE OR REPLACE FUNCTION ppt.lock_agent_call_id(p_call_id text)
+RETURNS void
+LANGUAGE sql
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+  SELECT pg_advisory_xact_lock(hashtextextended(p_call_id, 604));
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.submit_locked_agent_batch(
+  p_class_id text, p_call_id text, p_ops jsonb, p_actor jsonb, p_note text, p_mcp_token_id uuid
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -82,6 +90,13 @@ BEGIN
   END IF;
 
   new_ops := agent_new_operations(ops);
+  IF p_mcp_token_id IS NOT NULL THEN
+    receipts := execute_new_mcp_operations(new_ops, p_actor);
+    PERFORM store_agent_call(p_class_id, p_call_id, p_note, entries, receipts, call_time, NULL);
+    UPDATE agent_calls SET mcp_token_id = p_mcp_token_id WHERE call_id = p_call_id;
+    RETURN agent_batch_receipts(p_class_id, p_call_id, entries, p_actor, receipts);
+  END IF;
+
   limits := load_agent_limits(p_class_id);
   attempt := try_agent_batch(p_class_id, new_ops, p_actor, call_time, limits);
   receipts := attempt.receipts;
@@ -97,7 +112,20 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.agent_submit(class_id text, call_id text, ops jsonb, note text)
+CREATE OR REPLACE FUNCTION ppt.submit_locked_agent_batch(
+  p_class_id text, p_call_id text, p_ops jsonb, p_actor jsonb, p_note text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+BEGIN
+  PERFORM lock_agent_call_id(p_call_id);
+  RETURN submit_locked_agent_batch(p_class_id, p_call_id, p_ops, p_actor, p_note, NULL);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.agent_submit(class_id text, call_id text, ops jsonb, note text)
 RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
