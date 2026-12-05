@@ -22,8 +22,8 @@ const entrypointRoles = {
   'ppt.submit_checkin_operation(jsonb, jsonb, jsonb)': 'ppt_web',
   'ppt.read_checkin_round(text, text, text, jsonb)': 'ppt_web',
   'ppt_agent.agent_submit(text, text, jsonb, text)': 'ppt_agent',
-  'ppt_agent.mcp_list_classes(text[])': 'ppt_web',
-  'ppt_agent.mcp_read_comments(text[], text, text, text, integer, text, integer)': 'ppt_web',
+  'ppt_agent.mcp_list_classes(text)': 'ppt_web',
+  'ppt_agent.mcp_read_comments(text, text, text, text, integer, text, integer)': 'ppt_web',
 }
 const invokerFunctionRoles = {
   'ppt.can_access_class(text, jsonb)': 'ppt_web',
@@ -402,8 +402,8 @@ describeDatabase('資料庫權限清點', () => {
       ...expectedAgentViews.map(name => 'v:' + name),
       'f:agent_submit(text, text, jsonb, text)',
       'f:mask_student_names(text, jsonb)',
-      'f:mcp_list_classes(text[])',
-      'f:mcp_read_comments(text[], text, text, text, integer, text, integer)',
+      'f:mcp_list_classes(text)',
+      'f:mcp_read_comments(text, text, text, text, integer, text, integer)',
     ].sort())
   })
 
