@@ -22,3 +22,20 @@ it('以裝置日跨年分欄，排序保留同名 ID 及頁碼，排除今日、
   expect(later.map(({ id, dueLabel }) => [id, dueLabel])).toEqual([['d', '1/2'], ['z', '1/2'], ['y', '3/1']])
   expect(buildProjection(rows, '2027-01-01').tomorrow.map(item => item.id)).toEqual(['d', 'z'])
 })
+
+it('投影帶出部分指派人數，排除全班與缺少指派證據的任務', () => {
+  const students = ['a', 'b', 'c'].map(student_id => ({
+    entity: 'student', key: { student_id }, value: { enrollment_status: 'enrolled' },
+  }))
+  const date = '2027-01-01'
+  const partial = { ...task('partial', date), assignmentEvidence: { assignees: new Set(['a', 'b']) } }
+  const all = { ...task('all', date), assignmentEvidence: { assignees: new Set(['a', 'b', 'c']) } }
+  const unknown = { ...task('unknown', date), assignmentEvidence: null }
+  const receipt = { ...task('receipt', date), assignmentEvidence: { receipt: true } }
+  const submission = {
+    entity: 'submission', key: { task_id: 'receipt', student_id: 'a' }, value: { status: 'leave', assignment_active: true },
+  }
+  const { tomorrow } = buildProjection([...students, partial, all, unknown, receipt, submission], '2026-12-31')
+  expect(tomorrow.map(({ id, partialAssigneeCount }) => [id, partialAssigneeCount]))
+    .toEqual([['all', null], ['partial', 2], ['receipt', 1], ['unknown', null]])
+})
