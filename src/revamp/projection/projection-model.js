@@ -13,9 +13,6 @@ function isCalendarDay(value) {
 function partialAssigneeCount(students, task, submissions) {
   const evidence = task.assignmentEvidence
   if (evidence?.publishForClass || (!evidence?.assignees && !evidence?.receipt)) return null
-  if (evidence.assignees && students.every(row =>
-    row.value?.enrollment_status !== 'enrolled' || evidence.assignees.has(row.key.student_id),
-  )) return null
   const coverage = assignmentCoverage(students, task, submissions)
   return coverage && !coverage.all ? coverage.count : null
 }
