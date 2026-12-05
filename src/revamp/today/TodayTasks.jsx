@@ -4,6 +4,7 @@ import { useProjectedRows } from '../app/use-app.js'
 import { describeResultRow } from '../checkin-result/result-model.js'
 import { meaningfulCheckinDraft } from '../checkin/checkin-model.js'
 import CorrectionTracking from '../correction/CorrectionTracking.jsx'
+import { useViewedDay } from '../journal/viewed-day.js'
 import { projectors } from '../ops/index.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { TodayTaskLifecycleResult } from '../task-overview/TaskLifecycle.jsx'
@@ -26,6 +27,7 @@ import './today.css'
 // 任務主體切換廣場的點收狀態。更多與投影維持既有共用視窗。
 export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const today = useTodayTasks()
+  const { date } = useViewedDay()
   const reason = useClassWritePolicy()?.reason
   const projected = useProjectedRows(projectors)
   const [voidResult, setVoidResult] = useState(null)
@@ -48,6 +50,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
 
   // 選單那張卡不見了（例如作廢）就把選單關掉。
   if (menu !== null && loaded && menuCard === undefined) setMenu(null)
+  if (editResult?.dueOn === date) setEditResult(null)
 
   const closeMenu = useCallback(() => setMenu(null), [])
 

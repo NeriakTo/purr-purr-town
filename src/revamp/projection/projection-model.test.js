@@ -57,6 +57,7 @@ it.each([
   ['舊作業只有後補繳交紀錄', [], [submission('a', true), submission('b', false)], null, '選了 1 人'],
   ['建立作業未帶指派名單', [publish(undefined)], [submission('a', true), submission('b', false)], null, '選了 1 人'],
   ['全班發布展開成全名冊', [publish(['a', 'b'])], [], null, '全班'],
+  ['發布名單涵蓋全班但有一筆繳交停用', [publish(['a', 'b'])], [submission('b', false)], 1, '選了 1 人'],
   ['全班發布後新增村民', [publish(['a'], true)], [], null, '選了 1 人'],
   ['部分指派只算目前在學的村民', [publish(['a', 'c'])], [], 1, '選了 1 人'],
   ['在學村民的繳交資料讀不齊', [publish(['a'])], [{ ...submission('a', true), incomplete: true }], null, ''],
@@ -65,4 +66,11 @@ it.each([
   const decorated = withTaskAssignments(rows, rows, operations, [], { readSyncedSeq: 1, seenSeq: 1 })
   expect(assignmentSummary(decorated, decorated[0])).toBe(summary)
   expect(buildProjection(decorated, '2026-12-31').tomorrow[0].partialAssigneeCount).toBe(count)
+})
+
+it('部分指派對象都已轉出或停用時投影不標示人數', () => {
+  const rows = [{ ...task('assignment', '2027-01-01'), rev: 2 }, ...roster, student('d', 'transferred')]
+  const decorated = withTaskAssignments(rows, rows, [publish(['c', 'd'])], [], { readSyncedSeq: 1, seenSeq: 1 })
+  expect(assignmentSummary(decorated, decorated[0])).toBe('選了 0 人')
+  expect(buildProjection(decorated, '2026-12-31').tomorrow[0].partialAssigneeCount).toBeNull()
 })

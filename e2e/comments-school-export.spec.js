@@ -16,16 +16,9 @@ const comparisonDir = process.env.PPT_COMMENT_EXPORT_COMPARE
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
-async function download(page, root, pendingCount = 0) {
+async function download(page, root) {
   const event = page.waitForEvent('download', { timeout: 5000 })
   await button(root, '匯出').click()
-  if (pendingCount) {
-    const confirmation = page.getByRole('alertdialog', {
-      name: `還有 ${pendingCount} 筆評語修改還沒送到伺服器，現在匯出的檔不會包含這些修改`, exact: true,
-    })
-    await expect(confirmation).toBeVisible()
-    await button(confirmation, '照現在的內容匯出').click()
-  }
   const file = await event
   expect(file.suggestedFilename()).toBe(filename)
   const failure = await file.failure()
@@ -136,7 +129,7 @@ test('學校匯出採所選學期的確認版，排除待送評語、評量及�
   const root = await open(page)
   const term = root.getByRole('combobox', { name: '學期', exact: true })
   await expect(term).toHaveValue('114-2')
-  const current = await sheetFrom(await download(page, root, 1))
+  const current = await sheetFrom(await download(page, root))
   expect(['A3', 'B3', 'AI3', 'AN3', 'AO3'].map(address => current.getCell(address).value))
     .toEqual(['4', '12', '測試其他學期團體', '測試其他學期評語', '測試其他學期箴言'])
 
@@ -147,7 +140,7 @@ test('學校匯出採所選學期的確認版，排除待送評語、評量及�
   await field.press('Tab')
   await expect.poll(async () => (await inspect(page)).queue.map(op => op.type).sort())
     .toEqual(['comment.save', 'comment_assessment.save', 'setting.set'])
-  const selected = await sheetFrom(await download(page, root, 2))
+  const selected = await sheetFrom(await download(page, root))
   expect(['AI3', 'AN3', 'AO3', 'D6'].map(address => selected.getCell(address).value))
     .toEqual(["'-測試團體", "'+測試評語1", '測試箴言1', '測試04'])
 })

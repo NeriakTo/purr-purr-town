@@ -68,6 +68,11 @@
   justify-self: end;
 }
 
+.ppt-comments__export-status {
+  grid-column: 1 / -1;
+  contain: inline-size;
+}
+
 .ppt-comments__stats > span,
 .ppt-comments__status {
   border: 1px solid var(--ppt-line);

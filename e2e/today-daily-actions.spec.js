@@ -60,9 +60,32 @@ test('改期限後可從結果跳到新日期看到任務', async ({ page }) => 
   await button(page, '跳到 12/4').click()
   await expect(card(page, title)).toBeVisible()
   await expect(button(page, '跳到 12/4')).toHaveCount(0)
+  await button(page, '回到今天').click()
+  await expect(card(page, title)).toHaveCount(0)
+  await expect(page.getByText('已改期限：' + title, { exact: true })).toHaveCount(0)
 })
 
-test('班內有待送評語與量表時，兩個匯出入口先確認', async ({ page }) => {
+test('從月曆看過新截止日後，回原日期不再顯示改期限結果', async ({ page }) => {
+  const title = '測試從月曆查看新期限'
+  await prepare(page)
+  await seed(page, [{ title }])
+  const dialog = await chooseFromMenu(page, title, '編輯')
+  await dialog.getByLabel('截止日', { exact: true }).fill('2026-12-04')
+  await button(dialog, '儲存變更').click()
+  const result = page.getByText('已改期限：' + title, { exact: true })
+  await expect(result).toBeVisible()
+  await button(page, '展開月曆').click()
+  const calendar = page.getByRole('dialog', { name: '月曆' })
+  const dueDay = calendar.locator('button[data-date="2026-12-04"]')
+  await dueDay.click()
+  await expect(card(page, title)).toBeVisible()
+  await expect(result).toHaveCount(0)
+  await calendar.locator('button[data-date="2026-12-02"]').click()
+  await expect(card(page, title)).toHaveCount(0)
+  await expect(result).toHaveCount(0)
+})
+
+test('班內有待送評語與量表時顯示提示，兩個匯出入口直接下載', async ({ page }) => {
   await enter(page, { comments: [
     schoolSetting({ grade: 4, classNum: 12 }),
     commentRow(1, { comment: '測試原評語' }),
@@ -70,6 +93,12 @@ test('班內有待送評語與量表時，兩個匯出入口先確認', async ({
   ] })
   const root = await open(page)
   const term = root.getByRole('combobox', { name: '學期', exact: true })
+  const status = root.locator('.ppt-comments__exports').getByRole('status')
+  const warning = count => `還有 ${count} 筆評語修改還沒送到伺服器，現在匯出的檔不會包含這些修改`
+  const primary = button(root, '匯出')
+  const more = button(root, '更多匯出選項')
+  const fiveColumns = button(root, '匯出五欄評語')
+  await expect(status).toHaveCount(0)
   await term.selectOption('114-1')
   await expand(root)
   await root.getByRole('tab', { name: '多元表現', exact: true }).click()
@@ -78,41 +107,32 @@ test('班內有待送評語與量表時，兩個匯出入口先確認', async ({
   await group.press('Tab')
   await expect.poll(async () => (await inspect(page)).queue.map(op => op.type))
     .toEqual(['comment_assessment.save'])
+  await expect(status).toHaveText(warning(1))
+  await more.click()
+  await expect(fiveColumns).toBeVisible()
   await term.selectOption('114-2')
   await page.evaluate(() => window.__pptTest.v33.queue('setting.set', {
     key: 'schoolCommentClass', value: { grade: 5, classNum: 13 },
   }))
   await expand(root)
-  const field = root.getByLabel('評語', { exact: true })
-  await field.fill('測試待送評語')
+  const field = root.getByLabel('八字箴言', { exact: true })
+  await button(root, '鎖定評語').click()
+  await field.fill('測試待送箴言')
   await field.press('Tab')
   await expect.poll(async () => (await inspect(page)).queue.map(op => op.type).sort())
-    .toEqual(['comment.save', 'comment_assessment.save', 'setting.set'])
-  const warning = '還有 2 筆評語修改還沒送到伺服器，現在匯出的檔不會包含這些修改'
-  const confirm = page.getByRole('alertdialog', { name: warning, exact: true })
-  const cancel = button(confirm, '先不要匯出')
-  const proceed = button(confirm, '照現在的內容匯出')
-  const more = button(root, '更多匯出選項')
-  const primary = button(root, '匯出')
-  await primary.click()
-  await expect(confirm).toBeVisible()
-  await expect(cancel).toBeFocused()
-  await cancel.click()
-  await expect(confirm).toHaveCount(0)
-  await expect(primary).toBeFocused()
+    .toEqual(['comment.save', 'comment.set_lock', 'comment_assessment.save', 'setting.set'])
+  await expect(status).toHaveText(warning(2))
 
-  await primary.click()
-  const [schoolFile] = await Promise.all([page.waitForEvent('download'), proceed.click()])
+  const [schoolFile] = await Promise.all([page.waitForEvent('download'), primary.click()])
   expect(schoolFile.suggestedFilename()).toBe('日常行為表現與導師評語匯入檔(4012).xlsx')
 
-  await more.click()
-  await expect(confirm).toBeVisible()
-  await expect(cancel).toBeFocused()
-  await proceed.click()
-  await expect(button(root, '匯出五欄評語')).toBeVisible()
-  const [file] = await Promise.all([
-    page.waitForEvent('download'),
-    button(root, '匯出五欄評語').click(),
-  ])
+  const [file] = await Promise.all([page.waitForEvent('download'), fiveColumns.click()])
   expect(file.suggestedFilename()).toBe('測試班_114-2_評語.xlsx')
+
+  const { queue } = await inspect(page)
+  await page.evaluate(async ids => {
+    for (const id of ids) await window.__pptTest.connection.discardPending(id)
+  }, queue.filter(op => op.type !== 'setting.set').map(op => op.op_id))
+  await expect.poll(async () => (await inspect(page)).queue.map(op => op.type)).toEqual(['setting.set'])
+  await expect(status).toHaveCount(0)
 })
