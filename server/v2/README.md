@@ -153,7 +153,7 @@
 | 執行寫入入口 | `ppt.submit_operation(jsonb, jsonb)` 與 `ppt.cancel_operation(text, text, jsonb)`，由寫入程序負責修改 `ppt` 資料 |
 | 執行輪次入口 | `ppt.submit_checkin_operation(jsonb, jsonb, jsonb)` 與 `ppt.read_checkin_round(text, text, text, jsonb)`，分別供老師提交與查詢。 |
 
-先安裝 `server/db-v2/`，再以 `ppt_owner` 身分用 `server/v2/install.js` 安裝網站狀態。最後執行的 `server/v2/sql/990-web-state-privileges.sql` 授權網站角色並收回 PUBLIC 權限。小野與備份角色無權存取 `ppt_web_state`。T-605 負責 `ppt` 內的角色授權與寫入入口。
+先安裝 `server/db-v2/`，再以 `ppt_owner` 身分用 `server/v2/install.js` 安裝網站狀態。最後執行的 `server/v2/sql/990-web-state-privileges.sql` 授權網站角色並收回 PUBLIC 權限。小野與備份角色無權存取 `ppt_web_state`。MCP 工具、鎖順序與既有資料庫升級步驟見[私用 MCP 手冊](mcp/README.md)。
 
 排程與評語都沿用 `ppt.submit_operation`，第 5 版編號由 Node 計算。
 
@@ -333,5 +333,5 @@
 - 正式站的舊版寫入開關由 T-613 切換。是否關閉註冊，留待 1D 切換規劃與 Kevin 一起決定新老師開帳號的方式。
 - T-609 先替登入桶及裝置標記加列數監看，清除策略另開工單。
 - 匯入舊班由匯入程序及 T-609 先跑 `server/db-v2/maintenance/backfill-scheduler-authorizations.sql`，補齊排程授權。
-- 新程式部署與 nginx 分流交 T-609。網站後端、小野、瓦力的系統帳號隔離是上線前提，由 T-605、T-606 處理。
+- 新程式部署與 nginx 分流交 T-609。MCP 內嵌網站，網站保管資料庫連線設定。
 - T-607 全套以網站帳號連線池重跑，依主控排程執行。

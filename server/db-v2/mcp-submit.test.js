@@ -1,0 +1,270 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { setTimeout } from 'node:timers/promises'
+import { beforeAll, expect, it } from 'vitest'
+import { install as installWebState } from '../v2/install.js'
+import { agentCallRow, addAgentClass, addAgentTask, addManualRule, agentApplyRule } from './test-support/agent-fixtures.js'
+import { revokeViewAuthorization, withViewRole } from './test-support/agent-views.js'
+import { batchUndo } from './test-support/batch-undo.js'
+import { confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
+import { adjustment, addClass } from './test-support/operations.js'
+import { agentSubmitAs, connectAsRole } from './test-support/roles.js'
+import { commitOperation, voidTask } from './test-support/schoolwork.js'
+import { setStatus, submissionRow } from './test-support/submissions.js'
+import { describeDatabase, useTestDatabase } from './test-support/suite.js'
+import { reverse } from './test-support/transactions.js'
+import { undo } from './test-support/undo.js'
+
+const ok = { status: 'committed', code: 'OK', class_seq: expect.any(Number) }
+const rejection = code => ({ status: 'rejected', code, class_seq: null })
+const retry = code => ({ status: 'retry', code })
+const replaceId = op => ({ ...op, op_id: randomUUID() })
+
+async function send(client, hash, classId, ops, callId = randomUUID(), note = null) {
+  const entries = ops.map(({ op_id, type, payload, expect }) => ({ op_id, type, payload, expect }))
+  const { rows: [{ receipt }] } = await client.query(
+    'SELECT ppt_agent.mcp_submit_operations($1, $2, $3, $4, $5::jsonb) AS receipt',
+    [hash, classId, callId, note, JSON.stringify(entries)],
+  )
+  return receipt
+}
+
+async function seedToken(client, classes) {
+  const tokenId = randomUUID()
+  const hash = createHash('sha256').update(randomUUID()).digest('hex')
+  await client.query(`
+    INSERT INTO ppt_web_state.mcp_tokens(token_id, token_hash, label, class_ids)
+    VALUES ($1, $2, '合成權杖', $3)
+  `, [tokenId, hash, classes])
+  return { tokenId, hash }
+}
+
+async function waitForLock(client, waiter, blocker) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const { rows: [{ blocked }] } = await client.query(
+      'SELECT $1 = ANY(pg_blocking_pids($2)) AS blocked', [blocker.processID, waiter.processID],
+    )
+    if (blocked) return
+    await setTimeout(10)
+  }
+  throw new Error('等待測試交易取得鎖逾時')
+}
+
+describeDatabase('小野 MCP 固定直寫', () => {
+  const db = useTestDatabase()
+
+  beforeAll(async () => {
+    await withViewRole(db(), 'ppt_owner', installWebState)
+  })
+
+  async function fixture(count = 1) {
+    const { client } = db()
+    const target = await addAgentClass(client, count)
+    return { ...target, ...await seedToken(client, [target.classId]) }
+  }
+
+  it('SQL 拒絕錯誤、過期、撤銷及單邊授權的權杖', async () => {
+    const { client } = db()
+    const allowed = await addAgentClass(client)
+    const classOnly = await addAgentClass(client)
+    const tokenOnly = await addClass(client)
+    const { hash } = await seedToken(client, [allowed.classId, tokenOnly.classId])
+    await withViewRole(db(), 'ppt_web', async web => {
+      for (const target of [classOnly, tokenOnly]) {
+        expect(await send(web, hash, target.classId, [adjustment(target, 1)])).toMatchObject(retry('CLASS_FORBIDDEN'))
+      }
+      const op = adjustment(allowed, 1)
+      expect(await send(web, '錯誤雜湊', allowed.classId, [op])).toMatchObject(retry('CLASS_FORBIDDEN'))
+      const expired = await seedToken(client, [allowed.classId])
+      await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE token_hash = $1', [expired.hash])
+      expect(await send(web, expired.hash, allowed.classId, [op])).toMatchObject(retry('CLASS_FORBIDDEN'))
+      const revoked = await seedToken(client, [allowed.classId])
+      await client.query('UPDATE ppt_web_state.mcp_tokens SET revoked_at = now() WHERE token_hash = $1', [revoked.hash])
+      expect(await send(web, revoked.hash, allowed.classId, [op])).toMatchObject(retry('CLASS_FORBIDDEN'))
+      await revokeViewAuthorization(client, allowed.classId)
+      expect(await send(web, hash, allowed.classId, [op])).toMatchObject(retry('CLASS_FORBIDDEN'))
+      expect((await submissionData(client, allowed.classId)).transactions).toBeNull()
+    })
+  })
+
+  it('只放行三種操作並保存拒絕收據、固定身分及非祕密權杖編號', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash, tokenId } = target
+    const adjust = adjustment(target, 15)
+    const otherClass = await addAgentClass(client)
+    const reverseOp = reverse(classId, randomUUID(), 5)
+    const voidOp = voidTask(classId, randomUUID(), false)
+    const foreign = adjustment({ classId, studentId: otherClass.studentId }, 5)
+    const callId = randomUUID()
+    const result = await withViewRole(db(), 'ppt_web', web =>
+      send(web, hash, classId, [adjust, reverseOp, voidOp, foreign], callId))
+    expect(result.receipts).toMatchObject([
+      ok, rejection('FORBIDDEN_ROLE'), rejection('FORBIDDEN_ROLE'), rejection('SCOPE_FORBIDDEN'),
+    ])
+    const { rows } = await client.query(`
+      SELECT op_id, actor_kind, actor_id, status, code, batch_id, payload
+      FROM ppt.operations WHERE batch_id = $1
+    `, [callId])
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      expect(row).toMatchObject({ actor_kind: 'agent', actor_id: 'agent', batch_id: callId })
+      expect(JSON.stringify(row)).not.toContain(hash)
+      expect(row.code).toBe(result.receipts.find(item => item.op_id === row.op_id).code)
+    }
+    expect(await agentCallRow(client, callId)).toMatchObject({ mcp_token_id: tokenId, held_inputs: null })
+    expect((await submissionData(client, classId)).transactions).toHaveLength(1)
+    const legacy = await withViewRole(db(), 'ppt_agent', agent =>
+      agentSubmitAs(agent, classId, [replaceId(adjust)]))
+    expect(legacy.receipts).toMatchObject([rejection('FORBIDDEN_ROLE')])
+  })
+
+  it('批次重送核對班級、順序及內容，操作重送核對內容與原操作者', async () => {
+    const target = await fixture()
+    const { classId, hash } = target
+    await withViewRole(db(), 'ppt_web', async web => {
+      const ops = [adjustment(target, 8), adjustment(target, 9)]
+      const callId = randomUUID()
+      const first = await send(web, hash, classId, ops, callId)
+      expect(first.receipts).toMatchObject([ok, ok])
+      expect(await send(web, hash, classId, ops, callId)).toEqual({
+        ...first, receipts: first.receipts.map(receipt => ({ ...receipt, replayed: true })),
+      })
+      expect(await send(web, hash, classId, ops.toReversed(), callId)).toMatchObject(retry('CALL_ID_REUSED'))
+      const change = { ...ops[0], payload: { ...ops[0].payload, amount: 10 } }
+      expect(await send(web, hash, classId, [change, ops[1]], callId)).toMatchObject(retry('CALL_ID_REUSED'))
+      expect((await send(web, hash, classId, [change])).receipts).toMatchObject([retry('OP_ID_REUSED')])
+      const teacherOp = adjustment(target, 11)
+      await commitOperation(web, teacherOp)
+      expect((await send(web, hash, classId, [teacherOp])).receipts).toMatchObject([retry('OP_ID_REUSED')])
+    })
+  })
+
+  it('超過舊單批、十分鐘、單筆與每日點數門檻仍成立且沒有新暫緩', async () => {
+    const { client } = db()
+    const { classId, studentIds, hash } = await fixture(11)
+    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId,
+      studentIds.map(studentId => adjustment({ classId, studentId }, 301))))
+    expect(result.receipts).toMatchObject(Array(11).fill(ok))
+    expect(await confirmationsFor(client, classId)).toEqual([])
+    expect((await submissionData(client, classId)).accounts.map(account => account.balance)).toEqual(Array(11).fill(301))
+  })
+
+  it('規則防同批重複、臺灣當日未沖回交易及歷史待確認', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const teacherRule = agentApplyRule(target, await addManualRule(client, classId))
+    const teacherReceipt = await commitOperation(client, teacherRule)
+    const direct = agentApplyRule(target, await addManualRule(client, classId))
+    const held = agentApplyRule(target, await addManualRule(client, classId, 201))
+    const legacy = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [held]))
+    expect(legacy.receipts).toMatchObject([{ status: 'held', code: 'HELD_FOR_TEACHER' }])
+    await withViewRole(db(), 'ppt_web', async web => {
+      const attempt = await send(web, hash, classId,
+        [direct, replaceId(direct), replaceId(teacherRule), replaceId(held)])
+      expect(attempt.receipts).toMatchObject([ok, ...Array(3).fill(rejection('INVALID_TRANSITION'))])
+      expect((await send(web, hash, classId, [replaceId(direct)])).receipts)
+        .toMatchObject([rejection('INVALID_TRANSITION')])
+      await commitOperation(web, reverse(classId, teacherReceipt.result.transactions[0], 5))
+      expect((await send(web, hash, classId, [replaceId(teacherRule)])).receipts).toMatchObject([ok])
+      await commitOperation(web, undo(classId, direct.op_id))
+      expect(await send(web, hash, classId, [direct])).toMatchObject({ receipts: [{ ...ok, replayed: true }] })
+      expect((await send(web, hash, classId, [replaceId(direct)])).receipts).toMatchObject([ok])
+    })
+    expect(await confirmationsFor(client, classId)).toHaveLength(1)
+  })
+
+  it('即使省略旗標或明送 false，有待審提議也拒絕點收並保留提議', async () => {
+    const { client } = db()
+    const { classId, hash, ...target } = await fixture()
+    const [submission] = await addAgentTask(client, { classId, ...target })
+    await commitOperation(client, propose(submission, 'on_time'))
+    const before = await confirmationsFor(client, classId)
+    const op = setStatus(submission, 'on_time')
+    await withViewRole(db(), 'ppt_web', async web => {
+      const result = await send(web, hash, classId, [
+        op, { ...replaceId(op), payload: { ...op.payload, only_if_no_proposal: false } },
+      ])
+      expect(result.receipts).toMatchObject(Array(2).fill(rejection('STALE_STATE')))
+    })
+    expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', rev: 1 })
+    expect(await confirmationsFor(client, classId)).toEqual(before)
+  })
+
+  it('老師可用 OP-50 撤點數並用 OP-51 回復整批點收及點數', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    await withViewRole(db(), 'ppt_web', async web => {
+      const single = adjustment(target, 8)
+      expect((await send(web, hash, classId, [single])).receipts).toMatchObject([ok])
+      expect((await commitOperation(web, undo(classId, single.op_id))).result.undo.target_op_id).toBe(single.op_id)
+      const batch = await send(web, hash, classId, [setStatus(submission, 'on_time'), adjustment(target, 21)])
+      expect(batch.receipts).toMatchObject([ok, ok])
+      expect(await submissionRow(client, submission)).toMatchObject({ status: 'on_time' })
+      expect((await submissionData(client, classId)).accounts[0].balance).toBe(21)
+      const undone = await commitOperation(web, batchUndo(classId, batch.call_id, 2))
+      expect(undone.result.items.map(item => item.outcome)).toEqual(['undone', 'undone'])
+    })
+    expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending' })
+    expect((await submissionData(client, classId)).accounts[0].balance).toBe(0)
+  })
+
+  it('並行同班同呼叫只成立一次，並行跨班同呼叫回穩定衝突', async () => {
+    const { client } = db()
+    const first = await addAgentClass(client)
+    const second = await addAgentClass(client)
+    const { hash } = await seedToken(client, [first.classId, second.classId])
+    const web1 = await connectAsRole(db(), 'ppt_web')
+    const web2 = await connectAsRole(db(), 'ppt_web')
+    const op = adjustment(first, 3)
+    const same = randomUUID()
+    const other = randomUUID()
+    try {
+      const sameResults = await Promise.all([web1, web2].map(web => send(web, hash, first.classId, [op], same)))
+      expect(sameResults.map(result => result.receipts[0].replayed).sort()).toEqual([false, true])
+      const otherResults = await Promise.all([
+        send(web1, hash, first.classId, [adjustment(first, 5)], other),
+        send(web2, hash, second.classId, [adjustment(second, 7)], other),
+      ])
+      expect(otherResults.filter(result => result.code === 'CALL_ID_REUSED')).toHaveLength(1)
+      expect(otherResults.find(result => result.receipts).receipts).toMatchObject([ok])
+      expect((await submissionData(client, first.classId)).transactions.filter(tx => tx.op_id === op.op_id)).toHaveLength(1)
+    } finally {
+      await Promise.all([web1.end(), web2.end()])
+    }
+  })
+
+  it('寫入先持權杖共享鎖等班級，並行撤銷與更新使用時間可結束，撤銷後無新寫入', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash, tokenId } = target
+    const [holder, writer, revoker, toucher] = await Promise.all([
+      db().connect(), ...Array.from({ length: 3 }, () => connectAsRole(db(), 'ppt_web')),
+    ])
+    try {
+      await holder.query('BEGIN')
+      await holder.query('SELECT class_id FROM ppt.classes WHERE class_id = $1 FOR UPDATE', [classId])
+      const writing = send(writer, hash, classId, [adjustment(target, 3)])
+      writing.catch(() => {})
+      await waitForLock(client, writer, holder)
+      const revoking = revoker.query('UPDATE ppt_web_state.mcp_tokens SET revoked_at = now() WHERE token_id = $1', [tokenId])
+      revoking.catch(() => {})
+      await waitForLock(client, revoker, writer)
+      const touching = toucher.query(`
+        UPDATE ppt_web_state.mcp_tokens SET last_used_at = now() WHERE token_id = $1 AND revoked_at IS NULL
+      `, [tokenId])
+      touching.catch(() => {})
+      await holder.query('COMMIT')
+      const [written, revoked] = await Promise.all([writing, revoking, touching])
+      expect(written.receipts).toMatchObject([ok])
+      expect(revoked.rowCount).toBe(1)
+      expect(await send(writer, hash, classId, [adjustment(target, 9)])).toMatchObject(retry('CLASS_FORBIDDEN'))
+      expect((await submissionData(client, classId)).transactions).toHaveLength(1)
+    } finally {
+      await holder.query('ROLLBACK')
+      await Promise.all([holder, writer, revoker, toucher].map(connection => connection.end()))
+    }
+  })
+})

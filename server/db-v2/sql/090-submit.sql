@@ -204,68 +204,6 @@ AS $$
   RETURNING class_seq;
 $$;
 
-CREATE FUNCTION ppt.execute_claimed_operation(p_op jsonb, p_actor jsonb, p_time timestamptz)
-RETURNS jsonb
-LANGUAGE plpgsql
-SET search_path = pg_catalog, ppt, pg_temp
-AS $$
-DECLARE
-  outcome operation_outcome;
-  seq bigint;
-  rejection_code text;
-  rejection_detail text;
-  receipt jsonb;
-BEGIN
-  BEGIN
-    -- Steps 4 and 5: apply role checks before operation input and target checks.
-    PERFORM check_operation_role(p_op->'type', p_actor);
-    PERFORM check_operation_input_and_target(p_op, p_actor);
-
-    -- Step 6: apply and advance the sequence within this subtransaction.
-    outcome := apply_operation(p_op, p_actor, p_time);
-    seq := advance_class_sequence(p_op->>'class_id');
-    receipt := operation_receipt(
-      p_op->>'op_id', 'committed', 'OK', seq, p_time,
-      outcome.result, outcome.changes, outcome.warnings
-    );
-  EXCEPTION WHEN SQLSTATE 'P604R' THEN
-    GET STACKED DIAGNOSTICS rejection_code = MESSAGE_TEXT, rejection_detail = PG_EXCEPTION_DETAIL;
-    receipt := operation_receipt(
-      p_op->>'op_id', 'rejected', rejection_code::operation_code,
-      p_current => nullif(rejection_detail, '')::jsonb
-    );
-  END;
-  IF p_actor->>'kind' = 'agent' THEN
-    RETURN mask_receipt_actor_ids(receipt);
-  END IF;
-  RETURN receipt;
-END;
-$$;
-
--- The caller has validated the envelope and holds the authorized class lock.
-CREATE FUNCTION ppt.submit_locked_operation(p_op jsonb, p_actor jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-SET search_path = pg_catalog, ppt, pg_temp
-AS $$
-DECLARE
-  op_time timestamptz := clock_timestamp();
-  content_hash bytea := operation_content_hash(p_op);
-  receipt jsonb;
-BEGIN
-  -- Step 3: claim the globally unique operation ID, or resolve the existing claim.
-  IF NOT claim_operation(p_op, p_actor, content_hash, op_time) THEN
-    RETURN resolve_operation_conflict(p_op, p_actor, content_hash);
-  END IF;
-
-  receipt := execute_claimed_operation(p_op, p_actor, op_time);
-
-  -- Step 7: save the receipt. The caller retains both the lock and transaction.
-  PERFORM save_operation_receipt(receipt);
-  RETURN receipt;
-END;
-$$;
-
 CREATE FUNCTION ppt.submit_operation(op jsonb, actor jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql

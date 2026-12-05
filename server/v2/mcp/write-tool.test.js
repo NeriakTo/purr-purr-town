@@ -1,0 +1,193 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { addAgentClass, addAgentTask, addManualRule } from '../../db-v2/test-support/agent-fixtures.js'
+import { propose } from '../../db-v2/test-support/confirmations.js'
+import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
+import { openWebTestDatabase } from '../test-support/database.js'
+import { buildMcpApp } from './endpoint.js'
+import { runTokenCommand } from './token-cli.js'
+import { hashMcpToken } from './tokens.js'
+
+const bearer = 'f'.repeat(64)
+const call = (app, name, args, token = bearer) => app.inject({
+  method: 'POST',
+  url: '/mcp',
+  headers: { authorization: 'Bearer ' + token },
+  payload: {
+    jsonrpc: '2.0', id: 1,
+    method: name ? 'tools/call' : 'tools/list',
+    ...(name && { params: { name, arguments: args } }),
+  },
+})
+const adjust = (student_id = '合成學生') => ({
+  op_id: randomUUID(), type: 'points.adjust', payload: { student_id, amount: 12 },
+})
+const checkIn = (student_id, task_id, status, expectVersion) => ({
+  op_id: randomUUID(), type: 'submission.set_status', payload: { student_id, task_id, status }, expect: expectVersion,
+})
+const batch = (ops = [adjust()], class_id = '合成班') => ({ call_id: randomUUID(), class_id, ops })
+
+function result(response) {
+  expect(response.statusCode).toBe(200)
+  const body = response.json()
+  expect(body.error).toBeUndefined()
+  expect(body.result.isError).toBeUndefined()
+  return body.result.structuredContent
+}
+
+function mockApp(receipts) {
+  const queries = []
+  const phases = []
+  const logger = { info: vi.fn() }
+  const pool = {
+    connect: async () => ({
+      on() {}, off() {}, release() {},
+      async query(sql, values) {
+        queries.push({ sql, values })
+        if (sql.includes('ppt_web_state.mcp_tokens')) {
+          expect(values).toEqual([hashMcpToken(bearer)])
+          if (sql.includes('UPDATE')) {
+            phases.push('touch')
+            return { rows: [{ token_id: '合成權杖編號', class_ids: ['合成班'] }] }
+          }
+          return { rows: [{ token_id: '合成權杖編號', class_ids: ['合成班'], needs_touch: true }] }
+        }
+        if (sql === 'COMMIT') {
+          phases.push('commit')
+          return { command: 'COMMIT' }
+        }
+        if (/^(BEGIN|SET LOCAL|ROLLBACK)\b/.test(sql)) return {}
+        if (sql.includes('ppt_agent.mcp_submit_operations')) {
+          phases.push('write')
+          return { rows: [{ receipt: { call_id: values[2], receipts } }] }
+        }
+        throw new Error('未預期查詢')
+      },
+    }),
+  }
+  const app = buildMcpApp({ pool, logger })
+  onTestFinished(() => app.close())
+  return { app, queries, phases, logger }
+}
+
+test('公告嚴格分流的三種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
+  const { app, queries } = mockApp([])
+  const list = (await call(app)).json().result.tools
+  const write = list.find(tool => tool.name === 'submit_operations')
+  expect(write?.inputSchema.properties.ops).toMatchObject({ minItems: 1, maxItems: 50, items: {
+    oneOf: expect.any(Array),
+  } })
+  const variants = write.inputSchema.properties.ops.items.oneOf
+  expect(variants.map(variant => variant.properties.type.const)).toEqual([
+    'submission.set_status', 'points.adjust', 'points.apply_rule',
+  ])
+  for (const variant of variants) {
+    expect(variant.additionalProperties).toBe(false)
+    expect(variant.properties.payload.additionalProperties).toBe(false)
+  }
+
+  const valid = batch()
+  const [op] = valid.ops
+  const patch = fields => ({ ...valid, ops: [{ ...op, ...fields }] })
+  for (const invalid of [
+    { ...valid, actor: 'agent' }, { ...valid, role: 'teacher' }, { ...valid, token_id: '合成編號' },
+    { ...valid, class_ids: ['外班'] }, { ...valid, note: '過'.repeat(1001) },
+    { ...valid, call_id: '12345678-abcd-5abc-8abc-0123456789ab' },
+    { ...valid, ops: [] }, { ...valid, ops: Array.from({ length: 51 }, () => adjust()) },
+    { ...valid, ops: [op, op] }, patch({ op_id: op.op_id + '\n' }), patch({ type: 'tx.reverse' }),
+    patch({ op_id: '12345678-abcd-5abc-8abc-0123456789ab' }),
+    patch({ actor: 'teacher' }), patch({ expect: { rev: 1 } }),
+    patch({ payload: { ...op.payload, unknown: true } }), patch({ payload: { ...op.payload, amount: '12' } }),
+    patch({ payload: { ...op.payload, amount: 0 } }),
+    batch([checkIn('生', '作業', 'on_time', { rev: 1, after_op: op.op_id })]),
+    batch([checkIn('生', '作業', 'on_time', { rev: -1 })]),
+    batch([checkIn('生', '作業', 'on_time', undefined)]),
+    patch({ type: 'points.apply_rule', payload: { student_id: '生', rule_id: '規則', rule_version: 0 } }),
+  ]) {
+    const response = await call(app, 'submit_operations', invalid)
+    expect(response.json().result).toMatchObject({
+      isError: true, content: [{ type: 'text', text: '工具參數不合法' }],
+    })
+  }
+  expect(queries.some(({ sql }) => sql.includes('mcp_submit_operations'))).toBe(false)
+})
+
+test('獨立更新使用時間後才繫結雜湊寫入，僅回傳允許的收據欄位且日誌不含本文', async () => {
+  const args = { ...batch(), note: '合成本文記號' }
+  const [op] = args.ops
+  const { app, queries, phases, logger } = mockApp([{
+    op_id: op.op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, replayed: false,
+    result: { secret: '敏感記號' },
+    current: {
+      rev: 2, last_op_id: '已成立編號', actor: { id: '敏感記號' }, committed_at: '不公開時間',
+      value: { status: 'on_time', assignment_active: true, note: '敏感記號' },
+      proposal: { confirmation_id: '敏感記號' },
+    },
+  }])
+  expect(result(await call(app, 'submit_operations', args))).toEqual({
+    call_id: args.call_id,
+    receipts: [{
+      op_id: op.op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, replayed: false,
+      current: { rev: 2, last_op_id: '已成立編號', value: { status: 'on_time', assignment_active: true }, has_pending_proposal: true },
+    }],
+  })
+  expect(phases).toEqual(['touch', 'commit', 'write', 'commit'])
+  expect(queries.find(({ sql }) => sql.includes('mcp_submit_operations')).values)
+    .toEqual([hashMcpToken(bearer), args.class_id, args.call_id, args.note, JSON.stringify(args.ops)])
+  expect(logger.info.mock.calls).toEqual([
+    [{ token_id: '合成權杖編號', method: 'submit_operations', code: 200, elapsed_ms: expect.any(Number) }],
+  ])
+})
+
+describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', () => {
+  let database
+  beforeAll(async () => { database = await openWebTestDatabase() }, 15000)
+  afterAll(async () => { await database?.close() }, 15000)
+
+  test('用同一網站角色分頁讀取後點收加分，支援空列與 after_op，重送取回收據', async () => {
+    const { client } = database
+    const fixture = await addAgentClass(client, 2)
+    const { classId, studentIds: [studentId, secondStudent] } = fixture
+    const [target] = await addAgentTask(client, fixture)
+    const { taskId } = target
+    const ruleId = await addManualRule(client, classId, 17)
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2 AND student_id = $3',
+      [classId, taskId, secondStudent])
+    await commitOperation(client, propose(target, 'on_time'))
+    const pool = database.createWebsitePool()
+    const print = vi.fn()
+    await runTokenCommand(pool, ['issue', '--label', '合成驗收', '--class', classId], print)
+    const token = print.mock.calls[0][0]
+    const app = buildMcpApp({ pool })
+    onTestFinished(() => app.close())
+    const read = (name, extra) => call(app, name, { class_id: classId, ...extra }, token)
+    const first = result(await read('get_students', { limit: 1 }))
+    expect(first.students).toEqual([expect.objectContaining({ student_id: studentId })])
+    expect(result(await read('get_students', { cursor: first.next_cursor })).students)
+      .toEqual([expect.objectContaining({ student_id: secondStudent })])
+    expect((await read('get_rules', { cursor: first.next_cursor })).json().result.isError).toBe(true)
+    expect(result(await read('get_tasks_and_submissions')).tasks_and_submissions)
+      .toEqual([expect.objectContaining({ task_id: taskId, student_id: studentId, has_pending_proposal: true })])
+    const { rules: [rule] } = result(await read('get_rules'))
+    expect(rule).toMatchObject({ rule_id: ruleId, rev: 1, enabled: true })
+
+    const firstCheckIn = checkIn(secondStudent, taskId, 'on_time', { rev: 0 })
+    const args = batch([
+      checkIn(studentId, taskId, 'on_time', { rev: 1 }),
+      firstCheckIn, checkIn(secondStudent, taskId, 'late', { after_op: firstCheckIn.op_id }),
+      adjust(secondStudent),
+      { op_id: randomUUID(), type: 'points.apply_rule', payload: { student_id: secondStudent, rule_id: ruleId, rule_version: rule.rev } },
+    ], classId)
+    const submitted = result(await call(app, 'submit_operations', args, token))
+    expect(submitted.receipts[0]).toEqual({
+      op_id: args.ops[0].op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, replayed: false,
+      current: { rev: 1, last_op_id: expect.any(String), value: { status: 'pending', assignment_active: true }, has_pending_proposal: true },
+    })
+    expect(submitted.receipts.slice(1)).toMatchObject(Array(4).fill({
+      status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
+    }))
+    expect(result(await call(app, 'submit_operations', args, token))).toEqual({
+      ...submitted, receipts: submitted.receipts.map(receipt => ({ ...receipt, replayed: true })),
+    })
+  })
+})

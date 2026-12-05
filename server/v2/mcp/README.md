@@ -1,0 +1,40 @@
+# 小野私用 MCP
+
+網站程序以 `PPT_V2_MCP_HOST`、`PPT_V2_MCP_PORT` 在私用位址另開 Streamable HTTP 監聽。用戶端對 `POST /mcp` 送 JSON-RPC 並帶 `Authorization: Bearer <權杖>`。權杖用 `token-cli.js issue` 發放，整支權杖用 `revoke <token_id>` 撤銷。資料庫只存 SHA-256 雜湊。公開網站維持自己的監聽與路由。
+
+| 工具 | 輸入與回傳 |
+|---|---|
+| `list_classes` | 無參數。列出授權班、名稱、學年、班級狀態、當期與可用學期。 |
+| `get_comments` | `class_id`、`semester`，可指定 `student_id`。回傳已同步評語及版控欄位。 |
+| `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態與分組。 |
+| `get_rules` | `class_id`。按規則 ID 列出手動規則的名稱、啟用、點數及 `rev`。點數為十進位字串。 |
+| `get_tasks_and_submissions` | `class_id`。按作業、學生 ID 逐列回傳作業名稱、狀態、截止日及有效繳交的狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。沒有有效繳交的作業仍有一列，學生 ID、繳交狀態與版本欄位為空值。 |
+| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`，點收另帶 `expect`。 |
+
+分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
+
+寫入工具只公告三種操作。
+
+- `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。SQL 一律檢查是否有待審提議。
+- `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
+- `points.apply_rule` 帶 `student_id`、`rule_id`、`rule_version`，從 `get_rules` 的 `rev` 取值。同批重複、當日同生同規則已有未沖回交易，或仍有歷史待確認套用時，該筆回 `INVALID_TRANSITION`。
+
+收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
+
+## 資料庫授權與鎖順序
+
+網站在資料交易外查核權杖，`last_used_at` 的更新使用獨立交易，須先提交才開始工具讀寫。每個 SQL 讀取入口再次用雜湊查權杖，取權杖班級清單與 `ppt.class_authorizations` 的 agent 授權交集。
+
+寫入交易先對有效權杖取 `FOR SHARE`，再對目標班級取 `FOR UPDATE`，確認班級授權與有效期後執行。撤銷整支權杖的 `UPDATE revoked_at` 與共享鎖互斥。呼叫編號鎖讓不同班級並行重用同一 `call_id` 時回穩定衝突。稽核在批次記錄保留非祕密的 `mcp_token_id`。
+
+## 既有資料庫換版
+
+包 1 已安裝的資料庫，由 `ppt_owner` 在同一交易依序套用 `server/db-v2/sql/` 的下列檔案。新庫則依既有順序執行資料庫與網站狀態安裝器。
+
+1. `091-operation-execution.sql`
+2. `191-agent-batch-submit.sql`
+3. `999-z-mcp-comment-reads.sql`
+4. `999-za-mcp-schoolwork-reads.sql`
+5. `999-zb-mcp-submit.sql`
+
+SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更新安排在同一維護時段。換版前核對既有權杖的班級範圍與寫入用途。
