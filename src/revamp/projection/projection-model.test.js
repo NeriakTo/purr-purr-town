@@ -57,6 +57,7 @@ it.each([
   ['舊作業只有後補繳交紀錄', [], [submission('a', true), submission('b', false)], null, '選了 1 人'],
   ['建立作業未帶指派名單', [publish(undefined)], [submission('a', true), submission('b', false)], null, '選了 1 人'],
   ['全班發布展開成全名冊', [publish(['a', 'b'])], [], null, '全班'],
+  ['發布名單涵蓋全班但有一筆繳交停用', [publish(['a', 'b'])], [submission('b', false)], 1, '選了 1 人'],
   ['全班發布後新增村民', [publish(['a'], true)], [], null, '選了 1 人'],
   ['部分指派只算目前在學的村民', [publish(['a', 'c'])], [], 1, '選了 1 人'],
   ['在學村民的繳交資料讀不齊', [publish(['a'])], [{ ...submission('a', true), incomplete: true }], null, ''],
