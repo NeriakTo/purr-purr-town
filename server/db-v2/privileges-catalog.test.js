@@ -17,6 +17,7 @@ const columnPrivileges = ['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']
 const tableReaders = ['ppt_web', 'ppt_backup']
 const tableReadExceptions = ['ppt.checkin_rounds']
 const entrypointRoles = {
+  'ppt_agent.mcp_submit_operations(text, text, text, text, jsonb)': 'ppt_web',
   'ppt_agent.mcp_get_tasks_and_submissions(text, text, text, text, integer)': 'ppt_web',
   'ppt_agent.mcp_get_rules(text, text, text, integer)': 'ppt_web',
   'ppt_agent.mcp_get_students(text, text, integer, text, integer)': 'ppt_web',
@@ -400,7 +401,7 @@ describeDatabase('資料庫權限清點', () => {
     }
   })
 
-  it('小野 schema 只包含契約的十九個檢視表與七支函式', async () => {
+  it('小野 schema 只包含契約的十九個檢視表與八支函式', async () => {
     expect(await agentSchemaObjects(database().client)).toEqual([
       ...expectedAgentViews.map(name => 'v:' + name),
       'f:agent_submit(text, text, jsonb, text)',
@@ -409,6 +410,7 @@ describeDatabase('資料庫權限清點', () => {
       'f:mcp_get_rules(text, text, text, integer)',
       'f:mcp_get_tasks_and_submissions(text, text, text, text, integer)',
       'f:mcp_list_classes(text)',
+      'f:mcp_submit_operations(text, text, text, text, jsonb)',
       'f:mcp_read_comments(text, text, text, text, integer, text, integer)',
     ].sort())
   })
