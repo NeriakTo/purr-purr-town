@@ -14,8 +14,11 @@ DECLARE
 BEGIN
   BEGIN
     -- Steps 4 and 5: apply role checks before operation input and target checks.
-    IF p_mcp AND NOT mcp_operation_allowed(p_op->>'type') THEN
-      PERFORM reject_operation('FORBIDDEN_ROLE');
+    -- Prepare the MCP allowlist expression only after entering the MCP path.
+    IF p_mcp THEN
+      IF NOT mcp_operation_allowed(p_op->>'type') THEN
+        PERFORM reject_operation('FORBIDDEN_ROLE');
+      END IF;
     END IF;
     IF NOT (p_mcp AND p_op->>'type' = 'points.adjust') THEN
       PERFORM check_operation_role(p_op->'type', p_actor);
