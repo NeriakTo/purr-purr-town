@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { readClassSnapshot, readQuery } from '../db.js'
+import { readClassSnapshot, readQuery, writeTransaction } from '../db.js'
 
 const maxResponseBytes = 256 * 1024
 const classForbidden = '班級不存在或未授權'
@@ -38,6 +38,53 @@ const pages = {
   },
 }
 
+const uuidV4 = {
+  type: 'string', minLength: 36, maxLength: 36,
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+}
+const optionalText = maxLength => ({ type: 'string', pattern: '^[^\\u0000]*$', maxLength })
+const objectSchema = (properties, required) => ({ type: 'object', additionalProperties: false, required, properties })
+const expectSchema = {
+  oneOf: [
+    objectSchema({ rev: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER } }, ['rev']),
+    objectSchema({ after_op: text }, ['after_op']),
+  ],
+}
+function operationSchema(type, payload, expect) {
+  const properties = { type: { const: type }, op_id: uuidV4, payload }
+  if (expect) properties.expect = expect
+  return objectSchema(properties, Object.keys(properties))
+}
+const submitTool = {
+  name: 'submit_operations',
+  description: '有序提交點收、手動加扣分及手動規則，回傳逐筆收據。',
+  inputSchema: objectSchema({
+    class_id: text,
+    call_id: uuidV4,
+    note: optionalText(1000),
+    ops: {
+      type: 'array', minItems: 1, maxItems: 50,
+      items: {
+        oneOf: [
+          operationSchema('submission.set_status', objectSchema({
+            student_id: text, task_id: text, status: {
+              enum: ['pending', 'on_time', 'late', 'missing', 'leave', 'exempt', 'makeup'],
+            },
+            only_if_no_proposal: { type: 'boolean' },
+          }, ['student_id', 'task_id', 'status']), expectSchema),
+          operationSchema('points.adjust', objectSchema({
+            student_id: text, amount: { type: 'integer', minimum: -100000, maximum: 100000, not: { const: 0 } },
+            reason: optionalText(100),
+          }, ['student_id', 'amount'])),
+          operationSchema('points.apply_rule', objectSchema({
+            student_id: text, rule_id: text, rule_version: { type: 'integer', minimum: 1, maximum: 2147483647 },
+          }, ['student_id', 'rule_id', 'rule_version'])),
+        ],
+      },
+    },
+  }, ['class_id', 'call_id', 'ops']),
+}
+
 const tools = [
   {
     name: 'list_classes',
@@ -57,20 +104,39 @@ const tools = [
   { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業及學生繳交狀態。', inputSchema: pageSchema },
+  submitTool,
 ]
 
 export function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function validArguments({ required = [], properties }, args) {
-  return isObject(args) && required.every(key => Object.hasOwn(args, key))
-    && Object.entries(args).every(([key, value]) => {
-      if (!Object.hasOwn(properties, key)) return false
-      const rule = properties[key]
-      if (rule.type === 'integer') return Number.isInteger(value) && value >= rule.minimum && value <= rule.maximum
-      return typeof value === 'string' && value.length >= rule.minLength && new RegExp(rule.pattern, 'u').test(value)
-    })
+function matchesSchema(schema, value) {
+  if (schema.oneOf) return schema.oneOf.filter(option => matchesSchema(option, value)).length === 1
+  if (Object.hasOwn(schema, 'const')) return schema.const === value
+  if (schema.enum) return schema.enum.includes(value)
+  if (schema.not && matchesSchema(schema.not, value)) return false
+
+  switch (schema.type) {
+    case 'object': {
+      const { required = [], properties } = schema
+      return isObject(value) && required.every(key => Object.hasOwn(value, key))
+        && Object.entries(value).every(([key, entry]) =>
+          Object.hasOwn(properties, key) && matchesSchema(properties[key], entry))
+    }
+    case 'array':
+      return Array.isArray(value) && value.length >= schema.minItems && value.length <= schema.maxItems
+        && value.every(entry => matchesSchema(schema.items, entry))
+    case 'integer':
+      return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum
+    case 'string': {
+      if (typeof value !== 'string' || !value.isWellFormed() || !new RegExp(schema.pattern, 'u').test(value)) return false
+      const length = [...value].length
+      return length >= (schema.minLength ?? 0) && length <= (schema.maxLength ?? Infinity)
+    }
+    default:
+      return schema.type === 'boolean' && typeof value === 'boolean'
+  }
 }
 
 function toolError(text) {
@@ -79,6 +145,43 @@ function toolError(text) {
 
 function toolResult(data) {
   return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data }
+}
+
+function withinResponseLimit(result, id) {
+  return Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id, result })) <= maxResponseBytes
+}
+
+function boundedResult(data, id) {
+  const result = toolResult(data)
+  return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
+}
+
+function projectReceipt(receipt) {
+  const { op_id, status, code, class_seq, replayed, current } = receipt
+  const projected = { op_id, status, code, class_seq, replayed }
+  if (code === 'STALE_STATE' && current) {
+    const { rev, last_op_id, value, proposal } = current
+    projected.current = {
+      rev, last_op_id,
+      value: value && { status: value.status, assignment_active: value.assignment_active },
+      ...(proposal && { has_pending_proposal: true }),
+    }
+  } else if (code === 'RULE_VERSION_STALE' && current) {
+    projected.current = { rev: current.rev, value: { amount: current.value.amount } }
+  }
+  return projected
+}
+
+async function submitOperations(pool, hash, { class_id, call_id, note = null, ops }, id) {
+  if (new Set(ops.map(op => op.op_id)).size !== ops.length) return toolError('工具參數不合法')
+  const receipt = await writeTransaction(pool, {}, async client => {
+    const { rows } = await client.query('SELECT ppt_agent.mcp_submit_operations($1, $2, $3, $4, $5::jsonb) AS receipt',
+      [hash, class_id, call_id, note, JSON.stringify(ops)])
+    return rows[0].receipt
+  })
+  return boundedResult(receipt.receipts
+    ? { call_id: receipt.call_id, receipts: receipt.receipts.map(projectReceipt) }
+    : receipt, id)
 }
 
 function cursorCodec(key, scope, marker) {
@@ -127,7 +230,7 @@ function boundedPage(resultKey, rows, more, cursor, id) {
   for (const [index, row] of rows.entries()) {
     const next = more || index < rows.length - 1 ? cursor.encode(row) : null
     const candidate = toolResult({ [resultKey]: rows.slice(0, index + 1), next_cursor: next })
-    if (Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id, result: candidate })) > maxResponseBytes) {
+    if (!withinResponseLimit(candidate, id)) {
       return index === 0 ? toolError(resultKey === 'comments' ? '單筆評語超過回應大小上限' : '單筆資料超過回應大小上限') : page
     }
     page = candidate
@@ -169,12 +272,13 @@ export function createMcpTools(pool) {
   }
 
   async function call(tool, token, args, id) {
-    if (!validArguments(tool.inputSchema, args)) return toolError('工具參數不合法')
+    if (!matchesSchema(tool.inputSchema, args)) return toolError('工具參數不合法')
+    if (tool.name === submitTool.name) return submitOperations(pool, token.hash, args, id)
     const page = pages[tool.name]
     if (page) return getPage(tool.name, page, token, args, id)
     try {
       const { rows } = await readQuery(pool, 'SELECT * FROM ppt_agent.mcp_list_classes($1)', [token.hash])
-      return toolResult({ classes: rows })
+      return boundedResult({ classes: rows }, id)
     } catch (error) {
       if (error.sqlState === '42501') return toolError(classForbidden)
       throw error
