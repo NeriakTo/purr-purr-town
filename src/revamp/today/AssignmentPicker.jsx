@@ -35,7 +35,7 @@ export default function AssignmentPicker({ roster, selectedIds, onChange, disabl
         {roster.map(({ id, seat, name }) => (
           <button key={id} type="button" className="ppt-today-btn" onClick={() => toggleSeat(id)} disabled={disabled}
             title={name} aria-label={`${seat} 號 ${name}`} aria-pressed={selectedIds.includes(id)}>
-            <span>{String(seat).padStart(2, '0')} {name}</span>
+            {String(seat).padStart(2, '0')}
           </button>
         ))}
       </div>}

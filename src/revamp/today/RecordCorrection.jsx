@@ -75,11 +75,9 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
       </div>
       <div className="ppt-correction-seats">
         {roster.map(person => (
-          <button type="button" className="ppt-button" key={person.id} aria-label={`${person.seat} 號 ${person.name}`} title={person.name}
+          <button type="button" className="ppt-button" key={person.id} aria-label={`${person.seat} 號 ${person.name}`}
             aria-pressed={selected.has(person.id) && eligible(person)} disabled={busy || !eligible(person)}
-            onClick={() => toggle(person.id)}>
-            <span>{String(person.seat).padStart(2, '0')} {person.name}</span>
-          </button>
+            onClick={() => toggle(person.id)}>{String(person.seat).padStart(2, '0')}</button>
         ))}
       </div>
       <label>期限（選填）<input type="date" value={dueOn} onChange={event => setDueOn(event.target.value)} disabled={busy || !current} /></label>
