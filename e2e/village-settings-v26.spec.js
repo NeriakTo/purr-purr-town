@@ -100,6 +100,13 @@ async function open(page) {
 
 test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
 
+test('貨幣設定的 1,280 積分換算標為範例', async ({ page }) => {
+  await setup(page)
+  const dialog = await open(page)
+  await show(dialog, '貨幣設定')
+  await expect(panel(dialog).getByText('範例：1,280 積分 ＝ 1 貓餅乾 2 小魚乾 80 積分', { exact: true })).toBeVisible()
+})
+
 for (const [width, height] of [[1180, 820], [390, 844]]) {
   test(`${width} 五頁文字、圖示、換算與焦點`, async ({ page }) => {
     await page.setViewportSize({ width, height })

@@ -1,4 +1,6 @@
 import { productPricePoints } from '../ops/index.js'
+import { sumAmounts } from '../ops/ledger-state.js'
+import { digits } from '../passport/passbook-model.js'
 import { settingsSnapshot } from '../settings/settings-data.js'
 
 export const SHOP_NAME = '橘喵商店'
@@ -46,6 +48,15 @@ export function purchaseBlock(student, product) {
   if (!student) return 'unselected'
   if (!product.ready || !Number.isFinite(student.balance)) return 'price_unavailable'
   return student.balance < product.points ? 'insufficient' : null
+}
+
+export function purchaseShortfall(student, product) {
+  return sumAmounts([product.points, -student.balance])
+}
+
+// 單位跟著老師在貨幣設定取的最小單位名稱，和選人區的餘額寫法一致。
+export function shortfallText(student, product, baseName) {
+  return '還差 ' + digits(purchaseShortfall(student, product)) + ' ' + baseName
 }
 
 export function shopAvailability(data, offline, connected) {

@@ -37,7 +37,7 @@ export function CurrencySettings({ currency, disabled, locked, affected, setCurr
     <section className="ppt-settings__section">
       <h3>換算預覽</h3>
       {ratesValid && <>
-        <p>1,280 {point.name} ＝ {preview(1280, [cookie, fish, point])}</p>
+        <p>範例：1,280 {point.name} ＝ {preview(1280, [cookie, fish, point])}</p>
         <p>1 {cookie.name} ＝ {preview(cookie.rate, [fish, point])}</p>
       </>}
     </section>

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildShop, purchaseBlock, purchaseOutcome, rejectionMessage } from './shop-model.js'
+import { buildShop, purchaseBlock, purchaseOutcome, purchaseShortfall, rejectionMessage, shortfallText } from './shop-model.js'
 
 const row = (entity, field, id, value, extra) => ({ entity, key: { [field]: id }, value, rev: 1, ...extra })
 const student = (id, enrollment_status, extra) => row('student', 'student_id', id,
@@ -57,6 +57,27 @@ it('售完優先於餘額不足，資料缺漏與未選不會開放購買', () =
   expect(purchaseBlock({ balance: 0 }, good)).toBe('insufficient')
   expect(purchaseBlock({ balance: undefined }, good)).toBe('price_unavailable')
   expect(purchaseBlock(undefined, good)).toBe('unselected')
+})
+
+it.each([
+  ['積分與正餘額', 'point', 1200, 75, 1125],
+  ['小魚乾與零餘額', 'fish', 2, 0, 160],
+  ['貓餅乾與負餘額', 'cookie', 3, -25, 1525],
+  ['舊資料含小數金額', 'point', 0.3, 0.1, 0.2],
+])('餘額不足時用自訂匯率計算差額：%s', (_label, price_unit, price, balance, expected) => {
+  const { students: [buyer], products: [item] } = buildShop([
+    setting('currency', { tier1: { rate: 80 }, tier2: { rate: 500 } }),
+    student('01', 'enrolled'), account('01', balance), product('01', { price, price_unit }),
+  ])
+  expect(purchaseShortfall(buyer, item)).toBe(expected)
+})
+
+it('差額單位跟著老師自訂的最小單位名稱', () => {
+  const { students: [buyer], products: [item], baseName } = buildShop([
+    setting('currency', { base: { name: '測試點' }, tier1: { rate: 80 }, tier2: { rate: 500 } }),
+    student('01', 'enrolled'), account('01', 75), product('01', { price: 1200, price_unit: 'point' }),
+  ])
+  expect(shortfallText(buyer, item, baseName)).toBe('還差 1,125 測試點')
 })
 
 it('正常首次在途等候，回應遺失、接手與逾時改確認中', () => {
