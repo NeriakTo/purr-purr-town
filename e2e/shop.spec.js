@@ -98,6 +98,18 @@ async function afterNetwork(page, server) {
   await expect.poll(() => apiReads(server)).toBeGreaterThan(before)
 }
 
+test('商店卡只在餘額不足時顯示千分位差額', async ({ page, context }) => {
+  await start(page, context, { seed: [funds(SECOND, -1000, 3)] })
+  await open(page)
+  const item = card(page)
+  await choose(page, '測試02')
+  await expect(item).toBeDisabled()
+  await expect(exact(item, '餘額不足，還差 1,100 積分')).toBeVisible()
+  await choose(page)
+  await expect(item).toBeEnabled()
+  await expect(item).not.toContainText('還差')
+})
+
 for (const [width, height] of SIZE.slice(0, 3)) {
   test('B1 ' + width + ' 三入口、固定視窗、選人、在售目錄、頭像及捲動', async ({ page, context }) => {
     await page.setViewportSize({ width, height })
