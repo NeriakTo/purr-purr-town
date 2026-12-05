@@ -307,6 +307,20 @@ test('正式入口掛上獨立監聽，收到停止訊號後兩個埠一起關�
   for (const url of [mainUrl, mcpUrl]) await expect(fetch(url, options)).rejects.toThrow()
 })
 
+test('網站主服務的 /mcp 對瀏覽器來源與預檢也固定回 404', async () => {
+  const allowed = 'https://mcp-main.example.test'
+  const { pool } = mockPool()
+  const app = buildConfiguredV2App({ pool, config: { allowedOrigins: [allowed] } }, {})
+  onTestFinished(() => app.close())
+  for (const [method, origin] of [['POST', 'https://other.example.test'], ['OPTIONS', allowed]]) {
+    const response = await app.inject({
+      method, url: '/mcp?probe=main', headers: { origin, 'access-control-request-method': 'POST' },
+    })
+    expect(response.statusCode).toBe(404)
+  }
+  expect(pool.connect).not.toHaveBeenCalled()
+})
+
 describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 與本機合成資料庫', () => {
   let database
   let pool
