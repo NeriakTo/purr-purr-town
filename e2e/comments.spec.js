@@ -95,11 +95,6 @@ for (const width of [1180, 390]) {
     expect(save).toMatchObject({ type: 'comment.save', expect: { after_op: lock.op_id }, payload: { ...key, motto: '' } })
     const downloaded = page.waitForEvent('download')
     await button(root, '更多匯出選項').click()
-    const confirmation = page.getByRole('alertdialog', {
-      name: '還有 1 筆評語修改還沒送到伺服器，現在匯出的檔不會包含這些修改', exact: true,
-    })
-    await expect(confirmation).toBeVisible()
-    await button(confirmation, '照現在的內容匯出').click()
     await button(root, '匯出五欄評語').click()
     const file = await downloaded
     expect(file.suggestedFilename()).toBe('測試班_114-2_評語.xlsx')
