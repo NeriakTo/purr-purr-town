@@ -56,10 +56,10 @@ export function withTaskAssignments(rows, confirmed, queue, operations, state) {
   const readComplete = Number.isSafeInteger(state.readSyncedSeq) && state.readSyncedSeq >= state.seenSeq
   const publications = new Map()
   const addedSinceImport = new Set()
-  for (const { type, payload } of [...operations, ...queue]) {
+  for (const { type, payload, publishForClass } of [...operations, ...queue]) {
     if (type === 'task.create' && payload?.task_id) {
       publications.set(payload.task_id, Array.isArray(payload.assignee_ids) && payload.assignee_ids.length
-        ? { assignees: new Set(payload.assignee_ids) } : null)
+        ? { assignees: new Set(payload.assignee_ids), publishForClass } : null)
     } else if (type === 'student.add' && payload?.student_id) {
       addedSinceImport.add(payload.student_id)
     }

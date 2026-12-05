@@ -10,6 +10,16 @@ function isCalendarDay(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
+function partialAssigneeCount(students, task, submissions) {
+  const evidence = task.assignmentEvidence
+  if (evidence?.publishForClass || (!evidence?.assignees && !evidence?.receipt)) return null
+  if (evidence.assignees && students.every(row =>
+    row.value?.enrollment_status !== 'enrolled' || evidence.assignees.has(row.key.student_id),
+  )) return null
+  const coverage = assignmentCoverage(students, task, submissions)
+  return coverage && !coverage.all ? coverage.count : null
+}
+
 export function buildProjection(rows, today) {
   const next = nextDay(today)
   const students = []
@@ -29,11 +39,10 @@ export function buildProjection(rows, today) {
     const { due_on: due, published_on: published } = value
     if (!isCalendarDay(due) || due < next) continue
     const [, month, day] = due.split('-')
-    const coverage = assignmentCoverage(students, task, submissions.get(key.task_id) ?? [])
     active.push({
       id: key.task_id, due, dueLabel: Number(month) + '/' + Number(day), title: taskName(value),
       published: typeof published === 'string' ? published : '',
-      partialAssigneeCount: coverage && !coverage.all ? coverage.count : null,
+      partialAssigneeCount: partialAssigneeCount(students, task, submissions.get(key.task_id) ?? []),
     })
   }
   active.sort((left, right) => compare(left.due, right.due) || compare(left.published, right.published) ||
