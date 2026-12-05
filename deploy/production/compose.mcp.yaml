@@ -1,0 +1,8 @@
+services:
+  api:
+    networks:
+      backend:
+        ipv4_address: "${PPT_V2_MCP_HOST:?set the private MCP IP}"
+    environment:
+      PPT_V2_MCP_HOST: "${PPT_V2_MCP_HOST:?set the private MCP IP}"
+      PPT_V2_MCP_PORT: "${PPT_V2_MCP_PORT:?set the private MCP port}"
