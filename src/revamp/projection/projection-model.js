@@ -14,7 +14,7 @@ function partialAssigneeCount(students, task, submissions) {
   const evidence = task.assignmentEvidence
   if (evidence?.publishForClass || (!evidence?.assignees && !evidence?.receipt)) return null
   const coverage = assignmentCoverage(students, task, submissions)
-  return coverage && !coverage.all ? coverage.count : null
+  return coverage && !coverage.all && coverage.count > 0 ? coverage.count : null
 }
 
 export function buildProjection(rows, today) {
