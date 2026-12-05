@@ -59,7 +59,7 @@ export function buildV2App({
     ...(logger === true ? { logger: { base: null } } : { loggerInstance: logger }),
   })
   app.addHook('onRequest', async (request, reply) => {
-    if (request.url.split('?', 1)[0] === '/mcp') return sendError(reply, 'NOT_FOUND')
+    if (/^\/mcp(?:\/|$)/.test(request.url.split('?', 1)[0])) return sendError(reply, 'NOT_FOUND')
   })
   app.register(cors, { origin: allowedOrigins })
   app.addHook('onRequest', createOriginCheck(allowedOrigins, isGasRelay))
