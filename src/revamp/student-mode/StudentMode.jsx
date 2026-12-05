@@ -94,7 +94,7 @@ function TaskCards({ modeId, active, db, data, date, taskId, team, groups, inten
   )
 }
 
-function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
+function ClassView({ modeId, active, db, data, summary, deviceDate, onExit, status, retry }) {
   const date = machineDate(deviceDate)
   const seen = useRef(null)
   const [tracking] = useState(() => ({ seen, latest: new Map(), guards: new Map() }))
@@ -127,6 +127,11 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
           <TopBar name={classroom?.value?.name} date={deviceDate}
             send={data && sendStatus(data.queue, summary, Boolean(writeReason), knownStudents)} onExit={onExit} />
           <main className="ppt-student-mode__body">
+            {status === 'loading' && <p role="status">讀取中</p>}
+            {status === 'error' && <>
+              <p role="alert">讀不到班級資料</p>
+              <button type="button" className="ppt-button" onClick={retry}>再試一次</button>
+            </>}
             {writeReason && <p role="status">{writeReason}</p>}
             {empty && <p className="ppt-student-mode__empty">今天沒有要收的作業</p>}
             {available && (
@@ -155,8 +160,8 @@ function ClassView({ modeId, active, db, data, summary, deviceDate, onExit }) {
 
 // 入口提供目前班級與退出回呼。回呼收到按鈕，供呼叫端完成退出流程後還焦。
 export default function StudentMode({ scope, onExit }) {
-  const { active, db, data, summary } = useStudentModeData(scope)
+  const { active, db, data, summary, status, retry } = useStudentModeData(scope)
   const deviceDate = useDeviceDate()
   if (!active) return null
-  return <ClassView modeId={scope.id} key={scope.id} {...{ active, db, data, summary, deviceDate, onExit }} />
+  return <ClassView modeId={scope.id} key={scope.id} {...{ active, db, data, summary, deviceDate, onExit, status, retry }} />
 }

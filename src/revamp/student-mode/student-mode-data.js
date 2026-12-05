@@ -71,6 +71,7 @@ function readStudentMode(db, scope, modeId) {
 export function useStudentModeData(scope) {
   const { db, scope: currentScope, dataVersion, syncInputs } = useAppState()
   const [snapshot, setSnapshot] = useState(null)
+  const [attempt, setAttempt] = useState(0)
   const [minute, setMinute] = useState(0)
   const [readEpoch, setReadEpoch] = useState(0)
   const [settlements, setSettlements] = useState(0)
@@ -98,18 +99,19 @@ export function useStudentModeData(scope) {
   useEffect(() => {
     if (!db || !active) return undefined
     let latestRead = 0
+    const source = { db, scope: active, modeId: scope.id, attempt }
     function refresh() {
       const read = ++latestRead
       readStudentMode(db, active, scope.id).then(
         value => {
           if (read === latestRead) {
-            setSnapshot({ db, scope: active, modeId: scope.id, value: value && { ...value, readEpoch, now: Date.now() } })
+            setSnapshot({ ...source, status: 'success', value: value && { ...value, readEpoch, now: Date.now() } })
           }
         },
         error => {
           if (read !== latestRead) return
           console.error('讀取學生點收資料失敗', error)
-          setSnapshot({ db, scope: active, value: null })
+          setSnapshot({ ...source, status: 'error', value: null })
         },
       )
     }
@@ -122,14 +124,16 @@ export function useStudentModeData(scope) {
       latestRead++
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [active, dataVersion, db, minute, readEpoch, scope.id, settlements])
+  }, [active, attempt, dataVersion, db, minute, readEpoch, scope.id, settlements])
 
-  const data = snapshot?.db === db && snapshot?.scope === active && snapshot?.modeId === scope.id ? snapshot.value : null
+  const current = snapshot?.db === db && snapshot?.scope === active && snapshot?.modeId === scope.id &&
+    snapshot.attempt === attempt ? snapshot : null
+  const data = current?.value ?? null
   const summary = data ? summarizeSync({
     operations: data.queue, needsAttention: data.attention,
     ...syncInputs, now: data.now, sessionState: getLocalSessionState(data.login, data.now),
   }) : null
-  return { active, db, data, summary }
+  return { active, db, data, summary, status: current?.status ?? 'loading', retry: () => setAttempt(value => value + 1) }
 }
 
 export function saveStudentStatus(db, scope, input, { modeId, date, team, shown, viewIsCurrent, seen, latest }) {
