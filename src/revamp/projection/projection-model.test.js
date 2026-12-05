@@ -67,3 +67,10 @@ it.each([
   expect(assignmentSummary(decorated, decorated[0])).toBe(summary)
   expect(buildProjection(decorated, '2026-12-31').tomorrow[0].partialAssigneeCount).toBe(count)
 })
+
+it('部分指派對象都已轉出或停用時投影不標示人數', () => {
+  const rows = [{ ...task('assignment', '2027-01-01'), rev: 2 }, ...roster, student('d', 'transferred')]
+  const decorated = withTaskAssignments(rows, rows, [publish(['c', 'd'])], [], { readSyncedSeq: 1, seenSeq: 1 })
+  expect(assignmentSummary(decorated, decorated[0])).toBe('選了 0 人')
+  expect(buildProjection(decorated, '2026-12-31').tomorrow[0].partialAssigneeCount).toBeNull()
+})
