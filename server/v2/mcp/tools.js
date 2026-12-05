@@ -8,10 +8,40 @@ const text = { type: 'string', minLength: 1, pattern: '^[^\\u0000]+$' }
 const cursorText = { type: 'string', minLength: 1, pattern: '^[A-Za-z0-9_-]+$' }
 const pageLimit = { type: 'integer', minimum: 1, maximum: 100, default: 30 }
 
+const pageProperties = { class_id: text, limit: pageLimit, cursor: cursorText }
+const pageSchema = {
+  type: 'object', additionalProperties: false, required: ['class_id'], properties: pageProperties,
+}
+const studentMarker = row => [row.seat_number, row.student_id]
+
+const pages = {
+  get_comments: {
+    sql: 'SELECT * FROM ppt_agent.mcp_read_comments($1, $2, $3, $4, $5, $6, $7)',
+    resultKey: 'comments',
+    marker: studentMarker,
+    filters: ({ semester, student_id = null }) => [semester, student_id],
+  },
+  get_students: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_students($1, $2, $3, $4, $5)',
+    resultKey: 'students',
+    marker: studentMarker,
+  },
+  get_rules: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_rules($1, $2, $3, $4)',
+    resultKey: 'rules',
+    marker: row => [row.rule_id],
+  },
+  get_tasks_and_submissions: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_tasks_and_submissions($1, $2, $3, $4, $5)',
+    resultKey: 'tasks_and_submissions',
+    marker: row => [row.task_id, row.student_id],
+  },
+}
+
 const tools = [
   {
     name: 'list_classes',
-    description: '列出可讀取評語的班級與可用學期。',
+    description: '列出已授權班級、班級狀態及學期。',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
   },
   {
@@ -21,12 +51,13 @@ const tools = [
       type: 'object',
       additionalProperties: false,
       required: ['class_id', 'semester'],
-      properties: { class_id: text, semester: text, student_id: text, limit: pageLimit, cursor: cursorText },
+      properties: { ...pageProperties, semester: text, student_id: text },
     },
   },
+  { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
+  { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
+  { name: 'get_tasks_and_submissions', description: '逐列讀取作業及學生繳交狀態。', inputSchema: pageSchema },
 ]
-
-const readCommentsSql = 'SELECT * FROM ppt_agent.mcp_read_comments($1, $2, $3, $4, $5, $6, $7)'
 
 export function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -50,14 +81,14 @@ function toolResult(data) {
   return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data }
 }
 
-function cursorCodec(key, scope) {
+function cursorCodec(key, scope, marker) {
   const context = Buffer.from(JSON.stringify(scope))
 
   function encode(row) {
     const iv = randomBytes(12)
     const cipher = createCipheriv('aes-256-gcm', key, iv)
     cipher.setAAD(context)
-    const payload = cipher.update(JSON.stringify([row.seat_number, row.student_id]), 'utf8')
+    const payload = cipher.update(JSON.stringify(marker(row)), 'utf8')
     return Buffer.concat([iv, cipher.final(), cipher.getAuthTag(), payload]).toString('base64url')
   }
 
@@ -74,10 +105,10 @@ function cursorCodec(key, scope) {
   return { encode, decode }
 }
 
-async function queryPage(pool, hash, classId, semester, studentId, after, limit) {
+async function queryPage(pool, page, params, after, limit) {
   return readClassSnapshot(pool, { statementTimeoutMs: 3000 }, async client => {
     function read(marker, count) {
-      return client.query(readCommentsSql, [hash, classId, semester, studentId, ...marker, count])
+      return client.query(page.sql, [...params, ...marker, count])
     }
 
     const { rows } = await read(after, Math.min(limit + 1, pageLimit.maximum))
@@ -86,18 +117,18 @@ async function queryPage(pool, hash, classId, semester, studentId, after, limit)
 
     // SQL caps each call at 100. Check for the extra row within the same snapshot.
     const last = rows.at(-1)
-    const next = await read([last.seat_number, last.student_id], 1)
+    const next = await read(page.marker(last), 1)
     return { rows, more: next.rows.length === 1 }
   })
 }
 
-function boundedPage(rows, more, cursor, id) {
-  let page = toolResult({ comments: [], next_cursor: null })
+function boundedPage(resultKey, rows, more, cursor, id) {
+  let page = toolResult({ [resultKey]: [], next_cursor: null })
   for (const [index, row] of rows.entries()) {
     const next = more || index < rows.length - 1 ? cursor.encode(row) : null
-    const candidate = toolResult({ comments: rows.slice(0, index + 1), next_cursor: next })
+    const candidate = toolResult({ [resultKey]: rows.slice(0, index + 1), next_cursor: next })
     if (Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id, result: candidate })) > maxResponseBytes) {
-      return index === 0 ? toolError('單筆評語超過回應大小上限') : page
+      return index === 0 ? toolError(resultKey === 'comments' ? '單筆評語超過回應大小上限' : '單筆資料超過回應大小上限') : page
     }
     page = candidate
   }
@@ -107,13 +138,14 @@ function boundedPage(rows, more, cursor, id) {
 export function createMcpTools(pool) {
   const cursorKey = randomBytes(32)
 
-  async function getComments({ hash, class_ids: classIds }, args, id) {
-    const { class_id: classId, semester, student_id: studentId = null, limit = pageLimit.default } = args
+  async function getPage(toolName, page, { hash, class_ids: classIds }, args, id) {
+    const { class_id: classId, semester, limit = pageLimit.default } = args
     if (!classIds.includes(classId)) return toolError(classForbidden)
-    if (!/^[0-9]{2,3}-[12]$/.test(semester)) return toolError(invalidSemester)
+    if (toolName === 'get_comments' && !/^[0-9]{2,3}-[12]$/.test(semester)) return toolError(invalidSemester)
 
-    const cursor = cursorCodec(cursorKey, [classId, semester, studentId])
-    let after = [null, null]
+    const filters = page.filters?.(args) ?? []
+    const cursor = cursorCodec(cursorKey, [toolName, classId, ...filters], page.marker)
+    let after = page.marker({}).map(() => null)
     if (args.cursor !== undefined) {
       try {
         after = cursor.decode(args.cursor)
@@ -123,11 +155,11 @@ export function createMcpTools(pool) {
     }
 
     try {
-      const { rows, more } = await queryPage(pool, hash, classId, semester, studentId, after, limit)
-      return boundedPage(rows, more, cursor, id)
+      const { rows, more } = await queryPage(pool, page, [hash, classId, ...filters], after, limit)
+      return boundedPage(page.resultKey, rows, more, cursor, id)
     } catch (error) {
       if (error.sqlState === '42501') return toolError(classForbidden)
-      if (error.sqlState === '22023') return toolError(invalidSemester)
+      if (error.sqlState === '22023' && toolName === 'get_comments') return toolError(invalidSemester)
       throw error
     }
   }
@@ -138,7 +170,8 @@ export function createMcpTools(pool) {
 
   async function call(tool, token, args, id) {
     if (!validArguments(tool.inputSchema, args)) return toolError('工具參數不合法')
-    if (tool.name === 'get_comments') return getComments(token, args, id)
+    const page = pages[tool.name]
+    if (page) return getPage(tool.name, page, token, args, id)
     try {
       const { rows } = await readQuery(pool, 'SELECT * FROM ppt_agent.mcp_list_classes($1)', [token.hash])
       return toolResult({ classes: rows })
