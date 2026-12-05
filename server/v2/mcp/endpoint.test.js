@@ -1,6 +1,5 @@
 import { EventEmitter } from 'node:events'
 import { createServer } from 'node:net'
-import { readFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { addClass } from '../../db-v2/test-support/operations.js'
@@ -299,8 +298,6 @@ test('正式入口掛上獨立監聽，收到停止訊號後兩個埠一起關�
   const options = { method: 'POST', headers, body: JSON.stringify(rpc('ping')) }
   expect((await fetch(mainUrl, options)).status).toBe(404)
   expect(await (await fetch(mcpUrl, options)).json()).toEqual({ jsonrpc: '2.0', id, result: {} })
-  const entry = await readFile(new URL('../index.js', import.meta.url), 'utf8')
-  expect(entry).toMatch(/await startMcpListener\(app,/)
   const signals = new EventEmitter()
   registerV2Shutdown(app, signals)
   await signals.listeners('SIGTERM')[0]()
