@@ -67,6 +67,7 @@ export function buildMcpApp({ pool, logger, clock = () => performance.now() }) {
   // The process has one private MCP listener, so all callers share this window.
   let authWindow = { endsAt: 0, failures: 0 }
   let pendingAuth = 0
+  let authProgress
 
   function currentAuthWindow(now) {
     if (now >= authWindow.endsAt) {
@@ -86,12 +87,18 @@ export function buildMcpApp({ pool, logger, clock = () => performance.now() }) {
     reply.header('Cache-Control', 'no-store')
     if (Object.hasOwn(request.headers, 'origin')) return rpcError(reply, 403, -32600, '禁止 Origin 標頭')
 
-    const now = clock()
-    const window = currentAuthWindow(now)
-    if (window.failures + pendingAuth > authFailureLimit) {
-      const retrySeconds = window.failures > authFailureLimit ? Math.ceil((window.endsAt - now) / 1000) : 1
-      reply.header('Retry-After', retrySeconds)
-      return rpcError(reply, 429, -32600, '超過權杖驗證失敗上限')
+    while (true) {
+      const now = clock()
+      const window = currentAuthWindow(now)
+      if (window.failures > authFailureLimit) {
+        reply.header('Retry-After', Math.ceil((window.endsAt - now) / 1000))
+        return rpcError(reply, 429, -32600, '超過權杖驗證失敗上限')
+      }
+      if (window.failures + pendingAuth <= authFailureLimit) break
+
+      // Wait for a reserved slot to resolve before deciding whether the limit was reached.
+      authProgress ??= Promise.withResolvers()
+      await authProgress.promise
     }
 
     // Reserve a slot before awaiting PostgreSQL so parallel retries cannot overrun the limit.
@@ -102,6 +109,8 @@ export function buildMcpApp({ pool, logger, clock = () => performance.now() }) {
       if (!token) currentAuthWindow(clock()).failures++
     } finally {
       pendingAuth--
+      authProgress?.resolve()
+      authProgress = undefined
     }
     if (!token) {
       reply.header('WWW-Authenticate', 'Bearer')
