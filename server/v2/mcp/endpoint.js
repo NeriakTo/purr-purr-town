@@ -191,7 +191,7 @@ export function buildMcpApp({ pool, logger, clock = () => performance.now() }) {
         if (!tool) return rpcError(reply, 200, -32602, '未知的工具', id)
         request.mcpMethod = tool.name
         const args = Object.hasOwn(params, 'arguments') ? params.arguments : {}
-        result = await tools.call(tool, request.mcpToken.class_ids, args, id)
+        result = await tools.call(tool, request.mcpToken, args, id)
         if (result.isError) request.mcpCode = 'TOOL_ERROR'
         break
       }

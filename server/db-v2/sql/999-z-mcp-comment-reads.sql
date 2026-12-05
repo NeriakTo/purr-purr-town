@@ -1,11 +1,55 @@
+-- The web-state installer owns the tokens table. PL/pgSQL resolves it at execution.
+DROP FUNCTION IF EXISTS ppt_agent.mcp_list_classes(text[]);
+DROP FUNCTION IF EXISTS ppt_agent.mcp_read_comments(text[], text, text, text, integer, text, integer);
+
+CREATE OR REPLACE FUNCTION ppt.mcp_token_classes(p_token_hash text)
+RETURNS text[]
+LANGUAGE plpgsql
+STABLE
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+DECLARE
+  allowed_classes text[];
+BEGIN
+  SELECT t.class_ids INTO allowed_classes
+  FROM ppt_web_state.mcp_tokens t
+  WHERE t.token_hash = p_token_hash AND t.revoked_at IS NULL
+    AND (t.expires_at IS NULL OR t.expires_at > statement_timestamp());
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'MCP_TOKEN_FORBIDDEN';
+  END IF;
+  RETURN allowed_classes;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.require_mcp_read_class(p_token_hash text, p_class_id text)
+RETURNS void
+LANGUAGE plpgsql
+STABLE
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+DECLARE
+  allowed_classes text[] := mcp_token_classes(p_token_hash);
+BEGIN
+  IF NOT coalesce(p_class_id = ANY (allowed_classes), false)
+     OR NOT EXISTS (SELECT 1 FROM ppt_agent.classes c WHERE c.class_id = p_class_id) THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'MCP_CLASS_FORBIDDEN';
+  END IF;
+END;
+$$;
+
 -- server/v2/read/classroom-rows.js:52,65,73 exposes comments, assessments and currentSemester.
 -- src/revamp/comments/comment-model.js:31,37-47 uses their union with the configured or calendar term.
-CREATE OR REPLACE FUNCTION ppt_agent.mcp_list_classes(p_class_ids text[])
+CREATE OR REPLACE FUNCTION ppt_agent.mcp_list_classes(p_token_hash text)
 RETURNS TABLE (class_id text, name text, school_year text, semesters text[])
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE SECURITY DEFINER
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
+DECLARE
+  allowed_classes text[] := mcp_token_classes(p_token_hash);
+BEGIN
+  RETURN QUERY
   SELECT c.class_id, c.name, c.school_year,
          ARRAY(
            SELECT term.semester
@@ -25,12 +69,13 @@ AS $$
          ) AS semesters
   FROM ppt_agent.classes c
   LEFT JOIN ppt_agent.class_settings s ON s.class_id = c.class_id AND s.key = 'currentSemester'
-  WHERE c.class_id = ANY (p_class_ids)
+  WHERE c.class_id = ANY (allowed_classes)
   ORDER BY c.class_id;
+END;
 $$;
 
 CREATE OR REPLACE FUNCTION ppt_agent.mcp_read_comments(
-  p_class_ids text[], p_class_id text, p_semester text, p_student_id text,
+  p_token_hash text, p_class_id text, p_semester text, p_student_id text,
   p_after_seat integer, p_after_student_id text, p_limit integer
 )
 RETURNS TABLE (
@@ -43,10 +88,7 @@ STABLE SECURITY DEFINER
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
 BEGIN
-  IF NOT coalesce(p_class_id = ANY (p_class_ids), false)
-     OR NOT EXISTS (SELECT 1 FROM ppt_agent.classes c WHERE c.class_id = p_class_id) THEN
-    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'MCP_CLASS_FORBIDDEN';
-  END IF;
+  PERFORM require_mcp_read_class(p_token_hash, p_class_id);
   -- Keep in sync with the write validation in 375-comment-operations.sql:32-39.
   IF p_semester IS NULL OR p_semester COLLATE "C" !~ '^[0-9]{2,3}-[12]$' THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'MCP_INVALID_SEMESTER';
@@ -73,10 +115,10 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION ppt_agent.mcp_list_classes(text[]),
-  ppt_agent.mcp_read_comments(text[], text, text, text, integer, text, integer)
+REVOKE ALL ON FUNCTION ppt_agent.mcp_list_classes(text),
+  ppt_agent.mcp_read_comments(text, text, text, text, integer, text, integer)
   FROM PUBLIC, ppt_agent, ppt_backup;
 GRANT USAGE ON SCHEMA ppt_agent TO ppt_web;
-GRANT EXECUTE ON FUNCTION ppt_agent.mcp_list_classes(text[]),
-  ppt_agent.mcp_read_comments(text[], text, text, text, integer, text, integer)
+GRANT EXECUTE ON FUNCTION ppt_agent.mcp_list_classes(text),
+  ppt_agent.mcp_read_comments(text, text, text, text, integer, text, integer)
   TO ppt_web;

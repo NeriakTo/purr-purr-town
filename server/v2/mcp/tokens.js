@@ -18,7 +18,7 @@ export async function authenticateToken(pool, authorization) {
   if (!token) return undefined
   const hash = hashMcpToken(token)
   const { rows: [active] } = await readQuery(pool, selectToken, [hash])
-  if (!active?.needs_touch) return active
+  if (!active?.needs_touch) return active && { ...active, hash }
 
   const touched = await writeTransaction(pool, { lockTimeoutMs: 1000, statementTimeoutMs: 3000 }, async client => {
     const { rows: [updated] } = await client.query(`
@@ -28,9 +28,9 @@ export async function authenticateToken(pool, authorization) {
     `, [hash])
     return updated
   })
-  if (touched) return touched
+  if (touched) return { ...touched, hash }
 
   // A concurrent touch, revocation or expiry can prevent the update. Recheck authorization.
   const { rows: [current] } = await readQuery(pool, selectToken, [hash])
-  return current
+  return current && { ...current, hash }
 }

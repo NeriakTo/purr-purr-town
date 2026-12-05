@@ -74,10 +74,10 @@ function cursorCodec(key, scope) {
   return { encode, decode }
 }
 
-async function queryPage(pool, classIds, classId, semester, studentId, after, limit) {
+async function queryPage(pool, hash, classId, semester, studentId, after, limit) {
   return readClassSnapshot(pool, { statementTimeoutMs: 3000 }, async client => {
     function read(marker, count) {
-      return client.query(readCommentsSql, [classIds, classId, semester, studentId, ...marker, count])
+      return client.query(readCommentsSql, [hash, classId, semester, studentId, ...marker, count])
     }
 
     const { rows } = await read(after, Math.min(limit + 1, pageLimit.maximum))
@@ -107,7 +107,7 @@ function boundedPage(rows, more, cursor, id) {
 export function createMcpTools(pool) {
   const cursorKey = randomBytes(32)
 
-  async function getComments(classIds, args, id) {
+  async function getComments({ hash, class_ids: classIds }, args, id) {
     const { class_id: classId, semester, student_id: studentId = null, limit = pageLimit.default } = args
     if (!classIds.includes(classId)) return toolError(classForbidden)
     if (!/^[0-9]{2,3}-[12]$/.test(semester)) return toolError(invalidSemester)
@@ -123,7 +123,7 @@ export function createMcpTools(pool) {
     }
 
     try {
-      const { rows, more } = await queryPage(pool, classIds, classId, semester, studentId, after, limit)
+      const { rows, more } = await queryPage(pool, hash, classId, semester, studentId, after, limit)
       return boundedPage(rows, more, cursor, id)
     } catch (error) {
       if (error.sqlState === '42501') return toolError(classForbidden)
@@ -136,11 +136,16 @@ export function createMcpTools(pool) {
     return tools.find(tool => tool.name === name)
   }
 
-  async function call(tool, classIds, args, id) {
+  async function call(tool, token, args, id) {
     if (!validArguments(tool.inputSchema, args)) return toolError('工具參數不合法')
-    if (tool.name === 'get_comments') return getComments(classIds, args, id)
-    const { rows } = await readQuery(pool, 'SELECT * FROM ppt_agent.mcp_list_classes($1)', [classIds])
-    return toolResult({ classes: rows })
+    if (tool.name === 'get_comments') return getComments(token, args, id)
+    try {
+      const { rows } = await readQuery(pool, 'SELECT * FROM ppt_agent.mcp_list_classes($1)', [token.hash])
+      return toolResult({ classes: rows })
+    } catch (error) {
+      if (error.sqlState === '42501') return toolError(classForbidden)
+      throw error
+    }
   }
 
   return { list: tools, findTool, call }
