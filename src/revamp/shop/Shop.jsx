@@ -3,7 +3,7 @@ import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import { digits } from '../passport/passbook-model.js'
 import { SeatingAvatar as VillagerAvatar } from '../seating/SeatingAvatar.jsx'
 import { useShopConnection, useShopData, useShopOffline } from './shop-data.js'
-import { buildShop, purchaseBlock, purchaseOutcome, purchaseShortfall, shopAvailability, SHOP_NAME } from './shop-model.js'
+import { buildShop, purchaseBlock, purchaseOutcome, shopAvailability, shortfallText, SHOP_NAME } from './shop-model.js'
 import ShopPurchase from './ShopPurchase.jsx'
 import './shop.css'
 
@@ -115,7 +115,7 @@ export default function Shop({ context }) {
           const block = purchaseBlock(buyer, product)
           let reason = block === 'sold_out' || !unavailable ? cardReasons[block] : null
           if (!unavailable && block === 'insufficient') {
-            reason += '，還差 ' + digits(purchaseShortfall(buyer, product)) + ' 積分'
+            reason += '，' + shortfallText(buyer, product, baseName)
           }
           return <Product key={product.id} product={product} reason={reason}
             disabled={Boolean(unavailable || block)}
