@@ -127,6 +127,13 @@
   padding-inline: 0;
 }
 
+.ppt-assignment-picker__seats .ppt-today-btn > span {
+  min-width: 0;
+  max-block-size: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .ppt-assignment-picker__seats [aria-pressed="true"] {
   --button-face: var(--ppt-ocean-tint);
   --button-edge: var(--ppt-button-focus);

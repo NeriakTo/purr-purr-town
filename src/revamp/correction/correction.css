@@ -29,6 +29,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ppt-correction-seats .ppt-button > span {
+  min-width: 0;
+  max-block-size: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .ppt-correction-seats .ppt-button[aria-pressed="true"]::after {
   position: absolute;
   top: 7px;
