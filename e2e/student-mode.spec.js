@@ -690,3 +690,28 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
       JSON.stringify({ receipts: [...backend.accepted.values()], attention: (await setup(page, 'inspect')).attention }, null, 2))
   })
 }
+
+test('讀取班級資料失敗後可重讀，成功後恢復作業與小隊', async ({ page }) => {
+  await prepare(page)
+  await seed(page, [{ title: taskTitle }])
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function (stores, mode, ...options) {
+      if (mode === 'readonly' && Array.isArray(stores) && stores.includes('readOperations') &&
+          stores.includes('needsAttention') && stores.includes('deviceSettings')) {
+        IDBDatabase.prototype.transaction = transaction
+        throw new Error('測試注入班級資料讀取失敗')
+      }
+      return transaction.call(this, stores, mode, ...options)
+    }
+  })
+
+  await open(page)
+  const main = screen(page).getByRole('main')
+  await expect(main.getByText('讀不到班級資料')).toBeVisible()
+  await expect(screen(page).getByRole('button', { name: '退出' })).toBeEnabled()
+  await main.getByRole('button', { name: '再試一次', exact: true }).click()
+  await expect(choose(page, taskTitle)).toBeVisible()
+  await expect(choose(page, '全班')).toBeVisible()
+  await expect(main.getByText('讀不到班級資料')).toHaveCount(0)
+})
