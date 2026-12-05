@@ -1,6 +1,7 @@
 import pg from 'pg'
 import { buildConfiguredV2App, registerV2Shutdown } from './configured-app.js'
 import { createBackgroundJobList, startBackgroundJobs } from './jobs/background-jobs.js'
+import { startMcpListener } from './mcp/endpoint.js'
 
 const {
   PPT_V2_DATABASE_URL,
@@ -40,6 +41,7 @@ app.addHook('onClose', async () => {
 })
 
 try {
+  await startMcpListener(app, { pool })
   await app.listen({ host: PPT_V2_HOST, port })
   backgroundJobs = startBackgroundJobs(app, { jobs: createBackgroundJobList() })
   registerV2Shutdown(app)
