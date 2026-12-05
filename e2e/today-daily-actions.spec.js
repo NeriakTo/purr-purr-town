@@ -60,6 +60,29 @@ test('改期限後可從結果跳到新日期看到任務', async ({ page }) => 
   await button(page, '跳到 12/4').click()
   await expect(card(page, title)).toBeVisible()
   await expect(button(page, '跳到 12/4')).toHaveCount(0)
+  await button(page, '回到今天').click()
+  await expect(card(page, title)).toHaveCount(0)
+  await expect(page.getByText('已改期限：' + title, { exact: true })).toHaveCount(0)
+})
+
+test('從月曆看過新截止日後，回原日期不再顯示改期限結果', async ({ page }) => {
+  const title = '測試從月曆查看新期限'
+  await prepare(page)
+  await seed(page, [{ title }])
+  const dialog = await chooseFromMenu(page, title, '編輯')
+  await dialog.getByLabel('截止日', { exact: true }).fill('2026-12-04')
+  await button(dialog, '儲存變更').click()
+  const result = page.getByText('已改期限：' + title, { exact: true })
+  await expect(result).toBeVisible()
+  await button(page, '展開月曆').click()
+  const calendar = page.getByRole('dialog', { name: '月曆' })
+  const dueDay = calendar.locator('button[data-date="2026-12-04"]')
+  await dueDay.click()
+  await expect(card(page, title)).toBeVisible()
+  await expect(result).toHaveCount(0)
+  await calendar.locator('button[data-date="2026-12-02"]').click()
+  await expect(card(page, title)).toHaveCount(0)
+  await expect(result).toHaveCount(0)
 })
 
 test('班內有待送評語與量表時顯示提示，兩個匯出入口直接下載', async ({ page }) => {
