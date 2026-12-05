@@ -20,7 +20,7 @@ const retry = code => ({ status: 'retry', code })
 const replaceId = op => ({ ...op, op_id: randomUUID() })
 
 async function send(client, hash, classId, ops, callId = randomUUID(), note = null) {
-  const entries = ops.map(({ class_id: _classId, ...op }) => op)
+  const entries = ops.map(({ op_id, type, payload, expect }) => ({ op_id, type, payload, expect }))
   const { rows: [{ receipt }] } = await client.query(
     'SELECT ppt_agent.mcp_submit_operations($1, $2, $3, $4, $5::jsonb) AS receipt',
     [hash, classId, callId, note, JSON.stringify(entries)],
