@@ -4,6 +4,7 @@ import { appStore } from '../app/app-store.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { showDay, useViewedDay } from '../journal/viewed-day.js'
 import { getPublishResult, readPublishStatus, setPublishResult, subscribePublishResult } from './publish-result.js'
+import { taskDeadlineResult } from './today-model.js'
 import './publish-result.css'
 
 const EMPTY = () => null
@@ -12,6 +13,40 @@ const STATUS_TEXT = {
   committed: '已發布',
   attention: '需要處理',
   awaiting_result: '發布結果待確認',
+}
+
+function TaskResult({ message, deadline, dismiss, className, liveClassName }) {
+  return (
+    <>
+      {typeof document !== 'undefined' && createPortal(
+        <div className={liveClassName} role="status" aria-atomic="true">
+          {message}{deadline && `。${deadline.deadline}`}
+        </div>, document.body,
+      )}
+      {message && (
+        <div className={className}>
+          <div className="ppt-publish-result__text">
+            <strong>{message}</strong>
+            {deadline && <small>{deadline.deadline}</small>}
+          </div>
+          {deadline && <button type="button" className="ppt-today-btn ppt-today-btn--primary" onClick={() => {
+            showDay(deadline.dueOn)
+            dismiss()
+          }}>{deadline.jumpLabel}</button>}
+          <button type="button" className="ppt-today-btn" onClick={dismiss}>關掉</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function EditDeadlineResult({ result, dismiss }) {
+  const { db, scope, login } = useSyncExternalStore(appStore.subscribe, appStore.getState, appStore.getState)
+  const { date, today } = useViewedDay()
+  const active = result && result.db === db && result.scope === scope && login?.accountId === scope?.accountId
+  const deadline = active ? taskDeadlineResult(result.dueOn, date, today) : null
+  return <TaskResult message={deadline ? `已改期限：${result.name}` : ''} deadline={deadline} dismiss={dismiss}
+    className="ppt-task-deadline-result" liveClassName="ppt-task-deadline-announcement" />
 }
 
 export default function PublishResult({ publishRef }) {
@@ -49,29 +84,8 @@ export default function PublishResult({ publishRef }) {
   }
 
   const message = result ? `${STATUS_TEXT[result.status]}：${result.name}` : ''
-  const due = result && result.dueOn.slice(5).split('-').map(Number).join('/')
-  const canJump = result && date !== result.dueOn && ['pending', 'committed'].includes(result.status)
-  const deadline = canJump ? `截止 ${due}${date === today ? '，今天的任務裡看不到' : ''}` : ''
-  return (
-    <>
-      {typeof document !== 'undefined' && createPortal(
-        <div className="ppt-publish-announcement" role="status" aria-atomic="true">
-          {message}{deadline && `。${deadline}`}
-        </div>, document.body,
-      )}
-      {result && (
-        <div className="ppt-publish-result">
-          <div className="ppt-publish-result__text">
-            <strong>{message}</strong>
-            {deadline && <small>{deadline}</small>}
-          </div>
-          {canJump && <button type="button" className="ppt-today-btn ppt-today-btn--primary" onClick={() => {
-            showDay(result.dueOn)
-            dismiss()
-          }}>{`跳到 ${due}`}</button>}
-          <button type="button" className="ppt-today-btn" onClick={dismiss}>關掉</button>
-        </div>
-      )}
-    </>
-  )
+  const deadline = result && ['pending', 'committed'].includes(result.status)
+    ? taskDeadlineResult(result.dueOn, date, today) : null
+  return <TaskResult message={message} deadline={deadline} dismiss={dismiss}
+    className="ppt-publish-result" liveClassName="ppt-publish-announcement" />
 }

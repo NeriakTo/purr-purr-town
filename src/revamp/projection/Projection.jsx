@@ -1,9 +1,9 @@
 import { Check, PawPrint } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import ReadErrorBoundary from '../app/ReadErrorBoundary.jsx'
-import { useProjectedRows } from '../app/use-app.js'
 import { machineDate, useDeviceDate } from '../map/today.js'
 import { projectors } from '../ops/index.js'
+import { useAssignmentRows } from '../read/use-assignment-rows.js'
 import { buildProjection } from './projection-model.js'
 import './projection.css'
 
@@ -21,7 +21,9 @@ function TaskColumn({ title, items, empty, showDate, checked, toggle }) {
                   {checked.has(item.id) && <Check size={20} />}
                 </span>
                 {showDate && <time dateTime={item.due}>{item.dueLabel}</time>}
-                <span className="ppt-projection__label">{item.title}</span>
+                <span className="ppt-projection__label">
+                  {item.title}{item.partialAssigneeCount !== null && ` 只派給部分同學（${item.partialAssigneeCount} 位）`}
+                </span>
               </button>
             </li>
           ))}
@@ -32,7 +34,7 @@ function TaskColumn({ title, items, empty, showDate, checked, toggle }) {
 }
 
 function ProjectionTasks({ today }) {
-  const projected = useProjectedRows(projectors)
+  const projected = useAssignmentRows(projectors)
   const model = useMemo(() => projected && buildProjection(projected.rows, today), [projected, today])
   const [checked, setChecked] = useState(() => new Set())
 

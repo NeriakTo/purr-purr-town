@@ -62,6 +62,16 @@ function monthDay(date) {
   return `${month}/${day}`
 }
 
+export function taskDeadlineResult(dueOn, date, today) {
+  if (dueOn === date) return null
+  const due = monthDay(dueOn)
+  return {
+    dueOn,
+    jumpLabel: `跳到 ${due}`,
+    deadline: `截止 ${due}${date === today ? '，今天的任務裡看不到' : ''}`,
+  }
+}
+
 function cardOf(task, enrolled, submissions, date, today) {
   const taskId = task.key.task_id
   const title = taskName(task.value)

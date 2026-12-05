@@ -5,6 +5,7 @@ import { useProjectedRows } from '../app/use-app.js'
 import { projectors } from '../ops/index.js'
 import { changedTaskFields, editSnapshot, saveTaskEdit, TASK_EDIT_LABELS } from './edit-task.js'
 import { validPublishDate } from './publish-task.js'
+import { taskName } from './today-model.js'
 import TaskField from './TaskField.jsx'
 
 const hint = '寫座號，不寫姓名或綽號'
@@ -48,7 +49,11 @@ export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite,
     const result = await saveTaskEdit({ db, scope, taskId, snapshot, input, isCurrent })
     finishWrite()
     if (!isCurrent()) return
-    if (result === 'created') close(input.due_on !== snapshot.value.due_on)
+    if (result === 'created') {
+      const moved = input.due_on !== snapshot.value.due_on
+      if (moved) card.onDeadlineChanged?.({ db, scope, name: taskName(input), dueOn: input.due_on })
+      close(moved)
+    }
     else {
       setBusy(false)
       setFailure(result)

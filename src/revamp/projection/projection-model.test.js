@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { buildProjection } from './projection-model.js'
+import { assignmentSummary, withTaskAssignments } from '../read/task-assignments.js'
 
 function task(id, due, { title = '測試01', published = '2026-12-30', page, voided } = {}) {
   return { entity: 'task', key: { task_id: id }, value: {
@@ -21,4 +22,47 @@ it('以裝置日跨年分欄，排序保留同名 ID 及頁碼，排除今日、
   expect(tomorrow[0].title).toBe('測試01 p.12')
   expect(later.map(({ id, dueLabel }) => [id, dueLabel])).toEqual([['d', '1/2'], ['z', '1/2'], ['y', '3/1']])
   expect(buildProjection(rows, '2027-01-01').tomorrow.map(item => item.id)).toEqual(['d', 'z'])
+})
+
+it('投影帶出部分指派人數，排除全班與缺少指派證據的任務', () => {
+  const students = ['a', 'b', 'c'].map(student_id => ({
+    entity: 'student', key: { student_id }, value: { enrollment_status: 'enrolled' },
+  }))
+  const date = '2027-01-01'
+  const partial = { ...task('partial', date), assignmentEvidence: { assignees: new Set(['a', 'b']) } }
+  const all = { ...task('all', date), assignmentEvidence: { assignees: new Set(['a', 'b', 'c']) } }
+  const unknown = { ...task('unknown', date), assignmentEvidence: null }
+  const receipt = { ...task('receipt', date), assignmentEvidence: { receipt: true } }
+  const submission = {
+    entity: 'submission', key: { task_id: 'receipt', student_id: 'a' }, value: { status: 'leave', assignment_active: true },
+  }
+  const { tomorrow } = buildProjection([...students, partial, all, unknown, receipt, submission], '2026-12-31')
+  expect(tomorrow.map(({ id, partialAssigneeCount }) => [id, partialAssigneeCount]))
+    .toEqual([['all', null], ['partial', 2], ['receipt', 1], ['unknown', null]])
+})
+
+const student = (student_id, enrollment_status = 'enrolled') => ({
+  entity: 'student', key: { student_id }, value: { enrollment_status },
+})
+const publish = (assignee_ids, publishForClass) => ({
+  type: 'task.create', payload: { task_id: 'assignment', assignee_ids }, publishForClass,
+})
+const submission = (student_id, assignment_active) => ({
+  entity: 'submission', key: { task_id: 'assignment', student_id },
+  value: { status: 'pending', assignment_active },
+})
+const roster = [student('a'), student('b'), student('c', 'archived')]
+
+it.each([
+  ['舊作業只有後補繳交紀錄', [], [submission('a', true), submission('b', false)], null, '選了 1 人'],
+  ['建立作業未帶指派名單', [publish(undefined)], [submission('a', true), submission('b', false)], null, '選了 1 人'],
+  ['全班發布展開成全名冊', [publish(['a', 'b'])], [], null, '全班'],
+  ['全班發布後新增村民', [publish(['a'], true)], [], null, '選了 1 人'],
+  ['部分指派只算目前在學的村民', [publish(['a', 'c'])], [], 1, '選了 1 人'],
+  ['在學村民的繳交資料讀不齊', [publish(['a'])], [{ ...submission('a', true), incomplete: true }], null, ''],
+])('%s時投影與任務總覽各自顯示正確', (_, operations, marks, count, summary) => {
+  const rows = [{ ...task('assignment', '2027-01-01'), rev: 2 }, ...roster, ...marks]
+  const decorated = withTaskAssignments(rows, rows, operations, [], { readSyncedSeq: 1, seenSeq: 1 })
+  expect(assignmentSummary(decorated, decorated[0])).toBe(summary)
+  expect(buildProjection(decorated, '2026-12-31').tomorrow[0].partialAssigneeCount).toBe(count)
 })

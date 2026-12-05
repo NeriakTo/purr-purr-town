@@ -89,6 +89,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const focused = useRef({})
   const host = useRef(null)
   const batchButton = useRef(null)
+  const checkingExport = useRef(false)
   const importFile = useRef(null)
   const importButton = useRef(null)
   const active = useCallback(() => activeCommentClass(db, scope) &&
@@ -391,20 +392,51 @@ export default function Comments({ db, scope, parent, registerSave }) {
     return Boolean(queued)
   }
 
-  async function download(school) {
-    if (!model) return
+  async function download(school, source = data) {
+    if (!source || !active()) return
     try {
-      const options = { students: model.students, downloadHost: host.current }
+      const current = buildComments({ ...source, semester })
+      const options = { students: current.students, downloadHost: host.current }
       if (school) {
-        const schoolClass = confirmedSchoolCommentClass(settingsSnapshot(data.confirmed))
+        const schoolClass = confirmedSchoolCommentClass(settingsSnapshot(source.confirmed))
         setNotice(schoolClass ? '' : '請先到村莊設定填寫年級和班序')
         if (!schoolClass) return
         await exportSchoolComments({ ...options, schoolClass })
       } else {
-        await exportComments({ ...options, classroomName: data.classroomName, semester })
+        await exportComments({ ...options, classroomName: source.classroomName, semester: current.semester })
       }
     } catch (error) {
       if (active()) setNotice(spreadsheetErrorMessage(error, '匯出失敗，請再試'))
+    }
+  }
+
+  async function requestExport(opener, proceed) {
+    if (checkingExport.current) return
+    checkingExport.current = true
+    try {
+      if (!await saveAll() || !active()) return
+      const current = await readCommentData(db, scope)
+      if (!current || !active() || dialogStack.getStack().at(-1)?.id !== parent()) return
+      const count = current.queued.filter(op => op.type === 'comment.save' || op.type === saveAssessmentType).length
+      if (count === 0) {
+        proceed(current)
+        return
+      }
+      const id = openDialog({
+        title: `還有 ${count} 筆評語修改還沒送到伺服器，現在匯出的檔不會包含這些修改`,
+        variant: 'compact', parent: parent(), returnFocus: opener, initialFocus: 'button',
+        content: <div className="ppt-comments__actions">
+          <button type="button" className="ppt-button" onClick={() => dialogStack.closeTree(id)}>先不要匯出</button>
+          <button type="button" className="ppt-button ppt-button--primary" onClick={() => {
+            dialogStack.closeTree(id)
+            if (active()) proceed(current)
+          }}>照現在的內容匯出</button>
+        </div>,
+      })
+    } catch (error) {
+      if (active()) setNotice(spreadsheetErrorMessage(error, '匯出失敗，請再試'))
+    } finally {
+      checkingExport.current = false
     }
   }
 
@@ -438,12 +470,16 @@ export default function Comments({ db, scope, parent, registerSave }) {
         {model.semesters.map(term => <option key={term} value={term}>{termLabel(term)}</option>)}
       </select></label>
       <div className="ppt-comments__exports">
-        <button type="button" className="ppt-button ppt-button--primary" onClick={() => void download(true)}>匯出</button>
+        <button type="button" className="ppt-button ppt-button--primary"
+          onClick={event => void requestExport(event.currentTarget, source => void download(true, source))}>匯出</button>
         <input ref={importFile} type="file" hidden accept=".xlsx" onChange={event => void importSelected(event)} />
         <button type="button" className="ppt-button" ref={importButton} disabled={Boolean(importBlocked)}
           onClick={() => importFile.current.click()}>匯入學校檔</button>
         <button type="button" className="ppt-button" aria-expanded={showExportOptions}
-          onClick={() => setShowExportOptions(open => !open)}>更多匯出選項</button>
+          onClick={event => {
+            if (showExportOptions) setShowExportOptions(false)
+            else void requestExport(event.currentTarget, () => setShowExportOptions(true))
+          }}>更多匯出選項</button>
         {showExportOptions && <button type="button" className="ppt-button ppt-comments__export-option"
           onClick={() => void download(false)}>匯出五欄評語</button>}
       </div>
