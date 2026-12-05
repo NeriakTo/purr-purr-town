@@ -11,7 +11,7 @@ import Icon from '../ui/Icon.jsx'
 import { taskTypeTone } from '../ui/task-type-tone.js'
 import MoreMenu from './MoreMenu.jsx'
 import PublishForm from './PublishForm.jsx'
-import PublishResult from './PublishResult.jsx'
+import PublishResult, { EditDeadlineResult } from './PublishResult.jsx'
 import TaskCard from './TaskCard.jsx'
 import { DiscardCheckinDraftMenuContext, LastCheckinResultMenuContext, openCheckin, openProjection } from './today-entries.js'
 import { PROJECTION_ICON, TODAY_ICON } from './today-icons.js'
@@ -29,6 +29,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
   const reason = useClassWritePolicy()?.reason
   const projected = useProjectedRows(projectors)
   const [voidResult, setVoidResult] = useState(null)
+  const [editResult, setEditResult] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
   const [menu, setMenu] = useState(null)
   const [trackingByTask, setTrackingByTask] = useState(new Map())
@@ -140,6 +141,10 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           (checkin?.blocked ? '這個班沒有建成，不能再記' : '這份作業的點收資料暫時讀不到。')}</p>
       )}
       <PublishResult publishRef={publishRef} />
+      <EditDeadlineResult result={editResult} dismiss={() => {
+        setEditResult(null)
+        focusAfterWrite()
+      }} />
       {voidResult && <TodayTaskLifecycleResult key={voidResult.operation.op_id} record={voidResult}
         dismiss={() => setVoidResult(null)} />}
       {loaded && (today.cards.length > 0 || checkin?.voided.length > 0) && (
@@ -171,6 +176,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
           <MoreMenu key={JSON.stringify([menuCard.taskId, hasResult, canDiscard])}
             card={{ ...menuCard, onCorrectionRecorded: () => setTracking(menuCard.taskId, true),
               focusAfterEdit: focusAfterWrite,
+              onDeadlineChanged: setEditResult,
               onVoidRecorded: record => {
                 setVoidResult(record)
                 requestAnimationFrame(() => {
