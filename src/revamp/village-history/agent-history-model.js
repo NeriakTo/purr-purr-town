@@ -17,19 +17,33 @@ export function useAgentHistoryDate() {
 }
 
 const undoTypes = new Set(['op.undo', 'batch.undo'])
-export const agentHistorySummaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
+export const agentHistorySummaryTypes = new Set([
+  'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
+  'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
+  'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+])
 export const isCheckIn = member => member.type === 'submission.set_status'
 const signed = amount => amount > 0 ? '+' + amount : String(amount)
+const taskActions = {
+  'task.create': '新增作業',
+  'task.update': '改作業資料',
+  'task.void': '作廢作業',
+  'task.restore': '恢復作業',
+}
 const correctionActions = {
   'correction.require': '要求訂正',
   'correction.mark_returned': '標記已交回訂正',
+  'correction.confirm': '確認訂正',
+  'correction.redo': '退回重訂',
+  'correction.cancel': '取消訂正',
+  'correction.set_due': '改訂正期限',
 }
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
     return member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
   }
-  return correctionActions[member.type] ?? '記錄'
+  return taskActions[member.type] ?? correctionActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
 

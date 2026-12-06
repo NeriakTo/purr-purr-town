@@ -1,5 +1,9 @@
 const undoTypes = new Set(['op.undo', 'batch.undo'])
-export const agentBatchSummaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
+export const agentBatchSummaryTypes = new Set([
+  'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
+  'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
+  'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+])
 
 const correctableSchoolworkTypes = new Set(['task.create', 'task.update', 'task.restore', 'correction.set_due'])
 
@@ -28,8 +32,25 @@ function memberResult(member, supported, pointChanges) {
   return 'committed'
 }
 
+const taskChangeFields = ['title', 'task_type', 'page_text', 'due_on', 'published_on', 'assignee_ids']
+
+function projectSchoolworkChanges(type, changes) {
+  const correction = type === 'correction.set_due'
+  const change = changes?.find(({ entity }) => entity === (correction ? 'correction' : 'task'))
+  const before = change?.prev_value
+  const after = change?.value
+  if (!after) return []
+  const fields = correction ? ['due_on'] : taskChangeFields
+  if (type === 'task.create') {
+    return fields.filter(field => Object.hasOwn(after, field)).map(field => ({ field, after: after[field] }))
+  }
+  if (!before) return []
+  return fields.filter(field => Object.hasOwn(before, field) && Object.hasOwn(after, field) && before[field] !== after[field])
+    .map(field => ({ field, before: before[field], after: after[field] }))
+}
+
 function projectMember(member) {
-  const { op_id, type, is_new, status, payload, student, task_title, current_status, changes, amount } = member
+  const { op_id, type, is_new, status, payload, student, task_id, task_title, current_status, changes, amount } = member
   const isUndo = undoTypes.has(type)
   const supported = agentBatchSummaryTypes.has(type) && !isUndo
   const point_changes = member.point_changes.map(warning => ({
@@ -43,11 +64,12 @@ function projectMember(member) {
   if (isUndo) return { ...base, undo_targets: member.undo_targets }
   if (!supported) return base
   return {
-    ...base, student, task_title, task_id: payload.task_id ?? null, status: payload.status ?? null,
+    ...base, student, task_title, task_id, status: payload.status ?? null,
     current_status: member.item?.current?.value?.status ?? current_status,
     amount: amount ?? payload.amount ?? null, point_changes,
     transaction_id: member.transaction_id, basis_rev: member.basis_rev,
-    changes: (changes ?? []).map(({ entity, key, prev_rev, rev }) => ({ entity, key, prev_rev, rev })),
+    changes: correctableSchoolworkTypes.has(type) ? projectSchoolworkChanges(type, changes)
+      : (changes ?? []).map(({ entity, key, prev_rev, rev }) => ({ entity, key, prev_rev, rev })),
   }
 }
 
@@ -81,7 +103,7 @@ export async function queryAgentBatches(client, classId, readTime) {
                FILTER (WHERE student.seat_number IS NOT NULL) AS seats
       FROM members AS member
       LEFT JOIN ppt.corrections AS correction
-        ON correction.class_id = member.class_id AND member.type = 'correction.mark_returned'
+        ON correction.class_id = member.class_id AND member.type LIKE 'correction.%'
         AND correction.correction_id = member.payload->>'correction_id'
       LEFT JOIN ppt.students AS student ON student.class_id = member.class_id AND student.student_id = CASE
         WHEN jsonb_typeof(member.payload->'student_id') = 'string' THEN member.payload->>'student_id'
@@ -112,22 +134,36 @@ export async function queryAgentBatches(client, classId, readTime) {
         'student', CASE WHEN student.student_id IS NOT NULL THEN jsonb_build_object(
           'id', student.student_id, 'seat', student.seat_number, 'name', student.name
         ) END,
-        'task_title', task.title, 'current_status', submission.status, 'basis_rev', submission.basis_rev,
+        'task_id', coalesce(op.payload->>'task_id', round.task_id),
+        'task_title', task.title, 'current_status', coalesce(round.status, submission.status::text),
+        'basis_rev', coalesce(round.basis_rev, submission.basis_rev),
         'transaction_id', transaction.transaction_id,
         'changes', op.receipt->'changes', 'amount', transaction.amount, 'item', undo_item.item,
         'undo_targets', coalesce(undo_targets.items, '[]'::jsonb),
         'undo_id', undo.op_id, 'undo_batch', undo.batch_id, 'batch_undo_id', batch_undo.op_id,
-        'inactive', op.type = 'submission.set_status' AND op.receipt->'result'->'noop' <> 'true'::jsonb
+        'inactive', (op.type = 'submission.set_status' OR round.correction_id IS NOT NULL)
+          AND op.receipt->'result'->'noop' <> 'true'::jsonb
           AND (task.voided OR student.enrollment_status IN ('transferred', 'archived')),
-        'basis_changed', op.type = 'submission.set_status' AND op.receipt->'result'->'noop' <> 'true'::jsonb
-          AND submission.basis_rev IS DISTINCT FROM (submission_change.change->>'rev')::integer,
+        'basis_changed', CASE
+          WHEN op.type = 'submission.set_status' AND op.receipt->'result'->'noop' <> 'true'::jsonb
+            THEN submission.basis_rev IS DISTINCT FROM (submission_change.change->>'rev')::integer
+          WHEN round.correction_id IS NOT NULL THEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(op.receipt->'changes') AS entries(change)
+            LEFT JOIN ppt.corrections AS changed ON changed.class_id = call.class_id
+              AND changed.correction_id = change->'key'->>'correction_id'
+            WHERE change->>'entity' = 'correction' AND changed.basis_rev IS DISTINCT FROM (change->>'rev')::integer
+          )
+          ELSE false END,
         'point_changes', coalesce(warnings.items, '[]'::jsonb)
       ) ORDER BY position), '[]'::jsonb) AS members
       FROM jsonb_array_elements(call.entries) WITH ORDINALITY AS saved(entry, position)
       LEFT JOIN ppt.operations AS op ON op.class_id = call.class_id AND op.op_id = entry->>'op_id'
+      LEFT JOIN ppt.corrections AS round ON round.class_id = call.class_id AND op.type LIKE 'correction.%'
+        AND round.correction_id = op.payload->>'correction_id'
       LEFT JOIN ppt.students AS student ON student.class_id = call.class_id
-        AND student.student_id = op.payload->>'student_id'
-      LEFT JOIN ppt.tasks AS task ON task.class_id = call.class_id AND task.task_id = op.payload->>'task_id'
+        AND student.student_id = coalesce(op.payload->>'student_id', round.student_id)
+      LEFT JOIN ppt.tasks AS task ON task.class_id = call.class_id
+        AND task.task_id = coalesce(op.payload->>'task_id', round.task_id)
       LEFT JOIN ppt.submissions AS submission ON submission.class_id = call.class_id
         AND submission.task_id = task.task_id AND submission.student_id = student.student_id
       LEFT JOIN ppt.transactions AS transaction ON transaction.class_id = call.class_id

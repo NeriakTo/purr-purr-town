@@ -85,6 +85,11 @@ BEGIN
     ELSE
       outcome := apply_operation(p_op, p_actor, p_time);
     END IF;
+    IF p_mcp AND p_op->>'type' = 'task.create' THEN
+      -- The first change is the task; subsequent changes describe its submissions.
+      outcome.changes := jsonb_set(outcome.changes, '{0,value,assignee_ids}',
+        coalesce(p_op->'payload'->'assignee_ids', 'null'::jsonb));
+    END IF;
     seq := advance_class_sequence(p_op->>'class_id');
     receipt := operation_receipt(
       p_op->>'op_id', 'committed', 'OK', seq, p_time,
