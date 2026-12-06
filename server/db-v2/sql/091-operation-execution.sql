@@ -75,6 +75,10 @@ BEGIN
       END IF;
     END IF;
 
+    IF p_mcp THEN
+      PERFORM check_mcp_schoolwork_branch(p_op, p_actor);
+    END IF;
+
     -- Step 6: apply and advance the sequence within this subtransaction.
     IF p_mcp AND p_op->>'type' = 'batch.undo' THEN
       outcome := apply_batch_undo_operation(p_op, p_actor, p_time, true);

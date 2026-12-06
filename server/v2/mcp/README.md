@@ -49,8 +49,9 @@
 4. `999-za-mcp-schoolwork-reads.sql`
 5. `335-undo-submissions.sql`
 6. `340-undo-operation.sql`
-7. `350-batch-undo.sql`
-8. `999-zb-mcp-submit.sql`
-9. `999-zc-mcp-agent-batches.sql`
+7. `349-mcp-schoolwork-guards.sql`
+8. `350-batch-undo.sql`
+9. `999-zb-mcp-submit.sql`
+10. `999-zc-mcp-agent-batches.sql`
 
 SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更新安排在同一維護時段。換版前核對既有權杖的班級範圍與寫入用途。
