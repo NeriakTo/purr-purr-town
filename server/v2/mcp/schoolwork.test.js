@@ -235,7 +235,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     ])
   })
 
-  test('作業、批次與寫入的完整回覆遮蔽自由文字，版本衝突與受限分支只回必要資料', async () => {
+  test('作業讀取回傳名稱與頁碼，批次與寫入遮蔽自由文字，版本衝突與受限分支只回必要資料', async () => {
     const { client, classId, studentId, call } = await fixture()
     const markers = ['合成作業名稱記號', '合成頁碼範圍記號', '合成說明記號', '合成學生姓名記號', '合成批次備註記號']
     const [title, page_text, note, name, batchNote] = markers
@@ -245,19 +245,20 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     const require = requireRound({ classId, taskId, studentId }, { note, due_on: '2026-12-30' })
     const correctionId = require.payload.correction_id
 
-    async function checked(name, args) {
+    async function checked(name, args, hiddenMarkers = markers) {
       const response = await call(name, args)
       expect(response.isError, response.content[0].text).toBeUndefined()
-      for (const marker of markers) expect(JSON.stringify(response)).not.toContain(marker)
+      const json = JSON.stringify(response)
+      for (const marker of hiddenMarkers) expect(json).not.toContain(marker)
       return response.structuredContent
     }
 
     const submit = ops => checked('submit_operations', { call_id: randomUUID(), note: batchNote, ops: ops.map(entry) })
     const done = await submit([task, require])
     expect(done.receipts).toMatchObject([{ code: 'OK' }, { code: 'OK' }])
-    const schoolwork = await checked('get_tasks_and_submissions')
+    const schoolwork = await checked('get_tasks_and_submissions', {}, [note, name, batchNote])
     expect(schoolwork.tasks_and_submissions).toHaveLength(2)
-    expect(schoolwork.tasks_and_submissions[0].assignee_ids).toBeNull()
+    expect(schoolwork.tasks_and_submissions[0]).toMatchObject({ assignee_ids: null, title, page_text })
     await checked('get_agent_batches')
     const stale = await submit([
       updateTask(classId, taskId, { due_on: '2026-12-30' }, { rev: 99 }),
