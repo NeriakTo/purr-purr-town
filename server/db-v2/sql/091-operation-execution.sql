@@ -9,7 +9,10 @@ IMMUTABLE
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
   VALUES ('submission.set_status', false), ('points.adjust', true), ('points.apply_rule', false),
-         ('op.undo', false), ('batch.undo', true);
+         ('op.undo', false), ('batch.undo', true),
+         ('task.create', true), ('task.update', true), ('task.void', true), ('task.restore', true),
+         ('correction.require', false), ('correction.mark_returned', false), ('correction.confirm', true),
+         ('correction.redo', true), ('correction.cancel', true), ('correction.set_due', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)

@@ -16,7 +16,7 @@
 
 批次的 `effective_at` 採新成立成員的最晚成立時間，沒有成立成員時採呼叫時間。`op_count` 是整批撤銷所需的成立筆數。成員提供 `op_id`、`type`、`status`、`code`、`can_undo`。點收另帶 `student_id`、`task_id`、`status_value`，手動加扣分另帶 `student_id`、`amount`，手動規則另帶 `student_id`、`rule_id`，撤銷另帶 `target_op_id` 或 `target_batch_id`。
 
-寫入工具公告五種操作。
+有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。SQL 一律檢查是否有待審提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
@@ -24,6 +24,10 @@
 
 - `op.undo` 帶 `target_op_id`。只可撤銷本班小野自己成立的操作。
 - `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班小野自己的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
+- `task.create` 帶作業 ID、名稱、類型、發布日及截止日，可帶頁碼範圍與指派學生。省略 `expect`。
+- `task.update`、`task.void`、`task.restore` 帶作業 ID 及 `expect`。改作業另帶至少一項要改的欄位。作廢另帶 `reverse_effects`。
+- `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。
+- `correction.mark_returned`、`correction.confirm`、`correction.redo`、`correction.cancel`、`correction.set_due` 帶訂正 ID 及 `expect`。退回重訂另帶新訂正 ID，可帶新期限。取消另帶 `reverse_effects`。改期限另帶 `due_on`。
 
 同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷若會使待審提議失效，該筆回 `UNDO_CONFLICT`，原因為 `proposal_pending`，整批撤銷會跳過該筆並繼續。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
 
