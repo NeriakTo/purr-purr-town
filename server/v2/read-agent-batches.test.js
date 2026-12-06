@@ -172,7 +172,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野批次與整批撤銷
     expect(undone).toBe(true)
     expect(members).toMatchObject([
       { op_id: ops[0].op_id, result: 'changed', current_status: 'late', can_undo: false },
-      { op_id: ops[1].op_id, result: 'changed', point_changes: [{ original_amount: 5, amount: 2 }], can_undo: false },
+      { op_id: ops[1].op_id, result: 'changed', point_changes: [{ original_amount: 5, amount: 2, current_amount: 0 }], can_undo: false },
       { op_id: ops[2].op_id, result: 'previously_undone', can_undo: false },
       { op_id: ops[3].op_id, result: 'undone', can_undo: false },
       { op_id: ops[4].op_id, result: 'not_committed', can_undo: false },
