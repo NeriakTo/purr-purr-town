@@ -3,6 +3,7 @@ import { setTimeout } from 'node:timers/promises'
 import { beforeAll, expect, it } from 'vitest'
 import { install as installWebState } from '../v2/install.js'
 import { agentCallRow, addAgentClass, addAgentTask, addManualRule, agentApplyRule } from './test-support/agent-fixtures.js'
+import { heldMemberRows, holdAgentBatch } from './test-support/agent-held.js'
 import { revokeViewAuthorization, withViewRole } from './test-support/agent-views.js'
 import { batchUndo } from './test-support/batch-undo.js'
 import { confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
@@ -296,6 +297,24 @@ describeDatabase('小野 MCP 固定直寫', () => {
     })
     expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', assignment_active: true })
     expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 1 }])
+  })
+
+  it('小野不能撤銷仍待老師確認的暫緩批次，放行後可撤', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const op = agentApplyRule(target, await addManualRule(client, classId, 201))
+    const { batch, approve } = await holdAgentBatch(client, classId, [op])
+    const before = await confirmationsFor(client, classId)
+    const members = await heldMemberRows(client, [op])
+    const attempt = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [batchUndo(classId, batch.call_id)]))
+    expect(attempt.receipts).toMatchObject([rejection('NOT_UNDOABLE')])
+    expect(await confirmationsFor(client, classId)).toEqual(before)
+    expect(await heldMemberRows(client, [op])).toEqual(members)
+    await commitOperation(client, approve())
+    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [batchUndo(classId, batch.call_id)]))
+    expect(result.receipts).toMatchObject([{ ...ok, result: { items: [{ target_op_id: op.op_id, outcome: 'undone' }] } }])
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 0 }])
   })
 
   it('整批撤銷沿用成立數與原有批次，依序混送並拒絕同次呼叫目標', async () => {
