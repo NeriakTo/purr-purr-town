@@ -22,6 +22,7 @@ import CommentFields from './CommentFields.jsx'
 import CommentStopped from './CommentStopped.jsx'
 import CommentSuggestion from './CommentSuggestion.jsx'
 import { generationEligible, sameCommentTarget, suggestionFields, suggestionFor } from './comment-generation.js'
+import { showCommentGeneration } from './generation-visibility.js'
 import { alignCommentHistory, appendCommentHistory, commentBody, commentHistoryKey, createCommentHistory, stepCommentHistory } from './comment-history.js'
 import { useCommentGeneration } from './use-comment-generation.js'
 import './comments.css'
@@ -421,6 +422,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
 
   const issues = data.attention.filter(({ operation }) => operation.payload.semester === semester)
   const { progress } = generation
+  const showGeneration = showCommentGeneration()
   const generationUnavailable = generation.disabled || offline || (data.writeReason || data.state.notCreated)
   const batchAvailable = model.students.some(student => generationEligible(student, true))
   const importBlocked = importReadiness(data)
@@ -456,18 +458,20 @@ export default function Comments({ db, scope, parent, registerSave }) {
     </div>
     <div className="ppt-comments__stats">
       <span>已完成 {model.completed}/{model.students.length}</span><span>已填紀錄 {model.noted}</span><span>已鎖定 {model.locked}</span>
-      {progress
+      {showGeneration && (progress
         ? <button type="button" className="ppt-button" onClick={generation.stop}>停止生成</button>
         : <button type="button" className="ppt-button ppt-button--primary" ref={batchButton}
           disabled={generationUnavailable || generation.busy || !batchAvailable}
-          onClick={() => void generation.launch()}>全班一鍵生成</button>}
+          onClick={() => void generation.launch()}>全班一鍵生成</button>)}
+      {!showGeneration && !(data.writeReason || data.state.notCreated) && model.students.length > 0 &&
+        <p>評語可以請小野寫，寫好後從小野的對話複製，貼進學生的評語欄存檔。</p>}
     </div>
-    {progress && <div className="ppt-comments__stats" role="status" aria-label="生成進度">
+    {showGeneration && progress && <div className="ppt-comments__stats" role="status" aria-label="生成進度">
       <span>已完成 {progress.finished}</span><span>生成中 {progress.current ? 1 : 0}</span><span>還沒輪到 {progress.remaining.length}</span>
     </div>}
     {(data.writeReason || data.state.notCreated) && <p role="status">{data.writeReason || '這個班沒有建成，不能再記'}</p>}
-    {generation.message && <p role="status">{generation.message}</p>}
-    {offline && !generation.disabled && batchAvailable && <p role="status">連線後才能產生評語</p>}
+    {showGeneration && generation.message && <p role="status">{generation.message}</p>}
+    {showGeneration && offline && !generation.disabled && batchAvailable && <p role="status">連線後才能產生評語</p>}
     {notice && <p role="alert">{notice}</p>}
     {issues.map(entry => {
       const student = model.students.find(item => sameKey(entry.operation.payload, item, semester))
@@ -506,9 +510,9 @@ export default function Comments({ db, scope, parent, registerSave }) {
               canUndo={!commentHistory?.awaitingAdoption && Boolean(stepCommentHistory(timeline, -1))}
               canRedo={!commentHistory?.awaitingAdoption && Boolean(stepCommentHistory(timeline, 1))}
               moveHistory={moveHistory}>
-              <button type="button" className="ppt-button ppt-comments__generate"
+              {showGeneration && <button type="button" className="ppt-button ppt-comments__generate"
                 disabled={generationUnavailable || generation.busy || !generationEligible(student, false, drafts.observation?.value)}
-                onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>
+                onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>}
               <CommentSuggestion person={student} suggestion={suggestion} disabled={!student.expect || (data.writeReason || data.state.notCreated)} adopt={adopt} />
             </CommentFields>}
             renderAssessment={kind => <CommentAssessment kind={kind} assessment={student.assessment} editor={assessmentEditor}
