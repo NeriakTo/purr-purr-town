@@ -273,6 +273,8 @@ test('點收效果重新生效且繳交基準未變時，只標該筆衝突並�
   await toggle(root, today.batch_id)
   await expectConflictRow()
   await page.reload()
+  await page.waitForFunction(() => Boolean(window.__pptTest?.board))
+  await page.evaluate(scope => window.__pptTest.board.enterScope(scope), DEMO_SCOPE)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await page.locator('[data-ppt-function="history"]:visible').click()
