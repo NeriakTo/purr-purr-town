@@ -86,7 +86,8 @@
 
 - `legacy_effects` 帶 `effect_id`、`student_id`、`task_id`、`status`、`suggested_transaction_id`、`candidates`。整班列未裁決效果。增量也帶變動繳交的已裁決效果，以及有繳交、交易或效果變動之學生的全部未裁決效果。候選欄位為 `transaction_id`、`effective_amount`、`reason`、`effective_at`、`default_listed`、`suggested`。建議項目優先，其餘依時間、再依編號由小到大。只有理由完全等於「作業遲交」或「作業缺交」的候選標為 `default_listed`。已裁決效果的候選為空陣列。
 - `payroll` 每個職務一筆，帶 `job_id`、臺灣日期 `pay_date`、`period`、`first_day`、`needs_legacy_confirmation`。日、週、月與學期職務依期別首日和切換日判定，一次性職務的首日為 null，匯入的一次性職務要確認。增量每次帶完整清單。
-- `agent_batches` 每批帶 `batch_id`、`created_at`、`note`、`op_count`、`seats`、`pending_held`、`held_ops`、`undone`。最近七天以及仍待確認的批次皆列入，按建立時間由新到舊。筆數及座號從這批新成立的操作計算。待確認時 `held_ops` 帶原始暫緩內容，其餘為 null。增量每次帶完整清單。
+- `agent_batches` 每批帶 `batch_id`、`created_at`、`effective_at`、`note`、`op_count`、`seats`、`pending_held`、`held_ops`、`undone`、`members`。`effective_at` 取新成立成員的最晚成立時間，沒有成立成員時用 `created_at`。批次依 `effective_at` 由新到舊排序。筆數及座號從這批新成立的操作計算。待確認時 `held_ops` 帶原始暫緩內容，其餘為 null。增量每次帶完整清單。
+- `members` 依呼叫順序列出 `op_id`、`type`、`is_new`、`committed`、`result`、`can_undo`。`result` 可為 `committed`、`replayed`、`not_committed`、`undone`、`previously_undone`、`changed`、`correctable`、`unavailable`。支援摘要的動作另帶 `student`（`id`、`seat`、`name`）、`task_id`、`task_title`、`status`、`current_status`、`amount`、`point_changes`（`original_amount`、`amount`、`current_amount`）、`transaction_id`、`basis_rev`、`changes`（`entity`、`key`、`prev_rev`、`rev`）。
 
 ### 讀取點收輪次
 
