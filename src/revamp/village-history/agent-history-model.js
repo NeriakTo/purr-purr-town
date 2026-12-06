@@ -17,7 +17,7 @@ export function useAgentHistoryDate() {
 }
 
 const undoTypes = new Set(['op.undo', 'batch.undo'])
-const supported = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
+export const agentHistorySummaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
 export const isCheckIn = member => member.type === 'submission.set_status'
 const signed = amount => amount > 0 ? '+' + amount : String(amount)
 const correctionActions = {
@@ -100,7 +100,7 @@ export function agentHistoryBatches(batches, date, attention) {
   return batches.flatMap(batch => {
     const time = Date.parse(batch.effective_at)
     if (!Number.isFinite(time) || day.format(time) !== date) return []
-    const visible = (batch.members ?? []).filter(member => member.is_new && supported.has(member.type))
+    const visible = (batch.members ?? []).filter(member => member.is_new && agentHistorySummaryTypes.has(member.type))
     const members = visible.filter(member => !undoTypes.has(member.type))
       .map(member => member.can_undo && conflicts.has(member.op_id) ?
         { ...member, result: 'changed', can_undo: false } : member)
