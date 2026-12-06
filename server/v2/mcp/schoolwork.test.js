@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass, addAgentTask } from '../../db-v2/test-support/agent-fixtures.js'
-import { changeRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
+import { confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
+import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
-import { createTask, restoreTask, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
+import { commitOperation, createTask, restoreTask, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
@@ -72,5 +73,57 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect(legacy.receipts.map(({ code }) => code)).toEqual(oldEntries.map(() => 'FORBIDDEN_ROLE'))
     const { receipts } = await submit(ops)
     expect(receipts.map(({ code }) => code)).toEqual(ops.map(() => 'OK'))
+  })
+
+  async function expectBlocked({ client, submit }, op, code, reason) {
+    const { receipts } = await submit([op])
+    expect(receipts).toMatchObject([{ op_id: op.op_id, status: 'rejected', code }])
+    const { rows } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
+    expect(rows).toMatchObject([{ receipt: { status: 'rejected', code, current: { reason } } }])
+  }
+
+  test.each([
+    ['空值', { page_text: null }],
+    ['空字串', { page_text: '' }],
+    ['整組作業資料省略頁碼', { title: '合成新名稱', task_type: '作業', due_on: '2026-11-24' }],
+  ])('MCP 擋下改作業的%s並保存收據，老師仍能送出', async (_, fields) => {
+    const f = await fixture()
+    const created = createTask(f.classId, { page_text: '合成頁碼' })
+    await commitOperation(f.client, created)
+    const taskId = created.payload.task_id
+    await expectBlocked(f, updateTask(f.classId, taskId, fields), 'SCOPE_FORBIDDEN', 'clears_field')
+    await commitOperation(f.client, updateTask(f.classId, taskId, fields))
+  })
+
+  test('MCP 擋下要求沖回點數及有待審提議的作廢並保存收據，老師仍能作廢', async () => {
+    const f = await fixture()
+    const [first] = await addAgentTask(f.client, f)
+    const [second] = await addAgentTask(f.client, f)
+    await expectBlocked(f, voidTask(f.classId, first.taskId, true), 'SCOPE_FORBIDDEN', 'reverse_effects')
+    await commitOperation(f.client, voidTask(f.classId, first.taskId, true))
+    await commitOperation(f.client, propose(second, 'on_time'))
+    await expectBlocked(f, voidTask(f.classId, second.taskId, false), 'SCOPE_FORBIDDEN', 'proposal_pending')
+    expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'pending' }])
+    await commitOperation(f.client, voidTask(f.classId, second.taskId, false))
+    expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'superseded' }])
+  })
+
+  test('MCP 擋下清空期限及破壞訂正撤銷的期限變更並保存收據，老師仍能改期限', async () => {
+    const f = await fixture()
+    const [target, other] = await addAgentTask(f.client, f)
+    const first = await createRound(f.client, target, { due_on: '2026-12-29' })
+    const clear = rev => changeRound(first, 'set_due', { rev }, { due_on: null })
+    await expectBlocked(f, clear(1), 'SCOPE_FORBIDDEN', 'clears_field')
+    await commitOperation(f.client, clear(1))
+    const second = await createRound(f.client, other, { due_on: '2026-12-29' })
+    const change = rev => changeRound(second, 'set_due', { rev }, { due_on: '2026-12-30' })
+    await expectBlocked(f, change(1), 'UNDO_CONFLICT', 'basis_advance')
+    await commitOperation(f.client, change(1))
+    const { receipts } = await f.submit([change(2)])
+    expect(receipts).toMatchObject([{ code: 'OK' }])
+    const { receipts: changed } = await f.submit([
+      changeRound(second, 'set_due', { rev: 2 }, { due_on: '2026-12-31' }),
+    ])
+    expect(changed).toMatchObject([{ code: 'OK' }])
   })
 })
