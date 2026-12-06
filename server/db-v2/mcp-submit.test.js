@@ -6,10 +6,10 @@ import { agentCallRow, addAgentClass, addAgentTask, addManualRule, agentApplyRul
 import { heldMemberRows, holdAgentBatch } from './test-support/agent-held.js'
 import { revokeViewAuthorization, withViewRole } from './test-support/agent-views.js'
 import { batchUndo } from './test-support/batch-undo.js'
-import { confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
+import { confirm, confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
 import { adjustment, addClass } from './test-support/operations.js'
 import { agentSubmitAs, connectAsRole } from './test-support/roles.js'
-import { commitOperation, voidTask } from './test-support/schoolwork.js'
+import { commitOperation } from './test-support/schoolwork.js'
 import { setStatus, submissionRow } from './test-support/submissions.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 import { reverse } from './test-support/transactions.js'
@@ -94,11 +94,11 @@ describeDatabase('小野 MCP 固定直寫', () => {
     const adjust = adjustment(target, 15)
     const otherClass = await addAgentClass(client)
     const reverseOp = reverse(classId, randomUUID(), 5)
-    const voidOp = voidTask(classId, randomUUID(), false)
+    const closedOp = confirm(classId, randomUUID(), 'confirmation.reject')
     const foreign = adjustment({ classId, studentId: otherClass.studentId }, 5)
     const callId = randomUUID()
     const result = await withViewRole(db(), 'ppt_web', web =>
-      send(web, hash, classId, [adjust, reverseOp, voidOp, foreign], callId))
+      send(web, hash, classId, [adjust, reverseOp, closedOp, foreign], callId))
     expect(result.receipts).toMatchObject([
       ok, rejection('FORBIDDEN_ROLE'), rejection('FORBIDDEN_ROLE'), rejection('SCOPE_FORBIDDEN'),
     ])

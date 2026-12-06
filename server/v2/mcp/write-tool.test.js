@@ -74,16 +74,19 @@ function mockApp(receipts) {
   return { app, queries, phases, logger }
 }
 
-test('公告嚴格分流的五種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
+test('公告嚴格分流的十五種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
   const { app, queries } = mockApp([])
   const list = (await call(app)).json().result.tools
   const write = list.find(tool => tool.name === 'submit_operations')
   expect(write?.inputSchema.properties.ops).toMatchObject({ minItems: 1, maxItems: 50, items: {
     oneOf: expect.any(Array),
   } })
+  expect(write.description).toBe('有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。')
   const variants = write.inputSchema.properties.ops.items.oneOf
   expect(variants.map(variant => variant.properties.type.const)).toEqual([
     'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
+    'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require', 'correction.mark_returned',
+    'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   ])
   for (const variant of variants) {
     expect(variant.additionalProperties).toBe(false)
