@@ -452,4 +452,22 @@ describeDatabase('小野 MCP 固定直寫', () => {
     }
   })
 
+  it('讀取舊入口拒絕的點收時，不透傳欄位裡的巢狀內容與非法狀態', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    const op = setStatus(submission, 'on_time')
+    op.payload.student_id = { note: '合成巢狀學生欄位記號' }
+    op.payload.status = '合成非法狀態記號'
+    const denied = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [op]))
+    expect(denied.receipts).toMatchObject([rejection('INVALID_PAYLOAD')])
+    const { rows: [{ members }] } = await withViewRole(db(), 'ppt_web', web => web.query(
+      'SELECT members FROM ppt_agent.mcp_get_agent_batches($1, $2, NULL, NULL, 1)', [hash, classId],
+    ))
+    expect(members).toEqual([{
+      op_id: op.op_id, type: op.type, status: 'rejected', code: 'INVALID_PAYLOAD', can_undo: false,
+      student_id: null, task_id: submission.taskId, status_value: null,
+    }])
+  })
 })
