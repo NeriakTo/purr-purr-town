@@ -1,14 +1,5 @@
 ALTER TABLE ppt.agent_calls ADD COLUMN IF NOT EXISTS mcp_token_id uuid;
 
-CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
-RETURNS boolean
-LANGUAGE sql
-IMMUTABLE
-SET search_path = pg_catalog, ppt, pg_temp
-AS $$
-  SELECT coalesce(p_type IN ('submission.set_status', 'points.adjust', 'points.apply_rule'), false);
-$$;
-
 CREATE OR REPLACE FUNCTION ppt.mcp_rule_already_applied(p_op jsonb, p_time timestamptz)
 RETURNS boolean
 LANGUAGE sql

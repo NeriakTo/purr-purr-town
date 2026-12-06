@@ -1,3 +1,21 @@
+CREATE OR REPLACE FUNCTION ppt.mcp_operation_registry()
+RETURNS TABLE (type text, bypass_role boolean)
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+  VALUES ('submission.set_status', false), ('points.adjust', true), ('points.apply_rule', false);
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+  SELECT EXISTS (SELECT 1 FROM mcp_operation_registry() WHERE type = p_type);
+$$;
+
 CREATE OR REPLACE FUNCTION ppt.execute_claimed_operation(
   p_op jsonb, p_actor jsonb, p_time timestamptz, p_mcp boolean, p_rule_repeated boolean
 )
@@ -11,16 +29,18 @@ DECLARE
   rejection_code text;
   rejection_detail text;
   receipt jsonb;
+  bypass_role boolean := false;
 BEGIN
   BEGIN
     -- Steps 4 and 5: apply role checks before operation input and target checks.
-    -- Prepare the MCP allowlist expression only after entering the MCP path.
     IF p_mcp THEN
-      IF NOT mcp_operation_allowed(p_op->>'type') THEN
+      SELECT registry.bypass_role INTO bypass_role
+      FROM mcp_operation_registry() AS registry WHERE registry.type = p_op->>'type';
+      IF NOT FOUND THEN
         PERFORM reject_operation('FORBIDDEN_ROLE');
       END IF;
     END IF;
-    IF NOT (p_mcp AND p_op->>'type' = 'points.adjust') THEN
+    IF NOT bypass_role THEN
       PERFORM check_operation_role(p_op->'type', p_actor);
     END IF;
     PERFORM check_operation_input_and_target(p_op, p_actor);
