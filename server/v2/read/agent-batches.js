@@ -27,7 +27,7 @@ function projectMember(member) {
   const { op_id, type, is_new, status, payload, student, task_title, current_status, changes, amount } = member
   const supported = summaryTypes.has(type)
   const point_changes = member.point_changes.map(warning => ({
-    original_amount: warning.original_amount, amount: warning.amount,
+    original_amount: warning.original_amount, amount: warning.amount, current_amount: warning.current_amount,
   }))
   const result = memberResult(member, supported, point_changes)
   const can_undo = supported && is_new && status === 'committed' && !member.undo_id && !member.inactive &&
@@ -132,10 +132,17 @@ export async function queryAgentBatches(client, classId, readTime) {
         WHERE item->>'target_op_id' = op.op_id
       ) AS undo_item ON entry->'is_new' = 'true'::jsonb
       LEFT JOIN LATERAL (
-        SELECT jsonb_agg(warning ORDER BY position) AS items
+        SELECT jsonb_agg(warning || jsonb_build_object('current_amount',
+          root.amount + coalesce((
+            SELECT sum(child.amount) FROM ppt.transactions AS child
+            WHERE child.class_id = root.class_id AND child.root_transaction_id = root.transaction_id
+              AND child.kind IN ('correction', 'reversal')
+          ), 0)) ORDER BY position) AS items
         FROM jsonb_array_elements(CASE WHEN undo.batch_id = batch_undo.op_id
           THEN batch_undo.receipt->'warnings' ELSE undo.receipt->'warnings' END)
           WITH ORDINALITY AS entries(warning, position)
+        LEFT JOIN ppt.transactions AS root ON root.class_id = call.class_id
+          AND root.transaction_id = warning->>'transaction_id'
         WHERE warning->>'code' = 'UNDO_EFFECT_MANUALLY_CHANGED'
           AND (warning->>'target_op_id' = op.op_id OR undo.batch_id IS DISTINCT FROM batch_undo.op_id
             OR batch_undo.op_id IS NULL)
