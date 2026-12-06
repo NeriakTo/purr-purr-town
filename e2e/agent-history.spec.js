@@ -232,6 +232,6 @@ test('整批撤銷遇到舊筆數會刷新，重按才使用新的成立數', as
 test('今天沒有可顯示的動作時給空畫面，也能切到舊歷史', async ({ page }) => {
   const { root } = await enter(page, { batches: [yesterday, ignored] })
   await expect(root.getByText('小野今天還沒有動作')).toBeVisible()
-  await button(root, '已過期任務補登').click()
+  await button(root, '過期任務').click()
   await expect(root.getByLabel('搜尋任務名稱')).toBeVisible()
 })

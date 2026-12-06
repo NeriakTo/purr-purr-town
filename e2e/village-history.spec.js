@@ -80,7 +80,7 @@ async function open(page, selector = entry) {
   if (selector.startsWith('[')) await page.locator(selector).click()
   else await button(page, selector).click()
   const root = rootOf(page)
-  await button(root, '已過期任務補登').dispatchEvent('click')
+  await button(root, '過期任務').dispatchEvent('click')
   await expect(root.getByLabel('搜尋任務名稱')).toBeVisible({ timeout: 1800 })
   return root
 }

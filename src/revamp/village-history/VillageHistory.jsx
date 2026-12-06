@@ -199,7 +199,7 @@ export default function VillageHistory({ context }) {
       <button type="button" className="ppt-button" aria-pressed={tab === 'today'}
         onClick={() => setTab('today')}>小野今天做了什麼</button>
       <button type="button" className="ppt-button" aria-pressed={tab === 'archive'}
-        onClick={() => setTab('archive')}>已過期任務補登</button>
+        onClick={() => setTab('archive')}>過期任務</button>
     </div>
   </div>
 }
