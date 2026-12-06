@@ -48,7 +48,7 @@ const uuidV4 = {
   pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 }
 const optionalText = maxLength => ({ type: 'string', pattern: '^[^\\u0000]*$', ...(maxLength !== undefined && { maxLength }) })
-const calendarDay = { type: 'string', minLength: 10, maxLength: 10, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+const calendarDay = { type: 'string', format: 'date', minLength: 10, maxLength: 10, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
 const nullable = schema => ({ oneOf: [schema, { type: 'null' }] })
 const taskFields = {
   title: text, task_type: text, page_text: nullable(optionalText()), due_on: calendarDay,
