@@ -55,7 +55,8 @@ const panel = page => page.getByRole('dialog', { name: '村莊歷史', exact: tr
 
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1180, height: 820 } })
 
-async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false } = {}) {
+async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
+  effectConflict = false } = {}) {
   let seq = 1
   const sent = []
   let rejectOnce = stale
@@ -83,6 +84,14 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     if (!path.endsWith('/ops')) return route.abort()
     const [op] = body.ops
     sent.push(op)
+    if (effectConflict && op.payload.target_op_id === mark(1).op_id) {
+      const { key, rev } = mark(1).changes[0]
+      return reply({ class_seq: seq, receipts: [{ op_id: op.op_id, status: 'rejected', code: 'UNDO_CONFLICT',
+        current: { reason: 'effect_already_active', effect_id: '合成效果', entity: 'submission', key, rev,
+          basis_rev: rev, value: { status: 'on_time', assignment_active: true } },
+        changes: [], replayed: false, class_seq: null, committed_at: null, warnings: [],
+        result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }] })
+    }
     if (rejectOnce) {
       rejectOnce = false
       batches = batches.map(row => row.batch_id === today.batch_id ? { ...row, op_count: 5 } : row)
@@ -92,7 +101,7 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     }
     const single = op.type === 'op.undo'
     let changes = []
-    if (single) {
+    if (single && op.payload.target_op_id === mark(1).op_id) {
       const row = rows.at(-1)
       changes = [{ ...row, rev: 3, prev_rev: 2, value: { ...row.value, status: 'pending' }, prev_value: row.value, last_op_id: op.op_id }]
       rows[rows.length - 1] = changes[0]
@@ -234,4 +243,50 @@ test('今天沒有可顯示的動作時給空畫面，也能切到舊歷史', as
   await expect(root.getByText('小野今天還沒有動作')).toBeVisible()
   await button(root, '過期任務').click()
   await expect(root.getByLabel('搜尋任務名稱')).toBeVisible()
+})
+
+test('點收效果重新生效且繳交基準未變時，只標該筆衝突並在重開與重整後保留', async ({ page }) => {
+  const { root } = await enter(page, { effectConflict: true })
+  const card = await toggle(root, today.batch_id)
+  const row = card.getByRole('row').filter({ hasText: '測試01' })
+  await button(row, '撤銷這筆').click()
+  await expect(root.getByRole('alert')).toHaveText('資料已變更，請核對更新後的紀錄。')
+
+  async function expectConflictRow() {
+    await expect(row.getByText('後來被改過')).toBeVisible()
+    await expect(button(row, '查看現況')).toBeVisible()
+    await expect(button(row, '撤銷這筆')).toHaveCount(0)
+    await expect(button(card, '撤銷這批')).toBeEnabled()
+    await expect(button(card, '撤銷這筆')).toHaveCount(2)
+    for (const undo of await button(card, '撤銷這筆').all()) await expect(undo).toBeEnabled()
+  }
+
+  await expectConflictRow()
+  await capture(page, root, '效果衝突後', [[1180, 820]])
+  await button(root, '關閉').click()
+  await page.locator('[data-ppt-function="history"]:visible').click()
+  await toggle(root, today.batch_id)
+  await expectConflictRow()
+  await page.reload()
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await page.locator('[data-ppt-function="history"]:visible').click()
+  await toggle(root, today.batch_id)
+  await expectConflictRow()
+})
+
+test('單筆效果衝突後，同批另一筆仍可單筆撤銷成功', async ({ page }) => {
+  const { root, sent } = await enter(page, { effectConflict: true })
+  const card = await toggle(root, today.batch_id)
+  const row = seat => card.getByRole('row').filter({ hasText: '測試0' + seat })
+  await button(row(1), '撤銷這筆').click()
+  await expect(root.getByRole('alert')).toHaveText('資料已變更，請核對更新後的紀錄。')
+  await button(row(2), '撤銷這筆').click()
+  await expect(row(2).getByText('已撤銷', { exact: true })).toBeVisible()
+  await expect(row(1).getByText('後來被改過')).toBeVisible()
+  await expect(button(card, '撤銷這批')).toBeEnabled()
+  expect(sent.map(op => [op.type, op.payload])).toEqual([
+    ['op.undo', { target_op_id: mark(1).op_id }],
+    ['op.undo', { target_op_id: points(2).op_id }],
+  ])
 })
