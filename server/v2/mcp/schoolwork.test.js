@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass, addAgentTask } from '../../db-v2/test-support/agent-fixtures.js'
+import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
 import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
-import { teacher } from '../../db-v2/test-support/operations.js'
+import { addClass, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
 import { setStatus } from '../../db-v2/test-support/submissions.js'
@@ -15,6 +16,7 @@ import { createTestSession } from '../test-support/fixtures.js'
 import { readJson } from '../test-support/read-json.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
+import { hashMcpToken } from './tokens.js'
 
 const entry = ({ op_id, type, payload, expect }) => ({
   op_id, type, payload, ...(expect && { expect }),
@@ -169,5 +171,104 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       { result: 'undone', can_undo: false },
       { result: 'correctable', can_undo: false },
     ])
+  })
+
+  test('作業及多輪訂正逐列續頁，SQL 每頁驗雜湊、有效期、撤銷、授權交集與執行角色', async () => {
+    const f = await fixture()
+    const { classId, studentId, client, pool, token, call } = f
+    const task = createTask(classId, { assignee_ids: [studentId], page_text: '合成頁數' })
+    const taskId = task.payload.task_id
+    await commitOperation(client, task)
+    const target = { classId, taskId, studentId }
+    const firstRound = await createRound(client, target)
+    await commitOperation(client, changeRound(firstRound, 'cancel', { rev: 1 }, { reverse_effects: false }))
+    const nextRound = await createRound(client, target, { due_on: '2026-12-30' })
+
+    const read = extra => call('get_tasks_and_submissions', { limit: 1, ...extra })
+    const first = (await read({})).structuredContent
+    const next = (await read({ cursor: first.next_cursor })).structuredContent
+    expect(first.next_cursor).toEqual(expect.any(String))
+    expect(next.next_cursor).toBeNull()
+    for (const page of [first, next]) {
+      expect(page.tasks_and_submissions).toMatchObject([{
+        task_id: taskId, student_id: studentId, task_rev: 1, task_last_op_id: task.op_id,
+        task_type: '作業', published_on: '2026-11-21', has_page_text: true, assignee_ids: [studentId],
+        rev: 1, last_op_id: task.op_id,
+      }])
+    }
+    const corrections = [first, next].map(page => page.tasks_and_submissions[0].correction)
+    expect(corrections).toEqual(expect.arrayContaining([
+      { correction_id: firstRound.correctionId, task_id: taskId, student_id: studentId,
+        round: 1, status: 'cancelled', due_on: null, rev: 2 },
+      { correction_id: nextRound.correctionId, task_id: taskId, student_id: studentId,
+        round: 2, status: 'required', due_on: '2026-12-30', rev: 1 },
+    ]))
+
+    const hash = hashMcpToken(token)
+    const sql = 'SELECT * FROM ppt_agent.mcp_get_schoolwork($1, $2, NULL, NULL, NULL, 10)'
+    const tokenOnly = await addClass(client)
+    const classOnly = await addClass(client)
+    await authorizeAgent(client, classOnly.classId)
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET class_ids = array_append(class_ids, $2) WHERE token_hash = $1',
+      [hash, tokenOnly.classId])
+    expect((await pool.query(sql, [hash, classId])).rows).toHaveLength(2)
+    for (const target of [tokenOnly, classOnly]) {
+      await expect(pool.query(sql, [hash, target.classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_CLASS_FORBIDDEN' })
+    }
+    await expect(pool.query(sql, ['0'.repeat(64), classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_TOKEN_FORBIDDEN' })
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE token_hash = $1', [hash])
+    await expect(pool.query(sql, [hash, classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_TOKEN_FORBIDDEN' })
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = NULL, revoked_at = now() WHERE token_hash = $1', [hash])
+    await expect(pool.query(sql, [hash, classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_TOKEN_FORBIDDEN' })
+    const { rows } = await client.query(`
+      SELECT role, has_function_privilege(role, 'ppt_agent.mcp_get_schoolwork(text,text,text,text,text,integer)', 'EXECUTE') AS allowed
+      FROM unnest(ARRAY['ppt_web', 'ppt_agent', 'ppt_backup', 'public']) AS roles(role)
+    `)
+    expect(rows).toEqual([
+      { role: 'ppt_web', allowed: true }, { role: 'ppt_agent', allowed: false },
+      { role: 'ppt_backup', allowed: false }, { role: 'public', allowed: false },
+    ])
+  })
+
+  test('作業、批次與寫入的完整回覆遮蔽自由文字，版本衝突與受限分支只回必要資料', async () => {
+    const { client, classId, studentId, call } = await fixture()
+    const markers = ['合成作業名稱記號', '合成頁碼範圍記號', '合成說明記號', '合成學生姓名記號', '合成批次備註記號']
+    const [title, page_text, note, name, batchNote] = markers
+    await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3', [name, classId, studentId])
+    const task = createTask(classId, { title, page_text })
+    const taskId = task.payload.task_id
+    const require = requireRound({ classId, taskId, studentId }, { note, due_on: '2026-12-30' })
+    const correctionId = require.payload.correction_id
+
+    async function checked(name, args) {
+      const response = await call(name, args)
+      expect(response.isError, response.content[0].text).toBeUndefined()
+      for (const marker of markers) expect(JSON.stringify(response)).not.toContain(marker)
+      return response.structuredContent
+    }
+
+    const submit = ops => checked('submit_operations', { call_id: randomUUID(), note: batchNote, ops: ops.map(entry) })
+    const done = await submit([task, require])
+    expect(done.receipts).toMatchObject([{ code: 'OK' }, { code: 'OK' }])
+    const schoolwork = await checked('get_tasks_and_submissions')
+    expect(schoolwork.tasks_and_submissions).toHaveLength(2)
+    expect(schoolwork.tasks_and_submissions[0].assignee_ids).toBeNull()
+    await checked('get_agent_batches')
+    const stale = await submit([
+      updateTask(classId, taskId, { due_on: '2026-12-30' }, { rev: 99 }),
+      changeRound({ classId, correctionId }, 'set_due', { rev: 99 }, { due_on: '2026-12-31' }),
+    ])
+    expect(stale.receipts.map(({ code, current }) => ({ code, current }))).toEqual([
+      { code: 'STALE_STATE', current: { task_id: taskId, rev: 1, last_op_id: task.op_id,
+        value: { status: 'active', due_on: '2026-11-22' } } },
+      { code: 'STALE_STATE', current: { correction_id: correctionId, rev: 1, last_op_id: require.op_id,
+        value: { status: 'required', round: 1, due_on: '2026-12-30' } } },
+    ])
+    const blocked = await submit([voidTask(classId, taskId, true)])
+    expect(blocked.receipts[0].current).toEqual({ reason: 'reverse_effects' })
+    const undone = await submit([batchUndo(classId, done.call_id, 2)])
+    expect(undone.receipts).toMatchObject([{ code: 'OK', result: { items: [
+      { code: 'OK' }, { code: 'NOT_UNDOABLE' },
+    ] } }])
   })
 })
