@@ -74,7 +74,8 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
       </div>
       {(busy || batch.undone || success) && <div className="ppt-agent-history__notice" role="status">
         {busy ? '正在撤銷…' : <>
-          <strong>已撤銷 {counts.undone} 筆{counts.review ? '，' + counts.review + ' 筆需處理' : ''}</strong>
+          <strong>已撤銷 {counts.undone} 筆{counts.previous ? '，先前已撤銷 ' + counts.previous + ' 筆' : ''}
+            {counts.review ? '，' + counts.review + ' 筆需處理' : ''}</strong>
           <div>{remind}</div>
         </>}
       </div>}
