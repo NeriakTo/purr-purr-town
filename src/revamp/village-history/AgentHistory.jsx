@@ -113,7 +113,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   const attemptedBatch = data?.agentBatches.find(batch => batch.batch_id === attempt?.batchId)
   const target = attemptedBatch?.members?.find(member => member.op_id === attempt?.target)
   const finished = event?.outcome === 'committed' && (attempt?.target ?
-    target?.result === 'undone' || target?.result === 'changed' && !target.can_undo : attemptedBatch?.undone)
+    target?.can_undo === false : attemptedBatch?.undone)
   const pending = attempt && !error && !finished
   const staleBatch = stale && data?.agentBatches.find(batch => batch.batch_id === attempt.batchId)
   const sameStaleBasis = staleBatch && (attention.code === 'STALE_STATE' ?
