@@ -74,11 +74,18 @@ BEGIN
             THEN mcp_can_undo_member(p_class_id, op.op_id) ELSE false END
         ) || CASE op.type
           WHEN 'submission.set_status' THEN jsonb_build_object(
-            'student_id', op.payload->'student_id', 'task_id', op.payload->'task_id', 'status_value', op.payload->'status')
-          WHEN 'points.adjust' THEN jsonb_build_object('student_id', op.payload->'student_id', 'amount', op.payload->'amount')
-          WHEN 'points.apply_rule' THEN jsonb_build_object('student_id', op.payload->'student_id', 'rule_id', op.payload->'rule_id')
-          WHEN 'op.undo' THEN jsonb_build_object('target_op_id', op.payload->'target_op_id')
-          WHEN 'batch.undo' THEN jsonb_build_object('target_batch_id', op.payload->'batch_id')
+            'student_id', fields.student_id,
+            'task_id', CASE WHEN jsonb_typeof(op.payload->'task_id') = 'string' THEN op.payload->'task_id' END,
+            'status_value', CASE WHEN op.payload->>'status' = ANY(enum_range(NULL::submission_status)::text[])
+              THEN op.payload->'status' END)
+          WHEN 'points.adjust' THEN jsonb_build_object('student_id', fields.student_id,
+            'amount', CASE WHEN jsonb_typeof(op.payload->'amount') = 'number' THEN op.payload->'amount' END)
+          WHEN 'points.apply_rule' THEN jsonb_build_object('student_id', fields.student_id,
+            'rule_id', CASE WHEN jsonb_typeof(op.payload->'rule_id') = 'string' THEN op.payload->'rule_id' END)
+          WHEN 'op.undo' THEN jsonb_build_object('target_op_id',
+            CASE WHEN jsonb_typeof(op.payload->'target_op_id') = 'string' THEN op.payload->'target_op_id' END)
+          WHEN 'batch.undo' THEN jsonb_build_object('target_batch_id',
+            CASE WHEN jsonb_typeof(op.payload->'batch_id') = 'string' THEN op.payload->'batch_id' END)
           ELSE '{}'::jsonb
         END ORDER BY position
       ), '[]'::jsonb) AS members
@@ -86,6 +93,9 @@ BEGIN
       LEFT JOIN operations AS op ON op.class_id = p_class_id AND op.op_id = entry->>'op_id'
         AND op.actor_kind = 'agent' AND op.actor_id = 'agent'
         AND op.content_hash = decode(entry->>'content_hash', 'hex')
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload->'student_id' END AS student_id
+      ) AS fields
     ) AS detail
     ORDER BY b.effective DESC, b.call_id COLLATE "C";
 END;
