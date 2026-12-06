@@ -76,12 +76,14 @@ async function enter(page, { width = 1180, section = 'work', demo, connected = f
   await page.evaluate(section => window.__pptTest.shell.navigate(section), section)
 }
 
-async function open(page, selector = entry) {
+async function open(page, selector = entry, { archive = true } = {}) {
   if (selector.startsWith('[')) await page.locator(selector).click()
   else await button(page, selector).click()
   const root = rootOf(page)
-  await button(root, '過期任務').dispatchEvent('click')
-  await expect(root.getByLabel('搜尋任務名稱')).toBeVisible({ timeout: 1800 })
+  if (archive) {
+    await button(root, '過期任務').click()
+    await expect(root.getByLabel('搜尋任務名稱')).toBeVisible({ timeout: 1800 })
+  }
   return root
 }
 
@@ -172,11 +174,32 @@ for (const [name, width, section, selector] of [
 ]) {
   test(name + '開正式的 M 級內容，鍵盤與關閉還焦', async ({ page }) => {
     await enter(page, { width, section })
-    const root = await open(page, selector)
+    const root = await open(page, selector, { archive: false })
+    const todayTab = button(root, '小野今天做了什麼')
+    const archiveTab = button(root, '過期任務')
     await expect(root).toHaveClass(/ppt-dialog--m\b/)
     await expect(button(root, '關閉')).toBeFocused()
+    await expect(todayTab).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Tab')
+    await expect(todayTab).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(archiveTab).toBeFocused()
+    await archiveTab.click()
+    await expect(archiveTab).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(todayTab).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(button(root, '關閉')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(todayTab).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(archiveTab).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(root.getByLabel('搜尋任務名稱')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(archiveTab).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(todayTab).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await expect(button(root, '關閉')).toBeFocused()
     await page.keyboard.press('Escape')
