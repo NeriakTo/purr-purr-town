@@ -1,0 +1,79 @@
+import { useSyncExternalStore } from 'react'
+import { STATUS } from '../passport/passport-model.js'
+
+const zone = 'Asia/Taipei'
+const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
+const shortDay = new Intl.DateTimeFormat('zh-TW', { timeZone: zone, month: 'numeric', day: 'numeric' })
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' })
+const today = () => day.format(Date.now())
+const subscribe = notify => {
+  const timer = setInterval(notify, 60_000)
+  return () => clearInterval(timer)
+}
+
+export function useAgentHistoryDate() {
+  const date = useSyncExternalStore(subscribe, today, today)
+  return { date, label: shortDay.format(new Date(date + 'T00:00:00+08:00')) }
+}
+
+const supported = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule'])
+export const isCheckIn = member => member.type === 'submission.set_status'
+const signed = amount => amount > 0 ? '+' + amount : String(amount)
+const action = member => isCheckIn(member) ? '點收' :
+  member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
+export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
+
+export const resultLabels = {
+  committed: '已記錄', not_committed: '原本未成立', correctable: '可更正', undone: '已撤銷',
+  previously_undone: '先前已撤銷', changed: '後來被改過', unavailable: '需處理',
+}
+
+export function actionLabel(member) {
+  if (isCheckIn(member)) return [member.task_title, STATUS[member.status]].filter(Boolean).join(' · ') || '點收'
+  return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
+}
+
+export function changeDescription(member) {
+  if (member.point_changes?.length) return member.point_changes.map(({ original_amount, amount, current_amount }) => {
+    const amounts = ['原本 ' + signed(original_amount)]
+    if (Number.isFinite(amount) && amount !== current_amount) amounts.push('手改為 ' + signed(amount))
+    if (Number.isFinite(current_amount)) amounts.push('目前 ' + signed(current_amount))
+    return amounts.join('，')
+  }).join('；')
+  if (member.result === 'changed' && member.current_status && STATUS[member.current_status]) {
+    return '目前為' + STATUS[member.current_status]
+  }
+  return ''
+}
+
+function summarizeMembers(members) {
+  const groups = new Map()
+  for (const member of members) {
+    if (!member.committed || !member.student) continue
+    const key = action(member)
+    const people = groups.get(key) ?? new Set()
+    people.add(member.student.id)
+    groups.set(key, people)
+  }
+  return ['點收', '加分', '扣分', '調整點數'].flatMap(label => groups.has(label) ?
+    [label + ' ' + groups.get(label).size + ' 人'] : []).join('、') || '沒有記錄成立'
+}
+
+export function agentHistoryBatches(batches, date) {
+  return batches.flatMap(batch => {
+    const time = Date.parse(batch.effective_at)
+    if (!Number.isFinite(time) || day.format(time) !== date) return []
+    const members = (batch.members ?? []).filter(member => member.is_new && supported.has(member.type))
+    if (!members.length) return []
+    const counts = {
+      review: members.filter(requiresReview).length,
+      undone: members.filter(member => member.result === 'undone').length,
+      previous: members.filter(member => member.result === 'previously_undone').length,
+      committed: members.filter(member => member.committed).length,
+    }
+    return [{
+      batch, time, timeLabel: clock.format(time), summary: summarizeMembers(members), counts,
+      members: [...members].sort((a, b) => Number(requiresReview(b)) - Number(requiresReview(a))),
+    }]
+  }).sort((a, b) => b.time - a.time)
+}

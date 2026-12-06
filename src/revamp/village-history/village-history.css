@@ -194,3 +194,112 @@
 .ppt-history__check .ppt-history__who {
   flex: 0 1 auto;
 }
+
+.ppt-history__tabs {
+  order: -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ppt-line-2);
+}
+
+.ppt-agent-history[hidden] {
+  display: none;
+}
+
+.ppt-agent-history__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.ppt-agent-history__empty {
+  padding-block: 3rem;
+  text-align: center;
+  color: var(--ppt-muted);
+}
+
+.ppt-button.ppt-agent-history__toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  text-align: left;
+  background: transparent;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ppt-agent-history__toggle time {
+  font-variant-numeric: tabular-nums;
+}
+
+.ppt-agent-history__summary-result,
+.ppt-agent-history__change {
+  color: var(--ppt-muted);
+}
+
+.ppt-agent-history__toolbar {
+  flex-direction: row;
+  align-items: center;
+  padding-inline: 0;
+}
+
+.ppt-agent-history__toolbar h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.ppt-agent-history__notice {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+}
+
+.ppt-agent-history__table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-agent-history__table :is(td, th) {
+  padding: 6px;
+  border-bottom: 1px solid var(--ppt-line-2);
+}
+
+.ppt-agent-history__table tr:last-child td {
+  border-bottom: 0;
+}
+
+.ppt-agent-history__operation {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.ppt-agent-history__operation button + button {
+  margin-inline-start: 4px;
+}
+
+.ppt-agent-history__change {
+  display: block;
+}
+
+@container (max-width: 440px) {
+  .ppt-agent-history__table :is(td, th) {
+    padding-inline: 3px;
+  }
+
+  .ppt-agent-history__operation button {
+    display: flex;
+    margin-inline: 0;
+    padding-inline: 6px;
+  }
+}

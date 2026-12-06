@@ -45,7 +45,7 @@ const resolved = {
   members: partial.members.map((member, index) => {
     if (index === 0) return { ...member, result: 'undone', can_undo: false }
     if (index === 2) return { ...member, result: 'changed', can_undo: false,
-      point_changes: [{ original_amount: 5, amount: 2 }] }
+      point_changes: [{ original_amount: 5, amount: 2, current_amount: 0 }] }
     return member
   }),
 }
@@ -87,7 +87,8 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
       rejectOnce = false
       batches = batches.map(row => row.batch_id === today.batch_id ? { ...row, op_count: 5 } : row)
       return reply({ class_seq: seq, receipts: [{ op_id: op.op_id, status: 'rejected', code: 'STALE_STATE',
-        current: { op_count: 5 }, changes: [], replayed: false, class_seq: null }] })
+        current: { op_count: 5 }, changes: [], replayed: false, class_seq: null, committed_at: null, warnings: [],
+        result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }] })
     }
     const single = op.type === 'op.undo'
     let changes = []
@@ -191,7 +192,7 @@ test('一按直接整批撤銷，部分成功後把待處理的人排最前並�
   await expect(card.locator('[data-agent-result]').first()).toHaveAttribute('data-agent-result', 'changed')
   await expect(card.getByText('先前已撤銷', { exact: true })).toBeVisible()
   await expect(card.getByText('原本未成立', { exact: true })).toBeVisible()
-  await expect(card.getByText(/原本 \+5.*\+2/)).toBeVisible()
+  await expect(card.getByText(/原本 \+5.*手改為 \+2.*目前 0/)).toBeVisible()
   await expect(root.getByRole('button', { name: /反撤|復原|前往更正/ })).toHaveCount(0)
   await capture(page, root, '撤銷部分成功', sizes.slice(0, 2))
   await button(card, '查看現況').first().click()

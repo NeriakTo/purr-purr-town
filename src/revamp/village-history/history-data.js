@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import {
-  getClassStateInTransaction, getDraftInTransaction, listNeedsAttentionInTransaction, runStorageTransaction,
+  getClassStateInTransaction, getDraftInTransaction, listNeedsAttentionInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
 import { OVERVIEW_STORES, readOverviewInTransaction } from '../task-overview/task-overview-data.js'
 
@@ -57,7 +57,12 @@ export function useHistoryData(db, scope) {
     let current = true
     runStorageTransaction(db, [...OVERVIEW_STORES, ...historyExtraStores], 'readonly', async tx => {
       const base = await readOverviewInTransaction(tx, scope)
-      return base && { ...base, ...await loadHistoryGuards(tx, scope, base) }
+      if (!base) return base
+      const [guards, derived] = await Promise.all([
+        loadHistoryGuards(tx, scope, base),
+        requestResult(tx.objectStore('derivedState').get([scope.accountId, scope.classId])),
+      ])
+      return { ...base, ...guards, agentBatches: derived?.agent_batches ?? [] }
     }).then(
       value => { if (current) setData(value) },
       () => { if (current) setData(null) },
