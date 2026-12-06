@@ -1,3 +1,7 @@
+-- Existing databases keep the earlier overloads after the signature change.
+DROP FUNCTION IF EXISTS ppt.execute_claimed_operation(jsonb, jsonb, timestamptz, boolean, boolean);
+DROP FUNCTION IF EXISTS ppt.submit_locked_operation(jsonb, jsonb, boolean, boolean);
+
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_registry()
 RETURNS TABLE (type text, bypass_role boolean)
 LANGUAGE sql

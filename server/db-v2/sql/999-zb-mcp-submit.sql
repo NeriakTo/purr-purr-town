@@ -26,6 +26,9 @@ AS $$
   );
 $$;
 
+-- Existing databases keep the earlier overload after the signature change.
+DROP FUNCTION IF EXISTS ppt.execute_new_mcp_operations(jsonb, jsonb);
+
 CREATE OR REPLACE FUNCTION ppt.execute_new_mcp_operations(p_ops jsonb, p_actor jsonb, p_call_ops jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql

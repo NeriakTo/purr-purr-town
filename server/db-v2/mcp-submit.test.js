@@ -377,7 +377,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect(saved.receipt).toMatchObject(result.receipts[0])
     expect(await confirmationsFor(client, classId)).toEqual(before)
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: true })
-    // Once the agent has closed a batch, Feon can still undo any skipped member individually.
+    // Once the agent has closed a batch, the teacher can still undo any skipped member individually.
     await commitOperation(client, single ? replaceId(op) : undo(classId, mark.op_id))
     expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })

@@ -1,3 +1,6 @@
+-- Existing databases keep the earlier overload after the signature change.
+DROP FUNCTION IF EXISTS ppt.execute_batch_undo_item(jsonb, jsonb, jsonb, timestamptz);
+
 CREATE OR REPLACE FUNCTION ppt.validate_batch_undo_payload(p_payload jsonb)
 RETURNS void
 LANGUAGE plpgsql
