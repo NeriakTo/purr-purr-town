@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass, addAgentTask } from '../../db-v2/test-support/agent-fixtures.js'
+import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
 import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
+import { teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
+import { setStatus } from '../../db-v2/test-support/submissions.js'
+import { undo } from '../../db-v2/test-support/undo.js'
+import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
+import { createTestSession } from '../test-support/fixtures.js'
+import { readJson } from '../test-support/read-json.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 
@@ -125,5 +132,42 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       changeRound(second, 'set_due', { rev: 2 }, { due_on: '2026-12-31' }),
     ])
     expect(changed).toMatchObject([{ code: 'OK' }])
+  })
+
+  test('小野只能自撤訂正，混合批次跳過建作業且老師摘要保留可更正結果', async () => {
+    const f = await fixture()
+    const { client, classId, studentIds, pool, submit } = f
+    const teacherApp = buildV2App({ pool })
+    onTestFinished(() => teacherApp.close())
+    const token = await createTestSession(client, teacher.id)
+    const history = async id => {
+      const { agent_batches } = await readJson({ app: teacherApp, token, target: f }, 'state')
+      return agent_batches.find(batch => batch.batch_id === id).members
+    }
+    const [target] = await addAgentTask(client, f)
+    const teacherRound = await createRound(client, target)
+    const ownRound = requireRound({ ...target, studentId: studentIds[1] })
+    expect((await submit([ownRound])).receipts).toMatchObject([{ code: 'OK' }])
+    expect((await submit([undo(classId, teacherRound.created.op_id), undo(classId, ownRound.op_id)])).receipts)
+      .toMatchObject([{ code: 'SCOPE_FORBIDDEN' }, { code: 'OK' }])
+
+    const create = createTask(classId)
+    const status = setStatus(target, 'on_time')
+    const batch = await submit([status, create])
+    expect(batch.receipts).toMatchObject([{ code: 'OK' }, { code: 'OK' }])
+    expect(await history(batch.call_id)).toMatchObject([
+      { result: 'committed', can_undo: true },
+      { result: 'correctable', can_undo: false },
+    ])
+    expect((await submit([undo(classId, create.op_id)])).receipts).toMatchObject([{ code: 'NOT_UNDOABLE' }])
+    expect((await submit([batchUndo(classId, batch.call_id, 2)])).receipts).toMatchObject([{
+      code: 'OK', result: { items: [
+        { code: 'NOT_UNDOABLE', target_op_id: create.op_id }, { code: 'OK', target_op_id: status.op_id },
+      ] },
+    }])
+    expect(await history(batch.call_id)).toMatchObject([
+      { result: 'undone', can_undo: false },
+      { result: 'correctable', can_undo: false },
+    ])
   })
 })
