@@ -52,6 +52,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
   const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
+  const canExpand = !reversal || counts.committed > 0
   const canUndoBatch = !batch.undone && members.some(member => member.can_undo)
   function undo(member) {
     toggle.current?.focus({ preventScroll: true })
@@ -59,13 +60,13 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
   }
   return <article className="ppt-history__card" data-agent-batch={item.id}>
     <button type="button" className="ppt-button ppt-agent-history__toggle"
-      ref={toggle} aria-label={(expanded ? '收起 ' : '展開 ') + timeLabel + ' ' + summary}
-      aria-expanded={expanded} aria-controls={expanded ? id : undefined} onClick={onToggle}
-      disabled={reversal && !counts.committed}>
+      ref={toggle} aria-label={canExpand ? (expanded ? '收起 ' : '展開 ') + timeLabel + ' ' + summary : undefined}
+      aria-expanded={canExpand ? expanded : undefined} aria-controls={expanded ? id : undefined} onClick={onToggle}
+      disabled={!canExpand}>
       <time dateTime={batch.effective_at}>{timeLabel}</time>
       <span>{summary}</span>
       <span className="ppt-agent-history__summary-result">{batchStatus(item)}</span>
-      {expanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+      {canExpand && (expanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />)}
     </button>
     {expanded && <div className="ppt-history__people ppt-agent-history__detail" id={id}>
       <div className="ppt-history__card-head ppt-agent-history__toolbar">
