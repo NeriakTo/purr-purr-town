@@ -381,4 +381,56 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
   })
 
+
+  it('批次讀取核對雙重授權與權杖狀態，且只顯示近七天或待確認批次', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const classOnly = await addAgentClass(client)
+    const tokenOnly = await addClass(client)
+    const oneSide = await seedToken(client, [tokenOnly.classId])
+    const expired = await seedToken(client, [classId])
+    const revoked = await seedToken(client, [classId])
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE token_hash = $1', [expired.hash])
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET revoked_at = now() WHERE token_hash = $1', [revoked.hash])
+    const old = adjustment(target, 12)
+    const oldCall = await send(client, hash, classId, [old])
+    const oldRule = agentApplyRule(target, await addManualRule(client, classId, 201))
+    const held = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [oldRule]))
+    expect(held.receipts).toMatchObject([{ status: 'held' }])
+    await client.query("UPDATE ppt.agent_calls SET created_at = now() - interval '8 days' WHERE call_id IN ($1, $2)",
+      [oldCall.call_id, held.call_id])
+    await client.query("UPDATE ppt.operations SET committed_at = now() - interval '8 days' WHERE op_id = $1", [old.op_id])
+    const recent = adjustment(target, 13)
+    const current = await send(client, hash, classId, [recent])
+    const sql = 'SELECT * FROM ppt_agent.mcp_get_agent_batches($1, $2, $3, $4, $5)'
+    await withViewRole(db(), 'ppt_web', async web => {
+      const read = (key, targetClass, time = null, after = null) => web.query(sql, [key, targetClass, time, after, 1])
+      const { rows: [first] } = await read(hash, classId)
+      expect(first).toEqual({
+        batch_id: current.call_id, effective_at: expect.any(String), op_count: 1, undone: false, pending_held: false,
+        members: [{
+          op_id: recent.op_id, type: 'points.adjust', status: 'committed', code: 'OK', can_undo: true,
+          student_id: target.studentId, amount: 13,
+        }],
+      })
+      const { rows: [second] } = await read(hash, classId, first.effective_at, first.batch_id)
+      expect(second).toMatchObject({
+        batch_id: held.call_id, op_count: 0, pending_held: true, members: [{ op_id: oldRule.op_id, can_undo: false }],
+      })
+      expect((await read(hash, classId, second.effective_at, second.batch_id)).rows).toEqual([])
+      for (const [key, targetClass] of [
+        ['錯誤雜湊', classId], [expired.hash, classId], [revoked.hash, classId],
+        [oneSide.hash, tokenOnly.classId], [hash, classOnly.classId],
+      ]) {
+        await expect(read(key, targetClass)).rejects.toMatchObject({ code: '42501' })
+      }
+    })
+    for (const role of ['ppt_agent', 'ppt_backup']) {
+      await withViewRole(db(), role, async reader => {
+        await expect(reader.query(sql, [hash, classId, null, null, 1])).rejects.toMatchObject({ code: '42501' })
+      })
+    }
+  })
+
 })
