@@ -4,7 +4,8 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
-  VALUES ('submission.set_status', false), ('points.adjust', true), ('points.apply_rule', false);
+  VALUES ('submission.set_status', false), ('points.adjust', true), ('points.apply_rule', false),
+         ('op.undo', false), ('batch.undo', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
@@ -17,7 +18,7 @@ AS $$
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.execute_claimed_operation(
-  p_op jsonb, p_actor jsonb, p_time timestamptz, p_mcp boolean, p_rule_repeated boolean
+  p_op jsonb, p_actor jsonb, p_time timestamptz, p_mcp boolean, p_rule_repeated boolean, p_same_call_target boolean
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -43,11 +44,16 @@ BEGIN
     IF NOT bypass_role THEN
       PERFORM check_operation_role(p_op->'type', p_actor);
     END IF;
+    IF p_mcp AND p_same_call_target THEN
+      PERFORM reject_operation('NOT_FOUND');
+    END IF;
     PERFORM check_operation_input_and_target(p_op, p_actor);
 
     IF p_mcp AND p_op->>'type' = 'submission.set_status' THEN
       -- Validate and record the original payload, then force the proposal guard for execution.
       p_op := jsonb_set(p_op, '{payload,only_if_no_proposal}', 'true'::jsonb);
+    ELSIF p_mcp AND p_op->>'type' = 'op.undo' THEN
+      PERFORM check_mcp_undo_proposal(p_op, p_actor);
     ELSIF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
       IF p_rule_repeated OR mcp_rule_already_applied(p_op, p_time) THEN
         PERFORM reject_operation('INVALID_TRANSITION');
@@ -55,7 +61,11 @@ BEGIN
     END IF;
 
     -- Step 6: apply and advance the sequence within this subtransaction.
-    outcome := apply_operation(p_op, p_actor, p_time);
+    IF p_mcp AND p_op->>'type' = 'batch.undo' THEN
+      outcome := apply_batch_undo_operation(p_op, p_actor, p_time, true);
+    ELSE
+      outcome := apply_operation(p_op, p_actor, p_time);
+    END IF;
     seq := advance_class_sequence(p_op->>'class_id');
     receipt := operation_receipt(
       p_op->>'op_id', 'committed', 'OK', seq, p_time,
@@ -80,7 +90,7 @@ $$;
 
 -- The caller has validated the envelope and holds the authorized class lock.
 CREATE OR REPLACE FUNCTION ppt.submit_locked_operation(
-  p_op jsonb, p_actor jsonb, p_mcp boolean, p_rule_repeated boolean
+  p_op jsonb, p_actor jsonb, p_mcp boolean, p_rule_repeated boolean, p_same_call_target boolean
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -96,7 +106,7 @@ BEGIN
     RETURN resolve_operation_conflict(p_op, p_actor, content_hash);
   END IF;
 
-  receipt := execute_claimed_operation(p_op, p_actor, op_time, p_mcp, p_rule_repeated);
+  receipt := execute_claimed_operation(p_op, p_actor, op_time, p_mcp, p_rule_repeated, p_same_call_target);
 
   -- Step 7: save the receipt. The caller retains both the lock and transaction.
   PERFORM save_operation_receipt(receipt);
@@ -109,7 +119,7 @@ RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
-  SELECT execute_claimed_operation(p_op, p_actor, p_time, false, false);
+  SELECT execute_claimed_operation(p_op, p_actor, p_time, false, false, false);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.submit_locked_operation(p_op jsonb, p_actor jsonb)
@@ -117,5 +127,5 @@ RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
-  SELECT submit_locked_operation(p_op, p_actor, false, false);
+  SELECT submit_locked_operation(p_op, p_actor, false, false, false);
 $$;

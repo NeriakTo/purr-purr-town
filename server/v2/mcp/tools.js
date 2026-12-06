@@ -57,7 +57,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、手動加扣分及手動規則，回傳逐筆收據。',
+  description: '有序提交點收、手動加扣分、手動規則，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -79,6 +79,10 @@ const submitTool = {
           operationSchema('points.apply_rule', objectSchema({
             student_id: text, rule_id: text, rule_version: { type: 'integer', minimum: 1, maximum: 2147483647 },
           }, ['student_id', 'rule_id', 'rule_version'])),
+          operationSchema('op.undo', objectSchema({ target_op_id: text }, ['target_op_id'])),
+          operationSchema('batch.undo', objectSchema({
+            batch_id: text, expect_op_count: { type: 'integer', minimum: 1, maximum: 50 },
+          }, ['batch_id', 'expect_op_count'])),
         ],
       },
     },
@@ -156,9 +160,24 @@ function boundedResult(data, id) {
   return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
 }
 
-function projectReceipt(receipt) {
+function projectReceipt(receipt, type) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
+  if (type === 'op.undo' || type === 'batch.undo') {
+    if (code === 'STALE_STATE' && type === 'batch.undo' && current) {
+      projected.current = { op_count: current.op_count }
+    } else if (code === 'UNDO_CONFLICT' && current) {
+      projected.current = { reason: current.reason }
+    } else if (status === 'committed' && type === 'batch.undo') {
+      projected.result = { items: receipt.result.items.map(item => ({
+        target_op_id: item.target_op_id,
+        code: item.code ?? 'OK',
+        ...(item.code === 'UNDO_CONFLICT' && { reason: item.current?.reason }),
+      })) }
+      projected.warnings = receipt.warnings.map(({ code, target_op_id }) => ({ code, target_op_id }))
+    }
+    return projected
+  }
   if (code === 'STALE_STATE' && current) {
     const { rev, last_op_id, value, proposal } = current
     projected.current = {
@@ -180,7 +199,7 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
     return rows[0].receipt
   })
   return boundedResult(receipt.receipts
-    ? { call_id: receipt.call_id, receipts: receipt.receipts.map(projectReceipt) }
+    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index].type)) }
     : receipt, id)
 }
 
