@@ -196,7 +196,6 @@
 }
 
 .ppt-history__tabs {
-  order: -1;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

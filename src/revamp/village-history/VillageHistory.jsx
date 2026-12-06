@@ -168,6 +168,12 @@ export default function VillageHistory({ context }) {
   }
 
   return <div ref={root} className="ppt-history" aria-busy={data === undefined}>
+    <div className="ppt-history__tabs" role="group" aria-label="村莊歷史檢視">
+      <button type="button" className="ppt-button" aria-pressed={tab === 'today'}
+        onClick={() => setTab('today')}>小野今天做了什麼</button>
+      <button type="button" className="ppt-button" aria-pressed={tab === 'archive'}
+        onClick={() => setTab('archive')}>過期任務</button>
+    </div>
     <AgentHistory context={context} data={data} hidden={tab !== 'today'} writeDisabled={Boolean(reason || data?.notCreated)} />
     {tab === 'archive' && <>
       <Filters filters={filters} types={types} onChange={(key, value) => {
@@ -195,11 +201,5 @@ export default function VillageHistory({ context }) {
         </>}
       </div>
     </>}
-    <div className="ppt-history__tabs" role="group" aria-label="村莊歷史檢視">
-      <button type="button" className="ppt-button" aria-pressed={tab === 'today'}
-        onClick={() => setTab('today')}>小野今天做了什麼</button>
-      <button type="button" className="ppt-button" aria-pressed={tab === 'archive'}
-        onClick={() => setTab('archive')}>過期任務</button>
-    </div>
   </div>
 }
