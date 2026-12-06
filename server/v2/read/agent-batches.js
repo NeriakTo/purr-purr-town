@@ -1,6 +1,8 @@
 const undoTypes = new Set(['op.undo', 'batch.undo'])
 export const agentBatchSummaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
 
+const correctableSchoolworkTypes = new Set(['task.create', 'task.update', 'task.restore', 'correction.set_due'])
+
 // 其他成員仍保留結果，供老師查閱批次撤銷。
 export const agentBatchCorrectableTypes = new Set([
   'class.create', 'class.update_info', 'student.add', 'student.update_profile', 'student.set_enrollment',
@@ -19,7 +21,8 @@ function memberResult(member, supported, pointChanges) {
   if (pointChanges.length) return 'changed'
   if (item?.code === 'ALREADY_UNDONE') return 'previously_undone'
   if (undo_id) return batch_undo_id && undo_batch !== batch_undo_id ? 'previously_undone' : 'undone'
-  if (item?.code === 'NOT_UNDOABLE' && agentBatchCorrectableTypes.has(member.type)) return 'correctable'
+  if (correctableSchoolworkTypes.has(member.type) ||
+    (item?.code === 'NOT_UNDOABLE' && agentBatchCorrectableTypes.has(member.type))) return 'correctable'
   if (item?.code === 'UNDO_CONFLICT' || basis_changed) return 'changed'
   if (inactive || item || !supported) return 'unavailable'
   return 'committed'
@@ -33,7 +36,7 @@ function projectMember(member) {
     original_amount: warning.original_amount, amount: warning.amount, current_amount: warning.current_amount,
   }))
   const result = memberResult(member, supported, point_changes)
-  const can_undo = supported && is_new && status === 'committed' && !member.undo_id && !member.inactive &&
+  const can_undo = supported && !correctableSchoolworkTypes.has(type) && type !== 'task.void' && is_new && status === 'committed' && !member.undo_id && !member.inactive &&
     !member.basis_changed && member.item?.undo_op_id !== null && member.item?.code !== 'NOT_UNDOABLE' &&
     member.item?.code !== 'UNDO_CONFLICT'
   const base = { op_id, type, is_new, committed: is_new && status === 'committed', result, can_undo }
