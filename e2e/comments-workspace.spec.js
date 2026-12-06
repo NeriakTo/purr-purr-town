@@ -316,7 +316,7 @@ test('歷史本機失敗可重試，離線鏈在重連成功結算，拒收回�
 })
 
 test('單人生成只在正文確實改變時記一步，他機正文與鎖更新切斷舊基線', async ({ page }) => {
-  const api = await enter(page, { connected: true, comments: [commentRow(1, { comment: '測試基線', observation: '測試觀察' })] })
+  const api = await enter(page, { connected: true, generation: true, comments: [commentRow(1, { comment: '測試基線', observation: '測試觀察' })] })
   const root = await open(page)
   await expand(root)
   await expect(undo(root)).toBeDisabled()
@@ -370,7 +370,7 @@ test('單人生成只在正文確實改變時記一步，他機正文與鎖更�
 })
 
 test('晚到建議稿留草稿與游標，採用失敗或拒收沒有快照，確認採用後可復原且建議稿不復活', async ({ page }) => {
-  const api = await enter(page, { connected: true, comments: [commentRow(1, { comment: '測試基線', observation: '測試觀察' })] })
+  const api = await enter(page, { connected: true, generation: true, comments: [commentRow(1, { comment: '測試基線', observation: '測試觀察' })] })
   const root = await open(page)
   await expand(root)
   await expect(undo(root)).toBeDisabled()
@@ -488,7 +488,7 @@ test('搜尋原字串、前導零與無座號，保留班級計數、排序及�
 
 test('查詢中全班生成及兩種工作簿仍涵蓋隱藏學生與所選學期確認值', async ({ page }) => {
   const termName = '114-1'
-  const api = await enter(page, { connected: true, comments: [schoolSetting({ grade: 4, classNum: 12 }),
+  const api = await enter(page, { connected: true, generation: true, comments: [schoolSetting({ grade: 4, classNum: 12 }),
     commentRow(1, { observation: '測試觀察01', comment: '測試舊正文01' }, termName),
     commentRow(2, { observation: '測試觀察02', comment: '測試舊正文02' }, termName),
     commentRow(2, { comment: '測試另一學期' })] })

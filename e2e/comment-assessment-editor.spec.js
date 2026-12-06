@@ -96,6 +96,7 @@ for (const width of [1180, 390]) {
       commentRow(1, { observation: '測試原觀察', comment: '測試原評語', motto: '測試原箴言' }),
       assessmentRow(1, { respect_1: '部分符合' }, historicalTerm),
     ] })
+    await page.evaluate(() => window.__pptTest.commentGeneration.enable())
     const root = await openWithPin(page)
     await expect(root.getByRole('tablist')).toHaveCount(0)
     await expandStudent(root)

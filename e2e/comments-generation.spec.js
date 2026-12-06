@@ -9,7 +9,7 @@ const roster = [commentRow(1, { observation: '測試紀錄01' }), commentRow(2, 
 
 for (const width of [1180, 390]) {
   test(`${width} 批次逐位以系統結果放行，停止後已送可回、未輪到不送`, async ({ page }) => {
-    const api = await enter(page, { width, connected: true, comments: roster })
+    const api = await enter(page, { width, connected: true, comments: roster, generation: true })
     const root = await open(page)
     await button(root, '全班一鍵生成').click()
     await expect.poll(() => requestsOf(api).length).toBe(1)
@@ -66,7 +66,7 @@ for (const width of [1180, 390]) {
   })
 
   test(`${width} 生成停用本窗停止，重開才可確認，錯誤只顯示核定字句`, async ({ page }) => {
-    const api = await enter(page, { width, connected: true, comments: roster })
+    const api = await enter(page, { width, connected: true, comments: roster, generation: true })
     let root = await open(page)
     await button(root, '全班一鍵生成').click()
     await expect.poll(() => requestsOf(api).length).toBe(1)
@@ -92,7 +92,7 @@ for (const width of [1180, 390]) {
   })
 
   test(`${width} 示範生成直接停用，保留已存建議稿`, async ({ page }) => {
-    const api = await enter(page, { width, demo: true })
+    const api = await enter(page, { width, demo: true, generation: true })
     const root = await open(page)
     await expect(root.getByText('評語產生功能尚未啟用', { exact: true })).toBeVisible()
     await button(root, /有建議稿/).first().click()
@@ -107,7 +107,7 @@ for (const width of [1180, 390]) {
 }
 
 test('單人生成先確認觀察，晚到結果保留草稿與游標，採用只送一次', async ({ page }) => {
-  const api = await enter(page, { connected: true, comments: roster })
+  const api = await enter(page, { connected: true, comments: roster, generation: true })
   const root = await open(page)
   await expand(root)
   const observation = root.getByLabel('觀察紀錄', { exact: true })
