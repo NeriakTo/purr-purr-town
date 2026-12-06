@@ -161,7 +161,9 @@ async function capture(page, root, stage, sizes) {
   const initial = page.viewportSize()
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
-    const measure = await root.locator('.ppt-history').evaluate(node => {
+    const measure = await root.locator('.ppt-history').evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})))
       const visible = el => el.getClientRects().length > 0
       const buttons = [...node.querySelectorAll('button')].filter(visible)
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)

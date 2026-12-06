@@ -105,7 +105,9 @@ async function update(page, changes) {
 }
 
 async function checkMeasure(panel) {
-  const result = await panel.evaluate(node => {
+  const result = await panel.evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})))
     const visible = el => el.getClientRects().length > 0 && !el.closest('[inert]')
     const targetSizes = [...node.querySelectorAll('button, select, input:not([type="radio"]):not([type="checkbox"]), label:has(input:is([type="radio"],[type="checkbox"]))')]
       .filter(visible).map(el => {
