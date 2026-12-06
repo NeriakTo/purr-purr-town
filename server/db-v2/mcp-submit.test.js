@@ -364,4 +364,21 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
   })
 
+
+  it('老師整批撤銷仍會使撤回指派的提議失效', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2', [classId, submission.taskId])
+    const mark = setStatus(submission, 'pending', { rev: 0 })
+    const result = await send(client, hash, classId, [mark])
+    expect(result.receipts).toMatchObject([ok])
+    await commitOperation(client, propose(submission, 'on_time'))
+    const receipt = await commitOperation(client, batchUndo(classId, result.call_id))
+    expect(receipt.result.items).toMatchObject([{ target_op_id: mark.op_id, outcome: 'undone' }])
+    expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
+    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
+  })
+
 })
