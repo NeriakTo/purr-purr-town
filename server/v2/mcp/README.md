@@ -22,7 +22,7 @@
 - `op.undo` 帶 `target_op_id`。只可撤銷本班小野自己成立的操作。
 - `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班小野自己的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
 
-同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。撤銷若會使待審提議失效，該筆回 `UNDO_CONFLICT`，原因為 `proposal_pending`，整批撤銷會跳過該筆並繼續。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
+同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷若會使待審提議失效，該筆回 `UNDO_CONFLICT`，原因為 `proposal_pending`，整批撤銷會跳過該筆並繼續。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
 
 收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
 

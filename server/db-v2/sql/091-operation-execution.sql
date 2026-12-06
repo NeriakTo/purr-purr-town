@@ -47,6 +47,14 @@ BEGIN
     IF p_mcp AND p_same_call_target THEN
       PERFORM reject_operation('NOT_FOUND');
     END IF;
+    IF p_mcp AND p_op->>'type' = 'batch.undo' AND EXISTS (
+      SELECT 1 FROM confirmations
+      WHERE class_id = p_op->>'class_id' AND batch_id = p_op->'payload'->>'batch_id'
+        AND kind = 'agent_held' AND status = 'pending'
+    ) THEN
+      PERFORM validate_batch_undo_payload(p_op->'payload');
+      PERFORM reject_operation('NOT_UNDOABLE');
+    END IF;
     PERFORM check_operation_input_and_target(p_op, p_actor);
 
     IF p_mcp AND p_op->>'type' = 'submission.set_status' THEN
