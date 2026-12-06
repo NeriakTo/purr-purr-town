@@ -2,8 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { addAgentClass, addAgentTask, addManualRule } from '../../db-v2/test-support/agent-fixtures.js'
 import { propose } from '../../db-v2/test-support/confirmations.js'
+import { teacher as classOwner } from '../../db-v2/test-support/operations.js'
 import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
+import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
+import { createTestSession } from '../test-support/fixtures.js'
+import { readJson } from '../test-support/read-json.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 import { hashMcpToken } from './tokens.js'
@@ -315,6 +319,23 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
       undone: true, members: [{ can_undo: false }, { can_undo: false }],
     })
     expect(after.batches[0].members).toMatchObject([{ type: 'batch.undo', target_batch_id: args.call_id, can_undo: false }])
+
+    // 模擬小野今天撤昨天的批次，從村莊歷史實際使用的讀取入口核對投影。
+    await client.query("UPDATE ppt.operations SET committed_at = now() - interval '1 day' WHERE batch_id = $1",
+      [args.call_id])
+    const teacherApp = buildV2App({ pool })
+    onTestFinished(() => teacherApp.close())
+    const session = await createTestSession(client, classOwner.id)
+    const { agent_batches: history } = await readJson({ app: teacherApp, token: session, target: fixture }, 'state')
+    expect(history.find(row => row.batch_id === args.call_id).members).toMatchObject([
+      { result: 'undone', can_undo: false }, { result: 'undone', can_undo: false },
+    ])
+    expect(history.find(row => row.batch_id === undone.call_id).members).toMatchObject([{
+      type: 'batch.undo', can_undo: false, undo_targets: [
+        { op_id: additions[1].op_id, type: 'points.adjust', amount: 12, student: { id: secondId, seat: 2 } },
+        { op_id: additions[0].op_id, type: 'points.adjust', amount: 12, student: { id: firstId, seat: 1, name } },
+      ],
+    }])
   })
 
 })

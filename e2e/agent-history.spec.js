@@ -33,6 +33,16 @@ const partial = batch('部分', [mark(4), marksChanged(), points(6), points(7, {
 const settled = batch('已撤銷', [points(9, { result: 'undone', can_undo: false })], '2026-12-05T16:12:00Z', { undone: true })
 const correctable = batch('只可更正', [points(10, { result: 'correctable', can_undo: false })], '2026-12-05T16:10:00Z')
 const yesterday = batch('昨天', [mark(11)], '2026-12-05T15:59:59Z')
+const agentReversal = batch('小野撤銷', [{
+  op_id: '撤銷昨天', type: 'batch.undo', is_new: true, committed: true, can_undo: false,
+  undo_targets: [
+    points(2, { amount: 2 }),
+    mark(11),
+  ],
+}], '2026-12-05T16:45:00Z')
+const rejectedReversal = batch('未成立的撤銷', [{
+  op_id: '撤銷未成立', type: 'op.undo', is_new: true, committed: false, can_undo: false, undo_targets: [],
+}], '2026-12-05T16:46:00Z')
 const ignored = batch('其他動作', [points(12, { type: 'comment.save' })], '2026-12-05T16:48:00Z')
 const otherClass = batch('另一班', [mark(13)], '2026-12-05T16:49:00Z')
 
@@ -215,6 +225,24 @@ test('一按直接整批撤銷，部分成功後把待處理的人排最前並�
   await button(card, '查看現況').last().click()
   const passbook = page.getByRole('dialog', { name: /測試06/ }).getByRole('tab', { name: '存摺與操作' })
   await expect(passbook).toHaveAttribute('aria-selected', 'true')
+})
+
+test('小野的撤銷另列原動作與學生，失敗時只顯示沒有成立', async ({ page }) => {
+  const original = batch('今天被撤', [points(2, { amount: 2, result: 'undone', can_undo: false })],
+    today.effective_at)
+  const { root } = await enter(page, { batches: [yesterday, original, agentReversal, rejectedReversal] })
+  await expect(group(root, yesterday.batch_id)).toHaveCount(0)
+  await expect(group(root, rejectedReversal.batch_id)).toContainText('沒有記錄成立')
+  await expect(group(root, agentReversal.batch_id)).toContainText('撤銷加分 1 人、點收 1 人')
+  await capture(page, root, '摘要含小野撤銷列', sizes.slice(1))
+  const card = await toggle(root, agentReversal.batch_id)
+  await expect(card.getByRole('row').nth(1)).toContainText('2號 測試02加 2 分已撤銷')
+  await expect(card.getByRole('row').nth(2)).toContainText('11號 測試11點收：準時已撤銷')
+  await expect(card.getByText('誤撤時，可回原畫面重新記錄。')).toBeVisible()
+  await expect(card.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
+  await capture(page, root, '展開小野撤銷列', [sizes[1]])
+  const source = await toggle(root, original.batch_id)
+  await expect(source.getByRole('cell', { name: '已撤銷', exact: true })).toBeVisible()
 })
 
 test('直接單筆撤銷會還原繳交狀態並隱藏該筆按鈕', async ({ page }) => {
