@@ -2,8 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { addAgentClass, addAgentTask, addManualRule } from '../../db-v2/test-support/agent-fixtures.js'
 import { propose } from '../../db-v2/test-support/confirmations.js'
+import { teacher as classOwner } from '../../db-v2/test-support/operations.js'
 import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
+import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
+import { createTestSession } from '../test-support/fixtures.js'
+import { readJson } from '../test-support/read-json.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 import { hashMcpToken } from './tokens.js'
@@ -70,7 +74,7 @@ function mockApp(receipts) {
   return { app, queries, phases, logger }
 }
 
-test('公告嚴格分流的三種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
+test('公告嚴格分流的五種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
   const { app, queries } = mockApp([])
   const list = (await call(app)).json().result.tools
   const write = list.find(tool => tool.name === 'submit_operations')
@@ -79,7 +83,7 @@ test('公告嚴格分流的三種 payload，也拒絕未知欄位、非第四版
   } })
   const variants = write.inputSchema.properties.ops.items.oneOf
   expect(variants.map(variant => variant.properties.type.const)).toEqual([
-    'submission.set_status', 'points.adjust', 'points.apply_rule',
+    'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
   ])
   for (const variant of variants) {
     expect(variant.additionalProperties).toBe(false)
@@ -139,6 +143,63 @@ test('獨立更新使用時間後才繫結雜湊寫入，僅回傳允許的收�
   ])
 })
 
+const undoOp = (target_op_id = randomUUID()) => ({ op_id: randomUUID(), type: 'op.undo', payload: { target_op_id } })
+const undoBatch = (batch_id = randomUUID(), expect_op_count = 1) => ({
+  op_id: randomUUID(), type: 'batch.undo', payload: { batch_id, expect_op_count },
+})
+
+test('撤銷工具拒絕版本、未知欄位及非法整批成立數', async () => {
+  const { app, queries } = mockApp([])
+  const single = undoOp()
+  const whole = undoBatch()
+  for (const op of [
+    { ...single, expect: { rev: 1 } },
+    { ...whole, expect: { rev: 1 } },
+    { ...single, payload: { ...single.payload, secret: true } },
+    { ...whole, payload: { ...whole.payload, secret: true } },
+    undoBatch(whole.payload.batch_id, 0), undoBatch(whole.payload.batch_id, 1.5),
+  ]) {
+    const response = await call(app, 'submit_operations', batch([op]))
+    expect(response.json().result).toMatchObject({ isError: true, content: [{ type: 'text', text: '工具參數不合法' }] })
+  }
+  expect(queries.some(({ sql }) => sql.includes('mcp_submit_operations'))).toBe(false)
+  result(await call(app, 'submit_operations', batch([single, whole])))
+})
+
+test('撤銷收據只給新成立數、衝突原因與逐筆結果必要欄位', async () => {
+  const [stale, conflict, whole, other] = [undoBatch(), undoOp(), undoBatch(), undoOp()]
+  const secret = '編號以外不應回傳的合成記號'
+  const targetId = randomUUID()
+  const raw = (op, code, extra) => ({
+    op_id: op.op_id, status: code === 'OK' ? 'committed' : 'rejected', code,
+    class_seq: code === 'OK' ? 1 : null, replayed: false, changes: [{ secret }], ...extra,
+  })
+  const { app } = mockApp([
+    raw(stale, 'STALE_STATE', { current: { op_count: 2, secret } }),
+    raw(conflict, 'UNDO_CONFLICT', { current: { reason: 'proposal_pending', secret } }),
+    raw(whole, 'OK', { result: { items: [
+      { target_op_id: targetId, outcome: 'undone', undo_op_id: secret },
+      { target_op_id: '合成衝突目標', outcome: 'skipped', code: 'UNDO_CONFLICT', current: { reason: 'proposal_pending', secret } },
+      { target_op_id: '合成其他目標', outcome: 'skipped', code: 'NOT_UNDOABLE', current: { reason: secret } },
+    ] }, warnings: [{ code: 'UNDO_EFFECT_MANUALLY_CHANGED', target_op_id: targetId, secret }] }),
+    raw(other, 'SCOPE_FORBIDDEN', { current: { secret } }),
+  ])
+  const response = await call(app, 'submit_operations', batch([stale, conflict, whole, other]))
+  const { receipts } = result(response)
+  expect(receipts[0].current).toEqual({ op_count: 2 })
+  expect(receipts[1].current).toEqual({ reason: 'proposal_pending' })
+  expect(receipts[2]).toMatchObject({
+    result: { items: [
+      { target_op_id: targetId, code: 'OK' },
+      { target_op_id: '合成衝突目標', code: 'UNDO_CONFLICT', reason: 'proposal_pending' },
+      { target_op_id: '合成其他目標', code: 'NOT_UNDOABLE' },
+    ] },
+    warnings: [{ code: 'UNDO_EFFECT_MANUALLY_CHANGED', target_op_id: targetId }],
+  })
+  expect(receipts[3]).not.toHaveProperty('current')
+  expect(response.body).not.toContain(secret)
+})
+
 describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', () => {
   let database
   beforeAll(async () => { database = await openWebTestDatabase() }, 15000)
@@ -190,4 +251,91 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
       ...submitted, receipts: submitted.receipts.map(receipt => ({ ...receipt, replayed: true })),
     })
   })
+
+  test('分頁找回假班批次並撤銷，讀寫回覆不含六種原始資料記號', async () => {
+    const { client } = database
+    const [name, alias, teacher, reason, note, comment] = [
+      '合成學生姓名記號', '合成別名記號', '合成教師記號', '合成加分原因記號', '合成批次備註記號', '合成評語正文記號',
+    ]
+    const fixture = await addAgentClass(client, 2)
+    const { classId, studentIds: [firstId, secondId] } = fixture
+    const [target] = await addAgentTask(client, fixture)
+    await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3', [name, classId, firstId])
+    await client.query('UPDATE ppt.classes SET alias = $1, teacher = $2 WHERE class_id = $3', [alias, teacher, classId])
+    await client.query(`INSERT INTO ppt.comments(class_id, student_id, semester, comment)
+      VALUES ($1, $2, '115-1', $3)`, [classId, firstId, comment])
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2 AND student_id = $3',
+      [classId, target.taskId, firstId])
+    const pool = database.createWebsitePool()
+    const print = vi.fn()
+    await runTokenCommand(pool, ['issue', '--label', '合成自撤驗收', '--class', classId], print)
+    const token = print.mock.calls[0][0]
+    const app = buildMcpApp({ pool })
+    onTestFinished(() => app.close())
+    async function checked(tool, args) {
+      const response = await call(app, tool, args, token)
+      for (const marker of [name, alias, teacher, reason, note, comment]) expect(response.body).not.toContain(marker)
+      return result(response)
+    }
+    const submit = args => checked('submit_operations', args)
+    const read = extra => checked('get_agent_batches', { class_id: classId, ...extra })
+    const mark = checkIn(firstId, target.taskId, 'pending', { rev: 0 })
+    const markCall = batch([mark], classId)
+    expect((await submit(markCall)).receipts).toMatchObject([{ code: 'OK' }])
+    await commitOperation(client, propose(target, 'on_time'))
+    expect((await submit(batch([undoOp(mark.op_id)], classId))).receipts).toMatchObject([
+      { code: 'UNDO_CONFLICT', current: { reason: 'proposal_pending' } },
+    ])
+    const additions = [firstId, secondId].map(studentId => {
+      const op = adjust(studentId)
+      return { ...op, payload: { ...op.payload, reason } }
+    })
+    const args = { ...batch(additions, classId), note }
+    expect((await submit(args)).receipts).toMatchObject([{ code: 'OK' }, { code: 'OK' }])
+
+    const first = await read({ limit: 1 })
+    expect(first.next_cursor).toEqual(expect.any(String))
+    const [saved] = first.batches
+    expect(saved).toEqual({
+      batch_id: args.call_id, effective_at: expect.any(String), op_count: 2, undone: false, pending_held: false,
+      members: additions.map(({ op_id, type, payload }) => ({
+        op_id, type, status: 'committed', code: 'OK', can_undo: true, student_id: payload.student_id, amount: 12,
+      })),
+    })
+    const second = await read({ limit: 1, cursor: first.next_cursor })
+    expect(second.batches[0].members).toMatchObject([{ type: 'op.undo', target_op_id: mark.op_id, can_undo: false }])
+    const third = await read({ limit: 1, cursor: second.next_cursor })
+    expect(third.batches[0].members).toMatchObject([{ type: 'submission.set_status', task_id: target.taskId,
+      student_id: firstId, status_value: 'pending', can_undo: false }])
+    expect(third.next_cursor).toBeNull()
+    expect((await submit(batch([undoBatch(saved.batch_id, 1)], classId))).receipts)
+      .toMatchObject([{ code: 'STALE_STATE', current: { op_count: 2 } }])
+    const undone = await submit(batch([undoBatch(saved.batch_id, saved.op_count)], classId))
+    expect(undone.receipts).toMatchObject([{ code: 'OK', result: { items: additions.toReversed().map(({ op_id }) => ({
+      code: 'OK', target_op_id: op_id,
+    })) }, warnings: [] }])
+    const after = await read({})
+    expect(after.batches.find(row => row.batch_id === args.call_id)).toMatchObject({
+      undone: true, members: [{ can_undo: false }, { can_undo: false }],
+    })
+    expect(after.batches[0].members).toMatchObject([{ type: 'batch.undo', target_batch_id: args.call_id, can_undo: false }])
+
+    // 模擬小野今天撤昨天的批次，從村莊歷史實際使用的讀取入口核對投影。
+    await client.query("UPDATE ppt.operations SET committed_at = now() - interval '1 day' WHERE batch_id = $1",
+      [args.call_id])
+    const teacherApp = buildV2App({ pool })
+    onTestFinished(() => teacherApp.close())
+    const session = await createTestSession(client, classOwner.id)
+    const { agent_batches: history } = await readJson({ app: teacherApp, token: session, target: fixture }, 'state')
+    expect(history.find(row => row.batch_id === args.call_id).members).toMatchObject([
+      { result: 'undone', can_undo: false }, { result: 'undone', can_undo: false },
+    ])
+    expect(history.find(row => row.batch_id === undone.call_id).members).toMatchObject([{
+      type: 'batch.undo', can_undo: false, undo_targets: [
+        { op_id: additions[1].op_id, type: 'points.adjust', amount: 12, student: { id: secondId, seat: 2 } },
+        { op_id: additions[0].op_id, type: 'points.adjust', amount: 12, student: { id: firstId, seat: 1, name } },
+      ],
+    }])
+  })
+
 })

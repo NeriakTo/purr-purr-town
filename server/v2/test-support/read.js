@@ -5,6 +5,12 @@ import { createTestClass, createTestSession, createTestTeacher } from './fixture
 
 export const readTestTime = '2026-11-22T08:00:00.000Z'
 
+export async function stampReadBatch(client, callId, instant) {
+  await client.query('UPDATE ppt.agent_calls SET created_at = $2 WHERE call_id = $1', [callId, instant])
+  await client.query("UPDATE ppt.operations SET committed_at = $2 WHERE batch_id = $1 AND status = 'committed'",
+    [callId, instant])
+}
+
 export function useReadFixtures() {
   let database
   let pool

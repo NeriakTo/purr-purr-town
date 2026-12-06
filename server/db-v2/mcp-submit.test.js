@@ -3,6 +3,7 @@ import { setTimeout } from 'node:timers/promises'
 import { beforeAll, expect, it } from 'vitest'
 import { install as installWebState } from '../v2/install.js'
 import { agentCallRow, addAgentClass, addAgentTask, addManualRule, agentApplyRule } from './test-support/agent-fixtures.js'
+import { heldMemberRows, holdAgentBatch } from './test-support/agent-held.js'
 import { revokeViewAuthorization, withViewRole } from './test-support/agent-views.js'
 import { batchUndo } from './test-support/batch-undo.js'
 import { confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
@@ -86,7 +87,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
     })
   })
 
-  it('只放行三種操作並保存拒絕收據、固定身分及非祕密權杖編號', async () => {
+  it('只放行登記操作並保存拒絕收據、固定身分及非祕密權杖編號', async () => {
     const { client } = db()
     const target = await fixture()
     const { classId, hash, tokenId } = target
@@ -266,5 +267,207 @@ describeDatabase('小野 MCP 固定直寫', () => {
       await holder.query('ROLLBACK')
       await Promise.all([holder, writer, revoker, toucher].map(connection => connection.end()))
     }
+  })
+
+  it('撤回本班小野加分與點收，保留教師、跨班與不可反撤的邊界', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const other = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target, -5)
+    const points = adjustment(target, 12)
+    const mark = setStatus(submission, 'missing')
+    const teacher = adjustment(target, 1)
+    const foreign = adjustment(other, 10)
+    await commitOperation(client, teacher)
+    await send(client, other.hash, other.classId, [foreign])
+    await withViewRole(db(), 'ppt_web', async web => {
+      expect((await send(web, hash, classId, [points, mark])).receipts).toMatchObject([ok, ok])
+      const request = undo(classId, points.op_id)
+      expect((await send(web, hash, classId, [
+        request, undo(classId, mark.op_id), undo(classId, teacher.op_id), undo(classId, foreign.op_id),
+      ])).receipts).toMatchObject([ok, ok, rejection('SCOPE_FORBIDDEN'), rejection('SCOPE_FORBIDDEN')])
+      expect((await send(web, hash, classId, [undo(classId, request.op_id)])).receipts)
+        .toMatchObject([rejection('NOT_UNDOABLE')])
+      const another = adjustment(target, 2)
+      await send(web, hash, classId, [another])
+      await commitOperation(web, undo(classId, another.op_id))
+      expect((await send(web, hash, classId, [undo(classId, another.op_id)])).receipts)
+        .toMatchObject([rejection('ALREADY_UNDONE')])
+    })
+    expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', assignment_active: true })
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 1 }])
+  })
+
+  it('小野不能撤銷仍待老師確認的暫緩批次，放行後可撤', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const op = agentApplyRule(target, await addManualRule(client, classId, 201))
+    const { batch, approve } = await holdAgentBatch(client, classId, [op])
+    const before = await confirmationsFor(client, classId)
+    const members = await heldMemberRows(client, [op])
+    const attempt = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [batchUndo(classId, batch.call_id)]))
+    expect(attempt.receipts).toMatchObject([rejection('NOT_UNDOABLE')])
+    expect(await confirmationsFor(client, classId)).toEqual(before)
+    expect(await heldMemberRows(client, [op])).toEqual(members)
+    await commitOperation(client, approve())
+    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [batchUndo(classId, batch.call_id)]))
+    expect(result.receipts).toMatchObject([{ ...ok, result: { items: [{ target_op_id: op.op_id, outcome: 'undone' }] } }])
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 0 }])
+  })
+
+  it('整批撤銷沿用成立數與原有批次，依序混送並拒絕同次呼叫目標', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const legacy = agentApplyRule(target, await addManualRule(client, classId, 8))
+    const original = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [legacy]))
+    expect(original.receipts).toMatchObject([ok])
+    await withViewRole(db(), 'ppt_agent', async agent => {
+      expect((await agentSubmitAs(agent, classId, [batchUndo(classId, original.call_id)])).receipts)
+        .toMatchObject([rejection('FORBIDDEN_ROLE')])
+    })
+    await withViewRole(db(), 'ppt_web', async web => {
+      expect((await send(web, hash, classId, [batchUndo(classId, original.call_id, 2)])).receipts)
+        .toMatchObject([{ ...rejection('STALE_STATE'), current: { op_count: 1 } }])
+      const callId = randomUUID()
+      const points = adjustment(target, 10)
+      const reverseBatch = batchUndo(classId, original.call_id)
+      expect((await send(web, hash, classId, [
+        undo(classId, points.op_id), points, undo(classId, points.op_id),
+        batchUndo(classId, callId), reverseBatch,
+      ], callId)).receipts).toMatchObject([
+        rejection('NOT_FOUND'), ok, rejection('NOT_FOUND'), rejection('NOT_FOUND'),
+        { ...ok, result: { items: [{ target_op_id: legacy.op_id, outcome: 'undone' }] } },
+      ])
+      expect((await send(web, hash, classId, [
+        batchUndo(classId, original.call_id), undo(classId, reverseBatch.op_id),
+      ])).receipts).toMatchObject([rejection('ALREADY_UNDONE'), rejection('NOT_UNDOABLE')])
+    })
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 10 }])
+  })
+
+  it.each(['單筆', '整批'])('小野%s撤銷保留待審提議，老師仍可撤銷並結清提議', async mode => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2',
+      [classId, submission.taskId])
+    const mark = setStatus(submission, 'pending', { rev: 0 })
+    const points = adjustment(target, 2)
+    const original = await send(client, hash, classId, [mark, points])
+    expect(original.receipts).toMatchObject([ok, ok])
+    await commitOperation(client, propose(submission, 'on_time'))
+    const before = await confirmationsFor(client, classId)
+    const single = mode === '單筆'
+    const op = single ? undo(classId, mark.op_id) : batchUndo(classId, original.call_id, 2)
+    const blocked = { ...rejection('UNDO_CONFLICT'), current: { reason: 'proposal_pending' } }
+    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [op]))
+    if (single) {
+      expect(result.receipts).toMatchObject([blocked])
+    } else {
+      expect(result.receipts).toMatchObject([{ ...ok, result: { items: [
+        { target_op_id: points.op_id, outcome: 'undone' },
+        { target_op_id: mark.op_id, outcome: 'skipped', code: 'UNDO_CONFLICT', current: blocked.current },
+      ] } }])
+    }
+    const { rows: [saved] } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
+    expect(saved.receipt).toMatchObject(result.receipts[0])
+    expect(await confirmationsFor(client, classId)).toEqual(before)
+    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: true })
+    // Once the agent has closed a batch, the teacher can still undo any skipped member individually.
+    await commitOperation(client, single ? replaceId(op) : undo(classId, mark.op_id))
+    expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
+    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
+  })
+
+
+  it('老師整批撤銷仍會使撤回指派的提議失效', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2', [classId, submission.taskId])
+    const mark = setStatus(submission, 'pending', { rev: 0 })
+    const result = await send(client, hash, classId, [mark])
+    expect(result.receipts).toMatchObject([ok])
+    await commitOperation(client, propose(submission, 'on_time'))
+    const receipt = await commitOperation(client, batchUndo(classId, result.call_id))
+    expect(receipt.result.items).toMatchObject([{ target_op_id: mark.op_id, outcome: 'undone' }])
+    expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
+    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
+  })
+
+
+  it('批次讀取核對雙重授權與權杖狀態，且只顯示近七天或待確認批次', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const classOnly = await addAgentClass(client)
+    const tokenOnly = await addClass(client)
+    const oneSide = await seedToken(client, [tokenOnly.classId])
+    const expired = await seedToken(client, [classId])
+    const revoked = await seedToken(client, [classId])
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE token_hash = $1', [expired.hash])
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET revoked_at = now() WHERE token_hash = $1', [revoked.hash])
+    const old = adjustment(target, 12)
+    const oldCall = await send(client, hash, classId, [old])
+    const oldRule = agentApplyRule(target, await addManualRule(client, classId, 201))
+    const held = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [oldRule]))
+    expect(held.receipts).toMatchObject([{ status: 'held' }])
+    await client.query("UPDATE ppt.agent_calls SET created_at = now() - interval '8 days' WHERE call_id IN ($1, $2)",
+      [oldCall.call_id, held.call_id])
+    await client.query("UPDATE ppt.operations SET committed_at = now() - interval '8 days' WHERE op_id = $1", [old.op_id])
+    const recent = adjustment(target, 13)
+    const current = await send(client, hash, classId, [recent])
+    const sql = 'SELECT * FROM ppt_agent.mcp_get_agent_batches($1, $2, $3, $4, $5)'
+    await withViewRole(db(), 'ppt_web', async web => {
+      const read = (key, targetClass, time = null, after = null) => web.query(sql, [key, targetClass, time, after, 1])
+      const { rows: [first] } = await read(hash, classId)
+      expect(first).toEqual({
+        batch_id: current.call_id, effective_at: expect.any(String), op_count: 1, undone: false, pending_held: false,
+        members: [{
+          op_id: recent.op_id, type: 'points.adjust', status: 'committed', code: 'OK', can_undo: true,
+          student_id: target.studentId, amount: 13,
+        }],
+      })
+      const { rows: [second] } = await read(hash, classId, first.effective_at, first.batch_id)
+      expect(second).toMatchObject({
+        batch_id: held.call_id, op_count: 0, pending_held: true, members: [{ op_id: oldRule.op_id, can_undo: false }],
+      })
+      expect((await read(hash, classId, second.effective_at, second.batch_id)).rows).toEqual([])
+      for (const [key, targetClass] of [
+        ['錯誤雜湊', classId], [expired.hash, classId], [revoked.hash, classId],
+        [oneSide.hash, tokenOnly.classId], [hash, classOnly.classId],
+      ]) {
+        await expect(read(key, targetClass)).rejects.toMatchObject({ code: '42501' })
+      }
+    })
+    for (const role of ['ppt_agent', 'ppt_backup']) {
+      await withViewRole(db(), role, async reader => {
+        await expect(reader.query(sql, [hash, classId, null, null, 1])).rejects.toMatchObject({ code: '42501' })
+      })
+    }
+  })
+
+  it('讀取舊入口拒絕的點收時，不透傳欄位裡的巢狀內容與非法狀態', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    const op = setStatus(submission, 'on_time')
+    op.payload.student_id = { note: '合成巢狀學生欄位記號' }
+    op.payload.status = '合成非法狀態記號'
+    const denied = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [op]))
+    expect(denied.receipts).toMatchObject([rejection('INVALID_PAYLOAD')])
+    const { rows: [{ members }] } = await withViewRole(db(), 'ppt_web', web => web.query(
+      'SELECT members FROM ppt_agent.mcp_get_agent_batches($1, $2, NULL, NULL, 1)', [hash, classId],
+    ))
+    expect(members).toEqual([{
+      op_id: op.op_id, type: op.type, status: 'rejected', code: 'INVALID_PAYLOAD', can_undo: false,
+      student_id: null, task_id: submission.taskId, status_value: null,
+    }])
   })
 })

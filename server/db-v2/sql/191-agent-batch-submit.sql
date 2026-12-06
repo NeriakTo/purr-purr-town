@@ -39,7 +39,7 @@ BEGIN
 
   new_ops := agent_new_operations(ops);
   IF p_mcp_token_id IS NOT NULL THEN
-    receipts := execute_new_mcp_operations(new_ops, p_actor);
+    receipts := execute_new_mcp_operations(new_ops, p_actor, p_ops);
     PERFORM store_agent_call(p_class_id, p_call_id, p_note, entries, receipts, call_time, NULL);
     UPDATE agent_calls SET mcp_token_id = p_mcp_token_id WHERE call_id = p_call_id;
     RETURN agent_batch_receipts(p_class_id, p_call_id, entries, p_actor, receipts);

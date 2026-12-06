@@ -1,4 +1,7 @@
-CREATE FUNCTION ppt.validate_batch_undo_payload(p_payload jsonb)
+-- Existing databases keep the earlier overload after the signature change.
+DROP FUNCTION IF EXISTS ppt.execute_batch_undo_item(jsonb, jsonb, jsonb, timestamptz);
+
+CREATE OR REPLACE FUNCTION ppt.validate_batch_undo_payload(p_payload jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -12,7 +15,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.batch_undo_members(p_class_id text, p_batch_id text)
+CREATE OR REPLACE FUNCTION ppt.batch_undo_members(p_class_id text, p_batch_id text)
 RETURNS TABLE (target_id text, status text, class_seq bigint, entry_order bigint)
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -24,7 +27,7 @@ AS $$
   WHERE call.class_id = p_class_id AND call.call_id = p_batch_id;
 $$;
 
-CREATE FUNCTION ppt.check_batch_undo_operation(p_op jsonb)
+CREATE OR REPLACE FUNCTION ppt.check_batch_undo_operation(p_op jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -56,7 +59,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.prepare_batch_undo_items(p_op jsonb)
+CREATE OR REPLACE FUNCTION ppt.prepare_batch_undo_items(p_op jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -82,7 +85,9 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.execute_batch_undo_item(p_outer jsonb, p_item jsonb, p_actor jsonb, p_time timestamptz)
+CREATE OR REPLACE FUNCTION ppt.execute_batch_undo_item(
+  p_outer jsonb, p_item jsonb, p_actor jsonb, p_time timestamptz, p_mcp boolean
+)
 RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -98,13 +103,13 @@ BEGIN
   IF NOT claim_operation(op, p_actor, operation_content_hash(op), p_time) THEN
     RAISE EXCEPTION '整批撤銷的內部編號已被占用';
   END IF;
-  receipt := execute_claimed_operation(op, p_actor, p_time);
+  receipt := execute_claimed_operation(op, p_actor, p_time, p_mcp, false, false);
   PERFORM save_operation_receipt(receipt);
   RETURN receipt;
 END;
 $$;
 
-CREATE FUNCTION ppt.batch_undo_result_item(p_item jsonb, p_receipt jsonb)
+CREATE OR REPLACE FUNCTION ppt.batch_undo_result_item(p_item jsonb, p_receipt jsonb)
 RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -118,7 +123,7 @@ AS $$
   END;
 $$;
 
-CREATE FUNCTION ppt.batch_undo_item_warnings(p_item jsonb, p_receipt jsonb)
+CREATE OR REPLACE FUNCTION ppt.batch_undo_item_warnings(p_item jsonb, p_receipt jsonb)
 RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -130,7 +135,7 @@ AS $$
   WHERE warning->>'code' = 'UNDO_EFFECT_MANUALLY_CHANGED';
 $$;
 
-CREATE FUNCTION ppt.apply_batch_undo_operation(p_op jsonb, p_actor jsonb, p_time timestamptz)
+CREATE OR REPLACE FUNCTION ppt.apply_batch_undo_operation(p_op jsonb, p_actor jsonb, p_time timestamptz, p_mcp boolean)
 RETURNS ppt.operation_outcome
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -146,7 +151,7 @@ BEGIN
   LOOP
     receipt := NULL;
     IF item->>'undo_op_id' IS NOT NULL THEN
-      receipt := execute_batch_undo_item(p_op, item, p_actor, p_time);
+      receipt := execute_batch_undo_item(p_op, item, p_actor, p_time, p_mcp);
       warnings := warnings || batch_undo_item_warnings(item, receipt);
       IF receipt->>'status' = 'committed' AND receipt->'result'->'noop' = 'false'::jsonb THEN
         noop := false;
@@ -161,4 +166,12 @@ BEGIN
     'items', items
   ), '[]'::jsonb, warnings)::operation_outcome;
 END;
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.apply_batch_undo_operation(p_op jsonb, p_actor jsonb, p_time timestamptz)
+RETURNS ppt.operation_outcome
+LANGUAGE sql
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+  SELECT apply_batch_undo_operation(p_op, p_actor, p_time, false);
 $$;

@@ -12,7 +12,7 @@ import { undo } from '../db-v2/test-support/undo.js'
 import { createTestSession } from './test-support/fixtures.js'
 import { commitReadOperation } from './test-support/read-entities.js'
 import { readJson } from './test-support/read-json.js'
-import { useReadFixtures } from './test-support/read.js'
+import { stampReadBatch, useReadFixtures } from './test-support/read.js'
 
 async function agentContext(context, count) {
   const target = await addAgentClass(context.client, count)
@@ -21,7 +21,7 @@ async function agentContext(context, count) {
 }
 
 function stampBatch(client, callId, instant = '2026-11-22T06:00:00Z') {
-  return client.query('UPDATE ppt.agent_calls SET created_at = $2 WHERE call_id = $1', [callId, instant])
+  return stampReadBatch(client, callId, instant)
 }
 
 async function readBatch(context, callId) {
@@ -101,8 +101,8 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野批次與整批撤銷
     const { client, target } = context
     const students = await addAgentTask(client, target, -5)
     const held = await holdAgentBatch(client, target.classId, students.map(row => setStatus(row, 'missing')))
-    await stampBatch(client, held.batch.call_id)
     await commitReadOperation(client, held.approve(), teacher)
+    await stampBatch(client, held.batch.call_id)
     expect(await verifyBatchCount(context, held.batch.call_id, 6)).toMatchObject({
       seats: [1, 2, 3, 4, 5, 6], pending_held: false, held_ops: null,
     })
@@ -145,6 +145,29 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野批次與整批撤銷
     expect(batches.map(batch => new Date(batch.effective_at).toISOString())).toEqual([
       '2026-11-22T07:30:00.000Z', '2026-11-22T06:00:00.000Z',
     ])
+  })
+
+  test('八天前提出的暫緩批次在今天放行後，依成立時間排在舊批次前', async () => {
+    const context = await agentContext(fixture(), 1)
+    const { client, target } = context
+    const rule = await addManualRule(client, target.classId, 201)
+    const held = await holdAgentBatch(client, target.classId, [agentApplyRule(target, rule)])
+    const old = await ruleBatch(client, 1, target)
+    const recent = await ruleBatch(client, 1, target)
+    for (const call of [held.batch, old.batch]) {
+      await stampBatch(client, call.call_id, '2026-11-14T06:00:00Z')
+    }
+    await stampBatch(client, recent.batch.call_id)
+    await commitReadOperation(client, held.approve(), teacher)
+    for (const [batch, time] of [[held.batch, '2026-11-22T07:30:00Z'], [old.batch, '2026-11-14T06:00:00Z'],
+      [recent.batch, '2026-11-22T06:00:00Z']]) {
+      await client.query('UPDATE ppt.operations SET committed_at = $2 WHERE batch_id = $1 AND status = \'committed\'',
+        [batch.call_id, time])
+    }
+    const { agent_batches: batches } = await readJson(context, 'state')
+    expect(batches.map(batch => batch.batch_id)).toEqual([held.batch.call_id, recent.batch.call_id])
+    expect(batches[0]).toMatchObject({ op_count: 1, pending_held: false })
+    expect(new Date(batches[0].effective_at).toISOString()).toBe('2026-11-22T07:30:00.000Z')
   })
 
   test('逐筆投影保留未成立、原先撤銷、這次撤銷與兩種手動變更', async () => {

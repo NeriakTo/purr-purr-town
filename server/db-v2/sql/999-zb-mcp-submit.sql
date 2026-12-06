@@ -1,14 +1,5 @@
 ALTER TABLE ppt.agent_calls ADD COLUMN IF NOT EXISTS mcp_token_id uuid;
 
-CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
-RETURNS boolean
-LANGUAGE sql
-IMMUTABLE
-SET search_path = pg_catalog, ppt, pg_temp
-AS $$
-  SELECT coalesce(p_type IN ('submission.set_status', 'points.adjust', 'points.apply_rule'), false);
-$$;
-
 CREATE OR REPLACE FUNCTION ppt.mcp_rule_already_applied(p_op jsonb, p_time timestamptz)
 RETURNS boolean
 LANGUAGE sql
@@ -35,7 +26,10 @@ AS $$
   );
 $$;
 
-CREATE OR REPLACE FUNCTION ppt.execute_new_mcp_operations(p_ops jsonb, p_actor jsonb)
+-- Existing databases keep the earlier overload after the signature change.
+DROP FUNCTION IF EXISTS ppt.execute_new_mcp_operations(jsonb, jsonb);
+
+CREATE OR REPLACE FUNCTION ppt.execute_new_mcp_operations(p_ops jsonb, p_actor jsonb, p_call_ops jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -46,14 +40,23 @@ DECLARE
   seen_rules text[] := '{}';
   target_key text;
   repeated boolean;
+  same_call_target boolean;
 BEGIN
   FOR op IN SELECT value FROM jsonb_array_elements(p_ops) WITH ORDINALITY ORDER BY ordinality
   LOOP
     SELECT jsonb_build_array(student_id, rule_id)::text INTO target_key
     FROM agent_rule_targets(jsonb_build_array(op));
     repeated := coalesce(target_key = ANY(seen_rules), false);
+    same_call_target := CASE op->>'type'
+      WHEN 'op.undo' THEN EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p_call_ops) AS target
+        WHERE target->>'op_id' = op->'payload'->>'target_op_id'
+      )
+      WHEN 'batch.undo' THEN op->>'batch_id' = op->'payload'->>'batch_id'
+      ELSE false
+    END;
     receipts := receipts || jsonb_build_object(
-      op->>'op_id', submit_locked_operation(op, p_actor, true, repeated)
+      op->>'op_id', submit_locked_operation(op, p_actor, true, repeated, same_call_target)
     );
     IF target_key IS NOT NULL AND NOT repeated THEN
       seen_rules := array_append(seen_rules, target_key);
@@ -62,6 +65,8 @@ BEGIN
   RETURN receipts;
 END;
 $$;
+
+REVOKE EXECUTE ON FUNCTION ppt.execute_new_mcp_operations(jsonb, jsonb, jsonb) FROM PUBLIC;
 
 -- An op_id can refer to a legacy call; never return data from an operation outside the MCP allowlist.
 CREATE OR REPLACE FUNCTION ppt.mask_mcp_batch_receipts(p_result jsonb, p_ops jsonb)

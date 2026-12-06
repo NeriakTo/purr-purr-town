@@ -33,6 +33,16 @@ const partial = batch('部分', [mark(4), marksChanged(), points(6), points(7, {
 const settled = batch('已撤銷', [points(9, { result: 'undone', can_undo: false })], '2026-12-05T16:12:00Z', { undone: true })
 const correctable = batch('只可更正', [points(10, { result: 'correctable', can_undo: false })], '2026-12-05T16:10:00Z')
 const yesterday = batch('昨天', [mark(11)], '2026-12-05T15:59:59Z')
+const agentReversal = batch('小野撤銷', [{
+  op_id: '撤銷昨天', type: 'batch.undo', is_new: true, committed: true, can_undo: false,
+  undo_targets: [
+    points(2, { amount: 2 }),
+    mark(11),
+  ],
+}], '2026-12-05T16:45:00Z')
+const rejectedReversal = batch('未成立的撤銷', [{
+  op_id: '撤銷未成立', type: 'op.undo', is_new: true, committed: false, can_undo: false, undo_targets: [],
+}], '2026-12-05T16:46:00Z')
 const ignored = batch('其他動作', [points(12, { type: 'comment.save' })], '2026-12-05T16:48:00Z')
 const otherClass = batch('另一班', [mark(13)], '2026-12-05T16:49:00Z')
 
@@ -55,7 +65,8 @@ const panel = page => page.getByRole('dialog', { name: '村莊歷史', exact: tr
 
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1180, height: 820 } })
 
-async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false } = {}) {
+async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
+  effectConflict = false, concurrentBatchUndo = false } = {}) {
   let seq = 1
   const sent = []
   let rejectOnce = stale
@@ -83,6 +94,14 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     if (!path.endsWith('/ops')) return route.abort()
     const [op] = body.ops
     sent.push(op)
+    if (effectConflict && op.payload.target_op_id === mark(1).op_id) {
+      const { key, rev } = mark(1).changes[0]
+      return reply({ class_seq: seq, receipts: [{ op_id: op.op_id, status: 'rejected', code: 'UNDO_CONFLICT',
+        current: { reason: 'effect_already_active', effect_id: '合成效果', entity: 'submission', key, rev,
+          basis_rev: rev, value: { status: 'on_time', assignment_active: true } },
+        changes: [], replayed: false, class_seq: null, committed_at: null, warnings: [],
+        result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }] })
+    }
     if (rejectOnce) {
       rejectOnce = false
       batches = batches.map(row => row.batch_id === today.batch_id ? { ...row, op_count: 5 } : row)
@@ -92,14 +111,19 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     }
     const single = op.type === 'op.undo'
     let changes = []
-    if (single) {
+    if (single && op.payload.target_op_id === mark(1).op_id) {
       const row = rows.at(-1)
       changes = [{ ...row, rev: 3, prev_rev: 2, value: { ...row.value, status: 'pending' }, prev_value: row.value, last_op_id: op.op_id }]
       rows[rows.length - 1] = changes[0]
     }
     const next = old => ({
-      ...old, undone: !single, members: old.members.map(member =>
-        !single || member.op_id === op.payload.target_op_id ? { ...member, result: 'undone', can_undo: false } : member),
+      ...old, undone: !single || concurrentBatchUndo,
+      members: old.members.map(member => {
+        if (member.op_id === op.payload.target_op_id) {
+          return { ...member, result: concurrentBatchUndo ? 'previously_undone' : 'undone', can_undo: false }
+        }
+        return !single || concurrentBatchUndo ? { ...member, result: 'undone', can_undo: false } : member
+      }),
     })
     batches = batches.map(row => row.batch_id === (single ? today.batch_id : op.payload.batch_id) ?
       row.batch_id === partial.batch_id ? resolved : next(row) : row)
@@ -137,7 +161,9 @@ async function capture(page, root, stage, sizes) {
   const initial = page.viewportSize()
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
-    const measure = await root.locator('.ppt-history').evaluate(node => {
+    const measure = await root.locator('.ppt-history').evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})))
       const visible = el => el.getClientRects().length > 0
       const buttons = [...node.querySelectorAll('button')].filter(visible)
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
@@ -203,6 +229,27 @@ test('一按直接整批撤銷，部分成功後把待處理的人排最前並�
   await expect(passbook).toHaveAttribute('aria-selected', 'true')
 })
 
+test('小野的撤銷另列原動作與學生，失敗時只顯示沒有成立', async ({ page }) => {
+  const original = batch('今天被撤', [points(2, { amount: 2, result: 'undone', can_undo: false })],
+    today.effective_at)
+  const { root } = await enter(page, { batches: [yesterday, original, agentReversal, rejectedReversal] })
+  await expect(group(root, yesterday.batch_id)).toHaveCount(0)
+  await expect(group(root, rejectedReversal.batch_id)).toContainText('沒有記錄成立')
+  const rejected = group(root, rejectedReversal.batch_id).getByRole('button')
+  await expect(rejected).toBeDisabled()
+  await expect(rejected).not.toHaveAttribute('aria-expanded')
+  await expect(group(root, agentReversal.batch_id)).toContainText('撤銷加分 1 人、點收 1 人')
+  await capture(page, root, '摘要含小野撤銷列', sizes.slice(1))
+  const card = await toggle(root, agentReversal.batch_id)
+  await expect(card.getByRole('row').nth(1)).toContainText('2號 測試02加 2 分已撤銷')
+  await expect(card.getByRole('row').nth(2)).toContainText('11號 測試11點收：準時已撤銷')
+  await expect(card.getByText('誤撤時，可回原畫面重新記錄。')).toBeVisible()
+  await expect(card.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
+  await capture(page, root, '展開小野撤銷列', [sizes[1]])
+  const source = await toggle(root, original.batch_id)
+  await expect(source.getByRole('cell', { name: '已撤銷', exact: true })).toBeVisible()
+})
+
 test('直接單筆撤銷會還原繳交狀態並隱藏該筆按鈕', async ({ page }) => {
   const { root, sent } = await enter(page)
   const card = await toggle(root, today.batch_id)
@@ -234,4 +281,75 @@ test('今天沒有可顯示的動作時給空畫面，也能切到舊歷史', as
   await expect(root.getByText('小野今天還沒有動作')).toBeVisible()
   await button(root, '過期任務').click()
   await expect(root.getByLabel('搜尋任務名稱')).toBeVisible()
+})
+
+test('點收效果重新生效且繳交基準未變時，只標該筆衝突並在重開與重整後保留', async ({ page }) => {
+  const { root } = await enter(page, { effectConflict: true })
+  const card = await toggle(root, today.batch_id)
+  const row = card.getByRole('row').filter({ hasText: '測試01' })
+  await button(row, '撤銷這筆').click()
+  await expect(root.getByRole('alert')).toHaveText('資料已變更，請核對更新後的紀錄。')
+
+  async function expectConflictRow() {
+    await expect(row.getByText('後來被改過')).toBeVisible()
+    await expect(button(row, '查看現況')).toBeVisible()
+    await expect(button(row, '撤銷這筆')).toHaveCount(0)
+    await expect(button(card, '撤銷這批')).toBeEnabled()
+    await expect(button(card, '撤銷這筆')).toHaveCount(2)
+    for (const undo of await button(card, '撤銷這筆').all()) await expect(undo).toBeEnabled()
+  }
+
+  await expectConflictRow()
+  await capture(page, root, '效果衝突後', [[1180, 820]])
+  await button(root, '關閉').click()
+  await page.locator('[data-ppt-function="history"]:visible').click()
+  await toggle(root, today.batch_id)
+  await expectConflictRow()
+  await page.reload()
+  await page.waitForFunction(() => Boolean(window.__pptTest?.board))
+  await page.evaluate(scope => window.__pptTest.board.enterScope(scope), DEMO_SCOPE)
+  await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await page.locator('[data-ppt-function="history"]:visible').click()
+  await toggle(root, today.batch_id)
+  await expectConflictRow()
+})
+
+test('單筆效果衝突後，同批另一筆仍可單筆撤銷成功', async ({ page }) => {
+  const { root, sent } = await enter(page, { effectConflict: true })
+  const card = await toggle(root, today.batch_id)
+  const row = seat => card.getByRole('row').filter({ hasText: '測試0' + seat })
+  await button(row(1), '撤銷這筆').click()
+  await expect(root.getByRole('alert')).toHaveText('資料已變更，請核對更新後的紀錄。')
+  await button(row(2), '撤銷這筆').click()
+  await expect(row(2).getByText('已撤銷', { exact: true })).toBeVisible()
+  await expect(row(1).getByText('後來被改過')).toBeVisible()
+  await expect(button(card, '撤銷這批')).toBeEnabled()
+  expect(sent.map(op => [op.type, op.payload])).toEqual([
+    ['op.undo', { target_op_id: mark(1).op_id }],
+    ['op.undo', { target_op_id: points(2).op_id }],
+  ])
+})
+
+test('單筆撤銷成立後讀到另一分頁已撤銷整批，結束等待並解鎖其他批次', async ({ page }) => {
+  const { root, sent } = await enter(page, { concurrentBatchUndo: true })
+  const card = await toggle(root, today.batch_id)
+  const row = card.getByRole('row').filter({ hasText: '測試01' })
+  await button(row, '撤銷這筆').click()
+  await expect(row.getByText('先前已撤銷', { exact: true })).toBeVisible()
+  await expect(card.getByRole('status')).not.toHaveText('正在撤銷…')
+  expect(sent.map(op => [op.type, op.payload])).toEqual([['op.undo', { target_op_id: mark(1).op_id }]])
+  const other = await toggle(root, partial.batch_id)
+  await expect(button(other, '撤銷這批')).toBeEnabled()
+  for (const undo of await button(other, '撤銷這筆').all()) await expect(undo).toBeEnabled()
+})
+
+test('撤銷結果橫幅與收合列顯示同一份先前已撤銷筆數', async ({ page }) => {
+  const { root } = await enter(page)
+  const card = await toggle(root, partial.batch_id)
+  await button(card, '撤銷這批').click()
+  const counts = '已撤銷 1 筆，先前已撤銷 1 筆，2 筆需處理'
+  await expect(card.getByRole('status').locator('strong')).toHaveText(counts)
+  await toggle(root, partial.batch_id)
+  await expect(card.getByRole('button', { name: /展開/ })).toContainText(counts)
 })

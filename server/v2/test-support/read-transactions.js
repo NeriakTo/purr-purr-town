@@ -3,6 +3,7 @@ import { createClass } from '../../db-v2/test-support/class-create.js'
 import { addImportedEffect, addImportedSubmission, addImportedTask } from '../../db-v2/test-support/legacy-effects.js'
 import { adjustment } from '../../db-v2/test-support/operations.js'
 import { commitReadOperation } from './read-entities.js'
+import { stampReadBatch } from './read.js'
 
 export function insertReadTransactions(client, { classId, studentId, studentIds = [studentId] }, count) {
   return client.query(`
@@ -27,7 +28,7 @@ export async function prepareReadScale({ client, teacher }) {
   await addImportedEffect(client, { ...target, taskId })
   await authorizeAgent(client, target.classId)
   const batch = await agentSubmit(client, target.classId, [adjustment(target)], undefined, '測試量測批次')
-  await client.query('UPDATE ppt.agent_calls SET created_at = $2 WHERE call_id = $1', [batch.call_id, '2026-11-22T07:00:00Z'])
+  await stampReadBatch(client, batch.call_id, '2026-11-22T07:00:00Z')
   return target
 }
 

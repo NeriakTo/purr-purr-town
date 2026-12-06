@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { requestResult, runStorageTransaction } from '../storage/queue-storage.js'
 import { scope, setupQueue } from './ledger-test-support.js'
+import { agentUndoOptions } from './undo.definitions.js'
 import * as undo from './undo.js'
 
 const queue = setupQueue()
@@ -49,4 +50,24 @@ it('成立數須在一到五十的範圍內', async () => {
     expect(await create({ ...batch, op_count })).toMatchObject({ kind: 'invalid_input', field: 'expect_op_count' })
   }
   expect(await queue.list()).toEqual([])
+})
+
+it('小野撤銷選項可省略，建立操作仍須提供時鐘、編號及整批連線', async () => {
+  await storeBatch(batch)
+  const [member] = batch.members
+  const defaults = agentUndoOptions(batch, undefined, member)
+  expect(defaults.extraStores).toEqual(['derivedState'])
+  expect(await undo.createBatchUndoOperation(queue.db, scope, batch)).toMatchObject({
+    kind: 'invalid_input', field: 'options',
+  })
+  expect(await undo.createBatchUndoOperation(queue.db, scope, batch, {
+    ...queue.options, isConnectionReady: () => false,
+  })).toEqual({ kind: 'connection_required' })
+  const result = await undo.createUndoOperation(queue.db, scope, {
+    op_id: member.op_id, type: 'submission.set_status',
+  }, { ...queue.options, ...defaults }, { status: 'committed', changes: [] })
+  expect(result).toMatchObject({
+    kind: 'created', operation: { type: 'op.undo', payload: { target_op_id: member.op_id } },
+  })
+  expect(await queue.list()).toHaveLength(1)
 })

@@ -1,4 +1,4 @@
-CREATE FUNCTION ppt.validate_undo_payload(p_payload jsonb)
+CREATE OR REPLACE FUNCTION ppt.validate_undo_payload(p_payload jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -11,7 +11,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.load_undo_target(p_op jsonb)
+CREATE OR REPLACE FUNCTION ppt.load_undo_target(p_op jsonb)
 RETURNS ppt.operations
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -19,7 +19,7 @@ AS $$
   SELECT * FROM operations WHERE class_id = p_op->>'class_id' AND op_id = p_op->'payload'->>'target_op_id';
 $$;
 
-CREATE FUNCTION ppt.require_undoable_target(p_target ppt.operations, p_actor jsonb)
+CREATE OR REPLACE FUNCTION ppt.require_undoable_target(p_target ppt.operations, p_actor jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -64,7 +64,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.check_undo_operation(p_op jsonb, p_actor jsonb)
+CREATE OR REPLACE FUNCTION ppt.check_undo_operation(p_op jsonb, p_actor jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -90,7 +90,22 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.apply_undo_operation(p_op jsonb, p_time timestamptz)
+CREATE OR REPLACE FUNCTION ppt.check_mcp_undo_proposal(p_op jsonb, p_actor jsonb)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+DECLARE
+  target operations := load_undo_target(p_op);
+BEGIN
+  IF target.type IN ('submission.set_status', 'confirmation.confirm')
+      AND target.receipt->'result'->'noop' IS DISTINCT FROM 'true'::jsonb THEN
+    PERFORM check_mcp_undo_submission_proposal(target, p_actor);
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.apply_undo_operation(p_op jsonb, p_time timestamptz)
 RETURNS ppt.operation_outcome
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp

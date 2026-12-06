@@ -9,15 +9,23 @@
 | `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態與分組。 |
 | `get_rules` | `class_id`。按規則 ID 列出手動規則的名稱、啟用、點數及 `rev`。點數為十進位字串。 |
 | `get_tasks_and_submissions` | `class_id`。按作業、學生 ID 逐列回傳作業名稱、狀態、截止日及有效繳交的狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。沒有有效繳交的作業仍有一列，學生 ID、繳交狀態與版本欄位為空值。 |
+| `get_agent_batches` | `class_id`。回傳近七天成立及仍待確認的 `batches`，依 `effective_at` 由新到舊。各批提供 `batch_id`、`effective_at`、`op_count`、`undone`、`pending_held` 及逐筆 `members`。 |
 | `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`，點收另帶 `expect`。 |
 
 分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
 
-寫入工具只公告三種操作。
+批次的 `effective_at` 採新成立成員的最晚成立時間，沒有成立成員時採呼叫時間。`op_count` 是整批撤銷所需的成立筆數。成員提供 `op_id`、`type`、`status`、`code`、`can_undo`。點收另帶 `student_id`、`task_id`、`status_value`，手動加扣分另帶 `student_id`、`amount`，手動規則另帶 `student_id`、`rule_id`，撤銷另帶 `target_op_id` 或 `target_batch_id`。
+
+寫入工具公告五種操作。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。SQL 一律檢查是否有待審提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
 - `points.apply_rule` 帶 `student_id`、`rule_id`、`rule_version`，從 `get_rules` 的 `rev` 取值。同批重複、當日同生同規則已有未沖回交易，或仍有歷史待確認套用時，該筆回 `INVALID_TRANSITION`。
+
+- `op.undo` 帶 `target_op_id`。只可撤銷本班小野自己成立的操作。
+- `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班小野自己的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
+
+同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷若會使待審提議失效，該筆回 `UNDO_CONFLICT`，原因為 `proposal_pending`，整批撤銷會跳過該筆並繼續。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
 
 收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
 
@@ -35,6 +43,10 @@
 2. `191-agent-batch-submit.sql`
 3. `999-z-mcp-comment-reads.sql`
 4. `999-za-mcp-schoolwork-reads.sql`
-5. `999-zb-mcp-submit.sql`
+5. `335-undo-submissions.sql`
+6. `340-undo-operation.sql`
+7. `350-batch-undo.sql`
+8. `999-zb-mcp-submit.sql`
+9. `999-zc-mcp-agent-batches.sql`
 
 SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更新安排在同一維護時段。換版前核對既有權杖的班級範圍與寫入用途。

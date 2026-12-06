@@ -1,4 +1,4 @@
-CREATE FUNCTION ppt.receipt_entity_change(p_receipt jsonb, p_entity text)
+CREATE OR REPLACE FUNCTION ppt.receipt_entity_change(p_receipt jsonb, p_entity text)
 RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -7,7 +7,7 @@ AS $$
   WHERE change->>'entity' = p_entity;
 $$;
 
-CREATE FUNCTION ppt.undo_submission_current(p_row ppt.submissions)
+CREATE OR REPLACE FUNCTION ppt.undo_submission_current(p_row ppt.submissions)
 RETURNS jsonb
 LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -16,7 +16,7 @@ AS $$
     || jsonb_build_object('basis_rev', p_row.basis_rev);
 $$;
 
-CREATE FUNCTION ppt.check_undo_submission(p_target ppt.operations, p_actor jsonb)
+CREATE OR REPLACE FUNCTION ppt.check_undo_submission(p_target ppt.operations, p_actor jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -42,7 +42,25 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.restore_submission_row(p_current ppt.submissions, p_change jsonb, p_op_id text)
+CREATE OR REPLACE FUNCTION ppt.check_mcp_undo_submission_proposal(p_target ppt.operations, p_actor jsonb)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+DECLARE
+  change jsonb := receipt_entity_change(p_target.receipt, 'submission');
+  task_key text := change->'key'->>'task_id';
+  student_key text := change->'key'->>'student_id';
+BEGIN
+  IF (change->'prev_value'->>'assignment_active')::boolean IS NOT TRUE
+    AND (pending_submission_proposal(p_target.class_id, task_key, student_key)).confirmation_id IS NOT NULL
+  THEN
+    PERFORM reject_undo_conflict(p_actor, 'proposal_pending', '{}'::jsonb);
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ppt.restore_submission_row(p_current ppt.submissions, p_change jsonb, p_op_id text)
 RETURNS ppt.submissions
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
@@ -62,7 +80,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION ppt.undo_submission(p_target ppt.operations, p_op_id text, p_time timestamptz)
+CREATE OR REPLACE FUNCTION ppt.undo_submission(p_target ppt.operations, p_op_id text, p_time timestamptz)
 RETURNS ppt.operation_outcome
 LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
