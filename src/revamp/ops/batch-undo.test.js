@@ -52,13 +52,20 @@ it('成立數須在一到五十的範圍內', async () => {
   expect(await queue.list()).toEqual([])
 })
 
-it('省略小野撤銷選項仍能建立單筆，整批維持連線檢查', async () => {
+it('小野撤銷選項可省略，建立操作仍須提供時鐘、編號及整批連線', async () => {
   await storeBatch(batch)
   const [member] = batch.members
-  expect(await undo.createBatchUndoOperation(queue.db, scope, batch)).toEqual({ kind: 'connection_required' })
+  const defaults = agentUndoOptions(batch, undefined, member)
+  expect(defaults.extraStores).toEqual(['derivedState'])
+  expect(await undo.createBatchUndoOperation(queue.db, scope, batch)).toMatchObject({
+    kind: 'invalid_input', field: 'options',
+  })
+  expect(await undo.createBatchUndoOperation(queue.db, scope, batch, {
+    ...queue.options, isConnectionReady: () => false,
+  })).toEqual({ kind: 'connection_required' })
   const result = await undo.createUndoOperation(queue.db, scope, {
     op_id: member.op_id, type: 'submission.set_status',
-  }, agentUndoOptions(batch, undefined, member), { status: 'committed', changes: [] })
+  }, { ...queue.options, ...defaults }, { status: 'committed', changes: [] })
   expect(result).toMatchObject({
     kind: 'created', operation: { type: 'op.undo', payload: { target_op_id: member.op_id } },
   })
