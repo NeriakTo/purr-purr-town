@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass, addAgentTask } from '../../db-v2/test-support/agent-fixtures.js'
 import { actionLabel } from '../../../src/revamp/village-history/agent-history-model.js'
 import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
-import { confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
+import { confirm, confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
 import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
 import { addClass, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
@@ -18,6 +19,7 @@ import { readJson } from '../test-support/read-json.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 import { hashMcpToken } from './tokens.js'
+import { createMcpTools } from './tools.js'
 
 const entry = ({ op_id, type, payload, expect }) => ({
   op_id, type, payload, ...(expect && { expect }),
@@ -346,5 +348,89 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       'correction.set_due': '改訂正期限',
     }
     for (const [type, label] of Object.entries(labels)) expect(actionLabel({ type })).toBe(label)
+  })
+
+  test.each(['submission.propose', 'confirmation.confirm', 'confirmation.reject'])(
+    'MCP SQL 固定入口拒絕 %s，留下逐筆收據',
+    async type => {
+      const f = await fixture()
+      const { client, classId, pool, token, call } = f
+      const [target] = await addAgentTask(client, f)
+      const proposal = propose(target, 'on_time')
+      await commitOperation(client, proposal)
+      const [{ confirmation_id }] = await confirmationsFor(client, classId)
+      const op = type === proposal.type ? propose(target, 'on_time') : confirm(classId, confirmation_id, type)
+      expect(await call('submit_operations', { call_id: randomUUID(), ops: [entry(op)] })).toMatchObject({ isError: true })
+      const callId = randomUUID()
+      const { rows: [{ receipt }] } = await pool.query(
+        'SELECT ppt_agent.mcp_submit_operations($1, $2, $3, NULL, $4::jsonb) AS receipt',
+        [hashMcpToken(token), classId, callId, JSON.stringify([entry(op)])],
+      )
+      expect(receipt.receipts).toMatchObject([{ op_id: op.op_id, status: 'rejected', code: 'FORBIDDEN_ROLE' }])
+      const saved = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1 AND batch_id = $2',
+        [op.op_id, callId])
+      expect(saved.rows).toEqual([{ receipt: receipt.receipts[0] }])
+      expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'pending' }])
+    },
+  )
+
+  test('作業及訂正的公告提供日曆日期格式，所有新類型都拒絕未知欄位', async () => {
+    const { classId, call, studentId } = await fixture()
+    const { inputSchema } = createMcpTools().findTool('submit_operations')
+    const variants = inputSchema.properties.ops.items.oneOf
+    const fields = type => variants.find(variant => variant.properties.type.const === type).properties.payload.properties
+    expect(fields('task.create').published_on).toMatchObject({ type: 'string', format: 'date' })
+    expect(fields('task.update').due_on).toMatchObject({ type: 'string', format: 'date' })
+    expect(fields('correction.require').due_on.oneOf).toMatchObject([{ type: 'string', format: 'date' }, { type: 'null' }])
+
+    const task = createTask(classId)
+    const taskId = task.payload.task_id
+    const require = requireRound({ classId, taskId, studentId })
+    const round = { classId, correctionId: require.payload.correction_id }
+    const ops = [
+      task, updateTask(classId, taskId, { title: '合成' }), voidTask(classId, taskId, false),
+      restoreTask(classId, taskId), require,
+      changeRound(round, 'mark_returned', { rev: 1 }), changeRound(round, 'confirm', { rev: 1 }),
+      changeRound(round, 'redo', { rev: 1 }, { next_correction_id: randomUUID() }),
+      changeRound(round, 'cancel', { rev: 1 }, { reverse_effects: false }),
+      changeRound(round, 'set_due', { rev: 1 }, { due_on: null }),
+    ].map(entry)
+    for (const op of ops) {
+      expect(await call('submit_operations', {
+        call_id: randomUUID(), ops: [{ ...op, payload: { ...op.payload, unknown: true } }],
+      })).toMatchObject({ isError: true })
+    }
+  })
+
+  test('既有資料庫分段套用與完整安裝的入口、權限及登記一致', async () => {
+    const { client } = database
+    const signature = `
+      SELECT n.nspname, p.proname, pg_get_functiondef(p.oid) AS definition, p.proacl
+      FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ('ppt', 'ppt_agent') AND p.proname IN (
+        'mcp_operation_registry', 'execute_claimed_operation', 'check_mcp_schoolwork_branch',
+        'correction_has_undoable_basis', 'mcp_get_tasks_and_submissions', 'mcp_get_schoolwork'
+      )
+      ORDER BY n.nspname, p.proname, p.pronargs
+    `
+    const installed = (await client.query(signature)).rows
+    const scripts = [
+      '091-operation-execution.sql', '349-mcp-schoolwork-guards.sql', '999-zd-mcp-schoolwork-versions.sql',
+    ]
+    await client.query('BEGIN')
+    try {
+      await client.query(`
+        SET LOCAL ROLE ppt_owner;
+        DROP FUNCTION ppt.check_mcp_schoolwork_branch(jsonb, jsonb);
+        DROP FUNCTION ppt.correction_has_undoable_basis(ppt.corrections);
+        DROP FUNCTION ppt_agent.mcp_get_schoolwork(text, text, text, text, text, integer);
+      `)
+      for (const file of scripts) {
+        await client.query(await readFile(new URL('../../db-v2/sql/' + file, import.meta.url), 'utf8'))
+      }
+      expect((await client.query(signature)).rows).toEqual(installed)
+    } finally {
+      await client.query('ROLLBACK')
+    }
   })
 })
