@@ -36,6 +36,11 @@ const pages = {
     resultKey: 'tasks_and_submissions',
     marker: row => [row.task_id, row.student_id],
   },
+  get_agent_batches: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_agent_batches($1, $2, $3, $4, $5)',
+    resultKey: 'batches',
+    marker: row => [row.effective_at, row.batch_id],
+  },
 }
 
 const uuidV4 = {
@@ -108,6 +113,7 @@ const tools = [
   { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業及學生繳交狀態。', inputSchema: pageSchema },
+  { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   submitTool,
 ]
 

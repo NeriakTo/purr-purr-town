@@ -9,9 +9,12 @@
 | `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態與分組。 |
 | `get_rules` | `class_id`。按規則 ID 列出手動規則的名稱、啟用、點數及 `rev`。點數為十進位字串。 |
 | `get_tasks_and_submissions` | `class_id`。按作業、學生 ID 逐列回傳作業名稱、狀態、截止日及有效繳交的狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。沒有有效繳交的作業仍有一列，學生 ID、繳交狀態與版本欄位為空值。 |
+| `get_agent_batches` | `class_id`。回傳近七天成立及仍待確認的 `batches`，依 `effective_at` 由新到舊。各批提供 `batch_id`、`effective_at`、`op_count`、`undone`、`pending_held` 及逐筆 `members`。 |
 | `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`，點收另帶 `expect`。 |
 
 分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
+
+批次的 `effective_at` 採新成立成員的最晚成立時間，沒有成立成員時採呼叫時間。`op_count` 是整批撤銷所需的成立筆數。成員提供 `op_id`、`type`、`status`、`code`、`can_undo`。點收另帶 `student_id`、`task_id`、`status_value`，手動加扣分另帶 `student_id`、`amount`，手動規則另帶 `student_id`、`rule_id`，撤銷另帶 `target_op_id` 或 `target_batch_id`。
 
 寫入工具公告五種操作。
 
@@ -44,5 +47,6 @@
 6. `340-undo-operation.sql`
 7. `350-batch-undo.sql`
 8. `999-zb-mcp-submit.sql`
+9. `999-zc-mcp-agent-batches.sql`
 
 SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更新安排在同一維護時段。換版前核對既有權杖的班級範圍與寫入用途。
