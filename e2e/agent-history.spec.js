@@ -310,3 +310,13 @@ test('單筆撤銷成立後讀到另一分頁已撤銷整批，結束等待並�
   await expect(button(other, '撤銷這批')).toBeEnabled()
   for (const undo of await button(other, '撤銷這筆').all()) await expect(undo).toBeEnabled()
 })
+
+test('撤銷結果橫幅與收合列顯示同一份先前已撤銷筆數', async ({ page }) => {
+  const { root } = await enter(page)
+  const card = await toggle(root, partial.batch_id)
+  await button(card, '撤銷這批').click()
+  const counts = '已撤銷 1 筆，先前已撤銷 1 筆，2 筆需處理'
+  await expect(card.getByRole('status').locator('strong')).toHaveText(counts)
+  await toggle(root, partial.batch_id)
+  await expect(card.getByRole('button', { name: /展開/ })).toContainText(counts)
+})
