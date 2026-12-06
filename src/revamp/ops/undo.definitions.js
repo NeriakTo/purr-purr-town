@@ -57,7 +57,7 @@ function batchBasis(batch) {
   ])
 }
 
-export function agentUndoOptions(batch, options, member) {
+export function agentUndoOptions(batch, options = {}, member) {
   return {
     ...options,
     extraStores: [...(options.extraStores ?? []), 'derivedState'],
