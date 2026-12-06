@@ -32,9 +32,9 @@ const pages = {
     marker: row => [row.rule_id],
   },
   get_tasks_and_submissions: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_tasks_and_submissions($1, $2, $3, $4, $5)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_schoolwork($1, $2, $3, $4, $5, $6)',
     resultKey: 'tasks_and_submissions',
-    marker: row => [row.task_id, row.student_id],
+    marker: row => [row.task_id, row.student_id, row.correction?.correction_id],
   },
   get_agent_batches: {
     sql: 'SELECT * FROM ppt_agent.mcp_get_agent_batches($1, $2, $3, $4, $5)',
@@ -145,7 +145,7 @@ const tools = [
   },
   { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
-  { name: 'get_tasks_and_submissions', description: '逐列讀取作業及學生繳交狀態。', inputSchema: pageSchema },
+  { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   submitTool,
 ]
@@ -203,7 +203,7 @@ function boundedResult(data, id) {
   return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
 }
 
-function projectReceipt(receipt, type) {
+function projectReceipt(receipt, { type, payload }) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
   if (type === 'op.undo' || type === 'batch.undo') {
@@ -218,6 +218,23 @@ function projectReceipt(receipt, type) {
         ...(item.code === 'UNDO_CONFLICT' && { reason: item.current?.reason }),
       })) }
       projected.warnings = receipt.warnings.map(({ code, target_op_id }) => ({ code, target_op_id }))
+    }
+    return projected
+  }
+  const isTask = type.startsWith('task.')
+  const isCorrection = type.startsWith('correction.')
+  if (isTask || isCorrection) {
+    if (code === 'STALE_STATE' && current) {
+      const { rev, last_op_id, value } = current
+      projected.current = isTask ? {
+        task_id: payload.task_id, rev, last_op_id,
+        value: { status: value.voided ? 'voided' : 'active', due_on: value.due_on },
+      } : {
+        correction_id: payload.correction_id, rev, last_op_id,
+        value: { status: value.status, round: value.round, due_on: value.due_on },
+      }
+    } else if ((code === 'SCOPE_FORBIDDEN' || code === 'UNDO_CONFLICT') && current?.reason) {
+      projected.current = { reason: current.reason }
     }
     return projected
   }
@@ -242,7 +259,7 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
     return rows[0].receipt
   })
   return boundedResult(receipt.receipts
-    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index].type)) }
+    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index])) }
     : receipt, id)
 }
 

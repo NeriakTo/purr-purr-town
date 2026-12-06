@@ -8,7 +8,7 @@
 | `get_comments` | `class_id`、`semester`，可指定 `student_id`。回傳已同步評語及版控欄位。 |
 | `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態與分組。 |
 | `get_rules` | `class_id`。按規則 ID 列出手動規則的名稱、啟用、點數及 `rev`。點數為十進位字串。 |
-| `get_tasks_and_submissions` | `class_id`。按作業、學生 ID 逐列回傳作業名稱、狀態、截止日及有效繳交的狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。沒有有效繳交的作業仍有一列，學生 ID、繳交狀態與版本欄位為空值。 |
+| `get_tasks_and_submissions` | `class_id`。按作業、學生及訂正 ID 續頁。作業帶類型、狀態、發布與截止日、`task_rev`、`task_last_op_id`、`has_page_text` 及 `assignee_ids`。已知全班指派回 `assignee_ids: null`。匯入作業回有效指派的學生 ID。繳交帶既有狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。`correction` 有單輪的鍵、狀態、輪次、期限及版本。多輪訂正逐列回傳，同生的作業與繳交欄位會重複。沒有學生繳交或訂正的作業仍有一列。 |
 | `get_agent_batches` | `class_id`。回傳近七天成立及仍待確認的 `batches`，依 `effective_at` 由新到舊。各批提供 `batch_id`、`effective_at`、`op_count`、`undone`、`pending_held` 及逐筆 `members`。 |
 | `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`，點收另帶 `expect`。 |
 
@@ -33,7 +33,7 @@
 
 新增、修改、恢復作業及改訂正期限可更正。作廢作業用恢復作業回復。這五種操作用單筆撤銷會回 `NOT_UNDOABLE`，混在整批撤銷時會逐筆跳過。
 
-收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
+收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。受限分支另帶 `current.reason`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
 
 ## 資料庫授權與鎖順序
 
@@ -55,5 +55,6 @@
 8. `350-batch-undo.sql`
 9. `999-zb-mcp-submit.sql`
 10. `999-zc-mcp-agent-batches.sql`
+11. `999-zd-mcp-schoolwork-versions.sql`
 
 SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更新安排在同一維護時段。換版前核對既有權杖的班級範圍與寫入用途。
