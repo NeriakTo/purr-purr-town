@@ -273,6 +273,7 @@ test('專用示範由真入口完成兩列，本機結算且未送出後端請�
   await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="history"]:visible').click()
   const history = page.getByRole('dialog', { name: '村莊歷史' })
+  await history.getByRole('button', { name: '過期任務', exact: true }).click()
   const historyCard = history.locator('[data-history-card]').filter({ hasText: '測試舊扣分作業' })
   await button(historyCard, '展開').click()
   await expect(historyCard.getByRole('button', { name: /測試01 記成待收/ })).toHaveAttribute('aria-pressed', 'true')

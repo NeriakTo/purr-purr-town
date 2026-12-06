@@ -8,6 +8,7 @@ import { downloadTaskWorkbook } from '../task-overview/task-overview-export.js'
 import { taskTypeTone } from '../ui/task-type-tone.js'
 import { filterHistory, historyCards, historyPeriod } from './history-model.js'
 import { useHistoryData } from './history-data.js'
+import AgentHistory from './AgentHistory.jsx'
 import HistoryResult from './HistoryResult.jsx'
 import { focusHistoryControl, useHistoryActions } from './use-history-actions.js'
 import './village-history.css'
@@ -105,6 +106,7 @@ export default function VillageHistory({ context }) {
   const data = useHistoryData(db, scope)
   const root = useRef(null)
   const today = machineDate(useDeviceDate())
+  const [tab, setTab] = useState('today')
   const [filters, setFilters] = useState(emptyFilters)
   const [expanded, setExpanded] = useState(null)
   const [downloadError, setDownloadError] = useState('')
@@ -166,29 +168,38 @@ export default function VillageHistory({ context }) {
   }
 
   return <div ref={root} className="ppt-history" aria-busy={data === undefined}>
-    <Filters filters={filters} types={types} onChange={(key, value) => {
-      setFilters(current => ({ ...current, [key]: value }))
-      cancelBatch()
-    }} />
-    <div className="ppt-history__scroll">
-      {data === null && <p role="alert">讀不到村莊歷史。</p>}
-      {(reason || data?.notCreated) && <p role="alert">{reason || LOCKED}</p>}
-      {downloadError && <p role="alert">{downloadError}</p>}
-      <HistoryResult actions={actions} onClose={() => {
-        focusHistoryControl(actions.result?.trigger, () => focusFallback(actions.result?.taskId))
-        actions.dismiss()
+    <AgentHistory context={context} data={data} hidden={tab !== 'today'} writeDisabled={Boolean(reason || data?.notCreated)} />
+    {tab === 'archive' && <>
+      <Filters filters={filters} types={types} onChange={(key, value) => {
+        setFilters(current => ({ ...current, [key]: value }))
+        cancelBatch()
       }} />
-      {data && <>
-        <p className="ppt-history__period">{historyPeriod(visible.length, filters)}</p>
-        {invalidPeriod && <p role="alert">起日不得晚於迄日。</p>}
-        {!invalidPeriod && !visible.length && <p>{cards.length ? '搜尋無結果' : '沒有已過期的歷史任務'}</p>}
-        {visible.map(card => <HistoryCard key={card.id} card={card} expanded={expanded === card.id}
-          toggle={() => { setExpanded(expanded === card.id ? null : card.id); cancelBatch() }}
-          download={event => void download(card, event.currentTarget)} writeDisabled={Boolean(reason || data.notCreated || !card.version)}
-          busy={actions.busy} mark={actions.mark} batch={batch?.taskId === card.id ? batch : null}
-          startBatch={(target, trigger) => setBatch({ taskId: target.id, trigger, selected: new Map() })}
-          cancelBatch={cancelBatch} select={select} selectAll={selectAll} />)}
-      </>}
+      <div className="ppt-history__scroll">
+        {data === null && <p role="alert">讀不到村莊歷史。</p>}
+        {(reason || data?.notCreated) && <p role="alert">{reason || LOCKED}</p>}
+        {downloadError && <p role="alert">{downloadError}</p>}
+        <HistoryResult actions={actions} onClose={() => {
+          focusHistoryControl(actions.result?.trigger, () => focusFallback(actions.result?.taskId))
+          actions.dismiss()
+        }} />
+        {data && <>
+          <p className="ppt-history__period">{historyPeriod(visible.length, filters)}</p>
+          {invalidPeriod && <p role="alert">起日不得晚於迄日。</p>}
+          {!invalidPeriod && !visible.length && <p>{cards.length ? '搜尋無結果' : '沒有已過期的歷史任務'}</p>}
+          {visible.map(card => <HistoryCard key={card.id} card={card} expanded={expanded === card.id}
+            toggle={() => { setExpanded(expanded === card.id ? null : card.id); cancelBatch() }}
+            download={event => void download(card, event.currentTarget)} writeDisabled={Boolean(reason || data.notCreated || !card.version)}
+            busy={actions.busy} mark={actions.mark} batch={batch?.taskId === card.id ? batch : null}
+            startBatch={(target, trigger) => setBatch({ taskId: target.id, trigger, selected: new Map() })}
+            cancelBatch={cancelBatch} select={select} selectAll={selectAll} />)}
+        </>}
+      </div>
+    </>}
+    <div className="ppt-history__tabs" role="group" aria-label="村莊歷史檢視">
+      <button type="button" className="ppt-button" aria-pressed={tab === 'today'}
+        onClick={() => setTab('today')}>小野今天做了什麼</button>
+      <button type="button" className="ppt-button" aria-pressed={tab === 'archive'}
+        onClick={() => setTab('archive')}>過期任務</button>
     </div>
   </div>
 }

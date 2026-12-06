@@ -1,0 +1,177 @@
+import { ChevronDown, ChevronUp } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { agentUndoOptions } from '../ops/undo.definitions.js'
+import { createBatchUndoOperation, createUndoOperation } from '../ops/undo.js'
+import { openVillagerPassport } from '../passport/open-passport.js'
+import { usePassportSettlements } from '../passport/passport-data.js'
+import { publishOverviewChange } from '../task-overview/task-overview-write.js'
+import {
+  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, requiresReview, resultLabels, useAgentHistoryDate,
+} from './agent-history-model.js'
+
+const staleCodes = new Set(['ALREADY_UNDONE', 'STALE_STATE', 'UNDO_CONFLICT'])
+const staleMessage = '資料已變更，請核對更新後的紀錄。'
+const remind = '誤撤時，可回原畫面重新記錄。'
+
+function batchStatus({ counts, batch }) {
+  const texts = []
+  if (counts.undone) texts.push('已撤銷 ' + counts.undone + ' 筆')
+  if (counts.previous) texts.push('先前已撤銷 ' + counts.previous + ' 筆')
+  if (counts.review) texts.push(counts.review + ' 筆需處理')
+  if (texts.length) return texts.join('，')
+  if (!counts.committed) return '原本未成立'
+  return batch.undone ? '未撤銷' : '已記錄'
+}
+
+function openCurrent(member, trigger) {
+  const { id, seat, name } = member.student
+  const title = seat == null ? name : seat + '號 ' + name
+  openVillagerPassport({ studentId: id, title }, trigger,
+    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id })
+}
+
+function MemberRow({ member, disabled, onUndo }) {
+  const description = changeDescription(member)
+  const { student } = member
+  const canView = requiresReview(member) && student && (member.task_id || member.transaction_id)
+  return <tr data-agent-result={member.result}>
+    <td>{student ? [student.seat == null ? null : student.seat + '號', student.name].filter(Boolean).join(' ') : '—'}</td>
+    <td>{actionLabel(member)}</td>
+    <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
+    <td className="ppt-agent-history__operation">
+      {member.can_undo && <button type="button" className="ppt-button" disabled={disabled}
+        onClick={() => onUndo(member)}>撤銷這筆</button>}
+      {canView && <button type="button" className="ppt-button"
+        onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
+    </td>
+  </tr>
+}
+
+function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, success }) {
+  const { batch, timeLabel, summary, members, counts } = item
+  const id = useId()
+  const toggle = useRef(null)
+  const canUndoBatch = !batch.undone && members.some(member => member.can_undo)
+  function undo(member) {
+    toggle.current?.focus({ preventScroll: true })
+    onUndo(batch, member)
+  }
+  return <article className="ppt-history__card" data-agent-batch={batch.batch_id}>
+    <button type="button" className="ppt-button ppt-agent-history__toggle"
+      ref={toggle} aria-label={(expanded ? '收起 ' : '展開 ') + timeLabel + ' ' + summary}
+      aria-expanded={expanded} aria-controls={expanded ? id : undefined} onClick={onToggle}>
+      <time dateTime={batch.effective_at}>{timeLabel}</time>
+      <span>{summary}</span>
+      <span className="ppt-agent-history__summary-result">{batchStatus(item)}</span>
+      {expanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+    </button>
+    {expanded && <div className="ppt-history__people ppt-agent-history__detail" id={id}>
+      <div className="ppt-history__card-head ppt-agent-history__toolbar">
+        <h3>逐筆明細</h3>
+        {canUndoBatch && <button type="button" className="ppt-button ppt-button--primary"
+          disabled={disabled} onClick={() => undo()}>撤銷這批</button>}
+      </div>
+      {(busy || batch.undone || success) && <div className="ppt-agent-history__notice" role="status">
+        {busy ? '正在撤銷…' : <>
+          <strong>已撤銷 {counts.undone} 筆{counts.review ? '，' + counts.review + ' 筆需處理' : ''}</strong>
+          <div>{remind}</div>
+        </>}
+      </div>}
+      <table className="ppt-agent-history__table" aria-label="逐筆明細">
+        <thead><tr><th scope="col">學生</th><th scope="col">小野的動作</th><th scope="col">結果</th>
+          <th scope="col" aria-label="操作"></th></tr></thead>
+        <tbody>{members.map((member, index) =>
+          <MemberRow key={member.op_id ?? index} member={member} disabled={disabled} onUndo={undo} />)}</tbody>
+      </table>
+    </div>}
+  </article>
+}
+
+function representsUndo(op, batch) {
+  return (op.type === 'batch.undo' && op.payload.batch_id === batch.batch_id) ||
+    (op.type === 'op.undo' && batch.members?.some(member => member.op_id === op.payload.target_op_id))
+}
+
+export default function AgentHistory({ context, data, writeDisabled, hidden }) {
+  const { db, scope, isActive } = context
+  const { date, label } = useAgentHistoryDate()
+  const events = usePassportSettlements(scope)
+  const [expanded, setExpanded] = useState(null)
+  const [attempt, setAttempt] = useState(null)
+  const [starting, setStarting] = useState(false)
+  const [localError, setLocalError] = useState('')
+  const flight = useRef(false)
+  const batches = agentHistoryBatches(data?.agentBatches ?? [], date)
+  const attention = data?.attention.find(row => row.operation.op_id === attempt?.opId)
+  const event = events[attempt?.opId]
+  const stale = staleCodes.has(attention?.code)
+  const error = localError || (stale || (event?.outcome === 'rejected' && !attention) ? staleMessage :
+    attention || ['cancelled', 'programmer_error'].includes(event?.outcome) ?
+    '撤銷未完成，請確認目前的紀錄。' : '')
+  const attemptedBatch = data?.agentBatches.find(batch => batch.batch_id === attempt?.batchId)
+  const target = attemptedBatch?.members?.find(member => member.op_id === attempt?.target)
+  const finished = event?.outcome === 'committed' && (attempt?.target ?
+    target?.result === 'undone' || target?.result === 'changed' && !target.can_undo : attemptedBatch?.undone)
+  const pending = attempt && !error && !finished
+  const staleBatch = stale && data?.agentBatches.find(batch => batch.batch_id === attempt.batchId)
+  const sameStaleBasis = staleBatch && (attention.code === 'STALE_STATE' ?
+    staleBatch.op_count === attempt.count : staleBatch.members.some(row => row.op_id === attempt.target && row.can_undo))
+
+  useEffect(() => {
+    if (stale) getSyncRuntime()?.requestRead(scope)
+  }, [attempt?.opId, scope, stale])
+
+  async function undo(batch, member) {
+    if (!isActive() || flight.current || pending || (sameStaleBasis && batch.batch_id === attempt.batchId)) return
+    const runtime = getSyncRuntime()
+    if (!runtime?.isConnectionReady()) {
+      setLocalError('目前無法連線，請在連線後再試。')
+      return
+    }
+    flight.current = true
+    setStarting(true)
+    setLocalError('')
+    try {
+      const options = { ...runtime.operationOptions, checkCreateInTransaction: () => isActive() ? undefined : { kind: 'inactive' } }
+      const result = member ? await createUndoOperation(db, scope, {
+        op_id: member.op_id, type: member.type,
+      }, agentUndoOptions(batch, options, member), { status: 'committed', changes: member.changes }) :
+        await createBatchUndoOperation(db, scope, batch, options)
+      if (!isActive()) return
+      if (result.kind === 'created') {
+        setAttempt({ batchId: batch.batch_id, count: batch.op_count, target: member?.op_id, opId: result.operation.op_id })
+        publishOverviewChange()
+      } else if (result.kind === 'agent_batch_stale') {
+        setLocalError(staleMessage)
+        runtime.requestRead(scope)
+      } else if (result.kind !== 'undo_pending') {
+        setLocalError('撤銷未送出，請再試一次。')
+      }
+    } catch {
+      if (isActive()) setLocalError('撤銷未送出，請再試一次。')
+    } finally {
+      flight.current = false
+      if (isActive()) setStarting(false)
+    }
+  }
+
+  return <div className="ppt-history__scroll ppt-agent-history" hidden={hidden}>
+    {data === null && <p role="alert">讀不到小野今天的動作。</p>}
+    {error && <p role="alert">{error}</p>}
+    {data && <>
+      <p className="ppt-history__period ppt-agent-history__scope"><strong>{data.classroomName}</strong>
+        <span>今天，{label}</span></p>
+      {!batches.length && <p className="ppt-agent-history__empty">小野今天還沒有動作</p>}
+      {batches.map(item => {
+        const { batch } = item
+        const attempted = attempt?.batchId === batch.batch_id
+        const busy = (pending && attempted) || data.queue.some(op => representsUndo(op, batch))
+        return <AgentBatch key={batch.batch_id} item={item} expanded={expanded === batch.batch_id}
+          onToggle={() => setExpanded(expanded === batch.batch_id ? null : batch.batch_id)}
+          onUndo={undo} disabled={writeDisabled || starting || pending || busy || (sameStaleBasis && attempted)}
+          busy={busy} success={attempted && finished} />
+      })}
+    </>}
+  </div>
+}
