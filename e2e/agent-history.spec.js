@@ -56,7 +56,7 @@ const panel = page => page.getByRole('dialog', { name: '村莊歷史', exact: tr
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1180, height: 820 } })
 
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
-  effectConflict = false } = {}) {
+  effectConflict = false, concurrentBatchUndo = false } = {}) {
   let seq = 1
   const sent = []
   let rejectOnce = stale
@@ -107,8 +107,13 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
       rows[rows.length - 1] = changes[0]
     }
     const next = old => ({
-      ...old, undone: !single, members: old.members.map(member =>
-        !single || member.op_id === op.payload.target_op_id ? { ...member, result: 'undone', can_undo: false } : member),
+      ...old, undone: !single || concurrentBatchUndo,
+      members: old.members.map(member => {
+        if (member.op_id === op.payload.target_op_id) {
+          return { ...member, result: concurrentBatchUndo ? 'previously_undone' : 'undone', can_undo: false }
+        }
+        return !single || concurrentBatchUndo ? { ...member, result: 'undone', can_undo: false } : member
+      }),
     })
     batches = batches.map(row => row.batch_id === (single ? today.batch_id : op.payload.batch_id) ?
       row.batch_id === partial.batch_id ? resolved : next(row) : row)
@@ -289,4 +294,17 @@ test('單筆效果衝突後，同批另一筆仍可單筆撤銷成功', async ({
     ['op.undo', { target_op_id: mark(1).op_id }],
     ['op.undo', { target_op_id: points(2).op_id }],
   ])
+})
+
+test('單筆撤銷成立後讀到另一分頁已撤銷整批，結束等待並解鎖其他批次', async ({ page }) => {
+  const { root, sent } = await enter(page, { concurrentBatchUndo: true })
+  const card = await toggle(root, today.batch_id)
+  const row = card.getByRole('row').filter({ hasText: '測試01' })
+  await button(row, '撤銷這筆').click()
+  await expect(row.getByText('先前已撤銷', { exact: true })).toBeVisible()
+  await expect(card.getByRole('status')).not.toHaveText('正在撤銷…')
+  expect(sent.map(op => [op.type, op.payload])).toEqual([['op.undo', { target_op_id: mark(1).op_id }]])
+  const other = await toggle(root, partial.batch_id)
+  await expect(button(other, '撤銷這批')).toBeEnabled()
+  for (const undo of await button(other, '撤銷這筆').all()) await expect(undo).toBeEnabled()
 })
