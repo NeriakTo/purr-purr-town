@@ -59,11 +59,16 @@ function summarizeMembers(members) {
     [label + ' ' + groups.get(label).size + ' 人'] : []).join('、') || '沒有記錄成立'
 }
 
-export function agentHistoryBatches(batches, date) {
+export function agentHistoryBatches(batches, date, attention) {
+  const conflicts = new Set(attention.filter(record => record.code === 'UNDO_CONFLICT' &&
+    record.operation.type === 'op.undo' && record.receipt?.op_id === record.op_id &&
+    record.receipt.status === 'rejected').map(record => record.operation.payload.target_op_id))
   return batches.flatMap(batch => {
     const time = Date.parse(batch.effective_at)
     if (!Number.isFinite(time) || day.format(time) !== date) return []
     const members = (batch.members ?? []).filter(member => member.is_new && supported.has(member.type))
+      .map(member => member.can_undo && conflicts.has(member.op_id) ?
+        { ...member, result: 'changed', can_undo: false } : member)
     if (!members.length) return []
     const counts = {
       review: members.filter(requiresReview).length,

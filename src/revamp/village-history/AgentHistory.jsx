@@ -48,7 +48,7 @@ function MemberRow({ member, disabled, onUndo }) {
   </tr>
 }
 
-function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, success }) {
+function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTarget, success }) {
   const { batch, timeLabel, summary, members, counts } = item
   const id = useId()
   const toggle = useRef(null)
@@ -82,7 +82,8 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, success 
         <thead><tr><th scope="col">學生</th><th scope="col">小野的動作</th><th scope="col">結果</th>
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
-          <MemberRow key={member.op_id ?? index} member={member} disabled={disabled} onUndo={undo} />)}</tbody>
+          <MemberRow key={member.op_id ?? index} member={member}
+            disabled={disabled || staleTarget === member.op_id} onUndo={undo} />)}</tbody>
       </table>
     </div>}
   </article>
@@ -102,7 +103,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   const [starting, setStarting] = useState(false)
   const [localError, setLocalError] = useState('')
   const flight = useRef(false)
-  const batches = agentHistoryBatches(data?.agentBatches ?? [], date)
+  const batches = data ? agentHistoryBatches(data.agentBatches, date, data.attention) : []
   const attention = data?.attention.find(row => row.operation.op_id === attempt?.opId)
   const event = events[attempt?.opId]
   const stale = staleCodes.has(attention?.code)
@@ -123,7 +124,9 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   }, [attempt?.opId, scope, stale])
 
   async function undo(batch, member) {
-    if (!isActive() || flight.current || pending || (sameStaleBasis && batch.batch_id === attempt.batchId)) return
+    if (!isActive() || flight.current || pending) return
+    if (sameStaleBasis && batch.batch_id === attempt.batchId &&
+      (!attempt.target || member?.op_id === attempt.target)) return
     const runtime = getSyncRuntime()
     if (!runtime?.isConnectionReady()) {
       setLocalError('目前無法連線，請在連線後再試。')
@@ -169,7 +172,9 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
         const busy = (pending && attempted) || data.queue.some(op => representsUndo(op, batch))
         return <AgentBatch key={batch.batch_id} item={item} expanded={expanded === batch.batch_id}
           onToggle={() => setExpanded(expanded === batch.batch_id ? null : batch.batch_id)}
-          onUndo={undo} disabled={writeDisabled || starting || pending || busy || (sameStaleBasis && attempted)}
+          onUndo={undo} disabled={writeDisabled || starting || pending || busy ||
+            (sameStaleBasis && attempted && !attempt.target)}
+          staleTarget={sameStaleBasis && attempted ? attempt.target : undefined}
           busy={busy} success={attempted && finished} />
       })}
     </>}
