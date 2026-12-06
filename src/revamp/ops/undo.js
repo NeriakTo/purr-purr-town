@@ -1,4 +1,5 @@
 import { createOperation, createOperationBatch, describeTargets } from './index.js'
+import { agentUndoOptions } from './undo.definitions.js'
 
 const undoableTypes = new Set([
   'points.adjust', 'points.apply_rule', 'submission.set_status', 'tx.correct', 'shop.purchase', 'inventory.use',
@@ -80,4 +81,10 @@ export async function createUndoOperations(db, scope, items, options) {
     undoItems.push({ type: 'op.undo', input: { target_op_id, targets } })
   }
   return createOperationBatch(db, scope, undoItems, options)
+}
+
+export function createBatchUndoOperation(db, scope, batch, options) {
+  return createOperation(db, scope, 'batch.undo',
+    { batch_id: batch?.batch_id, expect_op_count: batch?.op_count },
+    agentUndoOptions(batch, options))
 }
