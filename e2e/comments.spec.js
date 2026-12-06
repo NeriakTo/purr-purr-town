@@ -190,7 +190,7 @@ for (const width of [1180, 390]) {
   })
 
   test(`${width} 評語初次讀取失敗可重試，有離線觀察時生成停用`, async ({ page }) => {
-    await enter(page, { width, comments: [commentRow(1, { observation: '測試觀察' })] })
+    await enter(page, { width, generation: true, comments: [commentRow(1, { observation: '測試觀察' })] })
     await page.evaluate(() => {
       const getAll = IDBObjectStore.prototype.getAll
       IDBObjectStore.prototype.getAll = function (...args) {

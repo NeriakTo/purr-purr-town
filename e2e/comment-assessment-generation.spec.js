@@ -3,7 +3,7 @@ import { button, commentRow, enter, expand, open } from './comments-fixture.js'
 
 for (const laterType of ['comment_assessment.save', 'comment.save']) {
   test(`晚到結果後收到 ${laterType}，依評語版號決定是否展示建議稿`, async ({ page }) => {
-    const api = await enter(page, { connected: true, comments: [commentRow(1, { observation: '測試觀察' })] })
+    const api = await enter(page, { connected: true, generation: true, comments: [commentRow(1, { observation: '測試觀察' })] })
     const root = await open(page)
     await expand(root)
     api.updateFromAnotherDevice('comment_assessment.save', 1, { respect_1: '完全符合' })

@@ -16,7 +16,7 @@ export const commentRow = (seat, value, term = semester, rev = 1) => ({
 const termRow = { entity: 'setting', key: { key: 'currentSemester' }, rev: 1, value: { value: semester } }
 const address = row => JSON.stringify([row.entity, row.key])
 
-export async function enter(page, { width = 1180, demo = false, connected = false, comments = [] } = {}) {
+export async function enter(page, { width = 1180, demo = false, connected = false, comments = [], generation = false } = {}) {
   const web = new URL('http://127.0.0.1:' + process.env.PPT_E2E_WEB_PORT)
   const api = new URL(process.env.PPT_BACKEND_ORIGIN)
   expect(web.hostname).toBe('127.0.0.1')
@@ -69,6 +69,7 @@ export async function enter(page, { width = 1180, demo = false, connected = fals
   await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1440 ? 900 : 820 })
   await page.goto(demo ? './?demo=1&scenario=comments' : './')
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
+  if (generation) await page.evaluate(() => window.__pptTest.commentGeneration.enable())
   if (!demo) {
     await page.evaluate(async ({ connected, rows }) => {
       await window.__pptTest.demoClass.enter()
