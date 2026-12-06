@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { addAgentClass, addAgentTask, agentCallRow } from '../db-v2/test-support/agent-fixtures.js'
+import { addAgentClass, addAgentTask, addManualRule, agentApplyRule, agentCallRow } from '../db-v2/test-support/agent-fixtures.js'
 import { holdAgentBatch } from '../db-v2/test-support/agent-held.js'
 import { agentSubmit } from '../db-v2/test-support/agent.js'
 import { batchUndo, ruleBatch } from '../db-v2/test-support/batch-undo.js'
 import { changeRound, createRound } from '../db-v2/test-support/correction-rounds.js'
 import { submit, teacher } from '../db-v2/test-support/operations.js'
+import { markSubmission } from '../db-v2/test-support/submission-flow.js'
+import { correct } from '../db-v2/test-support/transactions.js'
 import { setStatus } from '../db-v2/test-support/submissions.js'
 import { undo } from '../db-v2/test-support/undo.js'
 import { createTestSession } from './test-support/fixtures.js'
@@ -83,8 +85,12 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野批次與整批撤銷
     await stampBatch(client, batch.call_id)
     const row = await verifyBatchCount(context, batch.call_id, 3)
     expect(row).toEqual({
+      effective_at: expect.any(String), members: expect.any(Array),
       batch_id: batch.call_id, created_at: expect.any(String), note, op_count: 3,
       seats: [1, 2], pending_held: false, held_ops: null, undone: false,
+    })
+    expect((await readBatch(context, batch.call_id)).members?.at(-1)).toMatchObject({
+      op_id: selfUndo.op_id, result: 'correctable', can_undo: false,
     })
     expect(new Date(row.created_at)).toEqual(new Date('2026-11-22T06:00:00Z'))
     expect((await readBatch(context, batch.call_id)).undone).toBe(true)
@@ -119,6 +125,58 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野批次與整批撤銷
     const { agent_batches: batches } = await readJson(context, 'state')
     expect(batches.map(row => row.batch_id)).toEqual([recent.call_id, held.batch.call_id])
     expect(batches[1]).toMatchObject({ pending_held: true, held_ops: held_inputs })
+  })
+
+  test('依本批新成立成員的最晚時間排序，沒有成立者用呼叫時間', async () => {
+    const context = await agentContext(fixture(), 6)
+    const { client, target } = context
+    const students = await addAgentTask(client, target, -5)
+    const held = await holdAgentBatch(client, target.classId, students.map(row => setStatus(row, 'missing')))
+    await stampBatch(client, held.batch.call_id, '2026-11-21T06:00:00Z')
+    await commitReadOperation(client, held.approve(), teacher)
+    await client.query(`UPDATE ppt.operations SET committed_at = CASE
+      WHEN op_id = $2 THEN '2026-11-22T07:30:00Z'::timestamptz
+      ELSE '2026-11-22T07:00:00Z'::timestamptz END
+      WHERE batch_id = $1 AND status = 'committed'`, [held.batch.call_id, held.batch.receipts[0].op_id])
+    const denied = await agentSubmit(client, target.classId, [setStatus(students[0], 'missing', { rev: 9 })])
+    await stampBatch(client, denied.call_id)
+    const { agent_batches: batches } = await readJson(context, 'state')
+    expect(batches.map(batch => batch.batch_id)).toEqual([held.batch.call_id, denied.call_id])
+    expect(batches.map(batch => new Date(batch.effective_at).toISOString())).toEqual([
+      '2026-11-22T07:30:00.000Z', '2026-11-22T06:00:00.000Z',
+    ])
+  })
+
+  test('逐筆投影保留未成立、原先撤銷、這次撤銷與兩種手動變更', async () => {
+    const context = await agentContext(fixture(), 4)
+    const { client, target } = context
+    const students = await addAgentTask(client, target)
+    const rule = await addManualRule(client, target.classId)
+    const ops = [
+      setStatus(students[0], 'on_time'),
+      agentApplyRule(students[1], rule),
+      setStatus(students[2], 'on_time'),
+      setStatus(students[3], 'on_time'),
+      setStatus(students[3], 'missing', { rev: 9 }),
+    ]
+    const batch = await agentSubmit(client, target.classId, ops)
+    expect(batch.receipts.map(receipt => receipt.status)).toEqual([
+      'committed', 'committed', 'committed', 'committed', 'rejected',
+    ])
+    await stampBatch(client, batch.call_id)
+    await markSubmission(client, students[0], 'late', 2)
+    await commitReadOperation(client, correct(target.classId, batch.receipts[1].result.transactions[0], 5, 2), teacher)
+    await commitReadOperation(client, undo(target.classId, ops[2].op_id), teacher)
+    await verifyBatchCount(context, batch.call_id, 4)
+    const { members, undone } = await readBatch(context, batch.call_id)
+    expect(undone).toBe(true)
+    expect(members).toMatchObject([
+      { op_id: ops[0].op_id, result: 'changed', current_status: 'late', can_undo: false },
+      { op_id: ops[1].op_id, result: 'changed', point_changes: [{ original_amount: 5, amount: 2 }], can_undo: false },
+      { op_id: ops[2].op_id, result: 'previously_undone', can_undo: false },
+      { op_id: ops[3].op_id, result: 'undone', can_undo: false },
+      { op_id: ops[4].op_id, result: 'not_committed', can_undo: false },
+    ])
   })
 
   test('小野標記訂正退回由訂正列找出座號，單筆批次筆數與 OP-51 相同', async () => {
