@@ -1,6 +1,7 @@
-const summaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule'])
+const undoTypes = new Set(['op.undo', 'batch.undo'])
+const summaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
 
-// 其他成員保留結果，詳細業務欄位只投影本次摘要支援的三種操作。
+// 其他成員仍保留結果，供老師查閱批次撤銷。
 const correctableTypes = new Set([
   'class.create', 'class.update_info', 'student.add', 'student.update_profile', 'student.set_enrollment',
   'student.set_exempt_rules', 'group.assign_students', 'group.save', 'task.create', 'task.update',
@@ -8,6 +9,7 @@ const correctableTypes = new Set([
   'job.save', 'job.retire', 'job.set_assignees', 'rule.save', 'rule.retire', 'announcement.save',
   'seating.save', 'setting.set', 'comment.save', 'comment.apply_generated', 'op.undo', 'batch.undo',
   'schedule.correction_overdue',
+  'class.set_status', 'task.void', 'announcement.remove', 'comment.set_lock', 'comment_assessment.save',
 ])
 
 function memberResult(member, supported, pointChanges) {
@@ -25,7 +27,8 @@ function memberResult(member, supported, pointChanges) {
 
 function projectMember(member) {
   const { op_id, type, is_new, status, payload, student, task_title, current_status, changes, amount } = member
-  const supported = summaryTypes.has(type)
+  const isUndo = undoTypes.has(type)
+  const supported = summaryTypes.has(type) && !isUndo
   const point_changes = member.point_changes.map(warning => ({
     original_amount: warning.original_amount, amount: warning.amount, current_amount: warning.current_amount,
   }))
@@ -34,6 +37,7 @@ function projectMember(member) {
     !member.basis_changed && member.item?.undo_op_id !== null && member.item?.code !== 'NOT_UNDOABLE' &&
     member.item?.code !== 'UNDO_CONFLICT'
   const base = { op_id, type, is_new, committed: is_new && status === 'committed', result, can_undo }
+  if (isUndo) return { ...base, undo_targets: member.undo_targets }
   if (!supported) return base
   return {
     ...base, student, task_title, task_id: payload.task_id ?? null, status: payload.status ?? null,
@@ -54,16 +58,13 @@ export async function queryAgentBatches(client, classId, readTime) {
       ) AS pending_held
       FROM ppt.agent_calls AS call
       WHERE call.class_id = $1
-    ), visible_batches AS (
-      SELECT * FROM batches
-      WHERE pending_held OR created_at BETWEEN $2::timestamptz - interval '7 days' AND $2::timestamptz
     ), members AS (
       SELECT call.call_id, call.class_id, op.committed_at,
         CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.type
              WHEN op.type = 'op.undo' THEN original.type ELSE op.type END AS type,
         CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload
              WHEN op.type = 'op.undo' THEN original.payload ELSE op.payload END AS payload
-      FROM visible_batches AS call
+      FROM batches AS call
       CROSS JOIN LATERAL jsonb_array_elements(call.entries) AS saved(entry)
       JOIN ppt.operations AS op ON op.class_id = call.class_id AND op.op_id = entry->>'op_id'
         AND op.status = 'committed'
@@ -83,15 +84,21 @@ export async function queryAgentBatches(client, classId, readTime) {
         WHEN jsonb_typeof(member.payload->'student_id') = 'string' THEN member.payload->>'student_id'
         ELSE correction.student_id END
       GROUP BY member.call_id
+    ), visible_batches AS (
+      SELECT call.*, coalesce(counts.committed_at, call.created_at) AS effective_at,
+             coalesce(counts.op_count, 0) AS op_count, coalesce(counts.seats, '{}') AS seats
+      FROM batches AS call
+      LEFT JOIN counts USING (call_id)
+      WHERE call.pending_held OR coalesce(counts.committed_at, call.created_at)
+        BETWEEN $2::timestamptz - interval '7 days' AND $2::timestamptz
     )
     SELECT call.call_id AS batch_id, to_jsonb(call.created_at) AS created_at, call.note,
-           coalesce(counts.op_count, 0) AS op_count, coalesce(counts.seats, '{}') AS seats,
+           call.op_count, call.seats,
            call.pending_held, CASE WHEN call.pending_held THEN call.held_inputs END AS held_ops,
-           to_jsonb(coalesce(counts.committed_at, call.created_at)) AS effective_at,
+           to_jsonb(call.effective_at) AS effective_at,
            batch_undo.op_id IS NOT NULL AS undone,
            detail.members
     FROM visible_batches AS call
-    LEFT JOIN counts USING (call_id)
     LEFT JOIN ppt.operations AS batch_undo ON batch_undo.class_id = call.class_id
       AND batch_undo.type = 'batch.undo' AND batch_undo.status = 'committed'
       AND batch_undo.payload->>'batch_id' = call.call_id
@@ -105,6 +112,7 @@ export async function queryAgentBatches(client, classId, readTime) {
         'task_title', task.title, 'current_status', submission.status, 'basis_rev', submission.basis_rev,
         'transaction_id', transaction.transaction_id,
         'changes', op.receipt->'changes', 'amount', transaction.amount, 'item', undo_item.item,
+        'undo_targets', coalesce(undo_targets.items, '[]'::jsonb),
         'undo_id', undo.op_id, 'undo_batch', undo.batch_id, 'batch_undo_id', batch_undo.op_id,
         'inactive', op.type = 'submission.set_status' AND op.receipt->'result'->'noop' <> 'true'::jsonb
           AND (task.voided OR student.enrollment_status IN ('transferred', 'archived')),
@@ -123,6 +131,33 @@ export async function queryAgentBatches(client, classId, readTime) {
         AND transaction.transaction_id = op.receipt->'result'->'transactions'->>0
       LEFT JOIN ppt.operations AS undo ON undo.class_id = call.class_id AND undo.type = 'op.undo'
         AND undo.status = 'committed' AND undo.payload->>'target_op_id' = op.op_id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object(
+          'op_id', original.op_id, 'type', original.type,
+          'student', CASE WHEN owner.student_id IS NOT NULL THEN jsonb_build_object(
+            'id', owner.student_id, 'seat', owner.seat_number, 'name', owner.name
+          ) END,
+          'status', original.payload->'status',
+          'amount', coalesce(to_jsonb(original_tx.amount), original.payload->'amount')
+        ) ORDER BY reversed.position) AS items
+        FROM (
+          SELECT op.payload->>'target_op_id' AS target_id, 1::bigint AS position
+          WHERE op.type = 'op.undo'
+          UNION ALL
+          SELECT item->>'target_op_id', position
+          FROM jsonb_array_elements(op.receipt->'result'->'items') WITH ORDINALITY AS results(item, position)
+          WHERE op.type = 'batch.undo' AND item->>'outcome' = 'undone'
+        ) AS reversed
+        JOIN ppt.operations AS original ON original.class_id = call.class_id AND original.op_id = reversed.target_id
+          AND original.actor_kind = 'agent' AND original.actor_id = 'agent'
+        LEFT JOIN ppt.corrections AS correction ON correction.class_id = original.class_id
+          AND correction.correction_id = original.payload->>'correction_id'
+        LEFT JOIN ppt.students AS owner ON owner.class_id = original.class_id
+          AND owner.student_id = coalesce(original.payload->>'student_id', correction.student_id)
+        LEFT JOIN ppt.transactions AS original_tx ON original_tx.class_id = original.class_id
+          AND original_tx.transaction_id = original.receipt->'result'->'transactions'->>0
+        WHERE op.status = 'committed' AND op.type IN ('op.undo', 'batch.undo') AND entry->'is_new' = 'true'::jsonb
+      ) AS undo_targets ON true
       LEFT JOIN LATERAL (
         SELECT change FROM jsonb_array_elements(op.receipt->'changes') AS changes(change)
         WHERE change->>'entity' = 'submission'
@@ -148,7 +183,7 @@ export async function queryAgentBatches(client, classId, readTime) {
             OR batch_undo.op_id IS NULL)
       ) AS warnings ON true
     ) AS detail
-    ORDER BY coalesce(counts.committed_at, call.created_at) DESC, call.call_id COLLATE "C"
+    ORDER BY call.effective_at DESC, call.call_id COLLATE "C"
   `, [classId, readTime])
   return rows.map(row => ({ ...row, members: row.members.map(projectMember) }))
 }

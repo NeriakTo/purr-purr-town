@@ -11,7 +11,7 @@ import { createTestClass, createTestSession, createTestTeacher } from './test-su
 import { expectNoNeighbor } from './test-support/read-boundaries.js'
 import { commitReadOperation } from './test-support/read-entities.js'
 import { readJson } from './test-support/read-json.js'
-import { sendRead, useReadFixtures } from './test-support/read.js'
+import { sendRead, stampReadBatch, useReadFixtures } from './test-support/read.js'
 
 async function makeLegacyEffect(client, target, options) {
   const taskId = await addImportedTask(client, target.classId)
@@ -298,7 +298,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('讀取候選、期別與寫
     await authorizeAgent(client, target.classId)
     const batch = await agentSubmit(client, target.classId, [adjustment(target)], undefined, '測試讀取批次')
     // 無論測試在哪天執行，固定批次時間與兩次讀取得到相同的時間關係。
-    await client.query('UPDATE ppt.agent_calls SET created_at = $2 WHERE call_id = $1', [batch.call_id, '2026-11-14T14:00:00Z'])
+    await stampReadBatch(client, batch.call_id, '2026-11-14T14:00:00Z')
     const since_seq = (await readJson(context, 'state')).class_seq
     expect(since_seq).toBeGreaterThanOrEqual(receipt.class_seq)
     let instant = '2026-11-14T15:59:59Z'
@@ -332,7 +332,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('讀取候選、期別與寫
     await addImportedJob(client, neighbor.classId)
     await authorizeAgent(client, neighbor.classId)
     const batch = await agentSubmit(client, neighbor.classId, [adjustment(neighbor)], undefined, 'OTHER-CLASS-MARKER-7f3a')
-    await client.query('UPDATE ppt.agent_calls SET created_at = $2 WHERE call_id = $1', [batch.call_id, '2026-11-22T07:00:00Z'])
+    await stampReadBatch(client, batch.call_id, '2026-11-22T07:00:00Z')
     const after = await makeRequests()
     for (const [index, response] of after.entries()) {
       expect(response.statusCode).toBe(200)

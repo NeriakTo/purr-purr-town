@@ -31,13 +31,13 @@ function openCurrent(member, trigger) {
     isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id })
 }
 
-function MemberRow({ member, disabled, onUndo }) {
+function MemberRow({ member, reversal, disabled, onUndo }) {
   const description = changeDescription(member)
   const { student } = member
   const canView = requiresReview(member) && student && (member.task_id || member.transaction_id)
   return <tr data-agent-result={member.result}>
     <td>{student ? [student.seat == null ? null : student.seat + '號', student.name].filter(Boolean).join(' ') : '—'}</td>
-    <td>{actionLabel(member)}</td>
+    <td>{actionLabel(member, reversal)}</td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
     <td className="ppt-agent-history__operation">
       {member.can_undo && <button type="button" className="ppt-button" disabled={disabled}
@@ -49,7 +49,7 @@ function MemberRow({ member, disabled, onUndo }) {
 }
 
 function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTarget, success }) {
-  const { batch, timeLabel, summary, members, counts } = item
+  const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
   const canUndoBatch = !batch.undone && members.some(member => member.can_undo)
@@ -57,10 +57,11 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
     toggle.current?.focus({ preventScroll: true })
     onUndo(batch, member)
   }
-  return <article className="ppt-history__card" data-agent-batch={batch.batch_id}>
+  return <article className="ppt-history__card" data-agent-batch={item.id}>
     <button type="button" className="ppt-button ppt-agent-history__toggle"
       ref={toggle} aria-label={(expanded ? '收起 ' : '展開 ') + timeLabel + ' ' + summary}
-      aria-expanded={expanded} aria-controls={expanded ? id : undefined} onClick={onToggle}>
+      aria-expanded={expanded} aria-controls={expanded ? id : undefined} onClick={onToggle}
+      disabled={reversal && !counts.committed}>
       <time dateTime={batch.effective_at}>{timeLabel}</time>
       <span>{summary}</span>
       <span className="ppt-agent-history__summary-result">{batchStatus(item)}</span>
@@ -72,7 +73,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
         {canUndoBatch && <button type="button" className="ppt-button ppt-button--primary"
           disabled={disabled} onClick={() => undo()}>撤銷這批</button>}
       </div>
-      {(busy || batch.undone || success) && <div className="ppt-agent-history__notice" role="status">
+      {(busy || batch.undone || success || reversal) && <div className="ppt-agent-history__notice" role="status">
         {busy ? '正在撤銷…' : <>
           <strong>已撤銷 {counts.undone} 筆{counts.previous ? '，先前已撤銷 ' + counts.previous + ' 筆' : ''}
             {counts.review ? '，' + counts.review + ' 筆需處理' : ''}</strong>
@@ -83,7 +84,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
         <thead><tr><th scope="col">學生</th><th scope="col">小野的動作</th><th scope="col">結果</th>
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
-          <MemberRow key={member.op_id ?? index} member={member}
+          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal}
             disabled={disabled || staleTarget === member.op_id} onUndo={undo} />)}</tbody>
       </table>
     </div>}
@@ -169,10 +170,10 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
       {!batches.length && <p className="ppt-agent-history__empty">小野今天還沒有動作</p>}
       {batches.map(item => {
         const { batch } = item
-        const attempted = attempt?.batchId === batch.batch_id
-        const busy = (pending && attempted) || data.queue.some(op => representsUndo(op, batch))
-        return <AgentBatch key={batch.batch_id} item={item} expanded={expanded === batch.batch_id}
-          onToggle={() => setExpanded(expanded === batch.batch_id ? null : batch.batch_id)}
+        const attempted = !item.reversal && attempt?.batchId === batch.batch_id
+        const busy = !item.reversal && ((pending && attempted) || data.queue.some(op => representsUndo(op, batch)))
+        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id}
+          onToggle={() => setExpanded(expanded === item.id ? null : item.id)}
           onUndo={undo} disabled={writeDisabled || starting || pending || busy ||
             (sameStaleBasis && attempted && !attempt.target)}
           staleTarget={sameStaleBasis && attempted ? attempt.target : undefined}

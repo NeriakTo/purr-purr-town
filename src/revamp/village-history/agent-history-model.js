@@ -16,11 +16,21 @@ export function useAgentHistoryDate() {
   return { date, label: shortDay.format(new Date(date + 'T00:00:00+08:00')) }
 }
 
-const supported = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule'])
+const undoTypes = new Set(['op.undo', 'batch.undo'])
+const supported = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
 export const isCheckIn = member => member.type === 'submission.set_status'
 const signed = amount => amount > 0 ? '+' + amount : String(amount)
-const action = member => isCheckIn(member) ? '點收' :
-  member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
+const correctionActions = {
+  'correction.require': '要求訂正',
+  'correction.mark_returned': '標記已交回訂正',
+}
+function action(member) {
+  if (isCheckIn(member)) return '點收'
+  if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
+    return member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
+  }
+  return correctionActions[member.type] ?? '記錄'
+}
 export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
 
 export const resultLabels = {
@@ -28,7 +38,14 @@ export const resultLabels = {
   previously_undone: '先前已撤銷', changed: '後來被改過', unavailable: '需處理',
 }
 
-export function actionLabel(member) {
+export function actionLabel(member, reversal = false) {
+  if (reversal) {
+    if (isCheckIn(member)) return STATUS[member.status] ? '點收：' + STATUS[member.status] : '點收'
+    if (Number.isFinite(member.amount) && member.amount !== 0) {
+      return (member.amount > 0 ? '加 ' : '扣 ') + Math.abs(member.amount) + ' 分'
+    }
+    return action(member)
+  }
   if (isCheckIn(member)) return [member.task_title, STATUS[member.status]].filter(Boolean).join(' · ') || '點收'
   return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
 }
@@ -46,7 +63,7 @@ export function changeDescription(member) {
   return ''
 }
 
-function summarizeMembers(members) {
+function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
     if (!member.committed || !member.student) continue
@@ -55,8 +72,25 @@ function summarizeMembers(members) {
     people.add(member.student.id)
     groups.set(key, people)
   }
-  return ['點收', '加分', '扣分', '調整點數'].flatMap(label => groups.has(label) ?
-    [label + ' ' + groups.get(label).size + ' 人'] : []).join('、') || '沒有記錄成立'
+  const labels = reversal ?
+    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), '記錄'] :
+    ['點收', '加分', '扣分', '調整點數']
+  const summary = labels.flatMap(label => groups.has(label) ?
+    [label + ' ' + groups.get(label).size + ' 人'] : []).join('、')
+  return summary ? (reversal ? '撤銷' : '') + summary : '沒有記錄成立'
+}
+
+function historyItem(batch, time, members, reversal, id = batch.batch_id) {
+  const counts = {
+    review: members.filter(requiresReview).length,
+    undone: members.filter(member => member.result === 'undone').length,
+    previous: members.filter(member => member.result === 'previously_undone').length,
+    committed: members.filter(member => member.committed).length,
+  }
+  return {
+    id, batch, time, reversal, timeLabel: clock.format(time), summary: summarizeMembers(members, reversal), counts,
+    members: reversal ? members : [...members].sort((a, b) => Number(requiresReview(b)) - Number(requiresReview(a))),
+  }
 }
 
 export function agentHistoryBatches(batches, date, attention) {
@@ -66,19 +100,18 @@ export function agentHistoryBatches(batches, date, attention) {
   return batches.flatMap(batch => {
     const time = Date.parse(batch.effective_at)
     if (!Number.isFinite(time) || day.format(time) !== date) return []
-    const members = (batch.members ?? []).filter(member => member.is_new && supported.has(member.type))
+    const visible = (batch.members ?? []).filter(member => member.is_new && supported.has(member.type))
+    const members = visible.filter(member => !undoTypes.has(member.type))
       .map(member => member.can_undo && conflicts.has(member.op_id) ?
         { ...member, result: 'changed', can_undo: false } : member)
-    if (!members.length) return []
-    const counts = {
-      review: members.filter(requiresReview).length,
-      undone: members.filter(member => member.result === 'undone').length,
-      previous: members.filter(member => member.result === 'previously_undone').length,
-      committed: members.filter(member => member.committed).length,
+    const undoMembers = visible.filter(member => undoTypes.has(member.type))
+    const items = []
+    if (members.length) items.push(historyItem(batch, time, members, false))
+    if (undoMembers.length) {
+      const targets = undoMembers.filter(member => member.committed).flatMap(member => member.undo_targets ?? [])
+        .map(target => ({ ...target, committed: true, result: 'undone', can_undo: false }))
+      items.push(historyItem(batch, time, targets, true, members.length ? batch.batch_id + ':undo' : batch.batch_id))
     }
-    return [{
-      batch, time, timeLabel: clock.format(time), summary: summarizeMembers(members), counts,
-      members: [...members].sort((a, b) => Number(requiresReview(b)) - Number(requiresReview(a))),
-    }]
+    return items
   }).sort((a, b) => b.time - a.time)
 }

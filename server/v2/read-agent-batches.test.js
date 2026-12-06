@@ -12,7 +12,7 @@ import { undo } from '../db-v2/test-support/undo.js'
 import { createTestSession } from './test-support/fixtures.js'
 import { commitReadOperation } from './test-support/read-entities.js'
 import { readJson } from './test-support/read-json.js'
-import { useReadFixtures } from './test-support/read.js'
+import { stampReadBatch, useReadFixtures } from './test-support/read.js'
 
 async function agentContext(context, count) {
   const target = await addAgentClass(context.client, count)
@@ -21,7 +21,7 @@ async function agentContext(context, count) {
 }
 
 function stampBatch(client, callId, instant = '2026-11-22T06:00:00Z') {
-  return client.query('UPDATE ppt.agent_calls SET created_at = $2 WHERE call_id = $1', [callId, instant])
+  return stampReadBatch(client, callId, instant)
 }
 
 async function readBatch(context, callId) {
@@ -101,8 +101,8 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野批次與整批撤銷
     const { client, target } = context
     const students = await addAgentTask(client, target, -5)
     const held = await holdAgentBatch(client, target.classId, students.map(row => setStatus(row, 'missing')))
-    await stampBatch(client, held.batch.call_id)
     await commitReadOperation(client, held.approve(), teacher)
+    await stampBatch(client, held.batch.call_id)
     expect(await verifyBatchCount(context, held.batch.call_id, 6)).toMatchObject({
       seats: [1, 2, 3, 4, 5, 6], pending_held: false, held_ops: null,
     })
