@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass, addAgentTask } from '../../db-v2/test-support/agent-fixtures.js'
+import { actionLabel } from '../../../src/revamp/village-history/agent-history-model.js'
 import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
@@ -27,7 +28,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
   beforeAll(async () => { database = await openWebTestDatabase() }, 15000)
   afterAll(async () => { await database?.close() }, 15000)
 
-  async function fixture(count = 2) {
+  async function fixture(count = 2, useHttp = false) {
     const { client } = database
     const target = await addAgentClass(client, count)
     const pool = database.createWebsitePool()
@@ -35,16 +36,18 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     await runTokenCommand(pool, ['issue', '--label', '合成作業訂正', '--class', target.classId], value => { token = value })
     const app = buildMcpApp({ pool })
     onTestFinished(() => app.close())
+    const origin = useHttp ? await app.listen({ host: '127.0.0.1', port: 0 }) : null
 
     async function call(name, args = {}) {
-      const response = await app.inject({
-        method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token },
-        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-          name, arguments: { class_id: target.classId, ...args },
-        } },
-      })
-      expect(response.statusCode).toBe(200)
-      const body = response.json()
+      const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+      const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name, arguments: { class_id: target.classId, ...args },
+      } }
+      const response = origin
+        ? await fetch(origin + '/mcp', { method: 'POST', headers, body: JSON.stringify(payload) })
+        : await app.inject({ method: 'POST', url: '/mcp', headers, payload })
+      expect(response.status ?? response.statusCode).toBe(200)
+      const body = await response.json()
       expect(body.error).toBeUndefined()
       return body.result
     }
@@ -270,5 +273,78 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect(undone.receipts).toMatchObject([{ code: 'OK', result: { items: [
       { code: 'OK' }, { code: 'NOT_UNDOABLE' },
     ] } }])
+  })
+
+  test('老師摘要從收據讀作業與訂正的欄位差異，建作業只有新增值', async () => {
+    const f = await fixture()
+    const { client, classId, studentId, pool, submit } = f
+    const task = createTask(classId, { title: '合成作業新稱', page_text: '合成範圍甲', assignee_ids: [studentId] })
+    const taskId = task.payload.task_id
+    const created = await submit([task])
+    const updated = await submit([updateTask(classId, taskId, { due_on: '2026-11-23', page_text: '合成範圍乙' })])
+    const round = await createRound(client, { classId, studentId, taskId }, { due_on: '2026-12-28' })
+    await commitOperation(client, changeRound(round, 'set_due', { rev: 1 }, { due_on: '2026-12-29' }))
+    const due = await submit([changeRound(round, 'set_due', { rev: 2 }, { due_on: '2026-12-30' })])
+    expect([...created.receipts, ...updated.receipts, ...due.receipts]).toMatchObject(Array(3).fill({ code: 'OK' }))
+
+    const app = buildV2App({ pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(client, teacher.id)
+    const { agent_batches } = await readJson({ app, token, target: f }, 'state')
+    const changes = batch => agent_batches.find(row => row.batch_id === batch.call_id).members[0].changes
+    expect(changes(created)).toEqual(expect.arrayContaining([
+      { field: 'title', after: '合成作業新稱' }, { field: 'page_text', after: '合成範圍甲' },
+      { field: 'assignee_ids', after: [studentId] },
+    ]))
+    expect(changes(created)).toHaveLength(6)
+    expect(changes(created).every(change => !Object.hasOwn(change, 'before'))).toBe(true)
+    expect(changes(updated)).toEqual(expect.arrayContaining([
+      { field: 'page_text', before: '合成範圍甲', after: '合成範圍乙' },
+      { field: 'due_on', before: '2026-11-22', after: '2026-11-23' },
+    ]))
+    expect(changes(updated)).toHaveLength(2)
+    expect(changes(due)).toEqual([{ field: 'due_on', before: '2026-12-29', after: '2026-12-30' }])
+  })
+
+  test('經本機 MCP HTTP 建作業與兩人訂正，整批撤銷後老師摘要仍可更正作業', async () => {
+    const f = await fixture(2, true)
+    const { client, classId, studentIds, pool, submit } = f
+    const task = createTask(classId)
+    const taskId = task.payload.task_id
+    const corrections = studentIds.map(studentId => requireRound({ classId, taskId, studentId }))
+    const batch = await submit([task, ...corrections])
+    expect(batch.receipts).toMatchObject(Array(3).fill({ code: 'OK' }))
+    const teacherApp = buildV2App({ pool })
+    onTestFinished(() => teacherApp.close())
+    const token = await createTestSession(client, teacher.id)
+    const history = () => readJson({ app: teacherApp, token, target: f }, 'state')
+    const members = state => state.agent_batches.find(row => row.batch_id === batch.call_id).members
+    expect(members(await history())).toMatchObject([
+      { op_id: task.op_id, result: 'correctable', can_undo: false },
+      ...corrections.map(({ op_id }) => ({ op_id, result: 'committed', can_undo: true })),
+    ])
+    expect((await submit([batchUndo(classId, batch.call_id, 3)])).receipts).toMatchObject([{
+      code: 'OK', result: { items: [
+        ...corrections.toReversed().map(({ op_id }) => ({ target_op_id: op_id, code: 'OK' })),
+        { target_op_id: task.op_id, code: 'NOT_UNDOABLE' },
+      ] },
+    }])
+    expect(members(await history())).toMatchObject([
+      { op_id: task.op_id, task_id: taskId, result: 'correctable', can_undo: false },
+      ...corrections.map(({ op_id }) => ({ op_id, task_id: taskId, result: 'undone', can_undo: false })),
+    ])
+    const { rows } = await client.query('SELECT status FROM ppt.corrections WHERE class_id = $1 AND task_id = $2',
+      [classId, taskId])
+    expect(rows).toEqual([{ status: 'cancelled' }, { status: 'cancelled' }])
+  })
+
+  test('村莊歷史使用十種作業與訂正動作的白話名稱', () => {
+    const labels = {
+      'task.create': '新增作業', 'task.update': '改作業資料', 'task.void': '作廢作業', 'task.restore': '恢復作業',
+      'correction.require': '要求訂正', 'correction.mark_returned': '標記已交回訂正',
+      'correction.confirm': '確認訂正', 'correction.redo': '退回重訂', 'correction.cancel': '取消訂正',
+      'correction.set_due': '改訂正期限',
+    }
+    for (const [type, label] of Object.entries(labels)) expect(actionLabel({ type })).toBe(label)
   })
 })
