@@ -1,4 +1,7 @@
-CREATE OR REPLACE FUNCTION ppt_agent.mcp_get_schoolwork(
+-- Recreate the function because PostgreSQL cannot replace its output columns in place.
+DROP FUNCTION IF EXISTS ppt_agent.mcp_get_schoolwork(text, text, text, text, text, integer);
+
+CREATE FUNCTION ppt_agent.mcp_get_schoolwork(
   p_token_hash text, p_class_id text, p_after_task_id text, p_after_student_id text,
   p_after_correction_id text, p_limit integer
 )
@@ -6,7 +9,8 @@ RETURNS TABLE (
   task_id text, task_status text, due_on text, task_type text, published_on text,
   task_rev integer, task_last_op_id text, has_page_text boolean, assignee_ids jsonb,
   student_id text, status text, rev integer, last_op_id text,
-  has_pending_proposal boolean, has_unresolved_legacy_effect boolean, correction jsonb
+  has_pending_proposal boolean, has_unresolved_legacy_effect boolean, correction jsonb,
+  title text, page_text text
 )
 LANGUAGE plpgsql
 STABLE SECURITY DEFINER
@@ -58,7 +62,7 @@ BEGIN
       CASE WHEN c.correction_id IS NOT NULL THEN jsonb_build_object(
         'correction_id', c.correction_id, 'task_id', c.task_id, 'student_id', c.student_id,
         'round', c.round, 'status', c.status, 'due_on', to_char(c.due_on, 'YYYY-MM-DD'), 'rev', c.rev
-      ) END
+      ) END, t.title, t.page_text
     FROM selected AS page
     JOIN tasks AS t ON t.class_id = p_class_id AND t.task_id = page.task_id
     JOIN assignments AS assignment ON assignment.task_id = page.task_id
