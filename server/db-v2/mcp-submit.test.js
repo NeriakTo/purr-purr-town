@@ -86,7 +86,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
     })
   })
 
-  it('只放行三種操作並保存拒絕收據、固定身分及非祕密權杖編號', async () => {
+  it('只放行登記操作並保存拒絕收據、固定身分及非祕密權杖編號', async () => {
     const { client } = db()
     const target = await fixture()
     const { classId, hash, tokenId } = target
@@ -267,4 +267,101 @@ describeDatabase('小野 MCP 固定直寫', () => {
       await Promise.all([holder, writer, revoker, toucher].map(connection => connection.end()))
     }
   })
+
+  it('撤回本班小野加分與點收，保留教師、跨班與不可反撤的邊界', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const other = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target, -5)
+    const points = adjustment(target, 12)
+    const mark = setStatus(submission, 'missing')
+    const teacher = adjustment(target, 1)
+    const foreign = adjustment(other, 10)
+    await commitOperation(client, teacher)
+    await send(client, other.hash, other.classId, [foreign])
+    await withViewRole(db(), 'ppt_web', async web => {
+      expect((await send(web, hash, classId, [points, mark])).receipts).toMatchObject([ok, ok])
+      const request = undo(classId, points.op_id)
+      expect((await send(web, hash, classId, [
+        request, undo(classId, mark.op_id), undo(classId, teacher.op_id), undo(classId, foreign.op_id),
+      ])).receipts).toMatchObject([ok, ok, rejection('SCOPE_FORBIDDEN'), rejection('SCOPE_FORBIDDEN')])
+      expect((await send(web, hash, classId, [undo(classId, request.op_id)])).receipts)
+        .toMatchObject([rejection('NOT_UNDOABLE')])
+      const another = adjustment(target, 2)
+      await send(web, hash, classId, [another])
+      await commitOperation(web, undo(classId, another.op_id))
+      expect((await send(web, hash, classId, [undo(classId, another.op_id)])).receipts)
+        .toMatchObject([rejection('ALREADY_UNDONE')])
+    })
+    expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', assignment_active: true })
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 1 }])
+  })
+
+  it('整批撤銷沿用成立數與原有批次，依序混送並拒絕同次呼叫目標', async () => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const legacy = agentApplyRule(target, await addManualRule(client, classId, 8))
+    const original = await withViewRole(db(), 'ppt_agent', agent => agentSubmitAs(agent, classId, [legacy]))
+    expect(original.receipts).toMatchObject([ok])
+    await withViewRole(db(), 'ppt_agent', async agent => {
+      expect((await agentSubmitAs(agent, classId, [batchUndo(classId, original.call_id)])).receipts)
+        .toMatchObject([rejection('FORBIDDEN_ROLE')])
+    })
+    await withViewRole(db(), 'ppt_web', async web => {
+      expect((await send(web, hash, classId, [batchUndo(classId, original.call_id, 2)])).receipts)
+        .toMatchObject([{ ...rejection('STALE_STATE'), current: { op_count: 1 } }])
+      const callId = randomUUID()
+      const points = adjustment(target, 10)
+      const reverseBatch = batchUndo(classId, original.call_id)
+      expect((await send(web, hash, classId, [
+        undo(classId, points.op_id), points, undo(classId, points.op_id),
+        batchUndo(classId, callId), reverseBatch,
+      ], callId)).receipts).toMatchObject([
+        rejection('NOT_FOUND'), ok, rejection('NOT_FOUND'), rejection('NOT_FOUND'),
+        { ...ok, result: { items: [{ target_op_id: legacy.op_id, outcome: 'undone' }] } },
+      ])
+      expect((await send(web, hash, classId, [
+        batchUndo(classId, original.call_id), undo(classId, reverseBatch.op_id),
+      ])).receipts).toMatchObject([rejection('ALREADY_UNDONE'), rejection('NOT_UNDOABLE')])
+    })
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 10 }])
+  })
+
+  it.each(['單筆', '整批'])('小野%s撤銷保留待審提議，老師仍可撤銷並結清提議', async mode => {
+    const { client } = db()
+    const target = await fixture()
+    const { classId, hash } = target
+    const [submission] = await addAgentTask(client, target)
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2',
+      [classId, submission.taskId])
+    const mark = setStatus(submission, 'pending', { rev: 0 })
+    const points = adjustment(target, 2)
+    const original = await send(client, hash, classId, [mark, points])
+    expect(original.receipts).toMatchObject([ok, ok])
+    await commitOperation(client, propose(submission, 'on_time'))
+    const before = await confirmationsFor(client, classId)
+    const single = mode === '單筆'
+    const op = single ? undo(classId, mark.op_id) : batchUndo(classId, original.call_id, 2)
+    const blocked = { ...rejection('UNDO_CONFLICT'), current: { reason: 'proposal_pending' } }
+    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [op]))
+    if (single) {
+      expect(result.receipts).toMatchObject([blocked])
+    } else {
+      expect(result.receipts).toMatchObject([{ ...ok, result: { items: [
+        { target_op_id: points.op_id, outcome: 'undone' },
+        { target_op_id: mark.op_id, outcome: 'skipped', code: 'UNDO_CONFLICT', current: blocked.current },
+      ] } }])
+    }
+    const { rows: [saved] } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
+    expect(saved.receipt).toMatchObject(result.receipts[0])
+    expect(await confirmationsFor(client, classId)).toEqual(before)
+    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: true })
+    // Once the agent has closed a batch, Feon can still undo any skipped member individually.
+    await commitOperation(client, single ? replaceId(op) : undo(classId, mark.op_id))
+    expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
+    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
+  })
+
 })
