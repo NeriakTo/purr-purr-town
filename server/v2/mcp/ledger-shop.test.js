@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { actionLabel } from '../../../src/revamp/village-history/agent-history-model.js'
 import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { addAgentClass, setAgentLimits } from '../../db-v2/test-support/agent-fixtures.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { classSnapshot } from '../../db-v2/test-support/checks.js'
 import { useItem } from '../../db-v2/test-support/inventory.js'
-import { addClass, adjustment } from '../../db-v2/test-support/operations.js'
+import { addClass, adjustment, submit as teacherSubmit, teacher } from '../../db-v2/test-support/operations.js'
 import { retireProduct, saveProduct } from '../../db-v2/test-support/products.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
@@ -13,7 +14,10 @@ import { currency, setSetting } from '../../db-v2/test-support/settings.js'
 import { purchase } from '../../db-v2/test-support/shop.js'
 import { addLegacyTransaction, correct, reverse } from '../../db-v2/test-support/transactions.js'
 import { undo } from '../../db-v2/test-support/undo.js'
+import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
+import { createTestSession } from '../test-support/fixtures.js'
+import { readJson } from '../test-support/read-json.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 import { hashMcpToken } from './tokens.js'
@@ -27,7 +31,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
   beforeAll(async () => { database = await openWebTestDatabase() }, 15000)
   afterAll(async () => { await database?.close() }, 15000)
 
-  async function fixture(count = 2) {
+  async function fixture(count = 2, useHttp = false) {
     const { client } = database
     const target = await addAgentClass(client, count)
     await client.query(
@@ -38,16 +42,18 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     await runTokenCommand(pool, ['issue', '--label', '合成交易商店', '--class', target.classId], value => { token = value })
     const app = buildMcpApp({ pool })
     onTestFinished(() => app.close())
+    const origin = useHttp ? await app.listen({ host: '127.0.0.1', port: 0 }) : null
 
     async function call(name, args = {}) {
-      const response = await app.inject({
-        method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token },
-        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-          name, arguments: { class_id: target.classId, ...args },
-        } },
-      })
-      expect(response.statusCode).toBe(200)
-      const body = response.json()
+      const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+      const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name, arguments: { class_id: target.classId, ...args },
+      } }
+      const response = origin
+        ? await fetch(origin + '/mcp', { method: 'POST', headers, body: JSON.stringify(payload) })
+        : await app.inject({ method: 'POST', url: '/mcp', headers, payload })
+      expect(response.status ?? response.statusCode).toBe(200)
+      const body = await response.json()
       expect(body.error).toBeUndefined()
       return body.result
     }
@@ -59,6 +65,16 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     }
 
     return { ...target, client, pool, token, call, submit }
+  }
+
+  async function teacherHistory(f) {
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(f.client, teacher.id)
+    return async callId => {
+      const { agent_batches } = await readJson({ app, token, target: f }, 'state')
+      return agent_batches.find(batch => batch.batch_id === callId)
+    }
   }
 
   test('五種操作從 MCP 成立，舊入口維持拒絕', async () => {
@@ -323,5 +339,151 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
       [classId, cases.map(([op]) => op.op_id)])
     expect(new Map(rows.map(({ op_id, code }) => [op_id, code]))).toEqual(new Map(cases.map(([op, code]) => [op.op_id, code])))
     expect(await classSnapshot(client, foreign.classId)).toBe(before)
+  })
+
+  test('經 MCP HTTP 買後撤銷，背包、餘額、庫存復原且老師摘要可查', async () => {
+    const f = await fixture(1, true)
+    const history = await teacherHistory(f)
+    const { client, classId, studentId } = f
+    const funded = await commitOperation(client, adjustment(f, 100))
+    const root = funded.result.transactions[0]
+    const product = saveProduct(classId, { name: '合成小魚道具', price_unit: 'fish', icon: '魚', description: '合成原說明' })
+    await commitOperation(client, setSetting(classId, 'currency', currency(7)))
+    await commitOperation(client, product)
+    const productId = product.payload.product_id
+    const read = async (tool, args, key = tool) => {
+      const result = await f.call('get_' + tool, args)
+      expect(result.isError, result.content[0].text).toBeUndefined()
+      return result.structuredContent[key]
+    }
+    const backpack = async () => (await read('backpacks', { student_id: studentId }))[0]
+    const [before] = await read('products')
+    expect(await backpack()).toMatchObject({ balance: '100', items: [] })
+    const buy = purchase({ ...f, productId }, Number(before.price_points))
+    const bought = await f.submit([buy])
+    expect(bought.receipts[0].code).toBe('OK')
+    expect((await read('products'))[0].stock).toBe(before.stock - 1)
+    expect(await backpack()).toMatchObject({ balance: '79', items: [{ item_id: buy.payload.item_id, status: 'held' }] })
+    const batches = await read('agent_batches', {}, 'batches')
+    const recovered = batches.find(batch => batch.batch_id === bought.call_id).members
+      .find(row => row.type === 'shop.purchase' && row.item_id === buy.payload.item_id)
+    expect((await f.submit([undo(classId, recovered.op_id)])).receipts[0].code).toBe('OK')
+    expect((await read('products'))[0].stock).toBe(before.stock)
+    expect(await backpack()).toMatchObject({ balance: '100', items: [] })
+    expect((await history(bought.call_id)).members).toMatchObject([{
+      type: 'shop.purchase', result: 'undone', item_id: buy.payload.item_id, product: { id: productId, name: product.payload.name },
+    }])
+    const { rows } = await client.query('SELECT status FROM ppt.inventory_items WHERE class_id = $1 AND item_id = $2',
+      [classId, buy.payload.item_id])
+    expect(rows).toEqual([{ status: 'returned' }])
+
+    const change = correct(classId, root, 100, 0)
+    const corrected = await f.submit([change])
+    expect(corrected.receipts[0].code).toBe('OK')
+    const effected = async () => (await read('transactions')).find(row => row.transaction_id === root).effective_amount
+    expect(await effected()).toBe('0')
+    const reverted = await f.submit([undo(classId, change.op_id)])
+    expect(reverted.receipts[0].code).toBe('OK')
+    expect(await effected()).toBe('100')
+    expect((await history(reverted.call_id)).members[0].undo_targets).toMatchObject([{ student: { id: studentId } }])
+    expect(await history(corrected.call_id)).toMatchObject({ seats: [1], members: [{
+      type: 'tx.correct', student: { id: studentId }, root_transaction_id: root, result: 'undone',
+      transaction_id: expect.any(String), changes: [{ field: 'amount', before: 100, after: 0 }],
+    }] })
+    expect((await history(corrected.call_id)).members[0].transaction_id).not.toBe(root)
+    const noChange = await f.submit([correct(classId, root, 100, 100)])
+    expect((await history(noChange.call_id)).members).toMatchObject([{ changes: [], can_undo: true }])
+
+    const [current] = await read('products')
+    const edited = saveProduct(classId, { product_id: productId, name: product.payload.name, price_unit: 'fish' }, { rev: current.rev })
+    const edit = await f.submit([edited])
+    expect(edit.receipts[0].code).toBe('OK')
+    expect((await history(edit.call_id)).members).toMatchObject([{
+      product: { id: productId, name: product.payload.name }, result: 'correctable', can_undo: false,
+      changes: [{ field: 'icon', before: '魚', after: null }, { field: 'description', before: '合成原說明', after: null }],
+    }])
+    await commitOperation(client, saveProduct(classId, product.payload, { rev: current.rev + 1 }))
+    expect((await read('products'))[0]).toMatchObject({ icon: '魚', description: '合成原說明' })
+  })
+
+  test('老師摘要的撤銷資格吻合 OP-50，整批跳過商品並保留商品前後值', async () => {
+    const f = await fixture()
+    const history = await teacherHistory(f)
+    const { classId, client, studentId } = f
+    const root = (await commitOperation(client, adjustment(f, 50))).result.transactions[0]
+    const product = saveProduct(classId, { name: '合成玩具', icon: '星', description: '合成舊說明' })
+    const productId = product.payload.product_id
+    const creation = await f.submit([product])
+    const [created] = (await history(creation.call_id)).members
+    expect(created).toMatchObject({ product: { id: productId, name: '合成玩具' }, can_undo: false })
+    expect(created.changes).toEqual(Object.entries({
+      name: '合成玩具', icon: '星', price: 3, price_unit: 'point', stock: 3,
+      initial_stock: 3, description: '合成舊說明', disabled: false,
+    }).map(([field, after]) => ({ field, after })))
+    expect((await f.submit([undo(classId, product.op_id)])).receipts[0].code).toBe('NOT_UNDOABLE')
+    const buy = purchase({ ...f, productId })
+    const bought = await f.submit([buy])
+    const use = useItem(classId, buy.payload.item_id)
+    const used = await f.submit([use])
+    expect(await history(used.call_id)).toMatchObject({ seats: [1], members: [{
+      student: { id: studentId }, item_id: buy.payload.item_id, product: { id: productId, name: '合成玩具' }, can_undo: true,
+    }] })
+    expect((await history(bought.call_id)).members[0]).toMatchObject({ result: 'changed', can_undo: false })
+    expect(await teacherSubmit(client, undo(classId, buy.op_id))).toMatchObject({
+      code: 'UNDO_CONFLICT', current: { reason: 'item_state_changed' },
+    })
+    const undoUse = await f.submit([undo(classId, use.op_id)])
+    expect(undoUse.receipts[0].code).toBe('OK')
+    expect((await history(undoUse.call_id)).members[0].undo_targets).toMatchObject([{ student: { id: studentId } }])
+    expect((await f.call('get_backpacks')).structuredContent.backpacks[0].items[0].status).toBe('held')
+    const usedAgain = await f.submit([useItem(classId, buy.payload.item_id)])
+    const laterUse = usedAgain.receipts[0].op_id
+    // 準備道具現況已變回持有的資料，驗證原使用操作的撤銷資格。
+    await client.query("UPDATE ppt.inventory_items SET status = 'held' WHERE class_id = $1 AND item_id = $2",
+      [classId, buy.payload.item_id])
+    expect((await history(usedAgain.call_id)).members[0]).toMatchObject({ result: 'changed', can_undo: false })
+    expect((await f.submit([undo(classId, laterUse)])).receipts[0]).toMatchObject({
+      code: 'UNDO_CONFLICT', current: { reason: 'item_state_changed' },
+    })
+    const change = correct(classId, root, 50, 40)
+    const changed = await f.submit([change])
+    await commitOperation(client, correct(classId, root, 40, 42))
+    expect((await history(changed.call_id)).members[0]).toMatchObject({ result: 'changed', can_undo: false })
+    expect((await f.submit([undo(classId, change.op_id)])).receipts[0]).toMatchObject({
+      code: 'UNDO_CONFLICT', current: { reason: 'tx_changed_later' },
+    })
+    const mixedBuy = purchase({ ...f, productId })
+    const edit = saveProduct(classId, { product_id: productId, name: '合成玩具', stock: 1, description: '' }, { rev: 3 })
+    const mixed = await f.submit([mixedBuy, edit])
+    expect(mixed.receipts.map(row => row.code)).toEqual(['OK', 'OK'])
+    expect((await f.submit([batchUndo(classId, mixed.call_id, 2)])).receipts[0]).toMatchObject({
+      code: 'OK', result: { items: [{ target_op_id: edit.op_id, code: 'NOT_UNDOABLE' }, { target_op_id: mixedBuy.op_id, code: 'OK' }] },
+    })
+    expect((await history(mixed.call_id)).members).toMatchObject([
+      { type: 'shop.purchase', result: 'undone' },
+      { type: 'product.save', result: 'correctable', can_undo: false, changes: [
+        { field: 'icon', before: '星', after: null }, { field: 'description', before: '合成舊說明', after: '' },
+      ] },
+    ])
+    const retired = await f.submit([retireProduct(classId, productId, 5)])
+    expect((await history(retired.call_id)).members).toMatchObject([{
+      type: 'product.retire', can_undo: false, changes: [{ field: 'disabled', before: false, after: true }],
+    }])
+    const reopened = await f.submit([saveProduct(classId, { ...product.payload, stock: 2, description: '' }, { rev: 6 })])
+    expect((await history(reopened.call_id)).members).toMatchObject([{
+      type: 'product.save', changes: expect.arrayContaining([{ field: 'disabled', before: true, after: false }]),
+    }])
+    const teacherBuy = purchase({ ...f, productId })
+    await commitOperation(client, teacherBuy)
+    expect((await f.submit([undo(classId, teacherBuy.op_id)])).receipts[0].code).toBe('SCOPE_FORBIDDEN')
+  })
+
+  test('村莊歷史用白話區分交易商店動作及新增與改商品', () => {
+    const labels = {
+      'tx.correct': '更正點數', 'shop.purchase': '購買商品', 'inventory.use': '使用道具',
+      'product.save': '新增商品', 'product.retire': '停用商品',
+    }
+    for (const [type, label] of Object.entries(labels)) expect(actionLabel({ type })).toBe(label)
+    expect(actionLabel({ type: 'product.save', changes: [{ field: 'description', before: null, after: '' }] })).toBe('改商品')
   })
 })
