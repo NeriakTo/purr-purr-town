@@ -90,7 +90,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,

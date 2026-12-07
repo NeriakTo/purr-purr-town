@@ -23,14 +23,14 @@
 
 `get_transactions` 與老師存摺一樣保留舊資料作廢或斷鏈的根交易。這些交易的 `can_correct` 為 `false`。有效金額包含根交易與其更正、沖回差額。`amount`、`effective_amount`、`price`、`price_points` 及 `balance` 為十進位字串。將 `effective_amount` 或 `price_points` 帶回寫入工具時，轉成 JSON 數字。
 
-有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。
+有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。可帶 `only_if_no_proposal: true`，有待確認提議時回 `STALE_STATE`。同值點收保留待確認提議，改動狀態會取代提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
 - `points.apply_rule` 帶 `student_id`、`rule_id`、`rule_version`，從 `get_rules` 的 `rev` 取值。同批重複、當日同生同規則已有未沖回交易，或仍有歷史待確認套用時，該筆回 `INVALID_TRANSITION`。
 
-- `op.undo` 帶 `target_op_id`。只可撤銷本班小野自己成立的操作。
-- `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班小野自己的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
+- `op.undo` 帶 `target_op_id`。可撤銷本班任何操作者的可撤銷操作。在本班查不到目標時回 `SCOPE_FORBIDDEN`，省略 `current`。
+- `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班由小野成立的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
 - `task.create` 帶作業 ID、名稱、類型、發布日及截止日，可帶頁碼範圍與指派學生。省略 `expect`。
 - `task.update`、`task.void`、`task.restore` 帶作業 ID 及 `expect`。改作業另帶至少一項要改的欄位。作廢另帶 `reverse_effects`。
 - `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。
@@ -44,6 +44,8 @@
 同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷讓繳交列變成不參與時，相關學生待確認點收會結束。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
 
 點收、單筆撤銷與整批撤銷成立時，收據的 `result.cancelled_proposal_count` 帶這次結束的學生待確認點收數。整批撤銷回加總，沒有結束任何提議時回 0。
+
+單筆撤銷成立時，`result.target_type` 帶原操作類型，`result.reversal_amounts` 逐生列出非零的帳戶餘額差額，每項只有 `student_id` 與帶正負號的 JSON 數字 `amount`。沒有餘額變動時回空陣列。
 
 新增、修改、作廢、恢復作業及改訂正期限可更正。作廢作業用恢復作業回復。這五種操作用單筆撤銷會回 `NOT_UNDOABLE`，混在整批撤銷時會逐筆跳過。
 
@@ -86,8 +88,10 @@ SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更�
 
 ### 從 `7768f50` 換版
 
-由 `ppt_owner` 在同一交易依序重跑 `server/db-v2/sql/` 的三份檔案，再換上使用新工具的網站版本。
+由 `ppt_owner` 在同一交易依序重跑 `server/db-v2/sql/` 的五份檔案，再換上使用新工具的網站版本。
 
 1. `091-operation-execution.sql`
-2. `999-zc-mcp-agent-batches.sql`
-3. `999-ze-mcp-ledger-shop-reads.sql`
+2. `340-undo-operation.sql`
+3. `999-zb-mcp-submit.sql`
+4. `999-zc-mcp-agent-batches.sql`
+5. `999-ze-mcp-ledger-shop-reads.sql`

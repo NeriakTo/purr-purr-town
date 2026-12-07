@@ -72,7 +72,7 @@
 1. 提交先檢查交易隔離層級，再驗信封。操作須為物件、有非空的字串 `class_id`，且 `payload` 以資料庫的 JSONB 文字輸出計算，最多 64 KiB UTF-8。信封不符回 `BAD_ENVELOPE`。
 2. 單筆提交與放棄先驗傳入身分，無效身分拋出 `22023`。提交接受固定的排程及系統身分，放棄只接受老師。小野入口先檢查整批信封、重複編號、說明字數與清單大小。老師的 OP-01 先驗編號及取新班排隊鎖，來源班與已存在班級的存取檢查見「建班 OP-01」。其他提交驗班級存取權、編號格式及 OP-47 的推導編號，鎖住班級列後再驗一次存取權。班級不存在或無存取權都回 `CLASS_FORBIDDEN`，編號不符回 `INVALID_OP_ID`。這兩種回應都不登記操作。
 3. 登記編號。主鍵處理跨班同編號競爭。已有編號時依重送規則比對，內容衝突回 `OP_ID_REUSED`。
-4. 新操作依序檢查 `UNKNOWN_OP_TYPE`、`FORBIDDEN_ROLE`、`CLASS_ARCHIVED`、輸入的 `INVALID_PAYLOAD`、小野的 `SCOPE_FORBIDDEN`、`NOT_FOUND`、`ENTITY_INACTIVE`、`INVALID_TRANSITION`、`STALE_STATE`、各操作專屬檢查。專屬檢查若有 `ID_CONFLICT`，排在其餘專屬檢查之前。OP-50 與 OP-51 的目標檢查詳見各自的撤銷節。辨識 OP-01 至 OP-47、OP-50 至 OP-53。新班在此步檢查 OP-01 的輸入並建立資料。封存的例外是 OP-03。小野可呼叫 OP-14、OP-18、OP-19、OP-25 與 OP-50，撤銷限自己的操作。排程只可呼叫 OP-52，系統只可呼叫 OP-47。
+4. 新操作依序檢查 `UNKNOWN_OP_TYPE`、`FORBIDDEN_ROLE`、`CLASS_ARCHIVED`、輸入的 `INVALID_PAYLOAD`、小野的 `SCOPE_FORBIDDEN`、`NOT_FOUND`、`ENTITY_INACTIVE`、`INVALID_TRANSITION`、`STALE_STATE`、各操作專屬檢查。專屬檢查若有 `ID_CONFLICT`，排在其餘專屬檢查之前。OP-50 與 OP-51 的目標檢查詳見各自的撤銷節。辨識 OP-01 至 OP-47、OP-50 至 OP-53。新班在此步檢查 OP-01 的輸入並建立資料。封存的例外是 OP-03。小野可呼叫 OP-14、OP-18、OP-19、OP-25 與 OP-50。OP-50 可撤銷本班任何操作者的可撤銷操作。排程只可呼叫 OP-52，系統只可呼叫 OP-47。
 5. 套用操作後，推進 `class_seq` 並保存收據。OP-24 的金額是非零整數，絕對值至多 100000，理由至多 100 字，省略或空白時存「手動調整」。帳戶可為負值，這筆交易的 `earned_delta` 等於 `amount`。
 
 OP-14 接受 `expect.rev` 或同班且已成立的 `expect.after_op`。不存在或不參與的列接受 `rev: 0`；重新建立不參與的列會推進版本並重設基準。改成補交時保留作業扣分效果。其他狀態依現存效果沖回或新增。沖回採根交易的有效金額與原歸屬時間，包含 0 元沖回。小野可選填 `only_if_no_proposal: true`。版本通過後，帶此旗標的點收會先檢查待確認提議，再判斷同值與未裁決歷史效果。同值成立時保留待確認提議，真正改動才取代提議。
@@ -406,9 +406,9 @@ OP-12 真的作廢且選沖回時，逐筆沖回仍有效的作業效果，依�
 
 ## 撤銷 OP-50
 
-`op.undo` 屬累加型，禁止帶 `expect`，包含 JSON null。唯一的 `payload` 鍵是 `target_op_id`，接受既有操作的非空字串編號。老師可以撤銷本班任何操作者的操作，小野只能撤銷本班自己的操作。
+`op.undo` 屬累加型，禁止帶 `expect`，包含 JSON null。唯一的 `payload` 鍵是 `target_op_id`，接受既有操作的非空字串編號。老師與小野都可以撤銷本班任何操作者的可撤銷操作。
 
-1. 在本班查原操作。老師查不到回 `NOT_FOUND`。小野查不到或原操作屬於其他操作者，一律回 `SCOPE_FORBIDDEN`。兩者都省略 `current`。
+1. 在本班查原操作。老師查不到回 `NOT_FOUND`，小野查不到回 `SCOPE_FORBIDDEN`。兩者都省略 `current`。
 2. 原操作未成立或不在下表時，回 `NOT_UNDOABLE`。已被成立的撤銷處理過時，回 `ALREADY_UNDONE`。原操作的 `result.noop` 是 true 時，直接成立。
 3. 繳交類與五種訂正操作先查作業與學生是否有效。作業已作廢，或學生已轉出、封存時回 `ENTITY_INACTIVE`。逐項比較目前列的 `basis_rev` 與原收據的 `rev`，不符回 `UNDO_CONFLICT`（`basis_changed`）。OP-21 先驗本輪，再驗新輪。
 4. 依下表預檢各操作的其餘前提。通過所有檢查才寫入。一筆定案拒絕只保存拒絕收據，班級序號維持原值，也不佔用原操作的撤銷名額。
@@ -436,7 +436,7 @@ OP-12 真的作廢且選沖回時，逐筆沖回仍有效的作業效果，依�
 
 訂正撤銷按原收據恢復狀態，回復前先完成所有預檢。每列 `rev` 加一、`last_op_id` 記撤銷操作，`basis_rev` 回到原收據的 `prev_basis_rev`。收據依寫入順序列出各輪的 `status` 前後值及版本，有交易再附帳戶。回復後可用撤銷的 `op_id` 作為 `expect.after_op`。OP-23 與 OP-52 即使成立為 `noop`，仍不可撤銷。
 
-小野暫緩批次的成員還在等候確認時，老師與小野對該成員送 OP-50 都回 `NOT_UNDOABLE`。確認後成立的成員，小野可撤自己的，老師可撤本班的。處理小野批次的 OP-16 與 OP-17 本身皆不可撤。已處理的待確認項目再次收到 OP-16 或 OP-17 時回 `CONFIRMATION_NOT_PENDING`。
+小野暫緩批次的成員還在等候確認時，老師與小野對該成員送 OP-50 都回 `NOT_UNDOABLE`。確認後成立的成員，老師與小野都可依本班的單筆撤銷規則處理。處理小野批次的 OP-16 與 OP-17 本身皆不可撤。已處理的待確認項目再次收到 OP-16 或 OP-17 時回 `CONFIRMATION_NOT_PENDING`。
 
 ### 撤銷收據
 
