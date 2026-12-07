@@ -107,7 +107,8 @@ BEGIN
       CASE WHEN op->>'type' = 'task.void' AND receipt->>'status' = 'committed'
                AND mcp_operation_allowed(op->>'type') THEN
              jsonb_set(receipt, '{result}', receipt->'result' || mcp_task_void_result(receipt->'changes'))
-           WHEN op->>'type' = 'op.undo' AND receipt->>'status' = 'committed' THEN
+           WHEN op->>'type' = 'op.undo' AND receipt->>'status' = 'committed'
+               AND mcp_operation_allowed(op->>'type') THEN
              jsonb_set(receipt, '{result}', receipt->'result' || jsonb_build_object(
                'target_type', (
                  SELECT original.type
