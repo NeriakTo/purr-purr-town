@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { addAgentClass, setAgentLimits } from '../../db-v2/test-support/agent-fixtures.js'
+import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
+import { classSnapshot } from '../../db-v2/test-support/checks.js'
 import { useItem } from '../../db-v2/test-support/inventory.js'
 import { addClass, adjustment } from '../../db-v2/test-support/operations.js'
 import { retireProduct, saveProduct } from '../../db-v2/test-support/products.js'
@@ -10,6 +12,7 @@ import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
 import { currency, setSetting } from '../../db-v2/test-support/settings.js'
 import { purchase } from '../../db-v2/test-support/shop.js'
 import { addLegacyTransaction, correct, reverse } from '../../db-v2/test-support/transactions.js'
+import { undo } from '../../db-v2/test-support/undo.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
@@ -208,5 +211,117 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
       `, ['ppt_agent.' + name + '(' + types + ')'])
       expect(rows.map(row => row.allowed)).toEqual([true, false, false, false])
     }
+  })
+
+  test('交易商店的寫入與批次回覆僅含許可欄位，指定讀取回原值', async () => {
+    const f = await fixture()
+    const { classId, client, studentId } = f
+    const markers = ['合成商品名稱記號', '合成圖示記號', '合成說明記號', '合成事由記號',
+      '測試01姓名記號', '合成批次備註記號', '合成教師名稱記號']
+    const [name, icon, description, reason, studentName, note, teacherName] = markers
+    await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3', [studentName, classId, studentId])
+    await client.query('UPDATE ppt.classes SET teacher = $1 WHERE class_id = $2', [teacherName, classId])
+    const adjustmentOp = adjustment(f, 50)
+    adjustmentOp.payload.reason = reason
+    const funded = await commitOperation(client, adjustmentOp)
+    const root = funded.result.transactions[0]
+    const change = correct(classId, root, 50, 40, { reason })
+    const create = saveProduct(classId, { name, icon, description })
+    const productId = create.payload.product_id
+    const buy = purchase({ ...f, productId })
+    const use = useItem(classId, buy.payload.item_id)
+    const retire = retireProduct(classId, productId, 2)
+    const ops = [change, create, buy, use, retire]
+    async function checked(tool, args, hidden = markers) {
+      const response = await f.call(tool, args)
+      expect(response.isError, response.content[0].text).toBeUndefined()
+      for (const marker of hidden) expect(JSON.stringify(response)).not.toContain(marker)
+      return response.structuredContent
+    }
+    const send = ops => checked('submit_operations', { call_id: randomUUID(), note, ops: ops.map(entry) })
+    const done = await send(ops)
+    expect(done.receipts).toEqual(ops.map(op => ({
+      op_id: op.op_id, status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
+    })))
+    const stale = await send([correct(classId, root, 50, 0), saveProduct(classId, create.payload, { rev: 1 }),
+      retireProduct(classId, productId, 1), purchase({ ...f, productId }), useItem(classId, buy.payload.item_id)])
+    const productCurrent = {
+      product_id: productId, rev: 3, last_op_id: retire.op_id,
+      value: { disabled: true, price: 3, price_unit: 'point', stock: 2 },
+    }
+    expect(stale.receipts.map(({ code, current }) => ({ code, current }))).toEqual([
+      { code: 'STALE_STATE', current: { transaction_id: root, effective_amount: 40 } },
+      { code: 'STALE_STATE', current: productCurrent }, { code: 'STALE_STATE', current: productCurrent },
+      { code: 'ENTITY_INACTIVE', current: undefined }, { code: 'ITEM_ALREADY_USED', current: undefined },
+    ])
+    const history = await checked('get_agent_batches')
+    const members = history.batches.find(batch => batch.batch_id === done.call_id).members
+    expect(members).toEqual([
+      { op_id: change.op_id, status: 'committed', code: 'OK', can_undo: true, type: change.type, transaction_id: root },
+      { op_id: create.op_id, status: 'committed', code: 'OK', can_undo: false, type: create.type, product_id: productId },
+      { op_id: buy.op_id, status: 'committed', code: 'OK', can_undo: false, type: buy.type,
+        student_id: studentId, product_id: productId, item_id: buy.payload.item_id },
+      { op_id: use.op_id, status: 'committed', code: 'OK', can_undo: true, type: use.type, item_id: buy.payload.item_id },
+      { op_id: retire.op_id, status: 'committed', code: 'OK', can_undo: false, type: retire.type, product_id: productId },
+    ])
+    expect((await send([undo(classId, buy.op_id)])).receipts[0]).toMatchObject({
+      code: 'UNDO_CONFLICT', current: { reason: 'item_state_changed' },
+    })
+    expect((await send([batchUndo(classId, done.call_id, 5)])).receipts[0].code).toBe('OK')
+    const products = await checked('get_products', {}, [studentName, note, teacherName])
+    expect(products.products[0]).toMatchObject({ name, icon, description })
+    const transactions = await checked('get_transactions', {}, [icon, description, studentName, note, teacherName])
+    expect(transactions.transactions.find(row => row.transaction_id === root).reason).toBe(reason)
+    await checked('get_backpacks', {}, [icon, description, studentName, note, teacherName])
+  })
+
+  test('交易商店保留業務與跨班拒絕，每筆存收據', async () => {
+    const f = await fixture()
+    const { classId, client } = f
+    const foreign = await addClass(client)
+    await client.query("UPDATE ppt.students SET name = '測試01' WHERE class_id = $1", [foreign.classId])
+    const foreignProduct = saveProduct(foreign.classId, { name: '合成別班商品' })
+    await commitOperation(client, foreignProduct)
+    const foreignProductId = foreignProduct.payload.product_id
+    const foreignRoot = (await commitOperation(client, adjustment(foreign, 20))).result.transactions[0]
+    const foreignPurchase = purchase({ ...foreign, productId: foreignProductId })
+    await commitOperation(client, foreignPurchase)
+    const before = await classSnapshot(client, foreign.classId)
+    const product = saveProduct(classId, { name: '合成本班商品' })
+    await commitOperation(client, product)
+    const productId = product.payload.product_id
+    const cases = [
+      [correct(classId, foreignRoot, 20, 2), 'NOT_FOUND'],
+      [purchase({ ...f, productId, studentId: foreign.studentId }), 'NOT_FOUND'],
+      [useItem(classId, foreignPurchase.payload.item_id), 'NOT_FOUND'],
+      [saveProduct(classId, foreignProduct.payload, { rev: 2 }), 'STALE_STATE'],
+      [retireProduct(classId, foreignProductId, 2), 'NOT_FOUND'],
+    ]
+    const root = (await commitOperation(client, adjustment(f, 50))).result.transactions[0]
+    await commitOperation(client, reverse(classId, root, 50))
+    const priceRead = await f.call('get_products')
+    expect(priceRead.isError).toBeUndefined()
+    const [{ price_points }] = priceRead.structuredContent.products
+    await commitOperation(client, saveProduct(classId, { ...product.payload, price: 4 }, { rev: 1 }))
+    const empty = saveProduct(classId, { name: '合成售完商品', stock: 0 })
+    const retired = saveProduct(classId, { name: '合成停用商品' })
+    await commitOperation(client, empty)
+    await commitOperation(client, retired)
+    await commitOperation(client, retireProduct(classId, retired.payload.product_id, 1))
+    cases.push(
+      [purchase({ ...f, productId }, Number(price_points)), 'PRICE_CHANGED'],
+      [purchase({ ...f, productId: empty.payload.product_id }), 'OUT_OF_STOCK'],
+      [purchase({ ...f, productId }, 4), 'INSUFFICIENT_BALANCE'],
+      [purchase({ ...f, productId: retired.payload.product_id }), 'ENTITY_INACTIVE'],
+      [correct(classId, root, 0, 2), 'TX_ALREADY_REVERSED'],
+    )
+    const { receipts } = await f.submit(cases.map(([op]) => op))
+    expect(receipts.map(({ status, code }) => [status, code])).toEqual(cases.map(([, code]) => ['rejected', code]))
+    for (const receipt of receipts.filter(row => row.code !== 'STALE_STATE')) expect(receipt).not.toHaveProperty('current')
+    expect(receipts[3].current).toEqual({ product_id: foreignProductId, rev: 0, last_op_id: null, value: null })
+    const { rows } = await client.query('SELECT op_id, code FROM ppt.operations WHERE class_id = $1 AND op_id = ANY($2)',
+      [classId, cases.map(([op]) => op.op_id)])
+    expect(new Map(rows.map(({ op_id, code }) => [op_id, code]))).toEqual(new Map(cases.map(([op, code]) => [op.op_id, code])))
+    expect(await classSnapshot(client, foreign.classId)).toBe(before)
   })
 })
