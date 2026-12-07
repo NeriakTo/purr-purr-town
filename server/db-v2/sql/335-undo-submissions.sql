@@ -42,23 +42,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION ppt.check_mcp_undo_submission_proposal(p_target ppt.operations, p_actor jsonb)
-RETURNS void
-LANGUAGE plpgsql
-SET search_path = pg_catalog, ppt, pg_temp
-AS $$
-DECLARE
-  change jsonb := receipt_entity_change(p_target.receipt, 'submission');
-  task_key text := change->'key'->>'task_id';
-  student_key text := change->'key'->>'student_id';
-BEGIN
-  IF (change->'prev_value'->>'assignment_active')::boolean IS NOT TRUE
-    AND (pending_submission_proposal(p_target.class_id, task_key, student_key)).confirmation_id IS NOT NULL
-  THEN
-    PERFORM reject_undo_conflict(p_actor, 'proposal_pending', '{}'::jsonb);
-  END IF;
-END;
-$$;
+DROP FUNCTION IF EXISTS ppt.check_mcp_undo_submission_proposal(ppt.operations, jsonb);
 
 CREATE OR REPLACE FUNCTION ppt.restore_submission_row(p_current ppt.submissions, p_change jsonb, p_op_id text)
 RETURNS ppt.submissions

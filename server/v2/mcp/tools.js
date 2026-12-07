@@ -32,9 +32,9 @@ const pages = {
     marker: row => [row.rule_id],
   },
   get_tasks_and_submissions: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_tasks_and_submissions($1, $2, $3, $4, $5)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_schoolwork($1, $2, $3, $4, $5, $6)',
     resultKey: 'tasks_and_submissions',
-    marker: row => [row.task_id, row.student_id],
+    marker: row => [row.task_id, row.student_id, row.correction?.correction_id],
   },
   get_agent_batches: {
     sql: 'SELECT * FROM ppt_agent.mcp_get_agent_batches($1, $2, $3, $4, $5)',
@@ -47,7 +47,14 @@ const uuidV4 = {
   type: 'string', minLength: 36, maxLength: 36,
   pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 }
-const optionalText = maxLength => ({ type: 'string', pattern: '^[^\\u0000]*$', maxLength })
+const optionalText = maxLength => ({ type: 'string', pattern: '^[^\\u0000]*$', ...(maxLength !== undefined && { maxLength }) })
+const calendarDay = { type: 'string', format: 'date', minLength: 10, maxLength: 10, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+const nullable = schema => ({ oneOf: [schema, { type: 'null' }] })
+const taskFields = {
+  title: text, task_type: text, page_text: nullable(optionalText()), due_on: calendarDay,
+}
+const correctionTarget = { correction_id: text }
+const reverseEffects = { type: 'boolean' }
 const objectSchema = (properties, required) => ({ type: 'object', additionalProperties: false, required, properties })
 const expectSchema = {
   oneOf: [
@@ -62,7 +69,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、手動加扣分、手動規則，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -88,6 +95,32 @@ const submitTool = {
           operationSchema('batch.undo', objectSchema({
             batch_id: text, expect_op_count: { type: 'integer', minimum: 1, maximum: 50 },
           }, ['batch_id', 'expect_op_count'])),
+          operationSchema('task.create', objectSchema({
+            task_id: uuidV4, ...taskFields, published_on: calendarDay,
+            assignee_ids: { type: 'array', minItems: 1, uniqueItems: true, items: text },
+          }, ['task_id', 'title', 'task_type', 'published_on', 'due_on'])),
+          operationSchema('task.update', {
+            ...objectSchema({ task_id: text, ...taskFields }, ['task_id']), minProperties: 2,
+          }, expectSchema),
+          operationSchema('task.void', objectSchema({
+            task_id: text, reverse_effects: reverseEffects,
+          }, ['task_id', 'reverse_effects']), expectSchema),
+          operationSchema('task.restore', objectSchema({ task_id: text }, ['task_id']), expectSchema),
+          operationSchema('correction.require', objectSchema({
+            correction_id: uuidV4, task_id: text, student_id: text,
+            due_on: nullable(calendarDay), note: nullable(optionalText(100)),
+          }, ['correction_id', 'task_id', 'student_id'])),
+          operationSchema('correction.mark_returned', objectSchema(correctionTarget, ['correction_id']), expectSchema),
+          operationSchema('correction.confirm', objectSchema(correctionTarget, ['correction_id']), expectSchema),
+          operationSchema('correction.redo', objectSchema({
+            ...correctionTarget, next_correction_id: uuidV4, next_due_on: nullable(calendarDay),
+          }, ['correction_id', 'next_correction_id']), expectSchema),
+          operationSchema('correction.cancel', objectSchema({
+            ...correctionTarget, reverse_effects: reverseEffects,
+          }, ['correction_id', 'reverse_effects']), expectSchema),
+          operationSchema('correction.set_due', objectSchema({
+            ...correctionTarget, due_on: nullable(calendarDay),
+          }, ['correction_id', 'due_on']), expectSchema),
         ],
       },
     },
@@ -112,7 +145,7 @@ const tools = [
   },
   { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
-  { name: 'get_tasks_and_submissions', description: '逐列讀取作業及學生繳交狀態。', inputSchema: pageSchema },
+  { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   submitTool,
 ]
@@ -130,13 +163,17 @@ function matchesSchema(schema, value) {
   switch (schema.type) {
     case 'object': {
       const { required = [], properties } = schema
-      return isObject(value) && required.every(key => Object.hasOwn(value, key))
+      return isObject(value) && Object.keys(value).length >= (schema.minProperties ?? 0)
+        && required.every(key => Object.hasOwn(value, key))
         && Object.entries(value).every(([key, entry]) =>
           Object.hasOwn(properties, key) && matchesSchema(properties[key], entry))
     }
     case 'array':
-      return Array.isArray(value) && value.length >= schema.minItems && value.length <= schema.maxItems
+      return Array.isArray(value) && value.length >= schema.minItems && value.length <= (schema.maxItems ?? Infinity)
+        && (!schema.uniqueItems || new Set(value).size === value.length)
         && value.every(entry => matchesSchema(schema.items, entry))
+    case 'null':
+      return value === null
     case 'integer':
       return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum
     case 'string': {
@@ -166,21 +203,42 @@ function boundedResult(data, id) {
   return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
 }
 
-function projectReceipt(receipt, type) {
+function projectReceipt(receipt, { type, payload }) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
+  if (status === 'committed' && ['submission.set_status', 'op.undo', 'batch.undo'].includes(type)) {
+    projected.result = { cancelled_proposal_count: receipt.result?.cancelled_proposal_count ?? 0 }
+  }
   if (type === 'op.undo' || type === 'batch.undo') {
     if (code === 'STALE_STATE' && type === 'batch.undo' && current) {
       projected.current = { op_count: current.op_count }
     } else if (code === 'UNDO_CONFLICT' && current) {
       projected.current = { reason: current.reason }
     } else if (status === 'committed' && type === 'batch.undo') {
-      projected.result = { items: receipt.result.items.map(item => ({
+      projected.result.items = receipt.result.items.map(item => ({
         target_op_id: item.target_op_id,
         code: item.code ?? 'OK',
         ...(item.code === 'UNDO_CONFLICT' && { reason: item.current?.reason }),
-      })) }
+      }))
       projected.warnings = receipt.warnings.map(({ code, target_op_id }) => ({ code, target_op_id }))
+    }
+    return projected
+  }
+  const isTask = type.startsWith('task.')
+  const isCorrection = type.startsWith('correction.')
+  if (isTask || isCorrection) {
+    if (type === 'task.void' && status === 'committed') {
+      const { reversal_amounts, cancelled_proposal_count } = receipt.result
+      projected.result = { reversal_amounts, cancelled_proposal_count }
+    } else if (code === 'STALE_STATE' && current) {
+      const { rev, last_op_id, value } = current
+      projected.current = isTask ? {
+        task_id: payload.task_id, rev, last_op_id,
+        value: { status: value.voided ? 'voided' : 'active', due_on: value.due_on },
+      } : {
+        correction_id: payload.correction_id, rev, last_op_id,
+        value: { status: value.status, round: value.round, due_on: value.due_on },
+      }
     }
     return projected
   }
@@ -205,7 +263,7 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
     return rows[0].receipt
   })
   return boundedResult(receipt.receipts
-    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index].type)) }
+    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index])) }
     : receipt, id)
 }
 

@@ -9,7 +9,10 @@ IMMUTABLE
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
   VALUES ('submission.set_status', false), ('points.adjust', true), ('points.apply_rule', false),
-         ('op.undo', false), ('batch.undo', true);
+         ('op.undo', false), ('batch.undo', true),
+         ('task.create', true), ('task.update', true), ('task.void', true), ('task.restore', true),
+         ('correction.require', false), ('correction.mark_returned', false), ('correction.confirm', true),
+         ('correction.redo', true), ('correction.cancel', true), ('correction.set_due', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
@@ -61,12 +64,7 @@ BEGIN
     END IF;
     PERFORM check_operation_input_and_target(p_op, p_actor);
 
-    IF p_mcp AND p_op->>'type' = 'submission.set_status' THEN
-      -- Validate and record the original payload, then force the proposal guard for execution.
-      p_op := jsonb_set(p_op, '{payload,only_if_no_proposal}', 'true'::jsonb);
-    ELSIF p_mcp AND p_op->>'type' = 'op.undo' THEN
-      PERFORM check_mcp_undo_proposal(p_op, p_actor);
-    ELSIF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
+    IF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
       IF p_rule_repeated OR mcp_rule_already_applied(p_op, p_time) THEN
         PERFORM reject_operation('INVALID_TRANSITION');
       END IF;
@@ -77,6 +75,17 @@ BEGIN
       outcome := apply_batch_undo_operation(p_op, p_actor, p_time, true);
     ELSE
       outcome := apply_operation(p_op, p_actor, p_time);
+    END IF;
+    IF p_mcp AND p_op->>'type' = 'task.create' THEN
+      -- The first change is the task; subsequent changes describe its submissions.
+      outcome.changes := jsonb_set(outcome.changes, '{0,value,assignee_ids}',
+        coalesce(p_op->'payload'->'assignee_ids', 'null'::jsonb));
+    ELSIF p_mcp AND p_op->>'type' IN ('submission.set_status', 'op.undo') THEN
+      outcome.result := outcome.result || (
+        SELECT jsonb_build_object('cancelled_proposal_count', count(*))
+        FROM jsonb_array_elements(outcome.changes) AS entries(change)
+        WHERE change->>'entity' = 'confirmation' AND change->'value'->>'status' = 'superseded'
+      );
     END IF;
     seq := advance_class_sequence(p_op->>'class_id');
     receipt := operation_receipt(

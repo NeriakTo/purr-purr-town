@@ -6,10 +6,10 @@ import { agentCallRow, addAgentClass, addAgentTask, addManualRule, agentApplyRul
 import { heldMemberRows, holdAgentBatch } from './test-support/agent-held.js'
 import { revokeViewAuthorization, withViewRole } from './test-support/agent-views.js'
 import { batchUndo } from './test-support/batch-undo.js'
-import { confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
+import { confirm, confirmationsFor, propose, submissionData } from './test-support/confirmations.js'
 import { adjustment, addClass } from './test-support/operations.js'
 import { agentSubmitAs, connectAsRole } from './test-support/roles.js'
-import { commitOperation, voidTask } from './test-support/schoolwork.js'
+import { commitOperation } from './test-support/schoolwork.js'
 import { setStatus, submissionRow } from './test-support/submissions.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 import { reverse } from './test-support/transactions.js'
@@ -94,11 +94,11 @@ describeDatabase('小野 MCP 固定直寫', () => {
     const adjust = adjustment(target, 15)
     const otherClass = await addAgentClass(client)
     const reverseOp = reverse(classId, randomUUID(), 5)
-    const voidOp = voidTask(classId, randomUUID(), false)
+    const closedOp = confirm(classId, randomUUID(), 'confirmation.reject')
     const foreign = adjustment({ classId, studentId: otherClass.studentId }, 5)
     const callId = randomUUID()
     const result = await withViewRole(db(), 'ppt_web', web =>
-      send(web, hash, classId, [adjust, reverseOp, voidOp, foreign], callId))
+      send(web, hash, classId, [adjust, reverseOp, closedOp, foreign], callId))
     expect(result.receipts).toMatchObject([
       ok, rejection('FORBIDDEN_ROLE'), rejection('FORBIDDEN_ROLE'), rejection('SCOPE_FORBIDDEN'),
     ])
@@ -175,21 +175,30 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect(await confirmationsFor(client, classId)).toHaveLength(1)
   })
 
-  it('即使省略旗標或明送 false，有待審提議也拒絕點收並保留提議', async () => {
+  it.each([undefined, false])('小野點收旗標為 %s 時，同值保留提議、改動取代提議', async flag => {
     const { client } = db()
     const { classId, hash, ...target } = await fixture()
     const [submission] = await addAgentTask(client, { classId, ...target })
     await commitOperation(client, propose(submission, 'on_time'))
     const before = await confirmationsFor(client, classId)
-    const op = setStatus(submission, 'on_time')
+    const mark = status => {
+      const op = setStatus(submission, status)
+      if (flag !== undefined) op.payload.only_if_no_proposal = flag
+      return op
+    }
     await withViewRole(db(), 'ppt_web', async web => {
-      const result = await send(web, hash, classId, [
-        op, { ...replaceId(op), payload: { ...op.payload, only_if_no_proposal: false } },
-      ])
-      expect(result.receipts).toMatchObject(Array(2).fill(rejection('STALE_STATE')))
+      const guarded = setStatus(submission, 'on_time')
+      guarded.payload.only_if_no_proposal = true
+      expect((await send(web, hash, classId, [guarded])).receipts)
+        .toMatchObject([rejection('STALE_STATE')])
+      expect(await confirmationsFor(client, classId)).toEqual(before)
+      expect((await send(web, hash, classId, [mark('pending')])).receipts)
+        .toMatchObject([{ ...ok, result: { noop: true } }])
+      expect(await confirmationsFor(client, classId)).toEqual(before)
+      expect((await send(web, hash, classId, [mark('on_time')])).receipts).toMatchObject([ok])
     })
-    expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', rev: 1 })
-    expect(await confirmationsFor(client, classId)).toEqual(before)
+    expect(await submissionRow(client, submission)).toMatchObject({ status: 'on_time', rev: 2 })
+    expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded', rev: 2 }])
   })
 
   it('老師可用 OP-50 撤點數並用 OP-51 回復整批點收及點數', async () => {
@@ -348,7 +357,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 10 }])
   })
 
-  it.each(['單筆', '整批'])('小野%s撤銷保留待審提議，老師仍可撤銷並結清提議', async mode => {
+  it.each(['單筆', '整批'])('小野%s撤銷撤回指派並結清提議', async mode => {
     const { client } = db()
     const target = await fixture()
     const { classId, hash } = target
@@ -360,27 +369,22 @@ describeDatabase('小野 MCP 固定直寫', () => {
     const original = await send(client, hash, classId, [mark, points])
     expect(original.receipts).toMatchObject([ok, ok])
     await commitOperation(client, propose(submission, 'on_time'))
-    const before = await confirmationsFor(client, classId)
     const single = mode === '單筆'
     const op = single ? undo(classId, mark.op_id) : batchUndo(classId, original.call_id, 2)
-    const blocked = { ...rejection('UNDO_CONFLICT'), current: { reason: 'proposal_pending' } }
     const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [op]))
     if (single) {
-      expect(result.receipts).toMatchObject([blocked])
+      expect(result.receipts).toMatchObject([{ ...ok, result: { undo: { target_op_id: mark.op_id } } }])
     } else {
       expect(result.receipts).toMatchObject([{ ...ok, result: { items: [
         { target_op_id: points.op_id, outcome: 'undone' },
-        { target_op_id: mark.op_id, outcome: 'skipped', code: 'UNDO_CONFLICT', current: blocked.current },
+        { target_op_id: mark.op_id, outcome: 'undone' },
       ] } }])
     }
     const { rows: [saved] } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
     expect(saved.receipt).toMatchObject(result.receipts[0])
-    expect(await confirmationsFor(client, classId)).toEqual(before)
-    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: true })
-    // Once the agent has closed a batch, the teacher can still undo any skipped member individually.
-    await commitOperation(client, single ? replaceId(op) : undo(classId, mark.op_id))
     expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: single ? 2 : 0 }])
   })
 
 

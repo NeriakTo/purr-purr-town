@@ -102,7 +102,8 @@ function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) 
             onClick={event => actions?.restore(card, event.currentTarget)}>恢復</OverviewButton>
           : <>
             <OverviewButton disabled={disabled} onClick={event => actions?.record(card, event.currentTarget)}>記訂正</OverviewButton>
-            <OverviewButton disabled={disabled} onClick={event => actions?.void(card, event.currentTarget)}>作廢</OverviewButton>
+            <OverviewButton disabled={disabled} data-task-overview-void
+              onClick={event => actions?.void(card, event.currentTarget)}>作廢</OverviewButton>
           </>}
         <OverviewButton aria-expanded={expanded} onClick={expand}>{expanded ? '收起' : '展開'}</OverviewButton>
       </div>
@@ -133,17 +134,19 @@ function StudentView({ students }) {
     : <p>沒有符合條件的任務</p>
 }
 
-export default function TaskOverview({ data, actions, renderBatch, results, batch, restricted, focusSelection }) {
+export default function TaskOverview({ data, actions, renderBatch, results, batch, restricted, focusSelection, destinationTaskId }) {
   const id = useId()
   const [tab, setTab] = useState('work')
   const [view, setView] = useState('tasks')
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState(null)
   const [correctionFilter, setCorrectionFilter] = useState('ongoing')
   const [expanded, setExpanded] = useState(new Set())
   const scrollRef = useRef(null)
+  const focusedDestination = useRef(false)
 
   const overview = data?.overview
-  const displayedFilter = focusSelection?.filter ?? filter
+  const destinationFilter = overview?.voided.some(card => card.id === destinationTaskId) ? 'voided' : 'all'
+  const displayedFilter = focusSelection?.filter ?? filter ?? destinationFilter
   const displayedTab = focusSelection ? 'work' : tab
   const displayedView = focusSelection ? 'tasks' : view
   const filters = overview ? [
@@ -190,15 +193,21 @@ export default function TaskOverview({ data, actions, renderBatch, results, batc
 
   const selectedType = displayedFilter.startsWith(TYPE_FILTER_PREFIX) ? displayedFilter.slice(TYPE_FILTER_PREFIX.length) : undefined
   const cards = overview && filterTasks(overview, displayedFilter, selectedType)
+  const hasDestination = Boolean(destinationTaskId && cards?.some(card => card.id === destinationTaskId))
   useLayoutEffect(() => {
-    if (!focusSelection) return
+    const initial = hasDestination && !focusedDestination.current
+    if (!focusSelection && !initial) return
+    const id = focusSelection?.taskId ?? destinationTaskId
     const panel = scrollRef.current
     const target = [...panel.querySelectorAll('[data-task-overview-card]')]
-      .find(element => element.dataset.taskOverviewCard === focusSelection.taskId)
-    const button = target?.querySelector('[data-task-overview-restore]')
+      .find(element => element.dataset.taskOverviewCard === id)
+    if (!focusSelection && !target) return
+    if (initial) focusedDestination.current = true
+    const button = target?.querySelector('[data-task-overview-restore], [data-task-overview-void]')
     if (button && !button.disabled) button.focus()
+    else if (initial && target) { target.tabIndex = -1; target.focus() }
     else panel.parentElement.querySelector('.ppt-task-overview__filters button[aria-pressed="true"]')?.focus()
-  }, [focusSelection])
+  }, [destinationTaskId, focusSelection, hasDestination])
   return <div className="ppt-task-overview">
     <div className="ppt-task-overview__head">
       <div role="tablist" className="ppt-task-overview__tabs">

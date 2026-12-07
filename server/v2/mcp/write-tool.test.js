@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 
 import { addAgentClass, addAgentTask, addManualRule } from '../../db-v2/test-support/agent-fixtures.js'
 import { propose } from '../../db-v2/test-support/confirmations.js'
 import { teacher as classOwner } from '../../db-v2/test-support/operations.js'
-import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
+import { commitOperation, createTask } from '../../db-v2/test-support/schoolwork.js'
 import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { createTestSession } from '../test-support/fixtures.js'
@@ -74,16 +74,19 @@ function mockApp(receipts) {
   return { app, queries, phases, logger }
 }
 
-test('公告嚴格分流的五種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
+test('公告嚴格分流的十五種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
   const { app, queries } = mockApp([])
   const list = (await call(app)).json().result.tools
   const write = list.find(tool => tool.name === 'submit_operations')
   expect(write?.inputSchema.properties.ops).toMatchObject({ minItems: 1, maxItems: 50, items: {
     oneOf: expect.any(Array),
   } })
+  expect(write.description).toBe('有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。')
   const variants = write.inputSchema.properties.ops.items.oneOf
   expect(variants.map(variant => variant.properties.type.const)).toEqual([
     'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
+    'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require', 'correction.mark_returned',
+    'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   ])
   for (const variant of variants) {
     expect(variant.additionalProperties).toBe(false)
@@ -241,9 +244,12 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     ], classId)
     const submitted = result(await call(app, 'submit_operations', args, token))
     expect(submitted.receipts[0]).toEqual({
-      op_id: args.ops[0].op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, replayed: false,
-      current: { rev: 1, last_op_id: expect.any(String), value: { status: 'pending', assignment_active: true }, has_pending_proposal: true },
+      op_id: args.ops[0].op_id, status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
+      result: { cancelled_proposal_count: 1 },
     })
+    expect(result(await read('get_tasks_and_submissions')).tasks_and_submissions).toContainEqual(
+      expect.objectContaining({ task_id: taskId, student_id: studentId, has_pending_proposal: false }),
+    )
     expect(submitted.receipts.slice(1)).toMatchObject(Array(4).fill({
       status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
     }))
@@ -283,8 +289,9 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     const markCall = batch([mark], classId)
     expect((await submit(markCall)).receipts).toMatchObject([{ code: 'OK' }])
     await commitOperation(client, propose(target, 'on_time'))
+    expect((await read()).batches[0].members).toMatchObject([{ op_id: mark.op_id, can_undo: true }])
     expect((await submit(batch([undoOp(mark.op_id)], classId))).receipts).toMatchObject([
-      { code: 'UNDO_CONFLICT', current: { reason: 'proposal_pending' } },
+      { status: 'committed', code: 'OK', result: { cancelled_proposal_count: 1 } },
     ])
     const additions = [firstId, secondId].map(studentId => {
       const op = adjust(studentId)
@@ -338,4 +345,53 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     }])
   })
 
+  test('回覆及老師摘要保留點收、單筆撤銷與整批撤銷的提議取消數', async () => {
+    const { client } = database
+    const fixture = await addAgentClass(client, 4)
+    const { classId, studentIds } = fixture
+    for (const [index, studentId] of studentIds.entries()) {
+      await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3',
+        ['測試0' + (index + 1), classId, studentId])
+    }
+    const task = createTask(classId, { title: '合成提議取消驗收' })
+    await commitOperation(client, task)
+    const taskId = task.payload.task_id
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2 AND student_id <> $3',
+      [classId, taskId, studentIds[0]])
+    const pool = database.createWebsitePool()
+    const print = vi.fn()
+    await runTokenCommand(pool, ['issue', '--label', '合成提議取消驗收', '--class', classId], print)
+    const mcp = buildMcpApp({ pool })
+    const teacherApp = buildV2App({ pool })
+    onTestFinished(async () => {
+      await mcp.close()
+      await teacherApp.close()
+    })
+    const submit = async args => result(await call(mcp, 'submit_operations', args, print.mock.calls[0][0]))
+    const proposeFor = studentId => commitOperation(client, propose({ classId, taskId, studentId }, 'on_time'))
+
+    await proposeFor(studentIds[0])
+    const noop = await submit(batch([checkIn(studentIds[0], taskId, 'pending', { rev: 1 })], classId))
+    const checked = await submit(batch([checkIn(studentIds[0], taskId, 'on_time', { rev: 1 })], classId))
+    const assigned = studentIds.slice(1).map(id => checkIn(id, taskId, 'pending', { rev: 0 }))
+    expect((await submit(batch([assigned[0]], classId))).receipts).toMatchObject([{ code: 'OK' }])
+    const original = batch([...assigned.slice(1), adjust(studentIds[0])], classId)
+    expect((await submit(original)).receipts).toMatchObject(Array(3).fill({ code: 'OK' }))
+    for (const studentId of studentIds.slice(1)) await proposeFor(studentId)
+
+    const single = await submit(batch([undoOp(assigned[0].op_id)], classId))
+    const reverseAll = batch([undoBatch(original.call_id, 3)], classId)
+    const whole = await submit(reverseAll)
+    expect(whole.receipts[0].result.items).toEqual(original.ops.toReversed().map(op => ({
+      target_op_id: op.op_id, code: 'OK',
+    })))
+    const token = await createTestSession(client, classOwner.id)
+    const { agent_batches: history } = await readJson({ app: teacherApp, token, target: fixture }, 'state')
+    for (const [saved, count] of [[noop, 0], [checked, 1], [single, 1], [whole, 2]]) {
+      expect(saved.receipts).toMatchObject([{ code: 'OK', result: { cancelled_proposal_count: count } }])
+      expect(history.find(row => row.batch_id === saved.call_id)?.members)
+        .toMatchObject([{ cancelled_proposal_count: count }])
+    }
+    expect((await submit(reverseAll)).receipts).toEqual([{ ...whole.receipts[0], replayed: true }])
+  })
 })

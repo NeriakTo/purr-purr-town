@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { isOpenCorrection } from '../ops/correction.definitions.js'
+import { formatJournalDate } from '../journal/calendar-model.js'
+import { isOpenCorrection, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
 import { CANCEL, CONFIRM, UNDO } from './passport-correction.js'
 import { digits } from './passbook-model.js'
 
@@ -10,7 +11,7 @@ const savedLabel = {
   [CONFIRM]: '已記訂正完成。', [CANCEL]: '已取消這一輪。', [UNDO]: '已改為要訂正。',
 }
 
-function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, onConflict }) {
+function CorrectionRow({ round, entry, destination, originalText, feedback, failed, disabled, onSave, onCancel, onConflict, onEditDue }) {
   const field = useId()
   const heading = useRef(null)
   const more = useRef(null)
@@ -36,9 +37,11 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
 
   return (
     <section className="ppt-passport-card ppt-passport-checkin ppt-passport-correction"
-      data-correction-id={round.id} data-correction-status={status}>
-      <div className="ppt-passport-line">
+      data-correction-id={round.id} data-correction-status={status} data-correction-destination={destination || undefined}>
+      <div className="ppt-passport-line ppt-passport-correction__head">
         <h4 tabIndex={-1} ref={heading}>{round.title} 第 {round.number} 輪</h4>
+        {!locked && entry?.actions.includes(SET_CORRECTION_DUE) &&
+          <button type="button" className="ppt-button" onClick={event => onEditDue(round, event.currentTarget)}>改期限</button>}
         {!locked && isOpenCorrection(status) &&
           <div className="ppt-passport-correction__more" onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false)
@@ -57,6 +60,8 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
             </div>}
           </div>}
       </div>
+      <p className="ppt-passport-line">期限 {entry?.dueOn ? formatJournalDate(entry.dueOn) : '未設定'}</p>
+      {originalText && <p className="ppt-passport-line">{originalText}</p>}
       {status !== 'cancelled' && <>
         <p className="ppt-passport-line">
           訂正｜<span className="ppt-passport-checkin__status" data-status={status === 'confirmed' ? 'ok' : undefined}>
@@ -90,12 +95,14 @@ function CorrectionRow({ round, feedback, failed, disabled, onSave, onCancel, on
   )
 }
 
-export default function PassportCorrection({ rounds, feedback, conflicts, disabled, ...actions }) {
+export default function PassportCorrection({ rounds, feedback, conflicts, disabled, trackedRounds, destinationId, originalText, ...actions }) {
   if (!rounds.length) return null
   return (
     <section className="ppt-passport-corrections">
       <h3>訂正清單 <small>{rounds.length} 項</small></h3>
       {rounds.map(round => <CorrectionRow key={round.id} round={round} feedback={feedback.get(round.id)}
+        entry={trackedRounds?.get(round.id)} destination={round.id === destinationId}
+        originalText={round.id === destinationId ? originalText : undefined}
         failed={conflicts.get(round.id)} disabled={disabled} {...actions} />)}
     </section>
   )

@@ -23,7 +23,7 @@ export function createDialogStack() {
     for (const listener of [...listeners]) listener()
   }
 
-  function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window', onRequestClose, initialFocus, closeLabel, parent = returnFocus?.closest?.('[data-ppt-dialog]')?.dataset.pptDialog } = {}) {
+  function open({ title, size = 'M', content = null, key = null, closeOnEsc = true, returnFocus = currentFocus(), variant = 'window', onRequestClose, initialFocus, closeLabel, backLabel, parent = returnFocus?.closest?.('[data-ppt-dialog]')?.dataset.pptDialog } = {}) {
     if (typeof title !== 'string' || !title) throw new TypeError('視窗需要標題')
     if (!DIALOG_SIZES.includes(size)) throw new TypeError(`視窗寬度只有 S、M、L 三級，收到 ${size}`)
     if (!DIALOG_VARIANTS.includes(variant)) throw new TypeError(`視窗樣式只有 window、compact、fullscreen 三種，收到 ${String(variant)}`)
@@ -33,7 +33,7 @@ export function createDialogStack() {
     }
     const id = `ppt-dialog-${nextId++}`
     setStack([...stack, Object.freeze({ id, title, size, content, key, closeOnEsc, returnFocus, variant, onRequestClose, initialFocus,
-      ...(closeLabel ? { closeLabel } : {}), ...(parent ? { parent } : {}) })])
+      ...(closeLabel ? { closeLabel } : {}), ...(backLabel ? { backLabel } : {}), ...(parent ? { parent } : {}) })])
     return id
   }
 

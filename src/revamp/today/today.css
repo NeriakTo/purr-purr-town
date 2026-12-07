@@ -85,6 +85,10 @@
   font-weight: 700;
 }
 
+.ppt-dialog:has(.ppt-dialog__back) .ppt-today-form__label {
+  font-size: 13px;
+}
+
 .ppt-today-form__input {
   width: 100%;
   min-width: 0;
@@ -298,4 +302,8 @@
 
 .ppt-today-menu__tracking {
   justify-content: space-between;
+}
+.ppt-today-form__original {
+  margin: 0;
+  overflow-wrap: anywhere;
 }

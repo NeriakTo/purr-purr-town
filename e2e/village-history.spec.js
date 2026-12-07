@@ -177,7 +177,7 @@ for (const [name, width, section, selector] of [
   test(name + '開正式的 M 級內容，鍵盤與關閉還焦', async ({ page }) => {
     await enter(page, { width, section })
     const root = await open(page, selector, { archive: false })
-    const todayTab = button(root, '小野今天做了什麼')
+    const todayTab = button(root, '小野做了什麼')
     const archiveTab = button(root, '過期任務')
     await expect(root).toHaveClass(/ppt-dialog--m\b/)
     await expect(button(root, '關閉')).toBeFocused()

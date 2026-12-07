@@ -7,8 +7,12 @@ import * as read from './read/agent-batches.js'
 describeDatabase('小野寫入與摘要類型', () => {
   const db = useTestDatabase()
 
-  test('SQL、MCP 公告及前後端摘要皆為同一組五種類型', async () => {
-    const expected = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo'])
+  test('SQL、MCP 公告及前後端摘要皆為同一組十五種類型', async () => {
+    const expected = new Set([
+      'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
+      'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
+      'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+    ])
     const { rows } = await db().client.query('SELECT type FROM ppt.mcp_operation_registry()')
     expect(rows.map(({ type }) => type).sort(), 'SQL 登記').toEqual([...expected].sort())
     const { inputSchema } = createMcpTools().findTool('submit_operations')

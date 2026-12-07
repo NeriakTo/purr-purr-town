@@ -208,10 +208,21 @@
 }
 
 .ppt-agent-history__scope {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-agent-history__scope select {
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-card);
+  color: inherit;
+  font: inherit;
 }
 
 .ppt-agent-history__empty {
@@ -289,6 +300,26 @@
 
 .ppt-agent-history__change {
   display: block;
+}
+
+.ppt-agent-history__values > td {
+  padding: 8px;
+  background: var(--ppt-card);
+}
+
+.ppt-agent-history__values table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.ppt-agent-history__values th[scope="row"],
+.ppt-agent-history__values thead td {
+  width: 25%;
+}
+
+.ppt-agent-history__values :is(ul, p) {
+  margin-block: 6px 0;
 }
 
 @container (max-width: 440px) {

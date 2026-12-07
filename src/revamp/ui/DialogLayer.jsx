@@ -90,6 +90,8 @@ function DialogFrame({ entry, isTop, depth }) {
             <span aria-hidden="true">×</span>
             {fullscreen && '關閉'}
           </button>
+          {entry.backLabel && <button type="button" className="ppt-button ppt-dialog__back"
+            onClick={() => dialogStack.requestClose(entry.id)}>{entry.backLabel}</button>}
         </header>
         {entry.content !== null && <div className="ppt-dialog__body">{entry.content}</div>}
       </section>

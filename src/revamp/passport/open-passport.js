@@ -14,9 +14,10 @@ export function openVillagerPassport({ studentId, title }, opener, options = {})
   const children = new Set()
   const id = openDialog({
     title, size: 'L', key,
-    returnFocus: opener, onRequestClose: (close, viaEscape) => requestClose(close, viaEscape),
+    returnFocus: opener, backLabel: options.backLabel, onRequestClose: (close, viaEscape) => requestClose(close, viaEscape),
     content: passportContent({
       scope, db, studentId, transactionId: options.transactionId, taskId: options.taskId, correctionId: options.correctionId,
+      originalText: options.originalText,
       bindClose: handler => { requestClose = handler },
       trackChild: id => children.add(id),
       ...(import.meta.env.MODE === 'test' ? { supplement: options.supplement } : {}),

@@ -1,5 +1,7 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
+import { formatJournalDate } from '../journal/calendar-model.js'
 import { STATUS } from '../passport/passport-model.js'
+import { TASK_EDIT_LABELS } from '../today/edit-task.js'
 
 const zone = 'Asia/Taipei'
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
@@ -7,29 +9,115 @@ const shortDay = new Intl.DateTimeFormat('zh-TW', { timeZone: zone, month: 'nume
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' })
 const today = () => day.format(Date.now())
 const subscribe = notify => {
-  const timer = setInterval(notify, 60_000)
-  return () => clearInterval(timer)
+  let timer
+  function schedule() {
+    timer = setTimeout(() => {
+      notify()
+      schedule()
+    }, 60_000 - Date.now() % 60_000)
+  }
+  schedule()
+  return () => clearTimeout(timer)
 }
 
 export function useAgentHistoryDate() {
-  const date = useSyncExternalStore(subscribe, today, today)
-  return { date, label: shortDay.format(new Date(date + 'T00:00:00+08:00')) }
+  const current = useSyncExternalStore(subscribe, today, today)
+  const [selected, setDate] = useState(current)
+  const midnight = Date.parse(current + 'T00:00:00+08:00')
+  const options = Array.from({ length: 7 }, (_, offset) => {
+    const date = day.format(midnight - offset * 86_400_000)
+    const prefix = ['今天 · ', '昨天 · '][offset] ?? ''
+    return { date, label: prefix + formatJournalDate(date) }
+  })
+  const inRange = options.some(option => option.date === selected)
+  if (!inRange) setDate(current)
+  return { date: inRange ? selected : current, current, options, setDate }
 }
 
 const undoTypes = new Set(['op.undo', 'batch.undo'])
-export const agentHistorySummaryTypes = new Set(['submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes])
+export const agentHistorySummaryTypes = new Set([
+  'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
+  'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
+  'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+])
 export const isCheckIn = member => member.type === 'submission.set_status'
-const signed = amount => amount > 0 ? '+' + amount : String(amount)
+export const signed = amount => amount > 0 ? '+' + amount : String(amount)
+const taskActions = {
+  'task.create': '新增作業',
+  'task.update': '改作業資料',
+  'task.void': '作廢作業',
+  'task.restore': '恢復作業',
+}
 const correctionActions = {
   'correction.require': '要求訂正',
   'correction.mark_returned': '標記已交回訂正',
+  'correction.confirm': '確認訂正',
+  'correction.redo': '退回重訂',
+  'correction.cancel': '取消訂正',
+  'correction.set_due': '改訂正期限',
+}
+const taskLabels = Object.values(taskActions)
+export const isCorrection = member => Object.hasOwn(correctionActions, member.type)
+export const isSchoolwork = member => Object.hasOwn(taskActions, member.type) || isCorrection(member)
+export const schoolworkSubject = (member, fallback = '作業') => [
+  member.task_title || fallback,
+  isCorrection(member) && Number.isInteger(member.round) ? '第 ' + member.round + ' 輪' : null,
+].filter(Boolean).join(' · ')
+export const studentLabel = student => student ?
+  [student.seat == null ? null : student.seat + '號', student.name].filter(Boolean).join(' ') || '—' : '—'
+
+const schoolworkFields = {
+  'task.update': {
+    title: TASK_EDIT_LABELS.title, task_type: TASK_EDIT_LABELS.task_type,
+    due_on: TASK_EDIT_LABELS.due_on, page_text: TASK_EDIT_LABELS.page_text,
+    published_on: '發布日', assignee_ids: '指派對象',
+  },
+  'task.void': { voided: '狀態' },
+  'task.restore': { voided: '狀態' },
+  'correction.set_due': { due_on: '期限' },
+}
+
+function assignmentLabel(value) {
+  return Array.isArray(value) && value.length ? '指定 ' + value.length + ' 人' : '全班'
+}
+
+function fieldValue(field, value) {
+  if (field === 'voided') return value ? '已作廢' : '使用中'
+  if (field === 'assignee_ids') return assignmentLabel(value)
+  if (field === 'due_on' || field === 'published_on') return value ? formatJournalDate(value) : '未設定'
+  return value || '（空白）'
+}
+
+export function schoolworkChanges(member) {
+  if (member.type === 'task.create' && member.committed) {
+    const values = new Map(member.changes?.map(({ field, after }) => [field, after]))
+    const due = values.get('due_on')
+    const assignees = values.get('assignee_ids')
+    const parts = [values.get('title') || schoolworkSubject(member)]
+    if (due) parts.push('截止 ' + shortDay.format(new Date(due + 'T00:00:00+08:00')))
+    if (Array.isArray(assignees) && assignees.length) parts.push(assignmentLabel(assignees))
+    return [{ label: '作業', before: '尚未建立', after: parts.join(' · ') }]
+  }
+  const fields = schoolworkFields[member.type] ?? {}
+  return Object.entries(fields).flatMap(([field, label]) => {
+    const { before, after } = member.changes?.find(change => change.field === field) ?? {}
+    if (before === undefined || after === undefined || before === after) return []
+    if (field === 'assignee_ids' && Array.isArray(before) && Array.isArray(after) &&
+      before.length === after.length && before.every(id => after.includes(id))) return []
+    return [{ label, before: fieldValue(field, before), after: fieldValue(field, after) }]
+  })
+}
+
+export function schoolworkOriginal(member) {
+  const fields = schoolworkChanges(member)
+  return fields.length ? '小野修改前：' + fields.map(({ label, before }) => label + ' ' + before).join('、') : ''
 }
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
     return member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
   }
-  return correctionActions[member.type] ?? '記錄'
+  return taskActions[member.type] ?? correctionActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
 
@@ -47,6 +135,7 @@ export function actionLabel(member, reversal = false) {
     return action(member)
   }
   if (isCheckIn(member)) return [member.task_title, STATUS[member.status]].filter(Boolean).join(' · ') || '點收'
+  if (isSchoolwork(member)) return [action(member), schoolworkSubject(member, '')].filter(Boolean).join(' ')
   return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
 }
 
@@ -66,17 +155,19 @@ export function changeDescription(member) {
 function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
-    if (!member.committed || !member.student) continue
+    if (!member.committed) continue
+    const target = !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
+    if (!target) continue
     const key = action(member)
-    const people = groups.get(key) ?? new Set()
-    people.add(member.student.id)
-    groups.set(key, people)
+    const targets = groups.get(key) ?? new Set()
+    targets.add(target)
+    groups.set(key, targets)
   }
   const labels = reversal ?
     ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), '記錄'] :
-    ['點收', '加分', '扣分', '調整點數']
+    ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions)]
   const summary = labels.flatMap(label => groups.has(label) ?
-    [label + ' ' + groups.get(label).size + ' 人'] : []).join('、')
+    [label + ' ' + groups.get(label).size + (!reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
   return summary ? (reversal ? '撤銷' : '') + summary : '沒有記錄成立'
 }
 
@@ -108,8 +199,11 @@ export function agentHistoryBatches(batches, date, attention) {
     const items = []
     if (members.length) items.push(historyItem(batch, time, members, false))
     if (undoMembers.length) {
-      const targets = undoMembers.filter(member => member.committed).flatMap(member => member.undo_targets ?? [])
-        .map(target => ({ ...target, committed: true, result: 'undone', can_undo: false }))
+      const targets = undoMembers.filter(member => member.committed).flatMap(member =>
+        (member.undo_targets ?? []).map((target, index) => ({
+          ...target, committed: true, result: 'undone', can_undo: false,
+          cancelled_proposal_count: index === 0 ? member.cancelled_proposal_count : 0,
+        })))
       items.push(historyItem(batch, time, targets, true, members.length ? batch.batch_id + ':undo' : batch.batch_id))
     }
     return items

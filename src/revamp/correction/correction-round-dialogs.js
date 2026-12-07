@@ -6,10 +6,15 @@ import { CorrectionRoundDestination, RoundForm } from './CorrectionRoundForm.jsx
 export const actionNames = { ...correctionRoundActions, [CANCEL_CORRECTION]: '取消這一輪' }
 export const actionOrder = [REDO_CORRECTION, CANCEL_CORRECTION, SET_CORRECTION_DUE]
 const confirmCancel = '退回這一輪已扣的分？'
-export function openCorrectionRoundForm({ entry, title, action, db, scope, opener }) {
+export function openCorrectionRoundForm({ entry, title, action, db, scope, opener, focusRound }) {
   const tracking = opener?.closest('.ppt-correction-tracking')
-  const restore = () => {
+  const restore = (changed = false) => {
     requestAnimationFrame(() => {
+      const heading = focusRound?.()
+      if (heading && !heading.closest('[inert]') && (changed || !opener?.isConnected || opener.disabled)) {
+        heading.focus()
+        return
+      }
       if (opener?.isConnected && !opener.disabled) return
       const result = tracking?.querySelector('.ppt-correction-result') ?? tracking?.querySelector('h3')
       result?.focus()
@@ -22,9 +27,10 @@ export function openCorrectionRoundForm({ entry, title, action, db, scope, opene
     onRequestClose: close => { close(); restore() },
     content: createElement(RoundForm, { entry, title, action, db, scope, close: changed => {
       closeDialog(id)
-      if (changed) restore()
+      if (changed) restore(true)
     }}),
   })
+  return id
 }
 
 export function showCorrectionRound({ entry, title, opener }) {

@@ -146,6 +146,8 @@ DECLARE
   items jsonb := '[]';
   warnings jsonb := '[]';
   noop boolean := true;
+  cancelled_proposals integer := 0;
+  result jsonb;
 BEGIN
   FOR item IN SELECT value FROM jsonb_array_elements(prepare_batch_undo_items(p_op)) WITH ORDINALITY ORDER BY ordinality
   LOOP
@@ -153,6 +155,8 @@ BEGIN
     IF item->>'undo_op_id' IS NOT NULL THEN
       receipt := execute_batch_undo_item(p_op, item, p_actor, p_time, p_mcp);
       warnings := warnings || batch_undo_item_warnings(item, receipt);
+      cancelled_proposals := cancelled_proposals
+        + coalesce((receipt->'result'->>'cancelled_proposal_count')::integer, 0);
       IF receipt->>'status' = 'committed' AND receipt->'result'->'noop' = 'false'::jsonb THEN
         noop := false;
       END IF;
@@ -160,11 +164,15 @@ BEGIN
     items := items || jsonb_build_array(batch_undo_result_item(item, receipt));
   END LOOP;
 
-  RETURN (operation_result(p_noop => noop) || jsonb_build_object(
+  result := operation_result(p_noop => noop) || jsonb_build_object(
     'batch', jsonb_build_object('batch_id', p_op->'payload'->'batch_id',
                                'op_count', (p_op->'payload'->'expect_op_count')::integer),
     'items', items
-  ), '[]'::jsonb, warnings)::operation_outcome;
+  );
+  IF p_mcp THEN
+    result := result || jsonb_build_object('cancelled_proposal_count', cancelled_proposals);
+  END IF;
+  RETURN (result, '[]'::jsonb, warnings)::operation_outcome;
 END;
 $$;
 

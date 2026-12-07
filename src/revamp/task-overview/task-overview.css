@@ -126,6 +126,7 @@
 .ppt-task-overview h3 { margin: 0; font-size: 15px; }
 .ppt-task-overview h4 { margin: 0 0 4px; font-size: 14px; }
 .ppt-task-overview small { font-size: 12px; }
+.ppt-dialog:has(.ppt-dialog__back) .ppt-task-overview small { font-size: 13px; }
 .ppt-task-overview__task { overflow-wrap: anywhere; }
 .ppt-task-overview__metadata { display: flex; flex-wrap: wrap; gap: 4px; }
 .ppt-task-overview__metadata small { border-radius: 4px; padding-inline: 4px; background: var(--ppt-leave-bg); }
