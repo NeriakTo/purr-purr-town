@@ -334,6 +334,30 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     expect(undone.receipts.map(({ code }) => code)).toEqual(undos.map(() => 'NOT_UNDOABLE'))
     const stored = await f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)', [undos.map(op => op.op_id)])
     expect(stored.rows).toEqual(undos.map(() => ({ code: 'NOT_UNDOABLE' })))
+
+    const prior = index => Object.fromEntries(members[index].changes.map(({ field, before }) => [field, before]))
+    const restoredRules = operation('student.set_exempt_rules', { student_id, rules: prior(9).exempt_rules }, 8)
+    const repairs = [
+      operation('class.update_info', { name: '合成村莊', school_year: '115', ...prior(1) }, 5),
+      restoredRules,
+      operation('group.assign_students', { items: [{
+        student_id, group_key: prior(13).group.key, expect: { after_op: restoredRules.op_id },
+      }] }),
+      operation('group.save', { group_key, name: group.name, leader_student_id: prior(14).leader.id }, 3),
+      operation('announcement.save', { announcement_id, text: '合成公告', ...prior(16) }, 4),
+      chart({ [prior(20).seat]: student_id, '2_2': second }, prior(20).objects, prior(20).custom_objects, 2),
+    ]
+    expect((await f.write(repairs)).map(({ code }) => code)).toEqual(repairs.map(() => 'OK'))
+    expect((await f.read('get_class_info')).class_info).toMatchObject([{ alias: '合成別名', teacher_name: '合成村長' }])
+    expect((await f.read('get_students')).students.find(row => row.student_id === student_id))
+      .toMatchObject({ group_key, exempt_rules: rules })
+    expect((await f.read('get_groups')).groups).toMatchObject([{ leader_student_id: second }])
+    expect((await f.read('get_announcements')).announcements).toMatchObject([
+      { color: 'green', rotation: '12.5', removed: false },
+    ])
+    expect((await f.read('get_seating')).seating).toMatchObject([
+      { seats: { '1_1': student_id, '2_2': second }, objects, custom_objects },
+    ])
   })
 
   test('建班與承接維持關閉，SQL 保存拒絕收據而工具在寫入前拒絕', async () => {
