@@ -94,6 +94,15 @@ const created = { ...saved, op_id: '合成新增商品', changes: [
 ] }
 const retired = { ...saved, type: 'product.retire', op_id: '合成停用商品',
   changes: [{ field: 'disabled', before: false, after: true }] }
+const clearedProduct = { ...saved, changes: [
+  { field: 'icon', before: '魚', after: null },
+  { field: 'description', before: '合成原說明\n合成第二行', after: '' },
+  { field: 'internal_error', before: 'SCOPE_FORBIDDEN', after: 'OP-77' },
+  { field: 'item_status', before: 'held', after: 'returned' },
+] }
+const priceEdited = { ...saved, changes: [{ field: 'price', before: 15, after: 20 }] }
+const currencyEdited = { ...saved, changes: [{ field: 'price_unit', before: 'point', after: 'fish' }] }
+const reopenedProduct = { ...saved, changes: [{ field: 'disabled', before: true, after: false }] }
 
 test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page }) => {
   const transactions = batch('交易單筆', [adjusted, bought, used], today.effective_at)
@@ -162,6 +171,43 @@ test('逐筆顯示交易對象與幣名，整批撤銷後保留商品更正', as
   await expect(mixed.getByRole('row').filter({ hasText: '購買商品' }).getByText('已撤銷', { exact: true })).toBeVisible()
   await expect(product.getByText('可更正', { exact: true })).toBeVisible()
   await expect(button(product, '前往更正：合成書籤')).toBeVisible()
+})
+
+test('商品前後值只列有變的欄位，合併價格幣別並保留完整描述', async ({ page }) => {
+  const { root } = await enter(page, { extraRows: ledgerRows, batches: Object.entries({
+    清空欄位: clearedProduct, 改價格: priceEdited, 改幣別: currencyEdited, 停用商品: retired, 重新上架: reopenedProduct,
+    新增商品: created, 同值重存: { ...saved, changes: Object.entries(ledgerRows[0].value)
+      .map(([field, value]) => ({ field, before: value, after: value })) },
+    缺少商品: { ...priceEdited, product: { id: '合成遺失商品', name: '合成遺失商品' } },
+    清空庫存: { ...saved, changes: [{ field: 'stock', before: 3, after: null },
+      { field: 'initial_stock', before: 5, after: 3 }] },
+  }).map(([id, member]) => batch(id, [member], today.effective_at)) })
+  await expect(root.getByRole('table', { name: '前後值' })).toHaveCount(0)
+  const expected = {
+    清空欄位: [['圖示', '魚', '（空白）'], ['描述', '合成原說明\n合成第二行', '（空白）']],
+    改價格: [['價格', '15 積分', '20 積分']], 改幣別: [['價格', '15 積分', '15 小魚乾']],
+    停用商品: [['狀態', '使用中', '已停用']], 重新上架: [['狀態', '已停用', '使用中']],
+    新增商品: [['商品', '尚未建立', '合成書籤 · 15 積分 · 庫存 3']], 同值重存: [], 缺少商品: [['價格', '15', '20']],
+    清空庫存: [['庫存', '3', '未設定'], ['初始庫存', '5', '3']],
+  }
+  for (const [id, rows] of Object.entries(expected)) {
+    const card = await toggle(root, id)
+    const table = card.getByRole('table', { name: '前後值' })
+    if (rows.length) {
+      await expect(table.getByRole('columnheader')).toHaveText(['修改前', '修改後'])
+      await expect(table.getByRole('rowheader')).toHaveText(rows.map(row => row[0]))
+      for (const [label, before, after] of rows) {
+        const row = table.getByRole('row').filter({ has: table.getByRole('rowheader', { name: label, exact: true }) })
+        await expect(row.getByRole('cell')).toHaveText([before, after])
+      }
+      if (id === '清空欄位') {
+        await expect(table.getByText('合成原說明 合成第二行')).toHaveCSS('white-space', 'pre-wrap')
+      }
+    } else {
+      await expect(table).toHaveCount(0)
+    }
+    await expect(card).not.toContainText(/\b(?:point|fish|cookie|held|used|returned|internal_error|SCOPE_FORBIDDEN|OP-77)\b/)
+  }
 })
 
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
