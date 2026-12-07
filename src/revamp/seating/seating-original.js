@@ -1,9 +1,13 @@
-import { isInside, studentLabel } from './seating-model.js'
+import { isInside, resizeSeating, studentLabel } from './seating-model.js'
+
+function previousFields(changes) {
+  return new Map(changes.filter(change => Object.hasOwn(change, 'before'))
+    .map(({ field, before }) => [field, before]))
+}
 
 export function originalSeatingSummary(changes, students) {
-  if (!changes.some(change => Object.hasOwn(change, 'before'))) return ''
-  const previous = new Map(changes.filter(change => Object.hasOwn(change, 'before'))
-    .map(({ field, before }) => [field, before]))
+  const previous = previousFields(changes)
+  if (!previous.size) return ''
   const moves = changes.filter(change => change.field === 'seat')
   const unseated = moves.filter(move => move.before === null)
     .map(move => students.get(move.student.id)).filter(Boolean)
@@ -17,17 +21,17 @@ export function originalSeatingSummary(changes, students) {
   ].filter(Boolean).join('、')
 }
 
-export function originalSeatingMarks(value, changes, students) {
+export function originalSeatingMarks(value, changes, students, only) {
   const prior = new Map()
   const moved = new Set()
   let { rows, cols } = value
-  const positions = new Map(Object.entries(value.seats).map(([position, id]) => [id, position]))
+  const positions = new Map(Object.entries(value.seats).filter(([position]) => isInside(value, position))
+    .map(([position, id]) => [id, position]))
   for (const change of changes) {
     if (change.field !== 'seat' || !Object.hasOwn(change, 'before')) continue
     const student = students.get(change.student.id)
-    if (!student) continue
-    const position = positions.get(student.id)
-    const current = isInside(value, position) ? position : null
+    if (!student || (only && !only.includes(student.id))) continue
+    const current = positions.get(student.id) ?? null
     if (current === change.before) continue
     if (current !== null) moved.add(current)
     if (change.before === null) continue
@@ -37,4 +41,44 @@ export function originalSeatingMarks(value, changes, students) {
     cols = Math.max(cols, col + 1)
   }
   return { prior, moved, rows, cols }
+}
+
+export function restoreOriginalSeating(value, changes, students) {
+  const previous = previousFields(changes)
+  if (!previous.size) return { value, blocked: [] }
+
+  let next = value
+  for (const field of ['rows', 'cols']) {
+    if (previous.has(field)) next = resizeSeating(next, field, previous.get(field), students)
+  }
+  next = { ...next, objects: value.objects }
+  for (const field of ['view', 'objects', 'custom_objects']) {
+    if (previous.has(field)) next[field] = previous.get(field)
+  }
+
+  const moves = new Map(changes.filter(change => change.field === 'seat' &&
+    Object.hasOwn(change, 'before') && students.has(change.student.id))
+    .map(change => [change.student.id, change.before]))
+  const allowed = new Set(moves.keys())
+  // A blocked student stays seated and can block the next move in the chain.
+  let pruned
+  do {
+    pruned = false
+    for (const id of allowed) {
+      const target = moves.get(id)
+      if (target === null || next.seats[target] === id) continue
+      const occupant = next.seats[target]
+      if (!isInside(next, target) || Object.hasOwn(next.objects, target) || (occupant && !allowed.has(occupant))) {
+        allowed.delete(id)
+        pruned = true
+      }
+    }
+  } while (pruned)
+
+  const seats = Object.fromEntries(Object.entries(next.seats).filter(([, id]) => !allowed.has(id)))
+  for (const id of allowed) {
+    const target = moves.get(id)
+    if (target !== null) seats[target] = id
+  }
+  return { value: { ...next, seats }, blocked: [...moves.keys()].filter(id => !allowed.has(id)) }
 }

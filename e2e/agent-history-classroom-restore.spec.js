@@ -53,7 +53,7 @@ test('座位表第一次存檔沒有修改前標示或排回按鈕', async ({ pa
 
 async function checkReturned(state) {
   await expect(state.root.getByRole('combobox', { name: '日期' })).toHaveValue('2026-12-07')
-  await expect(state.card.getByRole('button', { name: /^收合/ })).toBeVisible()
+  await expect(state.card.getByRole('button', { name: /^收起/ })).toBeVisible()
   await expect(state.trigger).toBeFocused()
   await expect.poll(() => state.scroll.evaluate(node => node.scrollTop)).toBe(state.location)
 }
@@ -114,9 +114,10 @@ test('排回後發生版本衝突，重新載入可按新版排法再次排回',
   await button(dialog, '排回小野修改前').click()
   await page.evaluate(({ scope, seats }) => window.__pptTest.board.loadConfirmed({ scope, rows: [{
     entity: 'seating', key: { class_id: scope.classId }, rev: 2,
-    value: { rows: 4, cols: 4, view: 'teacher', seats: { ...seats, '2_1': seats['0_2'], '0_2': seats['1_2'] },
+    value: { rows: 4, cols: 4, view: 'teacher',
+      seats: { '0_0': seats['0_0'], '0_1': seats['0_1'], '1_2': seats['1_2'], '2_1': seats['0_2'] },
       objects: {}, custom_objects: [] },
-  }] }), { scope: DEMO_SCOPE, seats: Object.fromEntries(Object.entries(originalSeats).filter(([key]) => key !== '1_2')) })
+  }] }), { scope: DEMO_SCOPE, seats: originalSeats })
   await button(dialog, '關閉').click()
   const conflict = page.getByRole('alertdialog', { name: '座位表剛被另一台裝置改過' })
   await button(conflict, '重新載入').click()

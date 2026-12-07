@@ -7,7 +7,7 @@ const shift = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowD
 
 function OriginalSeat({ student, id }) {
   return <span id={id} className="ppt-seating__original-seat">
-    <span>原：</span><b>{student.seat}號</b>{' '}<span className="ppt-seating__original-name">{student.name}</span>
+    <span>原：<b>{student.seat}號</b></span>{' '}<span className="ppt-seating__original-name">{student.name}</span>
   </span>
 }
 

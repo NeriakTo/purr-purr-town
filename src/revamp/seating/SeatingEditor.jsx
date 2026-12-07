@@ -9,7 +9,7 @@ import { SeatingToolbar } from './SeatingToolbar.jsx'
 import {
   clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
 } from './seating-model.js'
-import { originalSeatingMarks, originalSeatingSummary } from './seating-original.js'
+import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
 
 const noAnnouncement = () => undefined
 const accessibility = {
@@ -28,14 +28,26 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   const [selected, setSelected] = useState(null)
   const [drag, setDrag] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [blockedRestore, setBlockedRestore] = useState(null)
   const saving = useRef(false)
   const cancelDrag = useRef(false)
   const body = useRef(null)
   const objects = useMemo(() => objectCatalog(value), [value])
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   const disabled = busy || notCreated || Boolean(writeReason)
-  const originalSummary = originalChanges && originalSeatingSummary(originalChanges, students)
-  const marks = originalSummary ? originalSeatingMarks(value, originalChanges, students) : null
+  const originalSummary = blockedRestore === null && originalChanges && originalSeatingSummary(originalChanges, students)
+  const marks = originalSummary || blockedRestore?.length ? originalSeatingMarks(value, originalChanges, students, blockedRestore) : null
+  const blockedStudents = blockedRestore?.map(id => students.get(id)).filter(Boolean) ?? []
+
+  function applyOriginal() {
+    const result = restoreOriginalSeating(value, originalChanges, students)
+    setValue(result.value)
+    setBlockedRestore(result.blocked)
+    setSelected(null)
+    setProblem('')
+    setReset(version => version + 1)
+    body.current?.closest('[data-ppt-dialog]')?.querySelector('.ppt-dialog__close')?.focus()
+  }
 
   function place(item, key) {
     if (disabled) return false
@@ -74,6 +86,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
             if (latest?.value) {
               setBase(latest)
               setValue(latest.value)
+              setBlockedRestore(null)
               setSelected(null)
               setProblem('')
               setReset(version => version + 1)
@@ -138,7 +151,15 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
           catch { setProblem('無法開啟列印視窗') }
         }} />
     </div>
-    {originalSummary && <div className="ppt-seating__original"><p>{originalSummary}</p></div>}
+    {originalSummary && <div className="ppt-seating__original">
+      <p>{originalSummary}</p>
+      <button type="button" className="ppt-button ppt-button--primary" disabled={disabled} onClick={applyOriginal}>
+        排回小野修改前
+      </button>
+    </div>}
+    {blockedStudents.length > 0 && <div className="ppt-seating__original">
+      <p role="status">{blockedStudents.length} 位村民沒排回，原位置已有人或物件：{blockedStudents.map(studentLabel).join('、')}</p>
+    </div>}
     <div className="ppt-seating__body" ref={body}>
       <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={accessibility}
         onDragStart={({ active }) => {
