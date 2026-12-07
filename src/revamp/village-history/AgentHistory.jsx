@@ -13,7 +13,8 @@ import { editSnapshot } from '../today/edit-task.js'
 import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
-  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, isCorrection, isSchoolwork, requiresReview, resultLabels,
+  actionLabel, agentHistoryBatches, changeDescription, historyCurrencyNames, isCheckIn, isCorrection, isProduct, isSchoolwork,
+  ledgerShopSubject, requiresReview, resultLabels,
   schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
@@ -41,22 +42,25 @@ function openCurrent(member, trigger) {
   openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
 
-function MemberRow({ member, reversal, disabled, onUndo, onCorrect }) {
+function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames }) {
   const description = changeDescription(member)
+  const subject = !reversal && ledgerShopSubject(member, currencyNames)
   const { student } = member
   const canView = requiresReview(member) && student &&
     (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id)
-  const canCorrect = !reversal && isSchoolwork(member) && member.result === 'correctable'
+  const product = isProduct(member)
+  const canCorrect = !reversal && (isSchoolwork(member) || product) && member.result === 'correctable'
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
-    <td>{actionLabel(member, reversal)}</td>
+    <td>{actionLabel(member, reversal)}{subject && <span className="ppt-agent-history__change">{subject}</span>}</td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
     <td className="ppt-agent-history__operation">
       {member.can_undo && <button type="button" className="ppt-button" disabled={disabled}
         onClick={() => onUndo(member)}>撤銷這筆</button>}
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
-      {canCorrect && <button type="button" className="ppt-button" aria-label={'前往更正：' + schoolworkSubject(member)}
+      {canCorrect && <button type="button" className="ppt-button"
+        aria-label={'前往更正：' + (product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
   </tr><MemberDetails member={member} schoolwork={!reversal && isSchoolwork(member)} /></>
@@ -82,7 +86,7 @@ function MemberDetails({ member, schoolwork }) {
   </td></tr>
 }
 
-function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success }) {
+function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success, currencyNames }) {
   const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
@@ -119,7 +123,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disable
         <thead><tr><th scope="col">學生</th><th scope="col">小野的動作</th><th scope="col">結果</th>
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
-          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal}
+          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal} currencyNames={currencyNames}
             disabled={disabled || staleTarget === member.op_id} onUndo={undo} onCorrect={onCorrect} />)}</tbody>
       </table>
     </div>}
@@ -141,6 +145,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   const [localError, setLocalError] = useState('')
   const flight = useRef(false)
   const batches = data ? agentHistoryBatches(data.agentBatches, date, data.attention) : []
+  const currencyNames = data && historyCurrencyNames(data.rows)
   const attention = data?.attention.find(row => row.operation.op_id === attempt?.opId)
   const event = events[attempt?.opId]
   const stale = staleCodes.has(attention?.code)
@@ -230,7 +235,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
         const { batch } = item
         const attempted = !item.reversal && attempt?.batchId === batch.batch_id
         const busy = !item.reversal && ((pending && attempted) || data.queue.some(op => representsUndo(op, batch)))
-        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id}
+        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id} currencyNames={currencyNames}
           onToggle={() => setExpanded(expanded === item.id ? null : item.id)}
           onUndo={undo} onCorrect={correct} disabled={writeDisabled || starting || pending || busy ||
             (sameStaleBasis && attempted && !attempt.target)}

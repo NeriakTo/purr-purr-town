@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { formatJournalDate } from '../journal/calendar-model.js'
 import { STATUS } from '../passport/passport-model.js'
+import { settingsSnapshot } from '../settings/settings-data.js'
 import { TASK_EDIT_LABELS } from '../today/edit-task.js'
 
 const zone = 'Asia/Taipei'
@@ -57,13 +58,19 @@ const correctionActions = {
   'correction.cancel': '取消訂正',
   'correction.set_due': '改訂正期限',
 }
-const ledgerShopActions = {
+const ledgerActions = {
   'tx.correct': '更正點數',
   'shop.purchase': '購買商品',
   'inventory.use': '使用道具',
+}
+const productActions = {
+  'product.save': '新增商品',
   'product.retire': '停用商品',
 }
+const productLabels = ['新增商品', '改商品', '停用商品']
 const taskLabels = Object.values(taskActions)
+export const isProduct = member => Object.hasOwn(productActions, member.type)
+const isLedger = member => Object.hasOwn(ledgerActions, member.type)
 export const isCorrection = member => Object.hasOwn(correctionActions, member.type)
 export const isSchoolwork = member => Object.hasOwn(taskActions, member.type) || isCorrection(member)
 export const schoolworkSubject = (member, fallback = '作業') => [
@@ -127,7 +134,8 @@ function action(member) {
   if (member.type === 'product.save') {
     return member.changes?.some(change => Object.hasOwn(change, 'before')) ? '改商品' : '新增商品'
   }
-  return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerShopActions[member.type] ?? '記錄'
+  return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
+    productActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
 
@@ -137,6 +145,7 @@ export const resultLabels = {
 }
 
 export function actionLabel(member, reversal = false) {
+  if (isLedger(member) || isProduct(member)) return action(member)
   if (reversal) {
     if (isCheckIn(member)) return STATUS[member.status] ? '點收：' + STATUS[member.status] : '點收'
     if (Number.isFinite(member.amount) && member.amount !== 0) {
@@ -147,6 +156,27 @@ export function actionLabel(member, reversal = false) {
   if (isCheckIn(member)) return [member.task_title, STATUS[member.status]].filter(Boolean).join(' · ') || '點收'
   if (isSchoolwork(member)) return [action(member), schoolworkSubject(member, '')].filter(Boolean).join(' ')
   return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
+}
+
+export function historyCurrencyNames(rows) {
+  const { base, tier1, tier2 } = settingsSnapshot(rows).byAddress.get('currency').value
+  return { point: base.name, fish: tier1.name, cookie: tier2.name }
+}
+
+export function ledgerShopSubject(member, currencyNames) {
+  if (member.type === 'tx.correct') {
+    const change = member.changes?.find(({ field }) => field === 'amount')
+    if (!change) return ''
+    const { before, after } = change
+    const amounts = [before !== after && Number.isFinite(before) ? signed(before) : null,
+      Number.isFinite(after) ? signed(after) : null].filter(Boolean)
+    return amounts.length ? [amounts.join(' → '), currencyNames.point].filter(Boolean).join(' ') : ''
+  }
+  if (member.type === 'shop.purchase') {
+    const amount = Number.isFinite(member.amount) ? [signed(member.amount), currencyNames.point].filter(Boolean).join(' ') : null
+    return [member.product?.name, amount].filter(Boolean).join(' · ')
+  }
+  return isProduct(member) || member.type === 'inventory.use' ? member.product?.name : ''
 }
 
 export function changeDescription(member) {
@@ -166,7 +196,8 @@ function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
     if (!member.committed) continue
-    const target = !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
+    const target = isProduct(member) ? member.product?.id :
+      !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
     if (!target) continue
     const key = action(member)
     const targets = groups.get(key) ?? new Set()
@@ -174,10 +205,12 @@ function summarizeMembers(members, reversal = false) {
     groups.set(key, targets)
   }
   const labels = reversal ?
-    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), '記錄'] :
-    ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions)]
+    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions), '記錄'] :
+    ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions),
+      ...Object.values(ledgerActions), ...productLabels]
   const summary = labels.flatMap(label => groups.has(label) ?
-    [label + ' ' + groups.get(label).size + (!reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
+    [label + ' ' + groups.get(label).size + (productLabels.includes(label) ? ' 項' :
+      !reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
   return summary ? (reversal ? '撤銷' : '') + summary : '沒有記錄成立'
 }
 
