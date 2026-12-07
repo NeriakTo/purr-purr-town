@@ -12,7 +12,7 @@ import { addClass, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, saveRule, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
 import { assignTask, balanceOf } from '../../db-v2/test-support/submission-flow.js'
-import { setStatus } from '../../db-v2/test-support/submissions.js'
+import { setStatus, submissionRow } from '../../db-v2/test-support/submissions.js'
 import { addLegacyTransaction } from '../../db-v2/test-support/transactions.js'
 import { undo } from '../../db-v2/test-support/undo.js'
 import { buildV2App } from '../app.js'
@@ -104,6 +104,32 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       return agent_batches.find(batch => batch.batch_id === callId).members
     }
   }
+
+  test('小野撤銷老師的繳交、訂正與學生點收，回覆只帶類型、差額與取消數', async () => {
+    const f = await fixture(3)
+    const { classId, client } = f
+    const [first, second, third] = await addAgentTask(client, f, -5)
+    const missing = await commitOperation(client, setStatus(first, 'missing'))
+    const round = await createRound(client, second, { note: '合成訂正備註' })
+    const proposed = await commitOperation(client, propose(third, 'missing'))
+    const confirmed = await commitOperation(client, confirm(classId, proposed.changes[0].key.confirmation_id))
+    const { receipts } = await f.submit([missing, round.created, confirmed].map(op => undo(classId, op.op_id)))
+    expect(receipts.map(({ status, code, result }) => ({ status, code, result }))).toEqual([
+      { status: 'committed', code: 'OK', result: {
+        target_type: 'submission.set_status', reversal_amounts: [{ student_id: first.studentId, amount: 5 }], cancelled_proposal_count: 0,
+      } },
+      { status: 'committed', code: 'OK', result: {
+        target_type: 'correction.require', reversal_amounts: [], cancelled_proposal_count: 0,
+      } },
+      { status: 'committed', code: 'OK', result: {
+        target_type: 'confirmation.confirm', reversal_amounts: [{ student_id: third.studentId, amount: 5 }], cancelled_proposal_count: 0,
+      } },
+    ])
+    expect(await submissionRow(client, first)).toMatchObject({ status: 'pending' })
+    expect(await submissionRow(client, third)).toMatchObject({ status: 'pending' })
+    expect(await balanceOf(client, first)).toBe(0)
+    expect(await balanceOf(client, third)).toBe(0)
+  })
 
   test.each([
     ['空值', { page_text: null }, null],

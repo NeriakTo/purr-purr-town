@@ -7,6 +7,7 @@ import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { classSnapshot } from '../../db-v2/test-support/checks.js'
 import { useItem } from '../../db-v2/test-support/inventory.js'
 import { addClass, adjustment, submit as teacherSubmit, teacher } from '../../db-v2/test-support/operations.js'
+import { addPayrollJob, payrollDay, payDuty, runPayroll, setDuty } from '../../db-v2/test-support/payroll.js'
 import { retireProduct, saveProduct } from '../../db-v2/test-support/products.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
@@ -76,6 +77,46 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
       return agent_batches.find(batch => batch.batch_id === callId)
     }
   }
+
+  test('單筆撤銷回傳老師與小野原操作的類型及精確差額', async () => {
+    const f = await fixture()
+    const { classId, client, studentId } = f
+    const teacherPoints = adjustment(f, 50)
+    teacherPoints.payload.reason = '合成加分理由'
+    await commitOperation(client, teacherPoints)
+    const product = saveProduct(classId, { name: '合成撤銷商品' })
+    await commitOperation(client, product)
+    const buy = purchase({ ...f, productId: product.payload.product_id })
+    await commitOperation(client, buy)
+    const ownPoints = adjustment(f, 2)
+    expect((await f.submit([ownPoints])).receipts[0].code).toBe('OK')
+
+    for (const [target, amount] of [[buy, 3], [teacherPoints, -50], [ownPoints, -2]]) {
+      const { receipts: [receipt] } = await f.submit([undo(classId, target.op_id)])
+      expect(receipt).toEqual({
+        op_id: expect.any(String), status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
+        result: { target_type: target.type, reversal_amounts: [{ student_id: studentId, amount }], cancelled_proposal_count: 0 },
+      })
+    }
+  })
+
+  test.each(['payroll.run', 'duty.pay'])('撤銷 %s 回傳兩位學生的餘額變動', async (type) => {
+    const f = await fixture()
+    const { classId, client, studentIds } = f
+    const duty = type === 'duty.pay'
+    const jobId = await addPayrollJob(client, classId, studentIds, duty ? { salary: 10, cycle: 'daily' } : { salary: 10 })
+    if (duty) {
+      await commitOperation(client, setSetting(classId, 'dutyJobId', jobId))
+      await commitOperation(client, setDuty(classId, payrollDay, studentIds))
+    }
+    const salary = await commitOperation(client, duty ? payDuty(classId, payrollDay) : runPayroll(classId, [jobId]))
+    const { receipts: [receipt] } = await f.submit([undo(classId, salary.op_id)])
+    expect(receipt.status).toBe('committed')
+    expect(receipt.result).toEqual({
+      target_type: type, cancelled_proposal_count: 0,
+      reversal_amounts: studentIds.map(student_id => ({ student_id, amount: -10 })).sort((a, b) => a.student_id.localeCompare(b.student_id)),
+    })
+  })
 
   test('五種操作從 MCP 成立，舊入口維持拒絕', async () => {
     const f = await fixture()
