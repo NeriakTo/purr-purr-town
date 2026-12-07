@@ -282,6 +282,25 @@ function projectReceipt(receipt, { type, payload }) {
     }
     return projected
   }
+  if (type === 'tx.correct') {
+    if (code === 'STALE_STATE' && current) {
+      const { transaction_id, effective_amount } = current
+      projected.current = { transaction_id, effective_amount }
+    }
+    return projected
+  }
+  if (type === 'product.save' || type === 'product.retire') {
+    if (code === 'STALE_STATE' && current) {
+      const { rev, last_op_id, value } = current
+      const { disabled, price, price_unit, stock } = value ?? {}
+      projected.current = {
+        product_id: payload.product_id, rev, last_op_id,
+        value: value && { disabled, price, price_unit, stock },
+      }
+    }
+    return projected
+  }
+  if (type === 'shop.purchase' || type === 'inventory.use') return projected
   if (code === 'STALE_STATE' && current) {
     const { rev, last_op_id, value, proposal } = current
     projected.current = {

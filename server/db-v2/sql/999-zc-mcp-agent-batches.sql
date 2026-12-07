@@ -87,6 +87,13 @@ BEGIN
             CASE WHEN jsonb_typeof(op.payload->'target_op_id') = 'string' THEN op.payload->'target_op_id' END)
           WHEN 'batch.undo' THEN jsonb_build_object('target_batch_id',
             CASE WHEN jsonb_typeof(op.payload->'batch_id') = 'string' THEN op.payload->'batch_id' END)
+          WHEN 'tx.correct' THEN jsonb_build_object('transaction_id',
+            CASE WHEN jsonb_typeof(op.payload->'transaction_id') = 'string' THEN op.payload->'transaction_id' END)
+          WHEN 'shop.purchase' THEN jsonb_build_object(
+            'student_id', fields.student_id, 'product_id', fields.product_id, 'item_id', fields.item_id)
+          WHEN 'inventory.use' THEN jsonb_build_object('item_id', fields.item_id)
+          WHEN 'product.save' THEN jsonb_build_object('product_id', fields.product_id)
+          WHEN 'product.retire' THEN jsonb_build_object('product_id', fields.product_id)
           ELSE '{}'::jsonb
         END ORDER BY position
       ), '[]'::jsonb) AS members
@@ -95,7 +102,9 @@ BEGIN
         AND op.actor_kind = 'agent' AND op.actor_id = 'agent'
         AND op.content_hash = decode(entry->>'content_hash', 'hex')
       CROSS JOIN LATERAL (
-        SELECT CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload->'student_id' END AS student_id
+        SELECT CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload->'student_id' END AS student_id,
+               CASE WHEN jsonb_typeof(op.payload->'product_id') = 'string' THEN op.payload->'product_id' END AS product_id,
+               CASE WHEN jsonb_typeof(op.payload->'item_id') = 'string' THEN op.payload->'item_id' END AS item_id
       ) AS fields
     ) AS detail
     ORDER BY b.effective DESC, b.call_id COLLATE "C";
