@@ -9,9 +9,9 @@ import './squad-management.css'
 
 const UNASSIGNED = 'unassigned'
 
-export function ConnectedSquadManagement({ db, scope, close, isActive }) {
+export function ConnectedSquadManagement({ db, scope, close, isActive, destination, originalText }) {
   const data = useSquadData({ db, scope, isActive })
-  return <SquadManagement {...data} close={close} />
+  return <SquadManagement {...data} close={close} destination={destination} originalText={originalText} />
 }
 
 function VillagerName({ student }) {
@@ -31,7 +31,7 @@ function MemberPreview({ students }) {
   )
 }
 
-function SquadList({ draft, unassigned, openEdit, buttons }) {
+function SquadList({ draft, unassigned, openEdit, buttons, destination }) {
   return (
     <>
       <div className="ppt-squad-management__grid">
@@ -39,6 +39,7 @@ function SquadList({ draft, unassigned, openEdit, buttons }) {
           const squad = squadOf(draft, code)
           return (
             <button key={code} type="button" className="ppt-button ppt-squad-management__card"
+              data-history-destination={destination?.codes?.includes(code) || undefined}
               ref={node => { buttons.current[code] = node }} onClick={() => openEdit(code)}>
               <span className="ppt-squad-management__card-heading">
                 <SquadFlag flag={code.toLowerCase()} />
@@ -51,7 +52,7 @@ function SquadList({ draft, unassigned, openEdit, buttons }) {
           )
         })}
       </div>
-      <section className="ppt-squad-management__unassigned">
+      <section className="ppt-squad-management__unassigned" data-history-destination={destination?.unassigned || undefined}>
         <h3>待分配村民 <span className="ppt-squad-management__muted">{unassigned.length} 人</span></h3>
         <MemberPreview students={unassigned} />
       </section>
@@ -59,13 +60,14 @@ function SquadList({ draft, unassigned, openEdit, buttons }) {
   )
 }
 
-function SquadEditor({ squad, unassigned, search, setSearch, selected, toggle, write, move, clear, nameInput, busy }) {
+function SquadEditor({ squad, unassigned, search, setSearch, selected, toggle, write, move, clear, nameInput, leaderInput, busy, originalText }) {
   const { code, name, displayName, members, leader } = squad
   const available = visibleUnassigned(unassigned, search)
   const checked = new Set(unassigned.filter(student => selected.has(student.id)).map(student => student.id))
   return (
     <>
       <p className="ppt-squad-management__subtitle">正在編輯：{displayName}</p>
+      {originalText && <p className="ppt-history-original">{originalText}</p>}
       <div className="ppt-squad-management__edit">
         <section className="ppt-squad-management__pane">
           <div className="ppt-squad-management__pane-heading">
@@ -77,7 +79,8 @@ function SquadEditor({ squad, unassigned, search, setSearch, selected, toggle, w
             <input ref={nameInput} value={name} disabled={busy} onChange={event => write({ name: event.target.value })} />
           </label>
           <label>組長
-            <select value={leader?.id ?? ''} disabled={busy} onChange={event => write({ leader: event.target.value || null })}>
+            <select ref={leaderInput} value={leader?.id ?? ''} disabled={busy}
+              onChange={event => write({ leader: event.target.value || null })}>
               <option value="">無組長</option>
               {members.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
             </select>
@@ -115,23 +118,36 @@ function SquadEditor({ squad, unassigned, search, setSearch, selected, toggle, w
   )
 }
 
-export default function SquadManagement({ snapshot, close, save, notCreated = false, pending = false, rejectionKey = '', readFailed = false }) {
+export default function SquadManagement({ snapshot, close, save, notCreated = false, pending = false, rejectionKey = '', readFailed = false,
+  destination, originalText }) {
   const reason = useClassWritePolicy()?.reason
   const [draft, setDraft] = useState(null)
-  const [code, setCode] = useState(null)
+  const [code, setCode] = useState(destination?.code ?? null)
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => new Set())
   const [problem, setProblem] = useState('')
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
   const nameInput = useRef(null)
+  const leaderInput = useRef(null)
   const buttons = useRef({})
   const focus = useRef(null)
   const seenRejection = useRef('')
   const scroll = useRef(null)
   const current = draft ?? (snapshot && startSquadDraft(snapshot))
+  const hasSnapshot = Boolean(current)
   const squad = code && current ? squadOf(current, code) : null
   const unassigned = current ? unassignedMembers(current) : []
+
+  useLayoutEffect(() => {
+    if (!hasSnapshot || !destination) return
+    const frame = requestAnimationFrame(() => {
+      const field = destination.field === 'leader' ? leaderInput.current : nameInput.current
+      const node = destination.code ? field : buttons.current[destination.codes?.[0]]
+      node?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [hasSnapshot, destination])
 
   useEffect(() => {
     if (!rejectionKey || !snapshot || seenRejection.current === rejectionKey) return
@@ -250,8 +266,12 @@ export default function SquadManagement({ snapshot, close, save, notCreated = fa
         {!current ? !readFailed && <p role="status">載入中</p> : squad ?
           <SquadEditor squad={squad} unassigned={unassigned} search={search} setSearch={setSearch}
             selected={selected} toggle={toggle} write={patch => change(previous => editSquad(previous, code, patch))}
-            move={move} clear={clear} nameInput={nameInput} busy={saving || Boolean(reason) || notCreated} /> :
-          <SquadList draft={current} unassigned={unassigned} openEdit={openEdit} buttons={buttons} />}
+            move={move} clear={clear} nameInput={nameInput} leaderInput={leaderInput} busy={saving || Boolean(reason) || notCreated}
+            originalText={destination?.code === code ? originalText : undefined} /> :
+          <>
+            {destination?.codes && originalText && <p className="ppt-history-original">{originalText}</p>}
+            <SquadList draft={current} unassigned={unassigned} openEdit={openEdit} buttons={buttons} destination={destination} />
+          </>}
       </div>
       {notice && <p className="ppt-squad-management__notice" role={problem || rejectionKey || notCreated || readFailed ? 'alert' : 'status'}>{notice}</p>}
       <footer className="ppt-squad-management__footer">

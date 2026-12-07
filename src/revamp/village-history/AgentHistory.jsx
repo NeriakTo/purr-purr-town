@@ -14,6 +14,7 @@ import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
   announcementFullText, announcementPreview, classroomChanges, classroomCorrectionSubject, classroomSubject, isClassroom,
+  openClassroomCorrection,
 } from './agent-history-classroom.js'
 import {
   actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
@@ -200,6 +201,10 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
 
   function correct(member, opener) {
     if (!isActive()) return
+    if (isClassroom(member)) {
+      setLocalError(openClassroomCorrection(member, data.rows, scope, opener, backLabel) ?? '')
+      return
+    }
     if (isProduct(member)) {
       const product = currentProduct(member, data.rows)
       if (!product) setLocalError('暫時找不到這個商品。')

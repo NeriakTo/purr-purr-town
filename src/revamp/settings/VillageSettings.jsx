@@ -127,7 +127,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
   </div>
 }
 
-export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText }) {
+export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText, classField }) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   const [draft, setDraft] = useState(() => new Map())
@@ -345,7 +345,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
       schoolClass: valueOf(schoolCommentClassKey), schoolClassLocked: entryOf(schoolCommentClassKey)?.incomplete,
       onSchoolClass: value => update(schoolCommentClassKey, () => value),
       onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
-      onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
+      onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed, classField, originalText,
     },
     jobs: {
       jobs, affected, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,

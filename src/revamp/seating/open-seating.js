@@ -8,7 +8,7 @@ import './seating.css'
 
 watchSeatingRejections()
 
-export function openSeating({ name, size }, { returnFocus } = {}) {
+export function openSeating({ name, size }, { returnFocus, backLabel } = {}) {
   const { db, scope } = appStore.getState()
   const inClass = () => {
     const current = appStore.getState()
@@ -23,7 +23,7 @@ export function openSeating({ name, size }, { returnFocus } = {}) {
   let requestClose
   const present = () => dialogStack.getStack().some(entry => entry.id === id)
   const id = openDialog({
-    title: name, size, key, returnFocus, variant: 'fullscreen',
+    title: name, size, key, returnFocus, backLabel, variant: 'fullscreen',
     content: createElement(ConnectedSeating, {
       db, scope, isActive: () => inClass() && present(),
       registerClose(handler) {

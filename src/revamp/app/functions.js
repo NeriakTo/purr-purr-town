@@ -74,7 +74,7 @@ export function openFunction(code, options) {
       title: name, size, key, returnFocus: options?.returnFocus,
       ...(code === 'settings' ? { closeLabel: '關閉視窗', backLabel: options?.backLabel, content: createElement(ConnectedVillageSettings, {
         db, scope, activeScope: scope, parent: () => id, initialTab: options?.tab,
-        productId: options?.productId, originalText: options?.originalText,
+        productId: options?.productId, originalText: options?.originalText, classField: options?.classField,
         pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
       }) } : commentDialog({ db, scope, parent: () => id })),
     })

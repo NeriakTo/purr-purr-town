@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { schoolCommentClassFields, schoolCommentClassKey } from '../ops/settings.definitions.js'
@@ -14,10 +14,22 @@ const dateFields = [
 ]
 
 export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onPeriods,
-  entryPage, onEntry, entryFailed, disabled, affected }) {
+  entryPage, onEntry, entryFailed, disabled, affected, classField, originalText }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
   const typeInput = useRef(null)
+  const infoSection = useRef(null)
+  const destination = useRef(null)
+  const hasInfo = Boolean(info)
+  useLayoutEffect(() => {
+    if (!hasInfo || !classField) return
+    const frame = requestAnimationFrame(() => {
+      const field = destination.current
+      const target = field && !field.disabled ? field : infoSection.current
+      target?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [hasInfo, classField])
 
   function add(event) {
     event.preventDefault()
@@ -50,12 +62,15 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
 
   return <>
     {info && <>
-      <section className="ppt-settings__section"
+      <section className="ppt-settings__section" ref={infoSection} data-history-destination={Boolean(classField) || undefined}
+        tabIndex={classField ? -1 : undefined}
         data-affected={affected.has('class') || affected.has(schoolCommentClassKey) || undefined}>
         <h3>村莊基本資訊</h3>
+        {classField && originalText && <p className="ppt-history-original">{originalText}</p>}
         <div className="ppt-settings__fields">
           {Object.entries(classFields).map(([key, label]) => <label key={key}>{label}
-            <input value={info[key]} disabled={disabled} aria-invalid={affected.has('class') || undefined}
+            <input ref={key === classField ? destination : undefined}
+              value={info[key]} disabled={disabled} aria-invalid={affected.has('class') || undefined}
               onChange={event => onInfo({ ...info, [key]: event.target.value })} />
           </label>)}
           {Object.entries(schoolCommentClassFields).map(([key, { label }]) => <label key={key}>{label}
@@ -64,7 +79,8 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
               onChange={event => onSchoolClass({ ...schoolClass, [key]: event.target.value })} />
           </label>)}
           <label>村長姓名
-            <input value={info.teacher_name} disabled={disabled} aria-invalid={affected.has('class') || undefined}
+            <input ref={classField === 'teacher_name' ? destination : undefined}
+              value={info.teacher_name} disabled={disabled} aria-invalid={affected.has('class') || undefined}
               onChange={event => onInfo({ ...info, teacher_name: event.target.value })} />
           </label>
         </div>

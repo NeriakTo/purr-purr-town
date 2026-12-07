@@ -1,5 +1,5 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
-import { useId, useLayoutEffect, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { ANNOUNCEMENT_COLORS, ANNOUNCEMENT_COLOR_NAMES } from './board-announcement.js'
 import { useBoardData } from './board-data.js'
@@ -19,11 +19,21 @@ function isPending(kind) {
   return kind === 'adding' || kind === 'saving'
 }
 
-function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
+function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit, destination, originalText }) {
   const [expanded, setExpanded] = useState(false)
   const palette = useId()
   const current = draft ?? note
   const pending = isPending(kind)
+  const row = useRef(null)
+  const text = useRef(null)
+  useLayoutEffect(() => {
+    if (!destination) return
+    const frame = requestAnimationFrame(() => {
+      const target = text.current?.disabled ? row.current : text.current
+      target?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [destination])
 
   function choose(color) {
     onChange({ ...current, color, rawColor: ANNOUNCEMENT_COLORS[color] })
@@ -31,14 +41,15 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
   }
 
   return (
-    <div className="ppt-board-editor__row" data-board-row={note.id} data-dirty={Boolean(draft)}>
+    <div className="ppt-board-editor__row" data-board-row={note.id} data-dirty={Boolean(draft)} ref={row}
+      data-history-destination={destination || undefined} tabIndex={destination ? -1 : undefined}>
       <div className="ppt-board-editor__color">
         <button className="ppt-button ppt-board-btn" data-board-color={current.color} type="button"
           aria-expanded={expanded} aria-controls={expanded ? palette : undefined} disabled={pending || !canEdit}
           onClick={() => setExpanded(open => !open)}>顏色</button>
       </div>
       <div className="ppt-board-editor__main">
-        <textarea aria-label="公告內容" maxLength={500} value={current.text} disabled={pending || !canEdit}
+        <textarea aria-label="公告內容" maxLength={500} value={current.text} disabled={pending || !canEdit} ref={text}
           onChange={event => onChange({ ...current, text: event.target.value })} />
         {kind === 'conflict' && <p className="ppt-board-editor__conflict" role="alert">這一則剛被另一台裝置改過，你的修改沒有存</p>}
         {rowStatus[kind] && (pending || kind.endsWith('Rejected') || !draft) && (
@@ -59,11 +70,12 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
           ))}
         </div>
       )}
+      {destination && originalText && <p className="ppt-history-original ppt-board-editor__original">{originalText}</p>}
     </div>
   )
 }
 
-export default function BoardEditor({ scope, date, reportDraftCount }) {
+export default function BoardEditor({ scope, date, reportDraftCount, announcementId, originalText }) {
   const reason = useClassWritePolicy(scope)?.reason
   const preview = useBoardPreview(scope, date)
   const live = useBoardData(scope, date)
@@ -122,6 +134,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
           <h3>公告 {notes.length} 則</h3>
           {notes.map(note => (
             <AnnouncementRow key={note.id} note={note} draft={drafts.get(note.id)}
+              destination={note.id === announcementId} originalText={originalText}
               canEdit={!reason && (Boolean(preview) || Number.isSafeInteger(note.rev))}
               kind={activity.findLast(entry => entry.id === note.id)?.kind}
               onChange={draft => updateDraft(note, draft)}

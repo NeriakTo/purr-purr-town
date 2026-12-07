@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { avatarName, parseAvatarKey } from '../avatar/catalog.js'
 import PassportAvatarPicker from './PassportAvatarPicker.jsx'
 import { ENROLLMENT } from './passport-model.js'
@@ -11,13 +12,34 @@ function formatField(value, key) {
   return value
 }
 
-export default function PassportEdit({ model, draft, setDraft, disabled, conflictFields, latest, onReview, onRestore, canSave, onSave, onCancel, studentId, cancelAvatarPicker, editSavedId }) {
+const destinationSelectors = {
+  name: '[data-passport-edit-name]',
+  seat_number: '.ppt-passport-seat',
+  avatar: '.ppt-passport-avatar-edit button',
+  enrollment_status: 'input[name="enrollment"]:checked',
+}
+
+export default function PassportEdit({ model, draft, setDraft, disabled, conflictFields, latest, onReview, onRestore, canSave, onSave, onCancel, studentId, cancelAvatarPicker, editSavedId,
+  destination, originalText }) {
+  const form = useRef(null)
+  useLayoutEffect(() => {
+    if (!destination) return
+    const frame = requestAnimationFrame(() => {
+      const target = destination === 'exempt_rules' ?
+        form.current?.querySelector('.ppt-passport-rule input') ?? form.current?.querySelector('[data-add-exempt-rule]') :
+        form.current?.querySelector(destinationSelectors[destination])
+      if (target && !target.matches(':disabled')) target.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [destination])
   const set = (name, value) => setDraft({ ...draft, [name]: value })
   const setRule = (index, key, value) => set('rules', draft.rules.map((rule, position) =>
     position === index ? { ...rule, [key]: value } : rule))
 
   return (
-    <form className="ppt-passport-edit" onSubmit={event => { event.preventDefault(); if (canSave) onSave(event.nativeEvent.submitter) }}>
+    <form className="ppt-passport-edit" ref={form}
+      onSubmit={event => { event.preventDefault(); if (canSave) onSave(event.nativeEvent.submitter) }}>
+      {originalText && <p className="ppt-history-original">{originalText}</p>}
       {conflictFields && (
         <section aria-label="目前資料" className="ppt-passport-card">
           {conflictFields.length > 0 && (
@@ -31,7 +53,8 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
       {onRestore && <button type="button" className="ppt-button" disabled={disabled} onClick={onRestore}>重新編輯沒存成的變更</button>}
       <fieldset disabled={disabled}>
         <div className="ppt-passport-fields">
-          <label>村民姓名<input value={draft.name} maxLength={100} onChange={event => set('name', event.target.value)} /></label>
+          <label>村民姓名<input data-passport-edit-name value={draft.name} maxLength={100}
+            onChange={event => set('name', event.target.value)} /></label>
           <label>座號<input className="ppt-passport-seat" inputMode="numeric" value={draft.seat_number} onChange={event => set('seat_number', event.target.value)} /></label>
           <label>所屬小隊<select disabled value={model.group} onChange={() => {}}><option>{model.group}</option></select></label>
         </div>
@@ -55,7 +78,7 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         <section className="ppt-passport-card">
           <div className="ppt-passport-line">
             <h3>自動免交規則</h3>
-            <button type="button" className="ppt-button" disabled={draft.rules.length >= 50}
+            <button type="button" className="ppt-button" data-add-exempt-rule disabled={draft.rules.length >= 50}
               onClick={() => set('rules', [...draft.rules, { keyword: '', taskType: model.types[0] }])}>新增規則</button>
           </div>
           {draft.rules.length === 0 && <p>尚未設定任何規則</p>}

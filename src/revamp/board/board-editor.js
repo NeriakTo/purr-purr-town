@@ -1,17 +1,21 @@
 import { createElement } from 'react'
-import { closeDialog, openDialog } from '../app/dialog-stack.js'
+import { appStore } from '../app/app-store.js'
+import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
+import { sameWorkspace } from '../session/login-identity.js'
 import BoardEditor, { BoardDiscard } from './BoardEditor.jsx'
 
-export function openBoardEditor({ scope, date, opener }) {
+export function openBoardEditor({ scope, date, opener, backLabel, announcementId, originalText }) {
+  const { db, login } = appStore.getState()
   let draftCount = 0
   let confirmation = null
   const id = openDialog({
     title: '村莊布告欄',
     size: 'M',
     key: 'board',
-    returnFocus: opener,
-    content: createElement(BoardEditor, { scope, date, reportDraftCount: count => { draftCount = count } }),
+    returnFocus: opener, backLabel,
+    content: createElement(BoardEditor, { scope, date, announcementId, originalText,
+      reportDraftCount: count => { draftCount = count } }),
     onRequestClose(close) {
       if (draftCount === 0) {
         close()
@@ -30,6 +34,17 @@ export function openBoardEditor({ scope, date, opener }) {
       })
     },
   })
+  if (backLabel) {
+    const stopApp = appStore.subscribe(() => {
+      const current = appStore.getState()
+      if (current.scope !== scope || current.db !== db || !sameWorkspace(login, current.login)) dialogStack.closeTree(id)
+    })
+    const stopDialogs = dialogStack.subscribe(() => {
+      if (dialogStack.getStack().some(entry => entry.id === id)) return
+      stopApp()
+      stopDialogs()
+    })
+  }
   return () => {
     if (confirmation !== null) closeDialog(confirmation)
     closeDialog(id)
