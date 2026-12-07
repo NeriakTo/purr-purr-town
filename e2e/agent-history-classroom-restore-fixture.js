@@ -17,9 +17,11 @@ export const originalSeats = {
   '0_0': id(1), '0_1': id(2), '0_2': id(3), '3_3': id(5), '1_2': id(6),
 }
 
-export async function openRestoreDestination(page, members, rows, label, title, options = {}) {
+export async function openRestoreDestination(page, members, rows, label, title, { withScroll = false, ...options } = {}) {
+  const earlierRows = withScroll ? Array.from({ length: 12 }, (_, index) =>
+    member('class.update_info', [diff('alias', '合成舊別名', '合成別名' + index)])) : []
   const { sent } = await enterClassroomHistory(page, {
-    ...options, rows, batches: [batch('合成還原批次', members)],
+    ...options, rows, batches: [batch('合成還原批次', [...earlierRows, ...members])],
   })
   const root = await openClassroomHistory(page)
   const card = await expand(root, '合成還原批次')
@@ -27,13 +29,14 @@ export async function openRestoreDestination(page, members, rows, label, title, 
   const scroll = root.locator('.ppt-agent-history')
   await trigger.scrollIntoViewIfNeeded()
   const location = await scroll.evaluate(node => node.scrollTop)
+  if (withScroll) expect(location).toBeGreaterThan(0)
   await trigger.click()
   const dialog = page.getByRole('dialog', { name: title, exact: true })
   await expect(dialog).toBeVisible()
   return { sent, root, card, trigger, scroll, location, dialog }
 }
 
-export function restoreSeating(page, { first = false, blocked = false, archived = false } = {}) {
+export function restoreSeating(page, { first = false, blocked = false, archived = false, withScroll = false } = {}) {
   const roster = DEMO_ROWS.filter(row => !['student', 'announcement', 'seating'].includes(row.entity))
     .map(row => archived && row.entity === 'class'
       ? { ...row, rev: row.rev + 1, value: { ...row.value, status: 'archived' } } : row)
@@ -52,7 +55,7 @@ export function restoreSeating(page, { first = false, blocked = false, archived 
   })) : seatingChanges
   return openRestoreDestination(page, [member('seating.save', changes)], [
     ...roster, { entity: 'seating', key: { class_id: DEMO_SCOPE.classId }, rev: 1, value },
-  ], '調整座位表', '座位表')
+  ], '調整座位表', '座位表', { withScroll })
 }
 
 export const position = (dialog, key) => dialog.locator(`[data-seating-position="${key}"]`)
@@ -71,7 +74,7 @@ export const recovery = dialog => dialog.locator('.ppt-board-editor__restore')
 export const boardRows = dialog => dialog.locator('[data-board-row]')
 
 export function restoreAnnouncement(page, { edit = false, alreadyRestored = false, rejectAnnouncementSaves = 0,
-  archived = false, color = savedNote.color } = {}) {
+  archived = false, color = savedNote.color, withScroll = false } = {}) {
   const notes = [
     { ...savedNote, id: '11000000-0000-4000-8000-000000000003', text: '合成先貼的公告', rev: 1 },
     { ...savedNote, color },
@@ -98,5 +101,5 @@ export function restoreAnnouncement(page, { edit = false, alreadyRestored = fals
     [edit ? diff('text', originalNoteText, savedNote.text) : diff('removed', false, true)],
     { announcement: { id: savedNote.id, text: savedNote.text } })]
   return openRestoreDestination(page, members, rows, edit ? '改公告' : '移除公告', '村莊布告欄',
-    { operations, rejectAnnouncementSaves })
+    { operations, rejectAnnouncementSaves, withScroll })
 }

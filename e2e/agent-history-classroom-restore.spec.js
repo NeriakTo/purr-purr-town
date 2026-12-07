@@ -69,7 +69,7 @@ async function checkReturned(state) {
 
 for (const exit of ['回到小野摘要', '關閉']) {
   test(`連鎖排回後按「${exit}」只存一次並回到原摘要`, async ({ page }) => {
-    const state = await restoreSeating(page)
+    const state = await restoreSeating(page, { withScroll: true })
     const { dialog, sent } = state
     await button(dialog, '排回小野修改前').click()
     await expect(button(dialog, '關閉')).toBeFocused()
@@ -138,7 +138,7 @@ test('排回後發生版本衝突，重新載入可按新版排法再次排回',
 })
 
 test('移除的公告保留原文、原色與原角度，貼回原排序並回摘要', async ({ page }) => {
-  const state = await restoreAnnouncement(page)
+  const state = await restoreAnnouncement(page, { withScroll: true })
   const { dialog, sent } = state
   const row = recovery(dialog)
   const reattach = button(row, '重新貼回')
