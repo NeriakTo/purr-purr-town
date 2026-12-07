@@ -8,6 +8,14 @@ const change = (field, before) => ({ field, before })
 const seat = (id, before, after = null) => ({ field: 'seat', student: { id }, before, after })
 const restore = (value, changes) => restoreOriginalSeating(normalizeSeating(value), changes, students)
 
+it('延伸原座位到既有尺寸上限，超出可用格線的歷史鍵不撐開畫面', () => {
+  const value = normalizeSeating({ rows: 4, cols: 4, seats: { '0_0': 'a', '0_1': 'b' } })
+  const marks = originalSeatingMarks(value, [seat('a', '49_49'), seat('b', '50_50')], students)
+  expect([marks.rows, marks.cols]).toEqual([50, 50])
+  expect([...marks.prior.keys()]).toEqual(['49_49'])
+  expect([...marks.moved]).toEqual(['0_0', '0_1'])
+})
+
 describe('座位表排回小野修改前', () => {
   it('同時排回三人連鎖、補回被移出的學生並移出原本沒座位的學生', () => {
     const { value, blocked } = restore({
