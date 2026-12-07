@@ -33,7 +33,9 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
       const row = [...(usedList.current?.children ?? []), ...(heldList.current?.children ?? [])]
         .find(node => node.dataset.itemId === destination.id)
       const target = row?.querySelector('button:not(:disabled)') ?? row ?? (destination.fromHistory ? heading.current : null)
-      target?.scrollIntoView({ block: 'nearest' })
+      // 捲動以整列為準（存摺「去背包」要看得到整列），焦點仍給列內的按鈕。
+      const scrollTarget = row ?? target
+      scrollTarget?.scrollIntoView({ block: 'nearest' })
       target?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
