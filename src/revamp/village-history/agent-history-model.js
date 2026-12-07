@@ -1,19 +1,41 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { STATUS } from '../passport/passport-model.js'
 
 const zone = 'Asia/Taipei'
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
 const shortDay = new Intl.DateTimeFormat('zh-TW', { timeZone: zone, month: 'numeric', day: 'numeric' })
+const weekday = new Intl.DateTimeFormat('zh-TW', { timeZone: zone, weekday: 'narrow' })
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' })
 const today = () => day.format(Date.now())
 const subscribe = notify => {
-  const timer = setInterval(notify, 60_000)
-  return () => clearInterval(timer)
+  let timer
+  function schedule() {
+    timer = setTimeout(() => {
+      notify()
+      schedule()
+    }, 60_000 - Date.now() % 60_000)
+  }
+  schedule()
+  return () => clearTimeout(timer)
+}
+
+export function historyDateLabel(date) {
+  const instant = new Date(date + 'T00:00:00+08:00')
+  return shortDay.format(instant) + '（' + weekday.format(instant) + '）'
 }
 
 export function useAgentHistoryDate() {
-  const date = useSyncExternalStore(subscribe, today, today)
-  return { date, label: shortDay.format(new Date(date + 'T00:00:00+08:00')) }
+  const current = useSyncExternalStore(subscribe, today, today)
+  const [selected, setDate] = useState(current)
+  const midnight = Date.parse(current + 'T00:00:00+08:00')
+  const options = Array.from({ length: 7 }, (_, offset) => {
+    const date = day.format(midnight - offset * 86_400_000)
+    const prefix = ['今天 · ', '昨天 · '][offset] ?? ''
+    return { date, label: prefix + historyDateLabel(date) }
+  })
+  const inRange = options.some(option => option.date === selected)
+  if (!inRange) setDate(current)
+  return { date: inRange ? selected : current, current, options, setDate }
 }
 
 const undoTypes = new Set(['op.undo', 'batch.undo'])

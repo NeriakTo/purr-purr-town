@@ -210,8 +210,18 @@
 .ppt-agent-history__scope {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 12px;
+}
+
+.ppt-agent-history__scope select {
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--ppt-line-2);
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-surface);
+  color: inherit;
+  font: inherit;
 }
 
 .ppt-agent-history__empty {

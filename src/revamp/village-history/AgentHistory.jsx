@@ -99,7 +99,7 @@ function representsUndo(op, batch) {
 
 export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   const { db, scope, isActive } = context
-  const { date, label } = useAgentHistoryDate()
+  const { date, current, options, setDate } = useAgentHistoryDate()
   const events = usePassportSettlements(scope)
   const [expanded, setExpanded] = useState(null)
   const [attempt, setAttempt] = useState(null)
@@ -163,12 +163,15 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   }
 
   return <div className="ppt-history__scroll ppt-agent-history" hidden={hidden}>
-    {data === null && <p role="alert">讀不到小野今天的動作。</p>}
+    {data === null && <p role="alert">讀不到小野的動作。</p>}
     {error && <p role="alert">{error}</p>}
     {data && <>
       <p className="ppt-history__period ppt-agent-history__scope"><strong>{data.classroomName}</strong>
-        <span>今天，{label}</span></p>
-      {!batches.length && <p className="ppt-agent-history__empty">小野今天還沒有動作</p>}
+        <select aria-label="日期" value={date} onChange={event => setDate(event.currentTarget.value)}>
+          {options.map(option => <option key={option.date} value={option.date}>{option.label}</option>)}
+        </select></p>
+      {!batches.length && <p className="ppt-agent-history__empty">
+        {date === current ? '小野今天還沒有動作' : '小野這天沒有動作'}</p>}
       {batches.map(item => {
         const { batch } = item
         const attempted = !item.reversal && attempt?.batchId === batch.batch_id
