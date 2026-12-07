@@ -133,6 +133,9 @@
 
 .ppt-squad-management__member button { flex: none; margin-inline-start: auto; }
 .ppt-squad-management__leader { font-size: 12px; font-weight: 700; }
+.ppt-dialog:has(.ppt-dialog__back) :is(.ppt-squad-management__count, .ppt-squad-management__preview > span, .ppt-squad-management__leader) {
+  font-size: 13px;
+}
 .ppt-squad-management__choice { cursor: pointer; }
 .ppt-squad-management__choice input { width: 20px; height: 20px; flex: none; accent-color: var(--ppt-ocean); }
 .ppt-squad-management__choice > .ppt-squad-management__muted { flex: none; margin-inline-start: auto; }

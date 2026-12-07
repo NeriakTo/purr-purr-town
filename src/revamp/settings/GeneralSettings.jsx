@@ -85,7 +85,7 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
               onChange={event => onInfo({ ...info, teacher_name: event.target.value })} />
           </label>
         </div>
-        <p className="ppt-settings__pair"><span>班級代號</span><span>{classId}</span></p>
+        {!classField && <p className="ppt-settings__pair"><span>班級代號</span><span>{classId}</span></p>}
       </section>
       <section className="ppt-settings__section" data-affected={affected.has('taskTypes') || undefined}>
         <h3>任務類型</h3>
