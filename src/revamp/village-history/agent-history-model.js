@@ -60,6 +60,7 @@ const correctionActions = {
   'correction.cancel': '取消訂正',
   'correction.set_due': '改訂正期限',
 }
+const taskLabels = Object.values(taskActions)
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
@@ -102,17 +103,19 @@ export function changeDescription(member) {
 function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
-    if (!member.committed || !member.student) continue
+    if (!member.committed) continue
+    const target = !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
+    if (!target) continue
     const key = action(member)
-    const people = groups.get(key) ?? new Set()
-    people.add(member.student.id)
-    groups.set(key, people)
+    const targets = groups.get(key) ?? new Set()
+    targets.add(target)
+    groups.set(key, targets)
   }
   const labels = reversal ?
     ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), '記錄'] :
-    ['點收', '加分', '扣分', '調整點數']
+    ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions)]
   const summary = labels.flatMap(label => groups.has(label) ?
-    [label + ' ' + groups.get(label).size + ' 人'] : []).join('、')
+    [label + ' ' + groups.get(label).size + (!reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
   return summary ? (reversal ? '撤銷' : '') + summary : '沒有記錄成立'
 }
 
