@@ -131,21 +131,11 @@ describeDatabase('小野收據遮法', () => {
 
   test('OP-50 遇到另一輪未結束的訂正時保留既有遮法', async () => {
     const fixture = await submissionFixture(db())
-    const { web, client, target, classId } = fixture
+    const { web, target, classId } = fixture
     const first = await submitTeacher(web, requireRound(target))
     const round = { ...target, correctionId: first.changes[0].key.correction_id }
     const original = await submitTeacher(web, changeRound(round, 'confirm', { rev: 1 }))
     const latest = await submitTeacher(web, requireRound(target, { note: teacherNote }))
-    const denied = await fixture.send([undo(classId, original.op_id)])
-    expect(denied.receipts).toMatchObject([{ status: 'rejected', code: 'SCOPE_FORBIDDEN' }])
-    expect(denied.receipts[0]).not.toHaveProperty('current')
-    await expectStoredReceipts(client, classId, denied)
-
-    // 小野無法建立 OP-20。只在測試庫造一筆歷史操作，讓撤銷通過自己的操作這道檢查。
-    const { rowCount } = await client.query(`
-      UPDATE ppt.operations SET actor_kind = 'agent', actor_id = 'agent' WHERE op_id = $1
-    `, [original.op_id])
-    expect(rowCount).toBe(1)
     await expectAgentConflict(fixture, undo(classId, original.op_id), {
       code: 'UNDO_CONFLICT', lastOpId: latest.op_id,
       current: { reason: 'open_round_exists', correction_id: latest.changes[0].key.correction_id },

@@ -278,7 +278,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
     }
   })
 
-  it('撤回本班小野加分與點收，保留教師、跨班與不可反撤的邊界', async () => {
+  it('撤回本班小野與老師的加分及點收，保留跨班與不可反撤的邊界', async () => {
     const { client } = db()
     const target = await fixture()
     const other = await fixture()
@@ -293,9 +293,16 @@ describeDatabase('小野 MCP 固定直寫', () => {
     await withViewRole(db(), 'ppt_web', async web => {
       expect((await send(web, hash, classId, [points, mark])).receipts).toMatchObject([ok, ok])
       const request = undo(classId, points.op_id)
-      expect((await send(web, hash, classId, [
+      const { receipts } = await send(web, hash, classId, [
         request, undo(classId, mark.op_id), undo(classId, teacher.op_id), undo(classId, foreign.op_id),
-      ])).receipts).toMatchObject([ok, ok, rejection('SCOPE_FORBIDDEN'), rejection('SCOPE_FORBIDDEN')])
+        undo(classId, randomUUID()),
+      ])
+      expect(receipts).toMatchObject([ok, ok, {
+        ...ok, result: { undo: { target_op_id: teacher.op_id } },
+      }, rejection('SCOPE_FORBIDDEN'), rejection('SCOPE_FORBIDDEN')])
+      const [, , , outside, absent] = receipts
+      expect(outside).not.toHaveProperty('current')
+      expect(absent).toEqual({ ...outside, op_id: absent.op_id })
       expect((await send(web, hash, classId, [undo(classId, request.op_id)])).receipts)
         .toMatchObject([rejection('NOT_UNDOABLE')])
       const another = adjustment(target, 2)
@@ -305,7 +312,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
         .toMatchObject([rejection('ALREADY_UNDONE')])
     })
     expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', assignment_active: true })
-    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 1 }])
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 0 }])
   })
 
   it('小野不能撤銷仍待老師確認的暫緩批次，放行後可撤', async () => {

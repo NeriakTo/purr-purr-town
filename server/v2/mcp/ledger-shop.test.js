@@ -479,7 +479,14 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     expect(actionLabel(sameMember)).toBe('改商品')
     const teacherBuy = purchase({ ...f, productId })
     await commitOperation(client, teacherBuy)
-    expect((await f.submit([undo(classId, teacherBuy.op_id)])).receipts[0].code).toBe('SCOPE_FORBIDDEN')
+    const { receipts } = await f.submit([undo(classId, teacherBuy.op_id)])
+    expect(receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+    const { rows } = await client.query(`
+      SELECT item.status, account.balance::float8 AS balance
+      FROM ppt.inventory_items AS item JOIN ppt.accounts AS account USING (class_id, student_id)
+      WHERE item.class_id = $1 AND item.item_id = $2
+    `, [classId, teacherBuy.payload.item_id])
+    expect(rows).toEqual([{ status: 'cancelled', balance: 39 }])
   })
 
   test('村莊歷史用白話區分交易商店動作及新增與改商品', () => {

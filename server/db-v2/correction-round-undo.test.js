@@ -235,18 +235,19 @@ describeDatabase('訂正撤銷', () => {
     await expectCorrectionState(client, target, 1, 1, 'required', 0)
   })
 
-  test('小野能撤自己的 OP-18，不能撤老師的 OP-18，老師能撤小野的 OP-19', async () => {
+  test('小野能撤本班老師與自己的 OP-18，老師能撤小野的 OP-19', async () => {
     const { client } = database()
     const teacherRound = await startRound(client)
     await authorizeCorrectionAgent(client, teacherRound)
-    const reject = await submitAgentCorrection(client, undo(teacherRound.classId, teacherRound.created.op_id))
-    expect(reject).toMatchObject({ code: 'SCOPE_FORBIDDEN' })
-    expect(reject).not.toHaveProperty('current')
     const returned = await submitAgentCorrection(client, changeRound(teacherRound, 'mark_returned', { rev: 1 }))
     expect(returned.code).toBe('OK')
     await undoReceipt(client, teacherRound, returned)
     await expectCorrectionState(client, teacherRound, 3, 1, 'required', 0)
-    await undoReceipt(client, teacherRound, teacherRound.created)
+    const teacherUndo = await submitAgentCorrection(client, undo(teacherRound.classId, teacherRound.created.op_id))
+    expect(teacherUndo).toMatchObject({
+      status: 'committed', code: 'OK', result: { undo: { target_op_id: teacherRound.created.op_id } },
+      changes: [{ prev_value: { status: 'required' }, value: { status: 'cancelled' } }],
+    })
     await expectCorrectionState(client, teacherRound, 4, 0, 'cancelled', 0)
     const op = requireRound(teacherRound, { note: '補上列式' })
     expect((await submitAgentCorrection(client, op)).code).toBe('OK')

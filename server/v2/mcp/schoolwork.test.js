@@ -174,7 +174,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       .toMatchObject([{ code: 'OK' }])
   })
 
-  test('小野只能自撤訂正，混合批次跳過建作業且老師摘要保留可更正結果', async () => {
+  test('小野能撤本班老師與自己的訂正，混合批次跳過建作業且摘要保留可更正結果', async () => {
     const f = await fixture()
     const { client, classId, studentIds, pool, submit } = f
     const teacherApp = buildV2App({ pool })
@@ -189,7 +189,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     const ownRound = requireRound({ ...target, studentId: studentIds[1] })
     expect((await submit([ownRound])).receipts).toMatchObject([{ code: 'OK' }])
     expect((await submit([undo(classId, teacherRound.created.op_id), undo(classId, ownRound.op_id)])).receipts)
-      .toMatchObject([{ code: 'SCOPE_FORBIDDEN' }, { code: 'OK' }])
+      .toMatchObject([{ status: 'committed', code: 'OK' }, { status: 'committed', code: 'OK' }])
+    const { rows } = await client.query('SELECT status FROM ppt.corrections WHERE class_id = $1 AND correction_id = $2',
+      [classId, teacherRound.correctionId])
+    expect(rows).toEqual([{ status: 'cancelled' }])
 
     const create = createTask(classId)
     const status = setStatus(target, 'on_time')

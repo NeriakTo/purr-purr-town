@@ -141,7 +141,7 @@ describeDatabase('撤銷交易與共通前提', () => {
     expect(receipt).not.toHaveProperty('current')
   })
 
-  test('小野只能撤自己的 OP-25，老師可撤小野的操作', async () => {
+  test('小野能撤本班老師與自己的 OP-25，老師可撤小野的操作', async () => {
     const { client } = database()
     const target = await addClass(client)
     await authorizeAgent(client, target.classId)
@@ -158,11 +158,13 @@ describeDatabase('撤銷交易與共通前提', () => {
       'SELECT actor_kind, actor_id FROM ppt.operations WHERE op_id = $1', [agentUndo.op_id],
     )
     expect(actor).toEqual({ actor_kind: 'agent', actor_id: 'agent' })
-    const forbidden = await sendAgent(client, target, undo(target.classId, teacherOp.op_id))
+    const teacherUndo = await sendAgent(client, target, undo(target.classId, teacherOp.op_id))
+    expect(teacherUndo).toMatchObject({
+      status: 'committed', code: 'OK', result: { undo: { target_op_id: teacherOp.op_id } },
+    })
     const absent = await sendAgent(client, target, undo(target.classId, 'unknown-operation'))
-    expect(forbidden).toMatchObject({ status: 'rejected', code: 'SCOPE_FORBIDDEN' })
-    expect(forbidden).not.toHaveProperty('current')
-    expect(absent).toEqual({ ...forbidden, op_id: absent.op_id })
+    expect(absent).toMatchObject({ status: 'rejected', code: 'SCOPE_FORBIDDEN' })
+    expect(absent).not.toHaveProperty('current')
     const secondAgentOp = await sendAgent(client, target, applyManualRule(target, otherAgentRule))
     await commitOperation(client, undo(target.classId, secondAgentOp.op_id))
   })
