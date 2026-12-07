@@ -93,6 +93,7 @@
 .ppt-passport h3 { font-size: 15px; }
 .ppt-passport h4 { font-size: 14px; }
 .ppt-passport small { font-size: 12px; }
+.ppt-dialog:has(.ppt-dialog__back) .ppt-passport small { font-size: 13px; }
 
 .ppt-passport-line > :is(h3, h4) { margin-inline-end: auto; }
 .ppt-passport-line + .ppt-passport-actions { margin-top: 6px; }

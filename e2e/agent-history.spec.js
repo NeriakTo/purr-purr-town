@@ -2,6 +2,7 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const { apiOrigin } = readE2eSettings(process.env)
 const instant = '2026-12-05T16:50:00Z'
@@ -157,8 +158,7 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     shell.navigate(section)
   }, section)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-  const more = button(page.locator('.ppt-work-topbar'), '更多功能')
-  if (await more.isVisible()) await more.click()
+  if (section === 'work') await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="history"]:visible').click()
   return { root: panel(page), sent }
 }
@@ -654,7 +654,7 @@ test('只有被小野改過的落點顯示當時的修改前值', async ({ page 
 const schoolworkSizes = [[1440, 900], [1180, 820], [390, 844]]
 const technicalText = /\b(?:[a-z][a-z0-9]*_[a-z0-9_]+|[A-Z][A-Z0-9]*_[A-Z0-9_]+|[a-z][a-z_]*\.[a-z][a-z_]+|OP-\d+)\b/
 
-async function inspectSchoolworkScreen(page, root, stage, width, { measure = true, shot = true } = {}) {
+async function inspectSchoolworkScreen(page, root, stage, width, { shot = true } = {}) {
   await expect(root).toBeVisible()
   const metrics = await root.evaluate(async node => {
     await Promise.all(document.getAnimations().filter(animation =>
@@ -672,7 +672,8 @@ async function inspectSchoolworkScreen(page, root, stage, width, { measure = tru
     const inputs = [...node.querySelectorAll('input, select')].filter(visible)
     const text = [node.innerText, ...inputs.map(input => input.selectedOptions?.[0]?.textContent ??
       (['text', 'date'].includes(input.type) ? input.value || input.placeholder : ''))].join('\n')
-    const containers = [node, ...node.querySelectorAll('.ppt-dialog__body, .ppt-history__scroll, article, .ppt-passport-correction')]
+    const containers = [node, ...node.querySelectorAll(
+      '.ppt-dialog__body, .ppt-agent-history, .ppt-task-overview__scroll, .ppt-passport-main, article, .ppt-passport-correction')]
     return {
       text, height: Math.min(...buttons.map(element => element.getBoundingClientRect().height)), font: Math.min(...fonts),
       overflow: containers.filter(visible).some(element => element.scrollWidth > element.clientWidth),
@@ -680,11 +681,9 @@ async function inspectSchoolworkScreen(page, root, stage, width, { measure = tru
   })
   const name = stage + ' ' + width
   expect.soft(metrics.text, name).not.toMatch(technicalText)
-  if (measure) {
-    expect.soft(metrics.font, name + ' 字級').toBeGreaterThanOrEqual(13)
-    expect.soft(metrics.height, name + ' 操作高度').toBeGreaterThanOrEqual(44)
-    expect.soft(metrics.overflow, name + ' 橫向捲動').toBe(false)
-  }
+  expect.soft(metrics.font, name + ' 字級').toBeGreaterThanOrEqual(13)
+  expect.soft(metrics.height, name + ' 操作高度').toBeGreaterThanOrEqual(44)
+  expect.soft(metrics.overflow, name + ' 橫向捲動').toBe(false)
   if (shot && process.env.PPT_SCHOOLWORK_HISTORY_SHOTS) {
     await page.screenshot({
       path: process.env.PPT_SCHOOLWORK_HISTORY_SHOTS + '/' + stage + '-' + width + '.png', animations: 'disabled',
@@ -692,7 +691,7 @@ async function inspectSchoolworkScreen(page, root, stage, width, { measure = tru
   }
 }
 
-test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢查', async ({ page, context }) => {
+test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢查', async ({ browser, baseURL }) => {
   test.setTimeout(90_000)
   const hiddenFields = [
     change('internal_error', 'SCOPE_FORBIDDEN', 'OP-99'),
@@ -700,8 +699,8 @@ test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢�
   ]
   const tampered = { ...previousEdit, members: [{ ...editedTask, changes: [...editedTask.changes, ...hiddenFields] }] }
   for (const [width, height] of schoolworkSizes) {
+    const context = await browser.newContext({ baseURL, viewport: { width, height }, timezoneId: 'America/Los_Angeles' })
     const screen = await context.newPage()
-    await screen.setViewportSize({ width, height })
     const { root } = await enter(screen, { extraRows: schoolRows,
       batches: [...correctableBatches, tampered, changedCorrection] })
     const check = (stage, dialog = root, opts) => inspectSchoolworkScreen(screen, dialog, stage, width, opts)
@@ -718,13 +717,13 @@ test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢�
     await toggle(root, '作業修改')
     await check('作業前後值')
     const lifecycle = await toggle(root, '作廢與恢復')
-    await lifecycle.getByText('1 筆學生點收待確認已取消').scrollIntoViewIfNeeded()
+    await lifecycle.getByText('2 筆舊紀錄的扣分還沒裁決，這次沒有退').scrollIntoViewIfNeeded()
     await check('作廢後果')
     const overview = screen.getByRole('dialog', { name: '任務總覽' })
     for (const [subject, action] of [['合成作業乙', '恢復'], ['合成作業甲', '作廢']]) {
       await correct(lifecycle, subject).click()
       await expect(button(overview.locator('[data-task-overview-card="' + subject + '"]'), action)).toBeFocused()
-      await check(action + '總覽落點', overview, { shot: false, measure: false })
+      await check(action + '總覽落點', overview, { shot: false })
       await returnToSummary(overview).click()
     }
     await dateMenu(root).selectOption('2026-12-05')
@@ -755,7 +754,6 @@ test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢�
     await dateMenu(root).selectOption('2026-12-04')
     await expect(root.getByText('小野這天沒有動作')).toBeVisible()
     await check('空日')
-    await screen.close()
+    await context.close()
   }
-  await page.close()
 })

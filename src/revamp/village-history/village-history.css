@@ -208,10 +208,11 @@
 }
 
 .ppt-agent-history__scope {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 12px;
+  gap: 8px;
+  overflow-wrap: anywhere;
 }
 
 .ppt-agent-history__scope select {
