@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass, addAgentTask } from '../../db-v2/test-support/agent-fixtures.js'
+import { addImportedEffect } from '../../db-v2/test-support/legacy-effects.js'
 import { actionLabel } from '../../../src/revamp/village-history/agent-history-model.js'
 import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
@@ -425,6 +426,52 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     ]))
     expect(changes(updated)).toHaveLength(2)
     expect(changes(due)).toEqual([{ field: 'due_on', before: '2026-12-29', after: '2026-12-30' }])
+  })
+
+  test('老師摘要能更正作廢，並讀到點數、提議及舊紀錄與恢復的狀態差異', async () => {
+    const f = await fixture(3)
+    const history = await teacherHistory(f)
+    const { taskId, rewarded, penalized, pending } = await taskWithPointEffects(f)
+    await addImportedEffect(f.client, pending)
+    const voidOp = voidTask(f.classId, taskId, true)
+    const restoreOp = restoreTask(f.classId, taskId)
+    const done = await f.submit([voidOp, restoreOp])
+    expect(done.receipts).toMatchObject([{ code: 'OK' }, { code: 'OK' }])
+    const common = {
+      is_new: true, committed: true, result: 'correctable', can_undo: false,
+      student: null, task_title: '合成作廢作業', task_id: taskId, status: null,
+      current_status: null, amount: null, point_changes: [], transaction_id: null, basis_rev: null,
+    }
+    const reversal_amounts = [
+      { student: { id: rewarded.studentId, seat: 1, name: '測試01' }, amount: -7 },
+      { student: { id: penalized.studentId, seat: 2, name: '測試02' }, amount: 5 },
+    ].sort((a, b) => a.student.id.localeCompare(b.student.id))
+    const [voided, restored] = await history(done.call_id)
+    expect.soft(voided).toEqual({
+      ...common, op_id: voidOp.op_id, type: 'task.void',
+      changes: [{ field: 'voided', before: false, after: true }],
+      reversal_amounts, cancelled_proposal_count: 1, unresolved_legacy_effect_count: 1,
+    })
+    expect(restored).toEqual({
+      ...common, op_id: restoreOp.op_id, type: 'task.restore',
+      changes: [{ field: 'voided', before: true, after: false }],
+    })
+  })
+
+  test('老師摘要的訂正成員帶訂正 ID 與實際輪次，沿用原可撤銷資格', async () => {
+    const f = await fixture()
+    const history = await teacherHistory(f)
+    const target = await assignTask(f.client, f, { title: '合成第二輪作業' })
+    const first = await createRound(f.client, target)
+    await commitOperation(f.client, changeRound(first, 'cancel', { rev: 1 }, { reverse_effects: false }))
+    const op = requireRound(target)
+    const done = await f.submit([op])
+    expect(done.receipts).toMatchObject([{ code: 'OK' }])
+    expect(await history(done.call_id)).toMatchObject([{
+      op_id: op.op_id, type: 'correction.require', student: { id: f.studentId, seat: 1, name: '測試01' },
+      task_id: target.taskId, correction_id: op.payload.correction_id, round: 2,
+      result: 'committed', can_undo: true, current_status: 'required', basis_rev: 1, point_changes: [],
+    }])
   })
 
   test('經本機 MCP HTTP 建作業與兩人訂正，整批撤銷後老師摘要仍可更正作業', async () => {
