@@ -29,6 +29,9 @@ test('村莊摘要可展開十一種更正成員並顯示操作名稱', async ({
   const members = cases.map(([type, , changes], index) => ({
     op_id: '合成操作' + index, type, changes,
     student: type.startsWith('student.') ? student : null,
+    ...(type === 'group.assign_students' && { students: [student] }),
+    ...(type === 'group.save' && { group }),
+    ...(type.startsWith('announcement.') && { announcement: { id: '合成公告編號', text: '合成公告' } }),
     is_new: true, committed: true, result: 'correctable', can_undo: false, point_changes: [],
   }))
   const batch = {
@@ -62,8 +65,15 @@ test('村莊摘要可展開十一種更正成員並顯示操作名稱', async ({
   const card = page.getByRole('dialog', { name: '村莊歷史', exact: true }).locator('[data-agent-batch="合成村莊批次"]')
   await card.getByRole('button', { name: /展開/ }).click()
   const table = card.getByRole('table', { name: '逐筆明細' })
-  await expect(table.locator('tbody tr td:nth-child(2)')).toHaveText(cases.map(([, label]) => label))
+  await expect(table.locator(':scope > tbody > tr[data-agent-result] > td:nth-child(2) > :first-child'))
+    .toHaveText(cases.map(([, label]) => label))
   await expect(table.getByText('記錄', { exact: true })).toHaveCount(0)
-  await expect(card.getByRole('button', { name: /撤銷|前往更正/ })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: /撤銷這筆|撤銷這批/ })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: /^前往更正：/ })).toHaveCount(11)
+  for (const [index, target] of ['村莊基本資訊', '這個班的封存', ...Array(4).fill('1號 測試01'),
+    '小隊分配', '合成小隊', '公告 合成公告', '公告 合成公告', '座位表'].entries()) {
+    const row = table.locator(':scope > tbody > tr[data-agent-result]').nth(index)
+    await expect(row.getByRole('button', { name: '前往更正：' + target, exact: true })).toBeVisible()
+  }
   expect(errors).toEqual([])
 })
