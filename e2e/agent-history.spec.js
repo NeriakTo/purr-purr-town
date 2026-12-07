@@ -650,3 +650,112 @@ test('只有被小野改過的落點顯示當時的修改前值', async ({ page 
   await expect(button(roundRow(passport), '改期限')).toBeVisible()
   await expect(original(passport)).toHaveCount(0)
 })
+
+const schoolworkSizes = [[1440, 900], [1180, 820], [390, 844]]
+const technicalText = /\b(?:[a-z][a-z0-9]*_[a-z0-9_]+|[A-Z][A-Z0-9]*_[A-Z0-9_]+|[a-z][a-z_]*\.[a-z][a-z_]+|OP-\d+)\b/
+
+async function inspectSchoolworkScreen(page, root, stage, width, { measure = true, shot = true } = {}) {
+  await expect(root).toBeVisible()
+  const metrics = await root.evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(animation =>
+      animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
+    const visible = element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible'
+    const buttons = [...node.querySelectorAll('button, select')].filter(visible)
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    const fonts = []
+    while (walker.nextNode()) {
+      const text = walker.currentNode
+      if (text.textContent.trim() && visible(text.parentElement)) {
+        fonts.push(parseFloat(getComputedStyle(text.parentElement).fontSize))
+      }
+    }
+    const inputs = [...node.querySelectorAll('input, select')].filter(visible)
+    const text = [node.innerText, ...inputs.map(input => input.selectedOptions?.[0]?.textContent ??
+      (['text', 'date'].includes(input.type) ? input.value || input.placeholder : ''))].join('\n')
+    const containers = [node, ...node.querySelectorAll('.ppt-dialog__body, .ppt-history__scroll, article, .ppt-passport-correction')]
+    return {
+      text, height: Math.min(...buttons.map(element => element.getBoundingClientRect().height)), font: Math.min(...fonts),
+      overflow: containers.filter(visible).some(element => element.scrollWidth > element.clientWidth),
+    }
+  })
+  const name = stage + ' ' + width
+  expect.soft(metrics.text, name).not.toMatch(technicalText)
+  if (measure) {
+    expect.soft(metrics.font, name + ' 字級').toBeGreaterThanOrEqual(13)
+    expect.soft(metrics.height, name + ' 操作高度').toBeGreaterThanOrEqual(44)
+    expect.soft(metrics.overflow, name + ' 橫向捲動').toBe(false)
+  }
+  if (shot && process.env.PPT_SCHOOLWORK_HISTORY_SHOTS) {
+    await page.screenshot({
+      path: process.env.PPT_SCHOOLWORK_HISTORY_SHOTS + '/' + stage + '-' + width + '.png', animations: 'disabled',
+    })
+  }
+}
+
+test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢查', async ({ page, context }) => {
+  test.setTimeout(90_000)
+  const hiddenFields = [
+    change('internal_error', 'SCOPE_FORBIDDEN', 'OP-99'),
+    change('comment_body', '合成私密正文甲', 'task.void'),
+  ]
+  const tampered = { ...previousEdit, members: [{ ...editedTask, changes: [...editedTask.changes, ...hiddenFields] }] }
+  for (const [width, height] of schoolworkSizes) {
+    const screen = await context.newPage()
+    await screen.setViewportSize({ width, height })
+    const { root } = await enter(screen, { extraRows: schoolRows,
+      batches: [...correctableBatches, tampered, changedCorrection] })
+    const check = (stage, dialog = root, opts) => inspectSchoolworkScreen(screen, dialog, stage, width, opts)
+    await expect(group(root, '混合學務')).toBeVisible()
+    await check('摘要')
+    const mixed = await toggle(root, '混合學務')
+    await check('展開混合批次')
+    await correct(mixed).click()
+    await check('新增作業落點', editDialog(screen), { shot: false })
+    await returnToSummary(editDialog(screen)).click()
+    await button(mixed, '撤銷這批').click()
+    await expect(mixed.getByRole('status')).toContainText('已撤銷 5 筆')
+    await check('整批撤銷後')
+    await toggle(root, '作業修改')
+    await check('作業前後值')
+    const lifecycle = await toggle(root, '作廢與恢復')
+    await lifecycle.getByText('1 筆學生點收待確認已取消').scrollIntoViewIfNeeded()
+    await check('作廢後果')
+    const overview = screen.getByRole('dialog', { name: '任務總覽' })
+    for (const [subject, action] of [['合成作業乙', '恢復'], ['合成作業甲', '作廢']]) {
+      await correct(lifecycle, subject).click()
+      await expect(button(overview.locator('[data-task-overview-card="' + subject + '"]'), action)).toBeFocused()
+      await check(action + '總覽落點', overview, { shot: false, measure: false })
+      await returnToSummary(overview).click()
+    }
+    await dateMenu(root).selectOption('2026-12-05')
+    await check('昨天')
+    const edited = await toggle(root, '昨天作業')
+    await expect(edited.getByText(/合成私密正文/)).toHaveCount(0)
+    await correct(edited).click()
+    await expect(editDialog(screen).getByText(/^小野修改前：/)).toBeVisible()
+    await check('作業落點附修改前', editDialog(screen))
+    await returnToSummary(editDialog(screen)).click()
+    const due = await toggle(root, '昨天期限')
+    await check('訂正期限前後值')
+    await correct(due, '合成作業甲 · 第 2 輪').click()
+    const passport = correctionPassport(screen)
+    const round = roundRow(passport)
+    await expect(round.getByRole('heading')).toBeFocused()
+    await check('訂正落點', passport)
+    await button(round, '改期限').click()
+    const form = screen.getByRole('dialog', { name: '改期限', exact: true })
+    await check('改期限表單', form, { shot: false })
+    await button(form, '取消').click()
+    await returnToSummary(passport).click()
+    const changed = await toggle(root, '訂正後來被改過')
+    await button(changed, '查看現況').click()
+    await expect(roundRow(passport, '合成第一輪').getByRole('heading')).toBeFocused()
+    await check('訂正後來被改過', passport, { shot: false })
+    await returnToSummary(passport).click()
+    await dateMenu(root).selectOption('2026-12-04')
+    await expect(root.getByText('小野這天沒有動作')).toBeVisible()
+    await check('空日')
+    await screen.close()
+  }
+  await page.close()
+})
