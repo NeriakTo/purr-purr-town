@@ -12,7 +12,9 @@ AS $$
          ('op.undo', false), ('batch.undo', true),
          ('task.create', true), ('task.update', true), ('task.void', true), ('task.restore', true),
          ('correction.require', false), ('correction.mark_returned', false), ('correction.confirm', true),
-         ('correction.redo', true), ('correction.cancel', true), ('correction.set_due', true);
+         ('correction.redo', true), ('correction.cancel', true), ('correction.set_due', true),
+         ('tx.correct', true), ('shop.purchase', true), ('inventory.use', true),
+         ('product.save', true), ('product.retire', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)

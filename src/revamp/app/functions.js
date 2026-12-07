@@ -72,8 +72,9 @@ export function openFunction(code, options) {
     if (existing) return existing.id
     const id = openDialog({
       title: name, size, key, returnFocus: options?.returnFocus,
-      ...(code === 'settings' ? { closeLabel: '關閉視窗', content: createElement(ConnectedVillageSettings, {
-        db, scope, activeScope: scope, parent: () => id,
+      ...(code === 'settings' ? { closeLabel: '關閉視窗', backLabel: options?.backLabel, content: createElement(ConnectedVillageSettings, {
+        db, scope, activeScope: scope, parent: () => id, initialTab: options?.tab,
+        productId: options?.productId, originalText: options?.originalText,
         pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
       }) } : commentDialog({ db, scope, parent: () => id })),
     })

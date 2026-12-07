@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
+import { authorizeAgent } from '../db-v2/test-support/agent.js'
 import { connectAsRole } from '../db-v2/test-support/roles.js'
 import { addEventRule, addSubmission, addTask, setStatus } from '../db-v2/test-support/submissions.js'
 import { envelope, sendOps, useOpsFixtures } from './test-support/ops.js'
 import { createTestClass } from './test-support/fixtures.js'
 import { sendRead } from './test-support/read.js'
+import { runTokenCommand } from './mcp/token-cli.js'
+import { hashMcpToken } from './mcp/tokens.js'
 
 const requestFor = fixture => async ({ path, bodyText }) => {
   expect(path).toBe('/api/v2/read/checkin-round')
@@ -69,7 +72,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('跨機點收讀取契約', 
 
 describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', () => {
   const fixtureForTest = useOpsFixtures()
-  async function setup() {
+  async function setup(title = '測試作業1') {
     const source = fixtureForTest()
     const f = { ...source, app: source.makeApp({ pool: source.database.createWebsitePool() }) }
     const { client, teacher } = f
@@ -83,7 +86,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', 
     }
     const roundId = ops[0].op_id
     const snapshot = { v: 1, round_id: roundId, task_id: taskId, view_date: '2026-11-22',
-      title: '測試作業1', device_created_at: '2026-11-22T08:00:00.000Z', skipped: [],
+      title, device_created_at: '2026-11-22T08:00:00.000Z', skipped: [],
       originals: ops.map((op, index) => ({ op_id: op.op_id, student_id: op.payload.student_id,
         name: '測試0' + (index + 1), seat: index + 1, mark: 'missing', before: 'pending',
         automatic: false, estimated_deduction: 999 })),
@@ -100,6 +103,40 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', 
     const read = options => sendRead(f, 'checkin-round', selection, options)
     return { f, classId, taskId, ops, send, batch, undo, read, roundId }
   }
+
+  test('小野撤銷原輪一筆後，老師讀取仍可復原其餘列', async () => {
+    const title = '合成點收輪次作業'
+    const { f, classId, taskId, ops, send, batch, undo, read, roundId } = await setup(title)
+    await f.client.query('UPDATE ppt.tasks SET title = $3 WHERE class_id = $1 AND task_id = $2', [classId, taskId, title])
+    await f.client.query(
+      "UPDATE ppt.students SET name = '測試' || lpad(seat_number::text, 2, '0') WHERE class_id = $1", [classId],
+    )
+    expect((await send(ops, batch)).map(item => item.status)).toEqual(['committed', 'committed'])
+    await authorizeAgent(f.client, classId)
+    const pool = f.database.createWebsitePool()
+    let token
+    await runTokenCommand(pool, ['issue', '--label', '合成點收撤銷', '--class', classId], value => { token = value })
+    const { class_id: _classId, ...entry } = undo(ops[0])
+    const { rows: [{ result }] } = await pool.query('SELECT ppt_agent.mcp_submit_operations($1,$2,$3,NULL,$4) AS result',
+      [hashMcpToken(token), classId, randomUUID(), JSON.stringify([entry])])
+    expect(result.receipts[0]).toMatchObject({ code: 'OK', result: {
+      target_type: 'submission.set_status', cancelled_proposal_count: 0,
+      reversal_amounts: [{ student_id: ops[0].payload.student_id, amount: 5 }],
+    } })
+    const response = await read()
+    expect(response.statusCode).toBe(200)
+    const { decodeCheckinRound } = await import('../../src/revamp/read/checkin-round.js')
+    const { buildCheckinResult, planResultConfirmation } = await import('../../src/revamp/checkin-result/result-model.js')
+    const decoded = decodeCheckinRound({ kind: 'http', status: response.statusCode, bodyText: response.body },
+      { classId, taskId, roundId })
+    expect(decoded).toMatchObject({ kind: 'round', snapshot: { round: { rows: [
+      { opId: ops[0].op_id, undoCode: 'ALREADY_UNDONE', undo: { phase: 'committed', deduction: 5 } },
+      { opId: ops[1].op_id, undoCode: 'OK' },
+    ] } } })
+    const model = buildCheckinResult(decoded.snapshot.round, { remote: true })
+    expect(model.buckets).toMatchObject({ undone: 1 })
+    expect(planResultConfirmation(model)).toEqual({ restore: [ops[1].op_id], abandon: [], uncommitted: [] })
+  })
 
   test('正式回應直通前端，未到達的原筆不可復原，兩台競送只退一次', async () => {
     const { f, classId, taskId, ops: [first, unseen], send, batch, undo, read, roundId } = await setup()

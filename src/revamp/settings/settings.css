@@ -206,6 +206,14 @@
 .ppt-settings__product {
   grid-template-columns: auto minmax(0, 1.5fr) minmax(64px, .7fr) minmax(68px, .8fr) minmax(85px, 1fr) minmax(0, 1.5fr) auto;
 }
+.ppt-settings__product[data-product-destination=true] {
+  outline: 2px solid var(--ppt-ocean-press);
+  outline-offset: 2px;
+}
+.ppt-settings__product-original {
+  grid-column: 1 / -1;
+  white-space: pre-wrap;
+}
 .ppt-settings__event { grid-template-columns: minmax(0, 1fr) minmax(65px, 100px) auto; }
 .ppt-settings__event > span { align-self: center; }
 .ppt-settings__rule p, .ppt-settings__row-message { grid-column: 1 / -1; }

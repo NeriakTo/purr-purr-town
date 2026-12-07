@@ -13,6 +13,8 @@ const pageSchema = {
   type: 'object', additionalProperties: false, required: ['class_id'], properties: pageProperties,
 }
 const studentMarker = row => [row.seat_number, row.student_id]
+const studentPageSchema = { ...pageSchema, properties: { ...pageProperties, student_id: text } }
+const studentFilter = ({ student_id = null }) => [student_id]
 
 const pages = {
   get_comments: {
@@ -41,6 +43,23 @@ const pages = {
     resultKey: 'batches',
     marker: row => [row.effective_at, row.batch_id],
   },
+  get_transactions: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_transactions($1, $2, $3, $4, $5, $6)',
+    resultKey: 'transactions',
+    marker: row => [row.occurred_at, row.transaction_id],
+    filters: studentFilter,
+  },
+  get_products: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_products($1, $2, $3, $4)',
+    resultKey: 'products',
+    marker: row => [row.product_id],
+  },
+  get_backpacks: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_backpacks($1, $2, $3, $4, $5, $6)',
+    resultKey: 'backpacks',
+    marker: studentMarker,
+    filters: studentFilter,
+  },
 }
 
 const uuidV4 = {
@@ -54,6 +73,8 @@ const taskFields = {
   title: text, task_type: text, page_text: nullable(optionalText()), due_on: calendarDay,
 }
 const correctionTarget = { correction_id: text }
+const productTarget = { product_id: text }
+const productQuantity = { type: 'integer', minimum: 0, maximum: 100000 }
 const reverseEffects = { type: 'boolean' }
 const objectSchema = (properties, required) => ({ type: 'object', additionalProperties: false, required, properties })
 const expectSchema = {
@@ -69,7 +90,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -121,6 +142,20 @@ const submitTool = {
           operationSchema('correction.set_due', objectSchema({
             ...correctionTarget, due_on: nullable(calendarDay),
           }, ['correction_id', 'due_on']), expectSchema),
+          operationSchema('tx.correct', objectSchema({
+            transaction_id: text, expect_effective_amount: { type: 'number' },
+            new_amount: { type: 'integer', minimum: -100000, maximum: 100000 }, reason: optionalText(100),
+          }, ['transaction_id', 'expect_effective_amount', 'new_amount'])),
+          operationSchema('shop.purchase', objectSchema({
+            student_id: text, ...productTarget, item_id: uuidV4, expect_price_points: { type: 'number', minimum: 0 },
+          }, ['student_id', 'product_id', 'item_id', 'expect_price_points'])),
+          operationSchema('inventory.use', objectSchema({ item_id: text }, ['item_id'])),
+          operationSchema('product.save', objectSchema({
+            ...productTarget, name: { ...text, maxLength: 100 }, price: productQuantity,
+            stock: productQuantity, initial_stock: productQuantity, price_unit: { enum: ['point', 'fish', 'cookie'] },
+            icon: optionalText(), description: optionalText(),
+          }, ['product_id', 'name', 'price', 'stock', 'initial_stock', 'price_unit']), expectSchema),
+          operationSchema('product.retire', objectSchema(productTarget, ['product_id']), expectSchema),
         ],
       },
     },
@@ -147,6 +182,9 @@ const tools = [
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
+  { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
+  { name: 'get_products', description: '讀取商品、換算後價格、庫存與版本。', inputSchema: pageSchema },
+  { name: 'get_backpacks', description: '按座號讀取學生點數餘額及持有或已使用的道具。', inputSchema: studentPageSchema },
   submitTool,
 ]
 
@@ -176,6 +214,8 @@ function matchesSchema(schema, value) {
       return value === null
     case 'integer':
       return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum
+    case 'number':
+      return Number.isFinite(value) && value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity)
     case 'string': {
       if (typeof value !== 'string' || !value.isWellFormed() || !new RegExp(schema.pattern, 'u').test(value)) return false
       const length = [...value].length
@@ -214,6 +254,9 @@ function projectReceipt(receipt, { type, payload }) {
       projected.current = { op_count: current.op_count }
     } else if (code === 'UNDO_CONFLICT' && current) {
       projected.current = { reason: current.reason }
+    } else if (status === 'committed' && type === 'op.undo') {
+      const { target_type, reversal_amounts } = receipt.result
+      Object.assign(projected.result, { target_type, reversal_amounts })
     } else if (status === 'committed' && type === 'batch.undo') {
       projected.result.items = receipt.result.items.map(item => ({
         target_op_id: item.target_op_id,
@@ -242,6 +285,25 @@ function projectReceipt(receipt, { type, payload }) {
     }
     return projected
   }
+  if (type === 'tx.correct') {
+    if (code === 'STALE_STATE' && current) {
+      const { transaction_id, effective_amount } = current
+      projected.current = { transaction_id, effective_amount }
+    }
+    return projected
+  }
+  if (type === 'product.save' || type === 'product.retire') {
+    if (code === 'STALE_STATE' && current) {
+      const { rev, last_op_id, value } = current
+      const { disabled, price, price_unit, stock } = value ?? {}
+      projected.current = {
+        product_id: payload.product_id, rev, last_op_id,
+        value: value && { disabled, price, price_unit, stock },
+      }
+    }
+    return projected
+  }
+  if (type === 'shop.purchase' || type === 'inventory.use') return projected
   if (code === 'STALE_STATE' && current) {
     const { rev, last_op_id, value, proposal } = current
     projected.current = {

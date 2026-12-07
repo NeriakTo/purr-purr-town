@@ -1,7 +1,9 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
+import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { pinPrompt, typeTestPin } from './pin-fixture.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const { apiOrigin } = readE2eSettings(process.env)
@@ -66,9 +68,291 @@ const panel = page => page.getByRole('dialog', { name: '村莊歷史', exact: tr
 
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1180, height: 820 } })
 
+const ledgerProduct = { id: '合成商品一', name: '合成書籤' }
+const ledgerItem = '合成道具一'
+const ledgerRows = [
+  { entity: 'product', key: { product_id: ledgerProduct.id }, rev: 2, value: {
+    name: ledgerProduct.name, icon: null, description: null, price: 15, price_unit: 'point',
+    stock: 3, initial_stock: 3, disabled: false,
+  } },
+  { entity: 'inventory_item', key: { item_id: ledgerItem }, rev: 2, value: {
+    student_id: studentIdOf(1), product_id: ledgerProduct.id, product_name: ledgerProduct.name, status: 'held',
+  } },
+]
+const adjusted = points(1, { type: 'tx.correct', op_id: '合成更正一', amount: -5,
+  root_transaction_id: '合成根交易', changes: [{ field: 'amount', before: 30, after: 25 }] })
+const bought = points(1, { type: 'shop.purchase', op_id: '合成購買一', amount: -15,
+  item_id: ledgerItem, product: ledgerProduct,
+  changes: [{ entity: 'inventory_item', key: { item_id: ledgerItem }, prev_rev: 0, rev: 1 }] })
+const used = { ...bought, type: 'inventory.use', op_id: '合成使用一', amount: 0 }
+const saved = {
+  type: 'product.save', op_id: '合成改商品', product: ledgerProduct, student: null, amount: null,
+  is_new: true, committed: true, result: 'correctable', can_undo: false,
+  changes: [{ field: 'description', before: '合成原說明', after: null }],
+}
+const created = { ...saved, op_id: '合成新增商品', changes: [
+  { field: 'name', after: ledgerProduct.name }, { field: 'price', after: 15 },
+  { field: 'price_unit', after: 'point' }, { field: 'stock', after: 3 },
+] }
+const retired = { ...saved, type: 'product.retire', op_id: '合成停用商品',
+  changes: [{ field: 'disabled', before: false, after: true }] }
+const clearedProduct = { ...saved, changes: [
+  { field: 'icon', before: '魚', after: null },
+  { field: 'description', before: '合成原說明\n合成第二行', after: '' },
+  { field: 'internal_error', before: 'SCOPE_FORBIDDEN', after: 'OP-77' },
+  { field: 'item_status', before: 'held', after: 'returned' },
+] }
+const priceEdited = { ...saved, changes: [{ field: 'price', before: 15, after: 20 }] }
+const currencyEdited = { ...saved, changes: [{ field: 'price_unit', before: 'point', after: 'fish' }] }
+const reopenedProduct = { ...saved, changes: [{ field: 'disabled', before: true, after: false }] }
+const disabledProduct = { id: '合成停用一', name: '合成停用書籤' }
+const productLocationRows = [...ledgerRows, { ...ledgerRows[0], key: { product_id: disabledProduct.id },
+  value: { ...ledgerRows[0].value, name: disabledProduct.name, disabled: true } }]
+const itemLocationRows = [...ledgerRows, ...Object.entries({ 合成已用: 'used', 合成退貨: 'returned' })
+  .map(([item_id, status]) => ({ ...ledgerRows[1], key: { item_id }, value: { ...ledgerRows[1].value, status } }))]
+const changedLedger = [
+  { ...bought, op_id: '合成買後使用', item_id: '合成已用' },
+  { ...adjusted, transaction_id: '合成更正子交易' },
+  { ...bought, op_id: '合成買後退貨', item_id: '合成退貨' },
+  { ...bought, op_id: '合成買後遺失', item_id: '合成讀不到' },
+  { ...used, op_id: '合成使用後復原' },
+  { ...used, op_id: '合成使用後退貨', item_id: '合成退貨' },
+].map(member => ({ ...member, result: 'changed', can_undo: false }))
+const historyTransactions = [
+  [adjusted.root_transaction_id, adjusted.op_id, 30, 'adjust', '合成原交易'],
+  ['合成更正子交易', adjusted.op_id, -5, 'correction', '合成更正', adjusted.root_transaction_id],
+  [bought.transaction_id, bought.op_id, -15, 'shop_purchase', '購買合成書籤'],
+].map(([transaction_id, op_id, amount, kind, reason, root_transaction_id], index) => ({
+  transaction_id, op_id, amount, kind, reason, root_transaction_id, student_id: studentIdOf(1), earned_delta: 0,
+  class_seq: index + 2, effective_at: instant, occurred_at: instant, origin: 'op',
+}))
+
+test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page }) => {
+  const transactions = batch('交易單筆', [adjusted, bought, used], today.effective_at)
+  const { root, sent } = await enter(page, { batches: [transactions], singleUndoBatch: transactions.batch_id,
+    extraRows: ledgerRows })
+  const card = await toggle(root, transactions.batch_id)
+  for (const member of transactions.members) {
+    await button(card, '撤銷這筆').first().click()
+    await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'op.undo', payload: { target_op_id: member.op_id } })
+    await expect(card.locator('[data-agent-result="undone"]')).toHaveCount(transactions.members.indexOf(member) + 1)
+  }
+})
+
+test('交易商店批次按人與商品去重，依動作順序顯示標題', async ({ page }) => {
+  const when = today.effective_at
+  const namedTask = { ...saved, type: 'task.create', task_id: '合成作業一' }
+  const due = { ...adjusted, type: 'correction.set_due' }
+  const { root } = await enter(page, { extraRows: ledgerRows, batches: [
+    batch('單一更正', [adjusted], when),
+    batch('商品操作', [saved, created, { ...saved, op_id: '合成再次修改' }], when),
+    batch('同人購買', [bought, { ...bought, op_id: '合成購買二', item_id: '合成道具二' }], when),
+    batch('全部未成立', [{ ...adjusted, committed: false, result: 'not_committed', can_undo: false }], when),
+    batch('全部類別', [retired, used, due, bought, saved, adjusted, namedTask, points(2), mark(1), created], when),
+    batch('小野撤銷購買', [{ ...agentReversal.members[0], undo_targets: [
+      { op_id: bought.op_id, type: bought.type, student: bought.student, status: null, amount: bought.amount },
+    ] }], when),
+  ] })
+  const titles = {
+    單一更正: '更正點數 1 人', 商品操作: '新增商品 1 項、改商品 1 項', 同人購買: '購買商品 1 人',
+    全部未成立: '沒有記錄成立', 小野撤銷購買: '撤銷購買商品 1 人',
+    全部類別: '點收 1 人、加分 1 人、新增作業 1 份、改訂正期限 1 人、更正點數 1 人、購買商品 1 人、使用道具 1 人、新增商品 1 項、改商品 1 項、停用商品 1 項',
+  }
+  for (const [id, title] of Object.entries(titles)) {
+    await expect(group(root, id).getByText(title, { exact: true })).toBeVisible()
+  }
+  const reversed = await toggle(root, '小野撤銷購買')
+  await expect(reversed.getByRole('cell', { name: '購買商品', exact: true })).toBeVisible()
+  await expect(reversed.getByText('扣 15 分')).toHaveCount(0)
+})
+
+test('逐筆顯示交易對象與幣名，整批撤銷後保留商品更正', async ({ page }) => {
+  const when = today.effective_at
+  const { root, sent } = await enter(page, { extraRows: ledgerRows, batches: [
+    batch('交易商品混合', [adjusted, bought, used, saved], when), batch('只含商品', [created, retired], when),
+    batch('同額與空額更正', [
+      { ...adjusted, op_id: '合成同額', changes: [{ field: 'amount', before: 30, after: 30 }] },
+      { ...adjusted, op_id: '合成空額', changes: [] },
+    ], when),
+  ] })
+  const only = await toggle(root, '只含商品')
+  await expect(button(only, '撤銷這批')).toHaveCount(0)
+  await expect(button(only, '撤銷這筆')).toHaveCount(0)
+  const same = await toggle(root, '同額與空額更正')
+  await expect(same.getByText('+30 積分', { exact: true })).toBeVisible()
+  await expect(same.getByRole('cell', { name: '更正點數', exact: true })).toHaveCount(1)
+  const mixed = await toggle(root, '交易商品混合')
+  await expect(mixed.getByText('+30 → +25 積分', { exact: true })).toBeVisible()
+  await expect(mixed.getByText('合成書籤 · -15 積分', { exact: true })).toBeVisible()
+  await expect(mixed.getByRole('cell', { name: '使用道具 合成書籤', exact: true })).toBeVisible()
+  const product = mixed.getByRole('row').filter({ hasText: '改商品' })
+  await expect(product.getByText('可更正', { exact: true })).toBeVisible()
+  await expect(button(product, '前往更正：合成書籤')).toBeVisible()
+  await expect(button(product, '撤銷這筆')).toHaveCount(0)
+  await button(mixed, '撤銷這批').click()
+  await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'batch.undo', payload: { batch_id: '交易商品混合' } })
+  await expect(mixed.getByRole('row').filter({ hasText: '購買商品' }).getByText('已撤銷', { exact: true })).toBeVisible()
+  await expect(product.getByText('可更正', { exact: true })).toBeVisible()
+  await expect(button(product, '前往更正：合成書籤')).toBeVisible()
+})
+
+test('商品前後值只列有變的欄位，合併價格幣別並保留完整描述', async ({ page }) => {
+  const { root } = await enter(page, { extraRows: ledgerRows, batches: Object.entries({
+    清空欄位: clearedProduct, 改價格: priceEdited, 改幣別: currencyEdited, 停用商品: retired, 重新上架: reopenedProduct,
+    新增商品: created, 同值重存: { ...saved, changes: Object.entries(ledgerRows[0].value)
+      .map(([field, value]) => ({ field, before: value, after: value })) },
+    缺少商品: { ...priceEdited, product: { id: '合成遺失商品', name: '合成遺失商品' } },
+    清空庫存: { ...saved, changes: [{ field: 'stock', before: 3, after: null },
+      { field: 'initial_stock', before: 5, after: 3 }] },
+  }).map(([id, member]) => batch(id, [member], today.effective_at)) })
+  await expect(root.getByRole('table', { name: '前後值' })).toHaveCount(0)
+  const expected = {
+    清空欄位: [['圖示', '魚', '（空白）'], ['描述', '合成原說明\n合成第二行', '（空白）']],
+    改價格: [['價格', '15 積分', '20 積分']], 改幣別: [['價格', '15 積分', '15 小魚乾']],
+    停用商品: [['狀態', '使用中', '已停用']], 重新上架: [['狀態', '已停用', '使用中']],
+    新增商品: [['商品', '尚未建立', '合成書籤 · 15 積分 · 庫存 3']], 同值重存: [], 缺少商品: [['價格', '15', '20']],
+    清空庫存: [['庫存', '3', '未設定'], ['初始庫存', '5', '3']],
+  }
+  for (const [id, rows] of Object.entries(expected)) {
+    const card = await toggle(root, id)
+    const table = card.getByRole('table', { name: '前後值' })
+    if (rows.length) {
+      await expect(table.getByRole('columnheader')).toHaveText(['修改前', '修改後'])
+      await expect(table.getByRole('rowheader')).toHaveText(rows.map(row => row[0]))
+      for (const [label, before, after] of rows) {
+        const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
+        await expect(row.getByRole('cell')).toHaveText([before, after])
+      }
+      if (id === '清空欄位') {
+        await expect(table.getByText('合成原說明 合成第二行')).toHaveCSS('white-space', 'pre-wrap')
+      }
+    } else {
+      await expect(table).toHaveCount(0)
+    }
+    await expect(card).not.toContainText(/\b(?:point|fish|cookie|held|used|returned|internal_error|SCOPE_FORBIDDEN|OP-77)\b/)
+  }
+})
+
+const shopSettings = page => page.getByRole('dialog', { name: '村莊設定', exact: true })
+const productDestination = dialog => dialog.locator('[data-product-destination="true"]')
+const originalProduct = dialog => dialog.getByText(/^小野修改前：/)
+const trailDate = '2026-12-05T15:50:00Z'
+
+test('地圖摘要定位商店商品，存檔後保留摘要日期、展開、捲動與焦點', async ({ page }) => {
+  const older = Array.from({ length: 16 }, (_, index) => batch('合成較早' + index, [adjusted], '2026-12-05T15:55:00Z'))
+  const { root, sent } = await enter(page, { section: 'map', extraRows: productLocationRows, batches: [
+    ...older, batch('昨天改商品', [{ ...clearedProduct, changes: [...clearedProduct.changes, ...priceEdited.changes] }], trailDate),
+    batch('昨天停用商品', [{ ...retired, product: disabledProduct }], trailDate), batch('昨天新增商品', [created], trailDate),
+  ] })
+  await dateMenu(root).selectOption('2026-12-05')
+  const card = await toggle(root, '昨天改商品')
+  const opener = button(card, '前往更正：合成書籤')
+  const scroll = () => root.locator('.ppt-agent-history').evaluate(node => node.scrollTop)
+  await opener.scrollIntoViewIfNeeded()
+  const savedScroll = await scroll()
+  expect(savedScroll).toBeGreaterThan(0)
+  await opener.click()
+  const settings = shopSettings(page)
+  await expect(settings.getByRole('tab', { name: '商店設定' })).toHaveAttribute('aria-selected', 'true')
+  const product = productDestination(settings)
+  await expect(product).toHaveAttribute('data-product-id', ledgerProduct.id)
+  const name = product.getByLabel('商品名稱')
+  await expect(name).toBeFocused()
+  await expect(originalProduct(product)).toHaveText('小野修改前：圖示 魚、價格 15 積分、描述 合成原說明 合成第二行')
+  await expect(product.getByLabel('描述（選填）')).toHaveValue('')
+  await name.fill('合成修正書籤')
+  await product.getByLabel('描述（選填）').fill('合成原說明')
+  await button(settings, '儲存設定').click()
+  await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'product.save', payload: {
+    product_id: ledgerProduct.id, name: '合成修正書籤', description: '合成原說明',
+  } })
+  await returnToSummary(settings).click()
+  await expect(opener).toBeFocused()
+  await expect(dateMenu(root)).toHaveValue('2026-12-05')
+  await expect(card.getByRole('table', { name: '逐筆明細' })).toBeVisible()
+  expect(await scroll()).toBe(savedScroll)
+  await opener.click()
+  await expect(name).toHaveValue('合成修正書籤')
+  await returnToSummary(settings).click()
+  const retiredCard = await toggle(root, '昨天停用商品')
+  await button(retiredCard, '前往更正：合成停用書籤').click()
+  await expect(button(product, '重新啟用')).toBeFocused()
+  await expect(originalProduct(settings)).toHaveCount(0)
+  await returnToSummary(settings).click()
+  await button(await toggle(root, '昨天新增商品'), '前往更正：合成書籤').click()
+  await expect(name).toBeFocused()
+  await expect(originalProduct(settings)).toHaveCount(0)
+  await returnToSummary(settings).click()
+  await button(root, '關閉').click()
+  await page.locator('[data-ppt-function="settings"]:visible').click()
+  await expect(settings.getByRole('tab', { name: '一般設定' })).toHaveAttribute('aria-selected', 'true')
+  await expect(returnToSummary(settings)).toHaveCount(0)
+  await settings.getByRole('tab', { name: '商店設定' }).click()
+  await expect(originalProduct(settings)).toHaveCount(0)
+})
+
+test('商品更正經過 PIN，取消回原按鈕並能以正確 PIN 定位商品', async ({ page }) => {
+  const verifier = await createPinVerifier('2468')
+  const { root } = await enter(page, { extraRows: ledgerRows, batches: [batch('上鎖商品', [saved], today.effective_at)],
+    pin: { status: 'set', ...verifier },
+  })
+  const opener = button(await toggle(root, '上鎖商品'), '前往更正：合成書籤')
+  await opener.click()
+  await expect(pinPrompt(page)).toBeVisible()
+  await expect(shopSettings(page)).toHaveCount(0)
+  await button(pinPrompt(page), '取消').click()
+  await expect(opener).toBeFocused()
+  await opener.click()
+  await typeTestPin(page)
+  await expect(productDestination(shopSettings(page)).getByLabel('商品名稱')).toBeFocused()
+})
+
+test('找不到商品時在摘要顯示提示', async ({ page }) => {
+  const { root } = await enter(page, { extraRows: ledgerRows, batches: [
+    batch('商品遺失', [{ ...saved, product: { id: '合成不存在', name: '合成不存在' } }], today.effective_at),
+  ] })
+  await button(await toggle(root, '商品遺失'), '前往更正：合成不存在').click()
+  await expect(root.getByRole('alert')).toHaveText('暫時找不到這個商品。')
+  await expect(shopSettings(page)).toHaveCount(0)
+})
+
+test('查看交易與道具現況定位原列，只有購買後已使用免列需處理', async ({ page }) => {
+  const { root } = await enter(page, { extraRows: itemLocationRows, transactions: historyTransactions, batches: [
+    batch('變更交易商店', changedLedger, trailDate),
+  ] })
+  await dateMenu(root).selectOption('2026-12-05')
+  const card = await toggle(root, '變更交易商店')
+  const rows = card.locator('tbody > tr[data-agent-result="changed"]')
+  await expect(card.getByText('5 筆需處理', { exact: true })).toBeVisible()
+  await expect(rows.first()).toContainText('更正點數')
+  await expect(rows.last()).toContainText('購買商品')
+  await expect(rows.last()).toContainText('後來被改過目前已使用')
+  await expect(rows.nth(1)).toContainText('目前已退貨')
+  await expect(rows.nth(2)).toHaveText(/後來被改過查看現況$/)
+  await expect(rows.nth(3)).toContainText('目前在背包')
+  const passport = correctionPassport(page)
+  const targets = [
+    passport.locator('[data-transaction-id="' + adjusted.root_transaction_id + '"]'),
+    passport.locator('[data-transaction-id="' + bought.transaction_id + '"]'),
+    passport.locator('[data-item-id="' + ledgerItem + '"]'),
+    passport.getByRole('heading', { name: /^道具背包/ }),
+  ]
+  for (const [index, row] of [0, 1, 3, 4].entries()) {
+    const opener = button(rows.nth(row), '查看現況')
+    await opener.click()
+    await expect(targets[index]).toBeFocused()
+    await expect(originalProduct(passport)).toHaveCount(0)
+    await returnToSummary(passport).click()
+    await expect(opener).toBeFocused()
+    await expect(dateMenu(root)).toHaveValue('2026-12-05')
+    await expect(card.getByRole('table', { name: '逐筆明細' })).toBeVisible()
+  }
+})
+
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
-  effectConflict = false, concurrentBatchUndo = false, section = 'work', extraRows = [] } = {}) {
-  let seq = 1
+  effectConflict = false, concurrentBatchUndo = false, section = 'work', extraRows = [], singleUndoBatch = today.batch_id,
+  transactions = [], pin } = {}) {
+  let seq = Math.max(1, ...transactions.map(row => row.class_seq))
   const sent = []
   let rejectOnce = stale
   const rows = [
@@ -89,8 +373,9 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
       const full = path.endsWith('/state')
       return reply({ class_id: body.class_id, class_seq: seq, rows, payroll: [], legacy_effects: [],
         agent_batches: body.class_id === DEMO_SCOPE.classId ? batches : [otherClass],
-        ...(full ? { operations: { items: [], next: null }, transactions: { items: [], next: null } }
-          : { full: false, since_seq: body.since_seq, operations: [], transactions: [] }),
+        ...(full ? { operations: { items: [], next: null }, transactions: { items: transactions, next: null } }
+          : { full: false, since_seq: body.since_seq, operations: [],
+            transactions: transactions.filter(row => row.class_seq > body.since_seq) }),
       })
     }
     if (!path.endsWith('/ops')) return route.abort()
@@ -130,18 +415,22 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     } else if (op.type === 'correction.set_due') {
       const { correction_id, due_on } = op.payload
       update(row => row.entity === 'correction' && row.key.correction_id === correction_id, { due_on })
+    } else if (op.type === 'product.save') {
+      const { product_id, ...fields } = op.payload
+      update(row => row.entity === 'product' && row.key.product_id === product_id, fields)
     }
     const next = old => ({
       ...old, undone: !single || concurrentBatchUndo,
       members: old.members.map(member => {
-        if (member.type.startsWith('task.') || member.type === 'correction.set_due') return member
+        if (member.type.startsWith('task.') || member.type === 'correction.set_due' ||
+          ['product.save', 'product.retire'].includes(member.type)) return member
         if (member.op_id === op.payload.target_op_id) {
           return { ...member, result: concurrentBatchUndo ? 'previously_undone' : 'undone', can_undo: false }
         }
         return !single || concurrentBatchUndo ? { ...member, result: 'undone', can_undo: false } : member
       }),
     })
-    batches = batches.map(row => row.batch_id === (single ? today.batch_id : op.payload.batch_id) ?
+    batches = batches.map(row => row.batch_id === (single ? singleUndoBatch : op.payload.batch_id) ?
       row.batch_id === partial.batch_id ? resolved : next(row) : row)
     return reply({ class_seq: ++seq, receipts: [{
       op_id: op.op_id, status: 'committed', code: 'OK', changes,
@@ -159,6 +448,23 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
   }, section)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   if (section === 'work') await revealWorkFunctions(page)
+  if (pin) await page.evaluate(async ({ accountId, pin }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('ppt-revamp')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('accountSettings', 'readwrite')
+        tx.objectStore('accountSettings').put(pin, [accountId, 'teacherPin'])
+        tx.oncomplete = resolve
+        tx.onerror = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  }, { accountId: DEMO_SCOPE.accountId, pin })
   await page.locator('[data-ppt-function="history"]:visible').click()
   return { root: panel(page), sent }
 }
@@ -263,6 +569,56 @@ test('小野的撤銷另列原動作與學生，失敗時只顯示沒有成立',
   await capture(page, root, '展開小野撤銷列', [sizes[1]])
   const source = await toggle(root, original.batch_id)
   await expect(source.getByRole('cell', { name: '已撤銷', exact: true })).toBeVisible()
+})
+
+test('小野撤銷老師的加分可展開，混合撤銷只標示老師原操作並保留取消數', async ({ page }) => {
+  const when = today.effective_at
+  const undoMember = (id, target, count = 0) => ({
+    op_id: id, type: 'op.undo', is_new: true, committed: true, can_undo: false,
+    undo_targets: [target], cancelled_proposal_count: count,
+  })
+  const { root } = await enter(page, { batches: [
+    batch('撤銷老師一筆', [undoMember('撤銷老師加分', points(1, { by: 'teacher' }))], when),
+    batch('撤銷混合', [
+      undoMember('撤銷小野原操作', points(2)),
+      undoMember('撤銷老師原操作', points(3, { by: 'teacher' }), 1),
+    ], when),
+  ] })
+  const single = group(root, '撤銷老師一筆')
+  const toggleSingle = single.getByRole('button', { name: /撤銷加分 1 人，其中 1 筆是你在網站上記的/ })
+  await expect(toggleSingle).toContainText('已撤銷 1 筆')
+  await expect(toggleSingle).toBeEnabled()
+  await toggleSingle.click()
+  const teacherRow = single.getByRole('row').filter({ hasText: '測試01' })
+  await expect(teacherRow.getByRole('cell', { name: /加 5 分.*你在網站上記的/ })).toBeVisible()
+  await expect(teacherRow.getByRole('cell', { name: '已撤銷', exact: true })).toBeVisible()
+
+  const mixed = group(root, '撤銷混合')
+  await mixed.getByRole('button', { name: /撤銷加分 2 人，其中 1 筆是你在網站上記的/ }).click()
+  await expect(mixed.getByText('你在網站上記的', { exact: true })).toHaveCount(1)
+  await expect(mixed.getByRole('row').filter({ hasText: '測試03' })).toContainText('你在網站上記的')
+  await expect(mixed.getByText('1 筆學生點收待確認已取消', { exact: true })).toBeVisible()
+})
+
+test('撤銷老師發薪與確認點收顯示動作名稱及受影響學生', async ({ page }) => {
+  const when = today.effective_at
+  const undoMember = (type, fields) => ({
+    op_id: '撤銷' + type, type: 'op.undo', is_new: true, committed: true, can_undo: false,
+    undo_targets: [{ op_id: '原操作' + type, type, by: 'teacher', ...fields }],
+  })
+  const { root } = await enter(page, { batches: [batch('撤銷發薪與點收', [
+    undoMember('payroll.run', { reversal_amounts: [{ student: student(1), amount: -8 }, { student: student(2), amount: -6 }] }),
+    undoMember('duty.pay', { reversal_amounts: [{ student: student(3), amount: -3 }] }),
+    undoMember('confirmation.confirm', { student: student(4), amount: -5 }),
+  ], when)] })
+  const card = group(root, '撤銷發薪與點收')
+  await card.getByRole('button', {
+    name: /撤銷.*發放薪資 2 人.*發放值日薪資 1 人.*確認學生點收 1 人.*其中 3 筆是你在網站上記的/,
+  }).click()
+  for (const text of ['1號 測試01 -8', '2號 測試02 -6', '3號 測試03 -3']) {
+    await expect(card.getByText(text, { exact: true })).toBeVisible()
+  }
+  await expect(card.getByRole('row').filter({ hasText: '測試04' })).toContainText('確認學生點收')
 })
 
 test('直接單筆撤銷會還原繳交狀態並隱藏該筆按鈕', async ({ page }) => {
@@ -779,5 +1135,97 @@ test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢�
     await expect(root.getByText('小野這天沒有動作')).toBeVisible()
     await check('空日')
     await context.close()
+  }
+})
+
+const ledgerShopSizes = [[1440, 900], [1180, 820], [390, 844]]
+const ledgerTechnicalText = /\b(?:name|icon|price|stock|description|disabled|amount|point|fish|cookie|held|used|returned|changed|correctable|undone|unavailable|NOT_FOUND|STALE_STATE|SCOPE_FORBIDDEN|UNDO_CONFLICT)\b/
+
+async function inspectLedgerShopScreen(page, dialog, stage, width) {
+  await inspectSchoolworkScreen(page, dialog, stage, width, { shot: false })
+  const metrics = await dialog.evaluate(node => {
+    const visible = element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible'
+    const controls = [...node.querySelectorAll('button, input, select, summary')].filter(visible)
+    const containers = [...node.querySelectorAll('.ppt-settings__scroll, .ppt-settings__product, .ppt-passport-side, .ppt-passbook-table')]
+    return {
+      texts: [node.innerText, ...controls.map(control => control.selectedOptions?.[0]?.textContent ??
+        (control.type === 'text' ? control.value : ''))].join('\n'),
+      font: Math.min(...controls.map(control => parseFloat(getComputedStyle(control).fontSize))),
+      height: Math.min(...controls.filter(control => control.matches('button, select, summary'))
+        .map(control => control.getBoundingClientRect().height)),
+      overflow: containers.filter(visible).some(element => element.scrollWidth > element.clientWidth),
+    }
+  })
+  const name = stage + ' ' + width
+  expect.soft(metrics.texts, name).not.toMatch(ledgerTechnicalText)
+  expect.soft(metrics.font, name + ' 控制項字級').toBeGreaterThanOrEqual(13)
+  expect.soft(metrics.height, name + ' 控制項高度').toBeGreaterThanOrEqual(44)
+  expect.soft(metrics.overflow, name + ' 落點橫向捲動').toBe(false)
+  if (process.env.PPT_LEDGER_SHOP_HISTORY_SHOTS) {
+    await page.screenshot({
+      path: process.env.PPT_LEDGER_SHOP_HISTORY_SHOTS + '/' + stage + '-' + width + '.png', animations: 'disabled',
+    })
+  }
+}
+
+test('交易商店摘要及三種落點在三種寬度符合文字與尺寸守則', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000)
+  const when = today.effective_at
+  const batches = [
+    batch('量測混合', [adjusted, bought, used, clearedProduct], when), batch('量測更正', [adjusted], when),
+    batch('量測商品', [clearedProduct, priceEdited, currencyEdited, created].map((member, index) =>
+      ({ ...member, op_id: '合成量測商品' + index })), when),
+    batch('量測停用與上架', [{ ...retired, product: disabledProduct }, reopenedProduct], when),
+    batch('量測變更', changedLedger, when),
+  ]
+  for (const [width, height] of ledgerShopSizes) {
+    const context = await browser.newContext({ baseURL, viewport: { width, height }, timezoneId: 'America/Los_Angeles' })
+    const page = await context.newPage()
+    try {
+      const { root } = await enter(page, { batches, transactions: historyTransactions,
+        extraRows: [...productLocationRows, ...itemLocationRows.slice(ledgerRows.length)] })
+      const check = (stage, dialog = root) => inspectLedgerShopScreen(page, dialog, stage, width)
+      await expect(group(root, '量測混合')).toBeVisible()
+      await check('摘要')
+      await toggle(root, '量測混合')
+      await check('展開交易商店混合批次')
+      await toggle(root, '量測更正')
+      await check('更正點數')
+      const products = await toggle(root, '量測商品')
+      await expect(products.getByText('15 小魚乾', { exact: true })).toBeVisible()
+      await check('商品前後值')
+      const settings = shopSettings(page)
+      await button(products, '前往更正：合成書籤').first().click()
+      await expect(originalProduct(settings)).toBeVisible()
+      await check('商店設定落點附修改前', settings)
+      await returnToSummary(settings).click()
+      const lifecycle = await toggle(root, '量測停用與上架')
+      await check('停用與重新上架')
+      await button(lifecycle, '前往更正：合成停用書籤').click()
+      await expect(button(productDestination(settings), '重新啟用')).toBeFocused()
+      await check('停用商品落點', settings)
+      await returnToSummary(settings).click()
+      const mixed = await toggle(root, '量測混合')
+      await button(mixed, '撤銷這批').click()
+      await expect(mixed.locator('[data-agent-result="undone"]')).toHaveCount(3)
+      await check('整批撤銷後')
+      const changed = await toggle(root, '量測變更')
+      await check('後來被改過')
+      const passport = correctionPassport(page)
+      const target = text => changed.locator('[data-agent-result="changed"]').filter({ hasText: text })
+      await button(target('更正點數'), '查看現況').click()
+      await expect(passport.locator('[data-transaction-id="' + adjusted.root_transaction_id + '"]')).toBeFocused()
+      await check('存摺落點', passport)
+      await returnToSummary(passport).click()
+      await button(target('目前在背包'), '查看現況').click()
+      await expect(passport.locator('[data-item-id="' + ledgerItem + '"]')).toBeFocused()
+      await check('背包落點', passport)
+      await returnToSummary(passport).click()
+      await button(target('使用道具合成書籤後來被改過目前已退貨'), '查看現況').click()
+      await expect(passport.getByRole('heading', { name: /^道具背包/ })).toBeFocused()
+      await check('道具已離開背包落點', passport)
+    } finally {
+      await context.close()
+    }
   }
 })

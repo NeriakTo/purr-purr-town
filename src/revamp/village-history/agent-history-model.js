@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { formatJournalDate } from '../journal/calendar-model.js'
 import { STATUS } from '../passport/passport-model.js'
+import { settingsSnapshot } from '../settings/settings-data.js'
 import { TASK_EDIT_LABELS } from '../today/edit-task.js'
 
 const zone = 'Asia/Taipei'
@@ -39,6 +40,7 @@ export const agentHistorySummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+  'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
 export const signed = amount => amount > 0 ? '+' + amount : String(amount)
@@ -56,7 +58,24 @@ const correctionActions = {
   'correction.cancel': '取消訂正',
   'correction.set_due': '改訂正期限',
 }
+const ledgerActions = {
+  'tx.correct': '更正點數',
+  'shop.purchase': '購買商品',
+  'inventory.use': '使用道具',
+}
+const teacherUndoActions = {
+  'payroll.run': '發放薪資',
+  'duty.pay': '發放值日薪資',
+  'confirmation.confirm': '確認學生點收',
+}
+const productActions = {
+  'product.save': '新增商品',
+  'product.retire': '停用商品',
+}
+const productLabels = ['新增商品', '改商品', '停用商品']
 const taskLabels = Object.values(taskActions)
+export const isProduct = member => Object.hasOwn(productActions, member.type)
+const isLedger = member => Object.hasOwn(ledgerActions, member.type)
 export const isCorrection = member => Object.hasOwn(correctionActions, member.type)
 export const isSchoolwork = member => Object.hasOwn(taskActions, member.type) || isCorrection(member)
 export const schoolworkSubject = (member, fallback = '作業') => [
@@ -117,9 +136,14 @@ function action(member) {
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
     return member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
   }
-  return taskActions[member.type] ?? correctionActions[member.type] ?? '記錄'
+  if (member.type === 'product.save') {
+    return member.changes?.some(change => Object.hasOwn(change, 'before')) ? '改商品' : '新增商品'
+  }
+  return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
+    productActions[member.type] ?? teacherUndoActions[member.type] ?? '記錄'
 }
-export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
+export const requiresReview = member => member.result === 'unavailable' ||
+  (member.result === 'changed' && !(member.type === 'shop.purchase' && member.itemStatus === 'used'))
 
 export const resultLabels = {
   committed: '已記錄', not_committed: '原本未成立', correctable: '可更正', undone: '已撤銷',
@@ -127,7 +151,9 @@ export const resultLabels = {
 }
 
 export function actionLabel(member, reversal = false) {
+  if (isLedger(member) || isProduct(member)) return action(member)
   if (reversal) {
+    if (Object.hasOwn(teacherUndoActions, member.type)) return action(member)
     if (isCheckIn(member)) return STATUS[member.status] ? '點收：' + STATUS[member.status] : '點收'
     if (Number.isFinite(member.amount) && member.amount !== 0) {
       return (member.amount > 0 ? '加 ' : '扣 ') + Math.abs(member.amount) + ' 分'
@@ -139,7 +165,84 @@ export function actionLabel(member, reversal = false) {
   return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
 }
 
+export function historyCurrencyNames(rows) {
+  const { base, tier1, tier2 } = settingsSnapshot(rows).byAddress.get('currency').value
+  return { point: base.name, fish: tier1.name, cookie: tier2.name }
+}
+
+export function ledgerShopSubject(member, currencyNames) {
+  if (member.type === 'tx.correct') {
+    const change = member.changes?.find(({ field }) => field === 'amount')
+    if (!change) return ''
+    const { before, after } = change
+    const amounts = [before !== after && Number.isFinite(before) ? signed(before) : null,
+      Number.isFinite(after) ? signed(after) : null].filter(Boolean)
+    return amounts.length ? [amounts.join(' → '), currencyNames.point].filter(Boolean).join(' ') : ''
+  }
+  if (member.type === 'shop.purchase') {
+    const amount = Number.isFinite(member.amount) ? [signed(member.amount), currencyNames.point].filter(Boolean).join(' ') : null
+    return [member.product?.name, amount].filter(Boolean).join(' · ')
+  }
+  return isProduct(member) || member.type === 'inventory.use' ? member.product?.name : ''
+}
+
+const productFields = {
+  name: '商品名稱', icon: '圖示', price: '價格', stock: '庫存', initial_stock: '初始庫存',
+  description: '描述', disabled: '狀態',
+}
+
+function productPrice(price, unit, currencyNames) {
+  return [Number.isFinite(price) ? price : null, Object.hasOwn(currencyNames, unit) ? currencyNames[unit] : null]
+    .filter(value => value != null && value !== '').join(' ')
+}
+
+function productFieldValue(field, value) {
+  if (field === 'disabled') return value ? '已停用' : '使用中'
+  if (field === 'stock' || field === 'initial_stock') return value ?? '未設定'
+  return value || '（空白）'
+}
+
+export function currentProduct(member, rows) {
+  return rows.find(row => row.entity === 'product' && row.key.product_id === member.product?.id)?.value
+}
+
+export function productChanges(member, current, currencyNames) {
+  const fields = new Map(member.changes?.filter(({ field }) => field === 'price_unit' || Object.hasOwn(productFields, field))
+    .map(change => [change.field, change]))
+  if (member.type === 'product.save' && member.committed && action(member) === '新增商品') {
+    const name = fields.get('name')?.after ?? member.product?.name
+    const price = productPrice(fields.get('price')?.after, fields.get('price_unit')?.after, currencyNames)
+    const stock = fields.get('stock')
+    const after = [name, price, stock && '庫存 ' + productFieldValue('stock', stock.after)].filter(Boolean).join(' · ')
+    return after ? [{ label: '商品', before: '尚未建立', after }] : []
+  }
+  const changed = field => fields.has(field) && Object.hasOwn(fields.get(field), 'before') &&
+    Object.hasOwn(fields.get(field), 'after') && fields.get(field).before !== fields.get(field).after
+  return Object.entries(productFields).flatMap(([field, label]) => {
+    if (field === 'price') {
+      if (!changed('price') && !changed('price_unit')) return []
+      const price = side => productPrice(fields.get('price')?.[side] ?? current?.price,
+        fields.get('price_unit')?.[side] ?? current?.price_unit, currencyNames)
+      return [{ label, before: price('before'), after: price('after') }]
+    }
+    if (!changed(field)) return []
+    const { before, after } = fields.get(field)
+    return [{ label, before: productFieldValue(field, before), after: productFieldValue(field, after) }]
+  })
+}
+
+export function productOriginal(member, current, currencyNames) {
+  if (member.type !== 'product.save' || action(member) !== '改商品') return ''
+  const fields = productChanges(member, current, currencyNames)
+  return fields.length ? '小野修改前：' + fields.map(({ label, before }) => label + ' ' + before).join('、') : ''
+}
+
+const itemStatusLabels = { held: '目前在背包', used: '目前已使用', returned: '目前已退貨' }
+
 export function changeDescription(member) {
+  if (member.result === 'changed' && Object.hasOwn(itemStatusLabels, member.itemStatus)) {
+    return itemStatusLabels[member.itemStatus]
+  }
   if (member.point_changes?.length) return member.point_changes.map(({ original_amount, amount, current_amount }) => {
     const amounts = ['原本 ' + signed(original_amount)]
     if (Number.isFinite(amount) && amount !== current_amount) amounts.push('手改為 ' + signed(amount))
@@ -156,19 +259,31 @@ function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
     if (!member.committed) continue
-    const target = !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
-    if (!target) continue
+    const target = isProduct(member) ? member.product?.id :
+      !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
+    const affected = reversal && member.reversal_amounts
+    if (!target && !affected) continue
     const key = action(member)
     const targets = groups.get(key) ?? new Set()
-    targets.add(target)
+    if (affected) {
+      for (const { student } of affected) targets.add(student.id)
+    } else {
+      targets.add(target)
+    }
     groups.set(key, targets)
   }
   const labels = reversal ?
-    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), '記錄'] :
-    ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions)]
+    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions),
+      ...Object.values(teacherUndoActions), '記錄'] :
+    ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions),
+      ...Object.values(ledgerActions), ...productLabels]
   const summary = labels.flatMap(label => groups.has(label) ?
-    [label + ' ' + groups.get(label).size + (!reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
-  return summary ? (reversal ? '撤銷' : '') + summary : '沒有記錄成立'
+    [label + ' ' + groups.get(label).size + (productLabels.includes(label) ? ' 項' :
+      !reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
+  if (!summary) return '沒有記錄成立'
+  if (!reversal) return summary
+  const teacherCount = members.filter(member => member.by === 'teacher').length
+  return '撤銷' + summary + (teacherCount ? '，其中 ' + teacherCount + ' 筆是你在網站上記的' : '')
 }
 
 function historyItem(batch, time, members, reversal, id = batch.batch_id) {
@@ -184,7 +299,9 @@ function historyItem(batch, time, members, reversal, id = batch.batch_id) {
   }
 }
 
-export function agentHistoryBatches(batches, date, attention) {
+export function agentHistoryBatches(batches, date, attention, rows = []) {
+  const itemStatuses = new Map(rows.filter(row => row.entity === 'inventory_item' && !row.incomplete)
+    .map(row => [row.key.item_id, row.value?.status]))
   const conflicts = new Set(attention.filter(record => record.code === 'UNDO_CONFLICT' &&
     record.operation.type === 'op.undo' && record.receipt?.op_id === record.op_id &&
     record.receipt.status === 'rejected').map(record => record.operation.payload.target_op_id))
@@ -195,6 +312,8 @@ export function agentHistoryBatches(batches, date, attention) {
     const members = visible.filter(member => !undoTypes.has(member.type))
       .map(member => member.can_undo && conflicts.has(member.op_id) ?
         { ...member, result: 'changed', can_undo: false } : member)
+      .map(member => member.result === 'changed' && (member.type === 'shop.purchase' || member.type === 'inventory.use') ?
+        { ...member, itemStatus: itemStatuses.get(member.item_id) } : member)
     const undoMembers = visible.filter(member => undoTypes.has(member.type))
     const items = []
     if (members.length) items.push(historyItem(batch, time, members, false))

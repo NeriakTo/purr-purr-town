@@ -107,6 +107,18 @@ BEGIN
       CASE WHEN op->>'type' = 'task.void' AND receipt->>'status' = 'committed'
                AND mcp_operation_allowed(op->>'type') THEN
              jsonb_set(receipt, '{result}', receipt->'result' || mcp_task_void_result(receipt->'changes'))
+           WHEN op->>'type' = 'op.undo' AND receipt->>'status' = 'committed'
+               AND mcp_operation_allowed(op->>'type') THEN
+             jsonb_set(receipt, '{result}', receipt->'result' || jsonb_build_object(
+               'target_type', (
+                 SELECT original.type
+                 FROM operations AS reversed
+                 JOIN operations AS original ON original.class_id = reversed.class_id
+                   AND original.op_id = reversed.payload->>'target_op_id'
+                 WHERE reversed.op_id = entries.receipt->>'op_id'
+               ),
+               'reversal_amounts', mcp_task_void_result(receipt->'changes')->'reversal_amounts'
+             ))
            WHEN mcp_operation_allowed(op->>'type')
                OR receipt->>'code' IN ('FORBIDDEN_ROLE', 'OP_ID_REUSED') THEN receipt
         ELSE retry_receipt(op->>'op_id', 'OP_ID_REUSED')

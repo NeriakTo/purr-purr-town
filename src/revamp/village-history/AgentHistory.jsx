@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { findFunction } from '../app/functions.js'
+import { findFunction, openFunction } from '../app/functions.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { SKIP_REASONS } from '../checkin/checkin-model.js'
 import { agentUndoOptions } from '../ops/undo.definitions.js'
@@ -13,7 +13,8 @@ import { editSnapshot } from '../today/edit-task.js'
 import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
-  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, isCorrection, isSchoolwork, requiresReview, resultLabels,
+  actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
+  isSchoolwork, ledgerShopSubject, productChanges, productOriginal, requiresReview, resultLabels,
   schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
@@ -32,45 +33,60 @@ function batchStatus({ counts, batch }) {
   return batch.undone ? '未撤銷' : '已記錄'
 }
 
+function ledgerDestination(member) {
+  if (member.type === 'tx.correct') return { transactionId: member.root_transaction_id, backLabel }
+  if (member.type === 'shop.purchase') return { transactionId: member.transaction_id, backLabel }
+  if (member.type === 'inventory.use') return { itemId: member.item_id, backLabel }
+  return null
+}
+
 function openCurrent(member, trigger) {
-  const options = isCorrection(member) ? {
+  const options = ledgerDestination(member) ?? (isCorrection(member) ? {
     correctionId: member.correction_id, backLabel,
     originalText: member.type === 'correction.set_due' ? schoolworkOriginal(member) : '',
   } :
-    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id }
+    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id })
   openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
 
-function MemberRow({ member, reversal, disabled, onUndo, onCorrect }) {
+function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames, rows }) {
   const description = changeDescription(member)
+  const subject = !reversal && ledgerShopSubject(member, currencyNames)
   const { student } = member
-  const canView = requiresReview(member) && student &&
-    (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id)
-  const canCorrect = !reversal && isSchoolwork(member) && member.result === 'correctable'
+  const destination = ledgerDestination(member)
+  const canView = student && (destination ? member.result === 'changed' && (destination.transactionId || destination.itemId) :
+    requiresReview(member) && (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id))
+  const product = isProduct(member)
+  const canCorrect = !reversal && (isSchoolwork(member) || product) && member.result === 'correctable'
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
-    <td>{actionLabel(member, reversal)}</td>
+    <td>{actionLabel(member, reversal)}{subject && <span className="ppt-agent-history__change">{subject}</span>}
+      {reversal && member.by === 'teacher' && <span className="ppt-agent-history__change">你在網站上記的</span>}
+    </td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
     <td className="ppt-agent-history__operation">
       {member.can_undo && <button type="button" className="ppt-button" disabled={disabled}
         onClick={() => onUndo(member)}>撤銷這筆</button>}
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
-      {canCorrect && <button type="button" className="ppt-button" aria-label={'前往更正：' + schoolworkSubject(member)}
+      {canCorrect && <button type="button" className="ppt-button"
+        aria-label={'前往更正：' + (product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
-  </tr><MemberDetails member={member} schoolwork={!reversal && isSchoolwork(member)} /></>
+  </tr><MemberDetails member={member} reversal={reversal} schoolwork={!reversal && isSchoolwork(member)}
+    product={product && !reversal} rows={rows} currencyNames={currencyNames} /></>
 }
 
-function MemberDetails({ member, schoolwork }) {
-  const changes = schoolwork ? schoolworkChanges(member) : []
+function MemberDetails({ member, reversal, schoolwork, product, rows, currencyNames }) {
+  const changes = product ? productChanges(member, currentProduct(member, rows), currencyNames) :
+    schoolwork ? schoolworkChanges(member) : []
   const isVoid = schoolwork && member.type === 'task.void'
-  const amounts = isVoid ? member.reversal_amounts ?? [] : []
+  const amounts = isVoid || reversal ? member.reversal_amounts ?? [] : []
   const cancelled = member.cancelled_proposal_count ?? 0
   const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
   if (!changes.length && !amounts.length && !cancelled && !unresolved) return null
   return <tr className="ppt-agent-history__values"><td colSpan={4}>
-    {changes.length > 0 && <table aria-label="前後值">
+    {changes.length > 0 && <table aria-label="前後值" className={product ? 'ppt-agent-history__product-values' : undefined}>
       <thead><tr><td /><th scope="col">修改前</th><th scope="col">修改後</th></tr></thead>
       <tbody>{changes.map(({ label, before, after }) =>
         <tr key={label}><th scope="row">{label}</th><td>{before}</td><td>{after}</td></tr>)}</tbody>
@@ -82,7 +98,7 @@ function MemberDetails({ member, schoolwork }) {
   </td></tr>
 }
 
-function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success }) {
+function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success, currencyNames, rows }) {
   const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
@@ -119,7 +135,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disable
         <thead><tr><th scope="col">學生</th><th scope="col">小野的動作</th><th scope="col">結果</th>
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
-          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal}
+          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal} currencyNames={currencyNames} rows={rows}
             disabled={disabled || staleTarget === member.op_id} onUndo={undo} onCorrect={onCorrect} />)}</tbody>
       </table>
     </div>}
@@ -140,7 +156,8 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   const [starting, setStarting] = useState(false)
   const [localError, setLocalError] = useState('')
   const flight = useRef(false)
-  const batches = data ? agentHistoryBatches(data.agentBatches, date, data.attention) : []
+  const batches = data ? agentHistoryBatches(data.agentBatches, date, data.attention, data.rows) : []
+  const currencyNames = data && historyCurrencyNames(data.rows)
   const attention = data?.attention.find(row => row.operation.op_id === attempt?.opId)
   const event = events[attempt?.opId]
   const stale = staleCodes.has(attention?.code)
@@ -162,6 +179,16 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
 
   function correct(member, opener) {
     if (!isActive()) return
+    if (isProduct(member)) {
+      const product = currentProduct(member, data.rows)
+      if (!product) setLocalError('暫時找不到這個商品。')
+      else {
+        setLocalError('')
+        void openFunction('settings', { returnFocus: opener, backLabel, tab: 'shop', productId: member.product.id,
+          originalText: productOriginal(member, product, currencyNames) })
+      }
+      return
+    }
     if (isCorrection(member)) {
       if (member.student && member.correction_id) openCurrent(member, opener)
       else setLocalError('暫時找不到這一輪訂正。')
@@ -195,7 +222,8 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
       const options = { ...runtime.operationOptions, checkCreateInTransaction: () => isActive() ? undefined : { kind: 'inactive' } }
       const result = member ? await createUndoOperation(db, scope, {
         op_id: member.op_id, type: member.type,
-      }, agentUndoOptions(batch, options, member), { status: 'committed', changes: member.changes }) :
+      }, agentUndoOptions(batch, options, member),
+      member.type === 'tx.correct' ? undefined : { status: 'committed', changes: member.changes }) :
         await createBatchUndoOperation(db, scope, batch, options)
       if (!isActive()) return
       if (result.kind === 'created') {
@@ -229,7 +257,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
         const { batch } = item
         const attempted = !item.reversal && attempt?.batchId === batch.batch_id
         const busy = !item.reversal && ((pending && attempted) || data.queue.some(op => representsUndo(op, batch)))
-        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id}
+        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id} currencyNames={currencyNames} rows={data.rows}
           onToggle={() => setExpanded(expanded === item.id ? null : item.id)}
           onUndo={undo} onCorrect={correct} disabled={writeDisabled || starting || pending || busy ||
             (sameStaleBasis && attempted && !attempt.target)}

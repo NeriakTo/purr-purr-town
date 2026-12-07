@@ -8,11 +8,11 @@ import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { confirm, confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
 import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
-import { addClass, teacher } from '../../db-v2/test-support/operations.js'
+import { addClass, adjustment, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, saveRule, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
 import { assignTask, balanceOf } from '../../db-v2/test-support/submission-flow.js'
-import { setStatus } from '../../db-v2/test-support/submissions.js'
+import { setStatus, submissionRow } from '../../db-v2/test-support/submissions.js'
 import { addLegacyTransaction } from '../../db-v2/test-support/transactions.js'
 import { undo } from '../../db-v2/test-support/undo.js'
 import { buildV2App } from '../app.js'
@@ -105,6 +105,72 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     }
   }
 
+  test('小野撤銷老師的繳交、訂正與學生點收，回覆只帶類型、差額與取消數', async () => {
+    const f = await fixture(3)
+    const { classId, client } = f
+    const [first, second, third] = await addAgentTask(client, f, -5)
+    await client.query("UPDATE ppt.tasks SET title = '合成撤銷作業' WHERE class_id = $1 AND task_id = $2", [classId, first.taskId])
+    const missing = await commitOperation(client, setStatus(first, 'missing'))
+    const round = await createRound(client, second, { note: '合成訂正備註' })
+    const proposed = await commitOperation(client, propose(third, 'missing'))
+    const confirmed = await commitOperation(client, confirm(classId, proposed.changes[0].key.confirmation_id))
+    const { receipts } = await f.submit([missing, round.created, confirmed].map(op => undo(classId, op.op_id)))
+    expect(receipts.map(({ status, code, result }) => ({ status, code, result }))).toEqual([
+      { status: 'committed', code: 'OK', result: {
+        target_type: 'submission.set_status', reversal_amounts: [{ student_id: first.studentId, amount: 5 }], cancelled_proposal_count: 0,
+      } },
+      { status: 'committed', code: 'OK', result: {
+        target_type: 'correction.require', reversal_amounts: [], cancelled_proposal_count: 0,
+      } },
+      { status: 'committed', code: 'OK', result: {
+        target_type: 'confirmation.confirm', reversal_amounts: [{ student_id: third.studentId, amount: 5 }], cancelled_proposal_count: 0,
+      } },
+    ])
+    expect(await submissionRow(client, first)).toMatchObject({ status: 'pending' })
+    expect(await submissionRow(client, third)).toMatchObject({ status: 'pending' })
+    expect(await balanceOf(client, first)).toBe(0)
+    expect(await balanceOf(client, third)).toBe(0)
+  })
+
+  test('老師摘要列出老師及小野的撤銷目標，並從確認記錄找學生', async () => {
+    const f = await fixture(3)
+    const { classId, client } = f
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(client, teacher.id)
+    const [first, second, third] = await addAgentTask(client, f)
+    await client.query("UPDATE ppt.tasks SET title = '合成點收摘要作業' WHERE class_id = $1 AND task_id = $2", [classId, first.taskId])
+    const teacherPoints = await commitOperation(client, adjustment(first, 5))
+    const own = adjustment(second, 10)
+    expect((await f.submit([own])).receipts[0].code).toBe('OK')
+    const proposed = await commitOperation(client, propose(third, 'on_time'))
+    const confirmed = await commitOperation(client, confirm(classId, proposed.changes[0].key.confirmation_id))
+    const undone = await f.submit([teacherPoints, own, confirmed].map(op => undo(classId, op.op_id)))
+    expect(undone.receipts.map(receipt => receipt.code)).toEqual(['OK', 'OK', 'OK'])
+    const { agent_batches } = await readJson({ app, token, target: f }, 'state')
+    const summary = agent_batches.find(batch => batch.batch_id === undone.call_id)
+    expect(summary).toMatchObject({ seats: [1, 2, 3], op_count: 3 })
+    expect(summary.members.map(member => member.undo_targets)).toEqual([
+      [{ op_id: teacherPoints.op_id, type: 'points.adjust', by: 'teacher',
+        student: { id: first.studentId, seat: 1, name: '測試01' }, amount: 5, status: null }],
+      [{ op_id: own.op_id, type: 'points.adjust', by: 'agent',
+        student: { id: second.studentId, seat: 2, name: '測試02' }, amount: 10, status: null }],
+      [{ op_id: confirmed.op_id, type: 'confirmation.confirm', by: 'teacher',
+        student: { id: third.studentId, seat: 3, name: '測試03' }, amount: null, status: null }],
+    ])
+  })
+
+  test('小野撤銷老師改過基準的點收，仍只收到基準衝突原因', async () => {
+    const f = await fixture()
+    const target = await assignTask(f.client, f, { title: '合成點收基準作業' })
+    const mark = await commitOperation(f.client, setStatus(target, 'missing'))
+    await commitOperation(f.client, setStatus(target, 'on_time', { rev: 2 }))
+    const { receipts: [{ status, code, current }] } = await f.submit([undo(f.classId, mark.op_id)])
+    expect({ status, code, current }).toEqual({
+      status: 'rejected', code: 'UNDO_CONFLICT', current: { reason: 'basis_changed' },
+    })
+  })
+
   test.each([
     ['空值', { page_text: null }, null],
     ['空字串', { page_text: '' }, ''],
@@ -174,7 +240,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       .toMatchObject([{ code: 'OK' }])
   })
 
-  test('小野只能自撤訂正，混合批次跳過建作業且老師摘要保留可更正結果', async () => {
+  test('小野能撤本班老師與自己的訂正，混合批次跳過建作業且摘要保留可更正結果', async () => {
     const f = await fixture()
     const { client, classId, studentIds, pool, submit } = f
     const teacherApp = buildV2App({ pool })
@@ -189,7 +255,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     const ownRound = requireRound({ ...target, studentId: studentIds[1] })
     expect((await submit([ownRound])).receipts).toMatchObject([{ code: 'OK' }])
     expect((await submit([undo(classId, teacherRound.created.op_id), undo(classId, ownRound.op_id)])).receipts)
-      .toMatchObject([{ code: 'SCOPE_FORBIDDEN' }, { code: 'OK' }])
+      .toMatchObject([{ status: 'committed', code: 'OK' }, { status: 'committed', code: 'OK' }])
+    const { rows } = await client.query('SELECT status FROM ppt.corrections WHERE class_id = $1 AND correction_id = $2',
+      [classId, teacherRound.correctionId])
+    expect(rows).toEqual([{ status: 'cancelled' }])
 
     const create = createTask(classId)
     const status = setStatus(target, 'on_time')

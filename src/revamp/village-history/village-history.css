@@ -313,6 +313,10 @@
   border-collapse: collapse;
 }
 
+.ppt-agent-history__product-values td {
+  white-space: pre-wrap;
+}
+
 .ppt-agent-history__values th[scope="row"],
 .ppt-agent-history__values thead td {
   width: 25%;
