@@ -119,6 +119,7 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     const next = old => ({
       ...old, undone: !single || concurrentBatchUndo,
       members: old.members.map(member => {
+        if (member.type.startsWith('task.') || member.type === 'correction.set_due') return member
         if (member.op_id === op.payload.target_op_id) {
           return { ...member, result: concurrentBatchUndo ? 'previously_undone' : 'undone', can_undo: false }
         }
@@ -186,60 +187,6 @@ async function capture(page, root, stage, sizes) {
 }
 
 const sizes = [[1440, 900], [1180, 820], [820, 1180]]
-
-test('七天選單以臺灣日期切換，跨午夜保留範圍內日期', async ({ page }) => {
-  await page.clock.install({ time: new Date(instant) })
-  const old = batch('七天前', [mark(12)], '2026-11-29T15:59:59Z')
-  const { root } = await enter(page, { batches: [today, yesterday, old] })
-  const date = root.getByRole('combobox', { name: '日期' })
-  await expect(date).toHaveValue('2026-12-06')
-  await expect(date.getByRole('option')).toHaveText([
-    '今天 · 12/6（日）', '昨天 · 12/5（六）', '12/4（五）', '12/3（四）', '12/2（三）', '12/1（二）', '11/30（一）',
-  ])
-  const reads = []
-  page.on('request', request => {
-    if (request.url().startsWith(apiOrigin + '/api/v2/read/')) reads.push(request.url())
-  })
-  await date.selectOption('2026-12-05')
-  await expect(group(root, yesterday.batch_id)).toBeVisible()
-  await expect(group(root, old.batch_id)).toHaveCount(0)
-  await date.selectOption('2026-12-04')
-  await expect(root.getByText('小野這天沒有動作')).toBeVisible()
-  expect(reads).toEqual([])
-  await page.clock.setFixedTime(new Date('2026-12-06T16:00:00Z'))
-  await page.clock.fastForward(60_001)
-  await expect(date.getByRole('option').first()).toHaveText('今天 · 12/7（一）')
-  await expect(date).toHaveValue('2026-12-04')
-  await date.selectOption('2026-12-01')
-  await page.clock.setFixedTime(new Date('2026-12-07T16:00:00Z'))
-  await page.clock.fastForward(60_001)
-  await expect(date).toHaveValue('2026-12-08')
-})
-
-const schoolwork = (type, fields = {}) => ({
-  op_id: type, type, task_id: '合成作業甲', task_title: '合成作業甲', student: null,
-  is_new: true, committed: true, result: 'correctable', can_undo: false, changes: [], point_changes: [], ...fields,
-})
-const correction = (type, seat, fields = {}) => schoolwork(type, {
-  op_id: type + seat, student: student(seat), correction_id: '合成訂正' + seat, round: 2,
-  result: 'committed', can_undo: true, ...fields,
-})
-const schoolBatch = (id, members) => batch(id, members, today.effective_at)
-
-test('作業以份、訂正以人計入批次標題，只計已成立的對象', async ({ page }) => {
-  const create = schoolwork('task.create')
-  const { root } = await enter(page, { batches: [
-    schoolBatch('純新增', [create, { ...create, op_id: '重複作業' }]),
-    schoolBatch('純期限', [correction('correction.set_due', 1, { result: 'correctable', can_undo: false })]),
-    schoolBatch('混合', [correction('correction.require', 1), correction('correction.require', 2),
-      correction('correction.require', 3), create]),
-    schoolBatch('未成立', [{ ...create, committed: false, result: 'not_committed' }]),
-  ] })
-  for (const [id, title] of [
-    ['純新增', '新增作業 1 份'], ['純期限', '改訂正期限 1 人'],
-    ['混合', '新增作業 1 份、要求訂正 3 人'], ['未成立', '沒有記錄成立'],
-  ]) await expect(group(root, id)).toContainText(title)
-})
 
 test('預設只列目前班級臺灣當日的點收與加扣分，依成立時間排列', async ({ page }) => {
   const { root } = await enter(page)
@@ -406,4 +353,133 @@ test('撤銷結果橫幅與收合列顯示同一份先前已撤銷筆數', async
   await expect(card.getByRole('status').locator('strong')).toHaveText(counts)
   await toggle(root, partial.batch_id)
   await expect(card.getByRole('button', { name: /展開/ })).toContainText(counts)
+})
+
+test('七天選單以臺灣日期切換，跨午夜保留範圍內日期', async ({ page }) => {
+  await page.clock.install({ time: new Date(instant) })
+  const old = batch('七天前', [mark(12)], '2026-11-29T15:59:59Z')
+  const { root } = await enter(page, { batches: [today, yesterday, old] })
+  const date = root.getByRole('combobox', { name: '日期' })
+  await expect(date).toHaveValue('2026-12-06')
+  await expect(date.getByRole('option')).toHaveText([
+    '今天 · 12/6（日）', '昨天 · 12/5（六）', '12/4（五）', '12/3（四）', '12/2（三）', '12/1（二）', '11/30（一）',
+  ])
+  const reads = []
+  page.on('request', request => {
+    if (request.url().startsWith(apiOrigin + '/api/v2/read/')) reads.push(request.url())
+  })
+  await date.selectOption('2026-12-05')
+  await expect(group(root, yesterday.batch_id)).toBeVisible()
+  await expect(group(root, old.batch_id)).toHaveCount(0)
+  await date.selectOption('2026-12-04')
+  await expect(root.getByText('小野這天沒有動作')).toBeVisible()
+  expect(reads).toEqual([])
+  await page.clock.setFixedTime(new Date('2026-12-06T16:00:00Z'))
+  await page.clock.fastForward(60_001)
+  await expect(date.getByRole('option').first()).toHaveText('今天 · 12/7（一）')
+  await expect(date).toHaveValue('2026-12-04')
+  await date.selectOption('2026-12-01')
+  await page.clock.setFixedTime(new Date('2026-12-07T16:00:00Z'))
+  await page.clock.fastForward(60_001)
+  await expect(date).toHaveValue('2026-12-08')
+})
+
+const schoolwork = (type, fields = {}) => ({
+  op_id: type, type, task_id: '合成作業甲', task_title: '合成作業甲', student: null,
+  is_new: true, committed: true, result: 'correctable', can_undo: false, changes: [], point_changes: [], ...fields,
+})
+const correction = (type, seat, fields = {}) => schoolwork(type, {
+  op_id: type + seat, student: student(seat), correction_id: '合成訂正' + seat, round: 2,
+  result: 'committed', can_undo: true, ...fields,
+})
+const schoolBatch = (id, members) => batch(id, members, today.effective_at)
+
+test('作業以份、訂正以人計入批次標題，只計已成立的對象', async ({ page }) => {
+  const create = schoolwork('task.create')
+  const { root } = await enter(page, { batches: [
+    schoolBatch('純新增', [create, { ...create, op_id: '重複作業' }]),
+    schoolBatch('純期限', [correction('correction.set_due', 1, { result: 'correctable', can_undo: false })]),
+    schoolBatch('混合', [correction('correction.require', 1), correction('correction.require', 2),
+      correction('correction.require', 3), create]),
+    schoolBatch('未成立', [{ ...create, committed: false, result: 'not_committed' }]),
+  ] })
+  for (const [id, title] of [
+    ['純新增', '新增作業 1 份'], ['純期限', '改訂正期限 1 人'],
+    ['混合', '新增作業 1 份、要求訂正 3 人'], ['未成立', '沒有記錄成立'],
+  ]) await expect(group(root, id)).toContainText(title)
+})
+
+const change = (field, before, after) => ({ field, before, after })
+const createdTask = schoolwork('task.create', { changes: [
+  { field: 'title', after: '合成作業甲' }, { field: 'due_on', after: '2026-12-08' },
+  { field: 'assignee_ids', after: [studentIdOf(1), studentIdOf(2)] },
+] })
+const editedTask = schoolwork('task.update', { changes: [
+  change('due_on', '2026-12-07', '2026-12-08'), change('page_text', '第 24～25 頁', null),
+  change('comment_body', '合成私密正文甲', '合成私密正文乙'),
+] })
+const voidedTask = schoolwork('task.void', {
+  task_id: '合成作業乙', task_title: '合成作業乙', changes: [change('voided', false, true)],
+  reversal_amounts: [{ student: student(1), amount: -7 }, { student: student(2), amount: 5 }],
+  cancelled_proposal_count: 1, unresolved_legacy_effect_count: 2,
+})
+const restoredTask = schoolwork('task.restore', { changes: [change('voided', true, false)] })
+const correctionDue = correction('correction.set_due', 1, {
+  result: 'correctable', can_undo: false, changes: [change('due_on', '2026-12-08', null)],
+})
+const correctableBatches = [
+  schoolBatch('混合學務', [createdTask, correction('correction.require', 1), correction('correction.mark_returned', 2),
+    correction('correction.confirm', 3), correction('correction.redo', 4), correction('correction.cancel', 5)]),
+  schoolBatch('作業修改', [editedTask]),
+  schoolBatch('作廢與恢復', [voidedTask, restoredTask]),
+  batch('昨天期限', [correctionDue], yesterday.effective_at),
+]
+const correct = (root, subject = '合成作業甲') => button(root, '前往更正：' + subject)
+
+test('十種學務動作逐筆顯示，只有訂正的可撤銷操作會被整批撤銷', async ({ page }) => {
+  const { root } = await enter(page, { batches: correctableBatches })
+  await expect(root.getByText('修改前', { exact: true })).toHaveCount(0)
+  const mixed = await toggle(root, '混合學務')
+  await expect(mixed.getByRole('cell', { name: '新增作業 合成作業甲' })).toBeVisible()
+  await expect(mixed.getByText('尚未建立')).toBeVisible()
+  await expect(mixed.getByText('合成作業甲 · 截止 12/8 · 指定 2 人')).toBeVisible()
+  await expect(correct(mixed)).toBeVisible()
+  for (const name of ['要求訂正', '標記已交回訂正', '確認訂正', '退回重訂', '取消訂正']) {
+    const row = mixed.getByRole('row').filter({ hasText: name + ' 合成作業甲 · 第 2 輪' })
+    await expect(button(row, '撤銷這筆')).toBeVisible()
+  }
+  await button(mixed, '撤銷這批').click()
+  await expect(mixed.getByRole('cell', { name: '已撤銷', exact: true })).toHaveCount(5)
+  await expect(mixed.getByRole('cell', { name: '可更正' })).toBeVisible()
+  await expect(correct(mixed)).toBeVisible()
+  await expect(mixed.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
+
+  const edited = await toggle(root, '作業修改')
+  await expect(edited.getByText('修改前', { exact: true })).toBeVisible()
+  await expect(edited.getByText('修改後', { exact: true })).toBeVisible()
+  for (const value of ['截止日', '12/7（一）', '12/8（二）', '頁碼', '第 24～25 頁', '（空白）']) {
+    await expect(edited.getByText(value, { exact: true })).toBeVisible()
+  }
+  await expect(edited.getByText(/任務名稱|發布日|合成私密正文/)).toHaveCount(0)
+  await expect(edited.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
+  await expect(correct(edited)).toBeVisible()
+
+  const lifecycle = await toggle(root, '作廢與恢復')
+  await expect(lifecycle.getByRole('cell', { name: '可更正' })).toHaveCount(2)
+  await expect(correct(lifecycle, '合成作業乙')).toBeVisible()
+  await expect(correct(lifecycle)).toBeVisible()
+  await expect(lifecycle.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
+  for (const value of ['狀態', '使用中', '已作廢']) {
+    await expect(lifecycle.getByText(value, { exact: true })).toHaveCount(2)
+  }
+  for (const value of ['1號 測試01 -7', '2號 測試02 +5', '1 筆學生點收待確認已取消', '2 筆舊紀錄的扣分還沒裁決，這次沒有退']) {
+    await expect(lifecycle.getByText(value, { exact: true })).toBeVisible()
+  }
+  await root.getByRole('combobox', { name: '日期' }).selectOption('2026-12-05')
+  const due = await toggle(root, '昨天期限')
+  await expect(due.getByRole('cell', { name: '改訂正期限 合成作業甲 · 第 2 輪' })).toBeVisible()
+  await expect(due.getByRole('cell', { name: '可更正' })).toBeVisible()
+  await expect(due.getByText('未設定')).toBeVisible()
+  await expect(correct(due, '合成作業甲 · 第 2 輪')).toBeVisible()
+  await expect(due.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
 })
