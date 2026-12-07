@@ -175,21 +175,30 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect(await confirmationsFor(client, classId)).toHaveLength(1)
   })
 
-  it('即使省略旗標或明送 false，有待審提議也拒絕點收並保留提議', async () => {
+  it.each([undefined, false])('小野點收旗標為 %s 時，同值保留提議、改動取代提議', async flag => {
     const { client } = db()
     const { classId, hash, ...target } = await fixture()
     const [submission] = await addAgentTask(client, { classId, ...target })
     await commitOperation(client, propose(submission, 'on_time'))
     const before = await confirmationsFor(client, classId)
-    const op = setStatus(submission, 'on_time')
+    const mark = status => {
+      const op = setStatus(submission, status)
+      if (flag !== undefined) op.payload.only_if_no_proposal = flag
+      return op
+    }
     await withViewRole(db(), 'ppt_web', async web => {
-      const result = await send(web, hash, classId, [
-        op, { ...replaceId(op), payload: { ...op.payload, only_if_no_proposal: false } },
-      ])
-      expect(result.receipts).toMatchObject(Array(2).fill(rejection('STALE_STATE')))
+      const guarded = setStatus(submission, 'on_time')
+      guarded.payload.only_if_no_proposal = true
+      expect((await send(web, hash, classId, [guarded])).receipts)
+        .toMatchObject([rejection('STALE_STATE')])
+      expect(await confirmationsFor(client, classId)).toEqual(before)
+      expect((await send(web, hash, classId, [mark('pending')])).receipts)
+        .toMatchObject([{ ...ok, result: { noop: true } }])
+      expect(await confirmationsFor(client, classId)).toEqual(before)
+      expect((await send(web, hash, classId, [mark('on_time')])).receipts).toMatchObject([ok])
     })
-    expect(await submissionRow(client, submission)).toMatchObject({ status: 'pending', rev: 1 })
-    expect(await confirmationsFor(client, classId)).toEqual(before)
+    expect(await submissionRow(client, submission)).toMatchObject({ status: 'on_time', rev: 2 })
+    expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded', rev: 2 }])
   })
 
   it('老師可用 OP-50 撤點數並用 OP-51 回復整批點收及點數', async () => {
