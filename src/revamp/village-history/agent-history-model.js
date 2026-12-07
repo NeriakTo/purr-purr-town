@@ -59,8 +59,8 @@ const correctionActions = {
 const taskLabels = Object.values(taskActions)
 export const isCorrection = member => Object.hasOwn(correctionActions, member.type)
 export const isSchoolwork = member => Object.hasOwn(taskActions, member.type) || isCorrection(member)
-export const schoolworkSubject = member => [
-  member.task_title || '作業',
+export const schoolworkSubject = (member, fallback = '作業') => [
+  member.task_title || fallback,
   isCorrection(member) && Number.isInteger(member.round) ? '第 ' + member.round + ' 輪' : null,
 ].filter(Boolean).join(' · ')
 export const studentLabel = student => student ?
@@ -135,7 +135,7 @@ export function actionLabel(member, reversal = false) {
     return action(member)
   }
   if (isCheckIn(member)) return [member.task_title, STATUS[member.status]].filter(Boolean).join(' · ') || '點收'
-  if (isSchoolwork(member)) return action(member) + ' ' + schoolworkSubject(member)
+  if (isSchoolwork(member)) return [action(member), schoolworkSubject(member, '')].filter(Boolean).join(' ')
   return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
 }
 
