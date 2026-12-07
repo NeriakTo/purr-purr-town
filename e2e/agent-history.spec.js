@@ -197,7 +197,7 @@ test('商品前後值只列有變的欄位，合併價格幣別並保留完整�
       await expect(table.getByRole('columnheader')).toHaveText(['修改前', '修改後'])
       await expect(table.getByRole('rowheader')).toHaveText(rows.map(row => row[0]))
       for (const [label, before, after] of rows) {
-        const row = table.getByRole('row').filter({ has: table.getByRole('rowheader', { name: label, exact: true }) })
+        const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
         await expect(row.getByRole('cell')).toHaveText([before, after])
       }
       if (id === '清空欄位') {
