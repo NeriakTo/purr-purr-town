@@ -187,6 +187,35 @@ async function capture(page, root, stage, sizes) {
 
 const sizes = [[1440, 900], [1180, 820], [820, 1180]]
 
+test('七天選單以臺灣日期切換，跨午夜保留範圍內日期', async ({ page }) => {
+  await page.clock.install({ time: new Date(instant) })
+  const old = batch('七天前', [mark(12)], '2026-11-29T15:59:59Z')
+  const { root } = await enter(page, { batches: [today, yesterday, old] })
+  const date = root.getByRole('combobox', { name: '日期' })
+  await expect(date).toHaveValue('2026-12-06')
+  await expect(date.getByRole('option')).toHaveText([
+    '今天 · 12/6（日）', '昨天 · 12/5（六）', '12/4（五）', '12/3（四）', '12/2（三）', '12/1（二）', '11/30（一）',
+  ])
+  const reads = []
+  page.on('request', request => {
+    if (request.url().startsWith(apiOrigin + '/api/v2/read/')) reads.push(request.url())
+  })
+  await date.selectOption('2026-12-05')
+  await expect(group(root, yesterday.batch_id)).toBeVisible()
+  await expect(group(root, old.batch_id)).toHaveCount(0)
+  await date.selectOption('2026-12-04')
+  await expect(root.getByText('小野這天沒有動作')).toBeVisible()
+  expect(reads).toEqual([])
+  await page.clock.setFixedTime(new Date('2026-12-06T16:00:00Z'))
+  await page.clock.fastForward(60_001)
+  await expect(date.getByRole('option').first()).toHaveText('今天 · 12/7（一）')
+  await expect(date).toHaveValue('2026-12-04')
+  await date.selectOption('2026-12-01')
+  await page.clock.setFixedTime(new Date('2026-12-07T16:00:00Z'))
+  await page.clock.fastForward(60_001)
+  await expect(date).toHaveValue('2026-12-08')
+})
+
 test('預設只列目前班級臺灣當日的點收與加扣分，依成立時間排列', async ({ page }) => {
   const { root } = await enter(page)
   await expect(root.locator('[data-agent-batch] time')).toHaveText(['00:42', '00:18', '00:12', '00:10'])
