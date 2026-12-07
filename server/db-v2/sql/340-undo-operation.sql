@@ -25,12 +25,11 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
 BEGIN
-  IF p_actor->>'kind' = 'agent' AND (
-      p_target.actor_kind IS DISTINCT FROM 'agent' OR p_target.actor_id IS DISTINCT FROM p_actor->>'id'
-    ) THEN
-    PERFORM reject_operation('SCOPE_FORBIDDEN');
-  END IF;
   IF p_target.op_id IS NULL THEN
+    -- A missing in-class target is indistinguishable from a target in another class.
+    IF p_actor->>'kind' = 'agent' THEN
+      PERFORM reject_operation('SCOPE_FORBIDDEN');
+    END IF;
     PERFORM reject_operation('NOT_FOUND');
   END IF;
   IF p_target.status <> 'committed' THEN
