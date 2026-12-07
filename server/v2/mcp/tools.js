@@ -83,6 +83,19 @@ const expectSchema = {
     objectSchema({ after_op: text }, ['after_op']),
   ],
 }
+const boundedText = maxLength => ({ ...text, maxLength })
+const seatNumber = { type: 'integer', minimum: 1, maximum: 999 }
+const seatingDimension = { type: 'integer', minimum: 1, maximum: 50 }
+const groupKey = boundedText(50)
+const classInfoFields = {
+  name: boundedText(100), alias: optionalText(100), teacher_name: optionalText(100), school_year: boundedText(20),
+}
+const seatingFields = {
+  rows: seatingDimension, cols: seatingDimension, view: boundedText(20),
+  seats: { type: 'object', additionalProperties: text },
+  objects: { type: 'object', additionalProperties: true },
+  custom_objects: { type: 'array', minItems: 0, items: true },
+}
 function operationSchema(type, payload, expect) {
   const properties = { type: { const: type }, op_id: uuidV4, payload }
   if (expect) properties.expect = expect
@@ -90,7 +103,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -156,6 +169,47 @@ const submitTool = {
             icon: optionalText(), description: optionalText(),
           }, ['product_id', 'name', 'price', 'stock', 'initial_stock', 'price_unit']), expectSchema),
           operationSchema('product.retire', objectSchema(productTarget, ['product_id']), expectSchema),
+          operationSchema('class.update_info', objectSchema(classInfoFields, Object.keys(classInfoFields)), expectSchema),
+          operationSchema('class.set_status', objectSchema({
+            status: { enum: ['active', 'archived'] },
+          }, ['status']), expectSchema),
+          operationSchema('student.add', objectSchema({
+            student_id: uuidV4, seat_number: seatNumber, name: boundedText(100), group_key: nullable(groupKey),
+          }, ['student_id', 'seat_number', 'name'])),
+          operationSchema('student.update_profile', {
+            ...objectSchema({
+              student_id: text, name: boundedText(100), seat_number: seatNumber, avatar: nullable(optionalText(200)),
+            }, ['student_id']),
+            minProperties: 2,
+          }, expectSchema),
+          operationSchema('student.set_enrollment', objectSchema({
+            student_id: text, enrollment_status: { enum: ['enrolled', 'home_study', 'transferred', 'archived'] },
+          }, ['student_id', 'enrollment_status']), expectSchema),
+          operationSchema('student.set_exempt_rules', objectSchema({
+            student_id: text, rules: {
+              type: 'array', minItems: 0, maxItems: 50,
+              items: objectSchema({ keyword: boundedText(50), taskType: boundedText(50) }, ['keyword', 'taskType']),
+            },
+          }, ['student_id', 'rules']), expectSchema),
+          operationSchema('group.assign_students', objectSchema({
+            items: {
+              type: 'array', minItems: 1, maxItems: 200,
+              items: objectSchema({ student_id: text, group_key: groupKey, expect: expectSchema },
+                ['student_id', 'group_key', 'expect']),
+            },
+          }, ['items'])),
+          operationSchema('group.save', objectSchema({
+            group_key: { ...groupKey, not: { const: 'unassigned' } },
+            name: boundedText(100), leader_student_id: nullable(text),
+          }, ['group_key', 'name']), expectSchema),
+          operationSchema('announcement.save', objectSchema({
+            announcement_id: text, text: boundedText(500), color: nullable(optionalText(30)),
+            rotation: nullable({ type: 'number', minimum: -360, maximum: 360 }),
+          }, ['announcement_id', 'text']), expectSchema),
+          operationSchema('announcement.remove', objectSchema({
+            announcement_id: text,
+          }, ['announcement_id']), expectSchema),
+          operationSchema('seating.save', objectSchema(seatingFields, Object.keys(seatingFields)), expectSchema),
         ],
       },
     },
@@ -193,6 +247,7 @@ export function isObject(value) {
 }
 
 function matchesSchema(schema, value) {
+  if (schema === true || schema === false) return schema
   if (schema.oneOf) return schema.oneOf.filter(option => matchesSchema(option, value)).length === 1
   if (Object.hasOwn(schema, 'const')) return schema.const === value
   if (schema.enum) return schema.enum.includes(value)
@@ -200,11 +255,11 @@ function matchesSchema(schema, value) {
 
   switch (schema.type) {
     case 'object': {
-      const { required = [], properties } = schema
+      const { required = [], properties = {}, additionalProperties = false } = schema
       return isObject(value) && Object.keys(value).length >= (schema.minProperties ?? 0)
         && required.every(key => Object.hasOwn(value, key))
         && Object.entries(value).every(([key, entry]) =>
-          Object.hasOwn(properties, key) && matchesSchema(properties[key], entry))
+          matchesSchema(Object.hasOwn(properties, key) ? properties[key] : additionalProperties, entry))
     }
     case 'array':
       return Array.isArray(value) && value.length >= schema.minItems && value.length <= (schema.maxItems ?? Infinity)
