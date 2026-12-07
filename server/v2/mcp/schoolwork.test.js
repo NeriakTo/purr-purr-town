@@ -267,8 +267,8 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
 
   test('作業讀取回傳名稱與頁碼，批次與寫入遮蔽自由文字，版本衝突與作廢只回必要資料', async () => {
     const { client, classId, studentId, call } = await fixture()
-    const markers = ['合成作業名稱記號', '合成頁碼範圍記號', '合成說明記號', '合成學生姓名記號', '合成批次備註記號']
-    const [title, page_text, note, name, batchNote] = markers
+    const markers = ['合成作業名稱記號', '合成頁碼範圍記號', '合成說明記號', '測試01姓名記號', '合成批次備註記號', '合成規則名稱記號']
+    const [title, page_text, note, name, batchNote, ruleName] = markers
     await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3', [name, classId, studentId])
     const task = createTask(classId, { title, page_text })
     const taskId = task.payload.task_id
@@ -304,8 +304,70 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect(undone.receipts).toMatchObject([{ code: 'OK', result: { items: [
       { code: 'OK' }, { code: 'NOT_UNDOABLE' },
     ] } }])
+    await commitOperation(client, saveRule(classId, {
+      name: ruleName, kind: 'event', event: 'submission.missing', amount: -4,
+    }))
+    await commitOperation(client, setStatus({ classId, taskId, studentId }, 'missing'))
     const voided = await submit([voidTask(classId, taskId, true)])
     expect(voided.receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+    const { batches } = await checked('get_agent_batches')
+    const expected = { reversal_amounts: [{ student_id: studentId, amount: 4 }], cancelled_proposal_count: 0 }
+    expect.soft(voided.receipts[0].result).toEqual(expected)
+    expect(batches.find(batch => batch.batch_id === voided.call_id).members[0].result).toEqual(expected)
+  })
+
+  async function taskWithPointEffects(f) {
+    const { client, classId } = f
+    const task = createTask(classId, { title: '合成作廢作業' })
+    await commitOperation(client, task)
+    const taskId = task.payload.task_id
+    const [rewarded, penalized, pending] = f.studentIds.map(studentId => ({ classId, taskId, studentId }))
+    await commitOperation(client, saveRule(classId, {
+      name: '合成訂正獎勵', kind: 'event', event: 'correction.confirmed', amount: 7,
+    }))
+    await commitOperation(client, saveRule(classId, {
+      name: '合成缺交扣分', kind: 'event', event: 'submission.missing', amount: -5,
+    }))
+    const correction = await createRound(client, rewarded)
+    await commitOperation(client, changeRound(correction, 'mark_returned', { rev: 1 }))
+    await commitOperation(client, changeRound(correction, 'confirm', { rev: 2 }))
+    await commitOperation(client, setStatus(penalized, 'missing'))
+    await commitOperation(client, propose(pending, 'on_time'))
+    return { taskId, rewarded, penalized, pending }
+  }
+
+  test('作廢的 MCP 回覆與批次依學生餘額回傳正負差額及取消提議數', async () => {
+    const f = await fixture(3)
+    const { taskId, rewarded, penalized, pending } = await taskWithPointEffects(f)
+    const targets = [rewarded, penalized, pending]
+    const balances = () => Promise.all(targets.map(target => balanceOf(f.client, target)))
+    const before = await balances()
+    expect(before).toEqual([7, -5, 0])
+    const op = voidTask(f.classId, taskId, true)
+    const voided = await f.submit([op])
+    expect(voided.receipts).toMatchObject([{ op_id: op.op_id, status: 'committed', code: 'OK' }])
+    const after = await balances()
+    expect(after).toEqual([0, 0, 0])
+    const reversal_amounts = targets.map(({ studentId }, index) => ({
+      student_id: studentId, amount: after[index] - before[index],
+    })).filter(({ amount }) => amount !== 0).sort((a, b) => a.student_id.localeCompare(b.student_id))
+    const expected = { reversal_amounts, cancelled_proposal_count: 1 }
+    expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'superseded' }])
+    expect.soft(voided.receipts[0].result).toEqual(expected)
+    const { structuredContent: { batches } } = await f.call('get_agent_batches')
+    expect(batches.find(batch => batch.batch_id === voided.call_id).members[0].result).toEqual(expected)
+  })
+
+  test('無連帶變更的作廢在 MCP 回覆與批次保留空清單與零', async () => {
+    const f = await fixture()
+    const task = createTask(f.classId, { title: '合成無效果作業' })
+    await commitOperation(f.client, task)
+    const voided = await f.submit([voidTask(f.classId, task.payload.task_id, false)])
+    expect(voided.receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+    const expected = { reversal_amounts: [], cancelled_proposal_count: 0 }
+    expect.soft(voided.receipts[0].result).toEqual(expected)
+    const { structuredContent: { batches } } = await f.call('get_agent_batches')
+    expect(batches.find(batch => batch.batch_id === voided.call_id).members[0].result).toEqual(expected)
   })
 
   test('老師摘要從收據讀作業與訂正的欄位差異，建作業只有新增值', async () => {
