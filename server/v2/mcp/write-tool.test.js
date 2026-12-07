@@ -243,7 +243,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
       { op_id: randomUUID(), type: 'points.apply_rule', payload: { student_id: secondStudent, rule_id: ruleId, rule_version: rule.rev } },
     ], classId)
     const submitted = result(await call(app, 'submit_operations', args, token))
-    expect(submitted.receipts[0]).toMatchObject({
+    expect(submitted.receipts[0]).toEqual({
       op_id: args.ops[0].op_id, status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
       result: { cancelled_proposal_count: 1 },
     })
