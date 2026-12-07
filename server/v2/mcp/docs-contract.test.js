@@ -17,10 +17,11 @@ test('總則及資料庫手冊以 Kevin 選 A 和 SQL 雙重授權為寫入依�
   }
 })
 
-test('MCP 手冊列出七支工具、SQL 鎖順序與獨立的使用時間更新', async () => {
+test('MCP 手冊列出十支工具、SQL 鎖順序與獨立的使用時間更新', async () => {
   const document = await read('./README.md')
   expect([...document.matchAll(/^\| `([a-z_]+)` \|/gm)].map(([, name]) => name)).toEqual([
-    'list_classes', 'get_comments', 'get_students', 'get_rules', 'get_tasks_and_submissions', 'get_agent_batches', 'submit_operations',
+    'list_classes', 'get_comments', 'get_students', 'get_rules', 'get_tasks_and_submissions', 'get_agent_batches',
+    'get_transactions', 'get_products', 'get_backpacks', 'submit_operations',
   ])
   expect(document).toMatch(/權杖.*`FOR SHARE`.*班級.*`FOR UPDATE`/)
   expect(document).toMatch(/`last_used_at`.*獨立交易/)
