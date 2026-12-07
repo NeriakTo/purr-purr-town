@@ -90,4 +90,78 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     expect((await f.sql([op])).receipts).toMatchObject([{ code: 'INVALID_PAYLOAD' }])
     expect((await stored()).rows).toEqual([{ code: 'INVALID_PAYLOAD' }])
   })
+
+  test('名冊、村莊、小隊、公告與座位表回傳版本及可再送回的欄位', async () => {
+    const f = await fixture()
+    const [student_id] = f.studentIds
+    const announcement_id = randomUUID()
+    const read = async (name, args) => {
+      const result = await f.call(name, args)
+      expect(result?.isError).toBeUndefined()
+      return result?.structuredContent
+    }
+    const write = async ops => {
+      const result = await f.call('submit_operations', { call_id: randomUUID(), ops })
+      expect(result?.isError).toBeUndefined()
+      expect(result.structuredContent.receipts.map(({ code }) => code)).toEqual(ops.map(() => 'OK'))
+    }
+    expect(await read('get_seating')).toEqual({ seating: [], next_cursor: null })
+    const rules = [{ keyword: '合成免交', taskType: '合成類型' }]
+    const seats = {
+      rows: 2, cols: 2, view: 'teacher', seats: { '1_1': student_id },
+      objects: { '1_2': 'custom-1', legacy: [false, null, 2] },
+      custom_objects: [{ id: 'custom-1', name: '合成物件', icon: '⭐' }, '合成舊物件'],
+    }
+    await write([
+      operation('student.set_exempt_rules', { student_id, rules }, 1),
+      operation('group.save', { group_key: 'b', name: '合成小隊乙', leader_student_id: student_id }, 0),
+      operation('group.save', { group_key: 'a', name: '合成小隊甲' }, 0),
+      operation('announcement.save', { announcement_id, text: '合成公告', color: 'green', rotation: 12.5 }, 0),
+      operation('seating.save', seats, 0),
+    ])
+    const roster = await read('get_students', { limit: 1 })
+    expect(roster.students).toEqual([{
+      student_id, seat_number: 1, name: '測試01', enrollment_status: 'enrolled', group_key: null,
+      exempt_rules: rules, rev: 2, last_op_id: expect.any(String),
+    }])
+    expect((await read('get_students', { cursor: roster.next_cursor })).students)
+      .toMatchObject([{ student_id: f.studentIds[1], seat_number: 2 }])
+    const groups = await read('get_groups', { limit: 1 })
+    expect(groups.groups).toEqual([{
+      group_key: 'a', name: '合成小隊甲', leader_student_id: null, rev: 1, last_op_id: expect.any(String),
+    }])
+    expect((await read('get_groups', { cursor: groups.next_cursor })).groups)
+      .toMatchObject([{ group_key: 'b', leader_student_id: student_id }])
+    const { class_info: [info] } = await read('get_class_info')
+    const { announcements: [announcement] } = await read('get_announcements')
+    const { seating: [seating] } = await read('get_seating')
+    expect(info).toEqual({
+      class_id: f.classId, name: expect.any(String), alias: null, teacher_name: expect.any(String),
+      school_year: expect.any(String), status: 'active', rev: 1, last_op_id: expect.any(String),
+    })
+    expect(announcement).toEqual({
+      announcement_id, text: '合成公告', color: 'green', rotation: '12.5',
+      removed: false, rev: 1, last_op_id: expect.any(String),
+    })
+    expect(seating).toEqual({ ...seats, rev: 1, last_op_id: expect.any(String) })
+    await write([
+      operation('class.update_info', {
+        name: info.name, alias: info.alias ?? '', teacher_name: info.teacher_name, school_year: info.school_year,
+      }, info.rev),
+      operation('student.set_exempt_rules', { student_id, rules: roster.students[0].exempt_rules }, roster.students[0].rev),
+      operation('group.save', { group_key: 'a', name: groups.groups[0].name }, groups.groups[0].rev),
+      operation('announcement.save', {
+        announcement_id, text: announcement.text, color: announcement.color, rotation: Number(announcement.rotation),
+      }, announcement.rev),
+      operation('seating.save', seats, seating.rev),
+    ])
+    expect((await read('get_students', { limit: 1 })).students).toEqual(roster.students)
+    expect((await read('get_groups', { limit: 1 })).groups).toEqual(groups.groups)
+    expect((await read('get_seating')).seating).toEqual([seating])
+    expect((await read('get_announcements')).announcements).toEqual([announcement])
+    expect((await read('get_class_info')).class_info).toMatchObject([{ alias: '', rev: 2 }])
+    await write([operation('announcement.remove', { announcement_id }, announcement.rev)])
+    expect((await read('get_announcements')).announcements)
+      .toMatchObject([{ announcement_id, removed: true, rev: 2 }])
+  })
 })

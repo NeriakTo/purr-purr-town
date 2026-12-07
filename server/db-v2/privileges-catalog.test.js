@@ -23,6 +23,11 @@ const entrypointRoles = {
   'ppt_agent.mcp_get_schoolwork(text, text, text, text, text, integer)': 'ppt_web',
   'ppt_agent.mcp_get_rules(text, text, text, integer)': 'ppt_web',
   'ppt_agent.mcp_get_students(text, text, integer, text, integer)': 'ppt_web',
+  'ppt_agent.mcp_get_roster(text, text, integer, text, integer)': 'ppt_web',
+  'ppt_agent.mcp_get_class_info(text, text)': 'ppt_web',
+  'ppt_agent.mcp_get_groups(text, text, text, integer)': 'ppt_web',
+  'ppt_agent.mcp_get_announcements(text, text, text, integer)': 'ppt_web',
+  'ppt_agent.mcp_get_seating(text, text)': 'ppt_web',
   'ppt_agent.mcp_get_transactions(text, text, text, text, text, integer)': 'ppt_web',
   'ppt_agent.mcp_get_products(text, text, text, integer)': 'ppt_web',
   'ppt_agent.mcp_get_backpacks(text, text, text, integer, text, integer)': 'ppt_web',
@@ -406,12 +411,17 @@ describeDatabase('資料庫權限清點', () => {
     }
   })
 
-  it('小野 schema 只包含契約的十九個檢視表與十三支函式', async () => {
+  it('小野 schema 只包含契約的十九個檢視表與十八支函式', async () => {
     expect(await agentSchemaObjects(database().client)).toEqual([
       ...expectedAgentViews.map(name => 'v:' + name),
       'f:agent_submit(text, text, jsonb, text)',
       'f:mask_student_names(text, jsonb)',
       'f:mcp_get_students(text, text, integer, text, integer)',
+      'f:mcp_get_roster(text, text, integer, text, integer)',
+      'f:mcp_get_class_info(text, text)',
+      'f:mcp_get_groups(text, text, text, integer)',
+      'f:mcp_get_announcements(text, text, text, integer)',
+      'f:mcp_get_seating(text, text)',
       'f:mcp_get_agent_batches(text, text, text, text, integer)',
       'f:mcp_get_schoolwork(text, text, text, text, text, integer)',
       'f:mcp_get_rules(text, text, text, integer)',
