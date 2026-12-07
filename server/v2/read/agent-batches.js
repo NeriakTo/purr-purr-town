@@ -3,9 +3,12 @@ export const agentBatchSummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+  'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
 ])
 
 const correctableSchoolworkTypes = new Set(['task.create', 'task.update', 'task.void', 'task.restore', 'correction.set_due'])
+const productTypes = new Set(['product.save', 'product.retire'])
+const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes])
 
 // 其他成員仍保留結果，供老師查閱批次撤銷。
 export const agentBatchCorrectableTypes = new Set([
@@ -25,7 +28,7 @@ function memberResult(member, supported, pointChanges) {
   if (pointChanges.length) return 'changed'
   if (item?.code === 'ALREADY_UNDONE') return 'previously_undone'
   if (undo_id) return batch_undo_id && undo_batch !== batch_undo_id ? 'previously_undone' : 'undone'
-  if (correctableSchoolworkTypes.has(member.type) ||
+  if (correctableTypes.has(member.type) ||
     (item?.code === 'NOT_UNDOABLE' && agentBatchCorrectableTypes.has(member.type))) return 'correctable'
   if (item?.code === 'UNDO_CONFLICT' || basis_changed) return 'changed'
   if (inactive || item || !supported) return 'unavailable'
@@ -50,6 +53,26 @@ function projectSchoolworkChanges(type, changes) {
     .map(field => ({ field, before: before[field], after: after[field] }))
 }
 
+const productFields = ['name', 'icon', 'price', 'price_unit', 'stock', 'initial_stock', 'description', 'disabled']
+
+function projectProductChanges(type, change) {
+  const { prev_value: before, value: after } = change ?? {}
+  if (!after) return []
+  const fields = type === 'product.retire' ? ['disabled'] : productFields
+  return fields.filter(field => Object.hasOwn(after, field) && (!before || change.rev === change.prev_rev || before[field] !== after[field]))
+    .map(field => ({ field, ...(before && { before: before[field] }), after: after[field] }))
+}
+
+function projectChanges(member, productChange) {
+  const { type, changes, payload, transaction_id } = member
+  if (type === 'tx.correct') {
+    return transaction_id ? [{ field: 'amount', before: payload.expect_effective_amount, after: payload.new_amount }] : []
+  }
+  if (productTypes.has(type)) return projectProductChanges(type, productChange)
+  if (correctableSchoolworkTypes.has(type)) return projectSchoolworkChanges(type, changes)
+  return (changes ?? []).map(({ entity, key, prev_rev, rev }) => ({ entity, key, prev_rev, rev }))
+}
+
 function projectMember(member) {
   const { op_id, type, is_new, status, payload, student, task_id, task_title, current_status, changes, amount } = member
   const isUndo = undoTypes.has(type)
@@ -58,7 +81,7 @@ function projectMember(member) {
     original_amount: warning.original_amount, amount: warning.amount, current_amount: warning.current_amount,
   }))
   const result = memberResult(member, supported, point_changes)
-  const can_undo = supported && !correctableSchoolworkTypes.has(type) && is_new && status === 'committed' && !member.undo_id && !member.inactive &&
+  const can_undo = supported && !correctableTypes.has(type) && is_new && status === 'committed' && !member.undo_id && !member.inactive &&
     !member.basis_changed && member.item?.undo_op_id !== null && member.item?.code !== 'NOT_UNDOABLE' &&
     member.item?.code !== 'UNDO_CONFLICT'
   const base = { op_id, type, is_new, committed: is_new && status === 'committed', result, can_undo }
@@ -68,6 +91,7 @@ function projectMember(member) {
   }
   if (isUndo) return { ...base, undo_targets: member.undo_targets }
   if (!supported) return base
+  const productChange = productTypes.has(type) ? changes?.find(({ entity }) => entity === 'product') : null
   return {
     ...base, student, task_title, task_id, status: payload.status ?? null,
     current_status: member.item?.current?.value?.status ?? current_status,
@@ -75,9 +99,23 @@ function projectMember(member) {
     transaction_id: member.transaction_id, basis_rev: member.basis_rev,
     ...(type.startsWith('correction.') && { correction_id: member.correction_id, round: member.round }),
     ...(type === 'task.void' && member.void_result),
-    changes: correctableSchoolworkTypes.has(type) ? projectSchoolworkChanges(type, changes)
-      : (changes ?? []).map(({ entity, key, prev_rev, rev }) => ({ entity, key, prev_rev, rev })),
+    ...(type === 'tx.correct' && { root_transaction_id: member.root_transaction_id }),
+    ...((type === 'shop.purchase' || type === 'inventory.use') && { item_id: payload.item_id, product: member.item_product }),
+    ...(productTypes.has(type) && { product: { id: payload.product_id, name: productChange?.value?.name ?? null } }),
+    changes: projectChanges(member, productChange),
   }
+}
+
+function ledgerTargetJoins(op) {
+  return `
+    LEFT JOIN ppt.transactions AS requested_tx ON requested_tx.class_id = ${op}.class_id
+      AND ${op}.type = 'tx.correct' AND requested_tx.transaction_id = ${op}.payload->>'transaction_id'
+    LEFT JOIN ppt.transactions AS root_tx ON root_tx.class_id = requested_tx.class_id
+      AND root_tx.transaction_id = CASE WHEN requested_tx.kind IN ('correction', 'reversal')
+        THEN requested_tx.root_transaction_id ELSE requested_tx.transaction_id END
+    LEFT JOIN ppt.inventory_items AS owned_item ON owned_item.class_id = ${op}.class_id
+      AND ${op}.type IN ('inventory.use', 'shop.purchase') AND owned_item.item_id = ${op}.payload->>'item_id'
+  `
 }
 
 export async function queryAgentBatches(client, classId, readTime) {
@@ -112,9 +150,10 @@ export async function queryAgentBatches(client, classId, readTime) {
       LEFT JOIN ppt.corrections AS correction
         ON correction.class_id = member.class_id AND member.type LIKE 'correction.%'
         AND correction.correction_id = member.payload->>'correction_id'
+      ${ledgerTargetJoins('member')}
       LEFT JOIN ppt.students AS student ON student.class_id = member.class_id AND student.student_id = CASE
         WHEN jsonb_typeof(member.payload->'student_id') = 'string' THEN member.payload->>'student_id'
-        ELSE correction.student_id END
+        ELSE coalesce(correction.student_id, root_tx.student_id, owned_item.student_id) END
       GROUP BY member.call_id
     ), visible_batches AS (
       SELECT call.*, coalesce(counts.committed_at, call.created_at) AS effective_at,
@@ -147,6 +186,10 @@ export async function queryAgentBatches(client, classId, readTime) {
         'void_result', void_result.value,
         'basis_rev', coalesce(round.basis_rev, submission.basis_rev),
         'transaction_id', transaction.transaction_id,
+        'root_transaction_id', root_tx.transaction_id,
+        'item_product', CASE WHEN owned_item.item_id IS NOT NULL THEN jsonb_build_object(
+          'id', owned_item.product_id, 'name', owned_item.product_name
+        ) END,
         'changes', op.receipt->'changes', 'amount', transaction.amount, 'item', undo_item.item,
         'cancelled_proposal_count', op.receipt->'result'->'cancelled_proposal_count',
         'undo_targets', coalesce(undo_targets.items, '[]'::jsonb),
@@ -163,6 +206,13 @@ export async function queryAgentBatches(client, classId, readTime) {
               AND changed.correction_id = change->'key'->>'correction_id'
             WHERE change->>'entity' = 'correction' AND changed.basis_rev IS DISTINCT FROM (change->>'rev')::integer
           )
+          WHEN op.type = 'tx.correct' AND transaction.transaction_id IS NOT NULL THEN EXISTS (
+            SELECT 1 FROM ppt.transactions AS child JOIN ppt.operations AS later USING (class_id, op_id)
+            WHERE child.class_id = transaction.class_id AND child.root_transaction_id = transaction.root_transaction_id
+              AND child.kind IN ('correction', 'reversal') AND later.class_seq > op.class_seq
+          )
+          WHEN op.type = 'shop.purchase' THEN undo_inventory.status IS DISTINCT FROM 'held'
+          WHEN op.type = 'inventory.use' THEN undo_inventory.status IS DISTINCT FROM 'used'
           ELSE false END,
         'point_changes', coalesce(warnings.items, '[]'::jsonb)
       ) ORDER BY position), '[]'::jsonb) AS members
@@ -170,14 +220,20 @@ export async function queryAgentBatches(client, classId, readTime) {
       LEFT JOIN ppt.operations AS op ON op.class_id = call.class_id AND op.op_id = entry->>'op_id'
       LEFT JOIN ppt.corrections AS round ON round.class_id = call.class_id AND op.type LIKE 'correction.%'
         AND round.correction_id = op.payload->>'correction_id'
+      ${ledgerTargetJoins('op')}
       LEFT JOIN ppt.students AS student ON student.class_id = call.class_id
-        AND student.student_id = coalesce(op.payload->>'student_id', round.student_id)
+        AND student.student_id = coalesce(op.payload->>'student_id', round.student_id, root_tx.student_id, owned_item.student_id)
       LEFT JOIN ppt.tasks AS task ON task.class_id = call.class_id
         AND task.task_id = coalesce(op.payload->>'task_id', round.task_id)
       LEFT JOIN ppt.submissions AS submission ON submission.class_id = call.class_id
         AND submission.task_id = task.task_id AND submission.student_id = student.student_id
       LEFT JOIN ppt.transactions AS transaction ON transaction.class_id = call.class_id
         AND transaction.transaction_id = op.receipt->'result'->'transactions'->>0
+      LEFT JOIN ppt.inventory_items AS undo_inventory ON undo_inventory.class_id = call.class_id
+        AND op.type IN ('shop.purchase', 'inventory.use') AND undo_inventory.item_id = (
+          SELECT change->'key'->>'item_id' FROM jsonb_array_elements(op.receipt->'changes') AS entries(change)
+          WHERE change->>'entity' = 'inventory_item' LIMIT 1
+        )
       LEFT JOIN ppt.operations AS undo ON undo.class_id = call.class_id AND undo.type = 'op.undo'
         AND undo.status = 'committed' AND undo.payload->>'target_op_id' = op.op_id
       LEFT JOIN LATERAL (
@@ -201,8 +257,9 @@ export async function queryAgentBatches(client, classId, readTime) {
           AND original.actor_kind = 'agent' AND original.actor_id = 'agent'
         LEFT JOIN ppt.corrections AS correction ON correction.class_id = original.class_id
           AND correction.correction_id = original.payload->>'correction_id'
+        ${ledgerTargetJoins('original')}
         LEFT JOIN ppt.students AS owner ON owner.class_id = original.class_id
-          AND owner.student_id = coalesce(original.payload->>'student_id', correction.student_id)
+          AND owner.student_id = coalesce(original.payload->>'student_id', correction.student_id, root_tx.student_id, owned_item.student_id)
         LEFT JOIN ppt.transactions AS original_tx ON original_tx.class_id = original.class_id
           AND original_tx.transaction_id = original.receipt->'result'->'transactions'->>0
         WHERE op.status = 'committed' AND op.type IN ('op.undo', 'batch.undo') AND entry->'is_new' = 'true'::jsonb

@@ -39,6 +39,7 @@ export const agentHistorySummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
+  'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
 export const signed = amount => amount > 0 ? '+' + amount : String(amount)
@@ -55,6 +56,12 @@ const correctionActions = {
   'correction.redo': '退回重訂',
   'correction.cancel': '取消訂正',
   'correction.set_due': '改訂正期限',
+}
+const ledgerShopActions = {
+  'tx.correct': '更正點數',
+  'shop.purchase': '購買商品',
+  'inventory.use': '使用道具',
+  'product.retire': '停用商品',
 }
 const taskLabels = Object.values(taskActions)
 export const isCorrection = member => Object.hasOwn(correctionActions, member.type)
@@ -117,7 +124,10 @@ function action(member) {
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
     return member.amount > 0 ? '加分' : member.amount < 0 ? '扣分' : '調整點數'
   }
-  return taskActions[member.type] ?? correctionActions[member.type] ?? '記錄'
+  if (member.type === 'product.save') {
+    return member.changes?.some(change => Object.hasOwn(change, 'before')) ? '改商品' : '新增商品'
+  }
+  return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerShopActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
 
