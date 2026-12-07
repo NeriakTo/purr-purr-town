@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass } from '../../db-v2/test-support/agent-fixtures.js'
 import { openWebTestDatabase } from '../test-support/database.js'
+import { queryAgentBatches } from '../read/agent-batches.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 import { hashMcpToken } from './tokens.js'
@@ -232,5 +233,89 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
       note, rules[0].keyword, group.name, announcement.text, seating.custom_objects[0].name, '合成頭像']) {
       expect(exported).not.toContain(marker)
     }
+  })
+
+  test('十一種村莊成員可更正，摘要呈現清空與恢復的前後值，單筆撤銷被拒', async () => {
+    const f = await fixture()
+    const [student_id, second] = f.studentIds
+    const announcement_id = randomUUID()
+    const group_key = 'team'
+    const rules = [{ keyword: '合成免交', taskType: '合成類型' }]
+    const objects = { '1_2': '合成物件' }
+    const custom_objects = [{ name: '合成自訂物件' }]
+    const assignment = (key, rev) => operation('group.assign_students', {
+      items: [{ student_id, group_key: key, expect: { rev } }],
+    })
+    const chart = (seats, objects, custom_objects, rev) =>
+      operation('seating.save', { rows: 2, cols: 2, view: 'teacher', seats, objects, custom_objects }, rev)
+    const ops = [
+      operation('class.update_info', { name: '合成村莊', alias: '合成別名', teacher_name: '合成村長', school_year: '115' }, 1),
+      operation('class.update_info', { name: '合成村莊', alias: '', teacher_name: '', school_year: '115' }, 2),
+      operation('class.set_status', { status: 'archived' }, 3),
+      operation('class.set_status', { status: 'active' }, 4),
+      operation('student.add', { student_id: randomUUID(), name: '測試03', seat_number: 3 }),
+      operation('student.update_profile', { student_id, avatar: '合成頭像' }, 1),
+      operation('student.update_profile', { student_id, avatar: null, name: '測試11', seat_number: 11 }, 2),
+      operation('student.set_enrollment', { student_id, enrollment_status: 'home_study' }, 3),
+      operation('student.set_exempt_rules', { student_id, rules }, 4),
+      operation('student.set_exempt_rules', { student_id, rules: [] }, 5),
+      operation('group.save', { group_key, name: '合成小隊', leader_student_id: second }, 0),
+      operation('group.save', { group_key, name: '合成新小隊' }, 1),
+      assignment(group_key, 6), assignment('unassigned', 7),
+      operation('group.save', { group_key, name: '合成新小隊', leader_student_id: null }, 2),
+      operation('announcement.save', { announcement_id, text: '合成公告', color: 'green', rotation: 12.5 }, 0),
+      operation('announcement.save', { announcement_id, text: '合成公告' }, 1),
+      operation('announcement.remove', { announcement_id }, 2),
+      operation('announcement.save', { announcement_id, text: '合成公告' }, 3),
+      chart({ '1_1': student_id, '2_2': second }, objects, custom_objects, 0),
+      chart({ '2_2': second }, {}, [], 1),
+    ]
+    const callId = randomUUID()
+    expect((await f.sql(ops, callId)).receipts.map(({ code }) => code)).toEqual(ops.map(() => 'OK'))
+    const { members, seats } = (await queryAgentBatches(f.client, f.classId, new Date().toISOString()))
+      .find(batch => batch.batch_id === callId)
+    expect(members.map(({ result, can_undo }) => ({ result, can_undo })))
+      .toEqual(ops.map(() => ({ result: 'correctable', can_undo: false })))
+    const student = { id: student_id, seat: 11, name: '測試11' }
+    const secondStudent = { id: second, seat: 2, name: '測試02' }
+    const difference = (field, before, after) => ({ field, before, after })
+    const created = (field, after) => ({ field, after })
+    expect(members[1].changes).toEqual([difference('alias', '合成別名', ''), difference('teacher_name', '合成村長', '')])
+    expect(members[2].changes).toEqual([difference('status', 'active', 'archived')])
+    expect(members[3].changes).toEqual([difference('status', 'archived', 'active')])
+    expect(members[4].changes).toEqual([created('name', '測試03'), created('seat_number', 3), created('group_key', null)])
+    expect(members[6].changes).toEqual([
+      difference('name', '測試01', '測試11'), difference('seat_number', 1, 11), difference('avatar', '合成頭像', null),
+    ])
+    expect(members[7].changes).toEqual([difference('enrollment_status', 'enrolled', 'home_study')])
+    expect(members[9].changes).toEqual([difference('exempt_rules', rules, [])])
+    expect(members.slice(4, 10).every(member => member.student !== null)).toBe(true)
+    expect(members[10].changes).toEqual([created('name', '合成小隊'), created('leader', secondStudent)])
+    expect(members[11].changes).toEqual([difference('name', '合成小隊', '合成新小隊')])
+    const group = { key: group_key, name: '合成新小隊' }
+    expect(members[13]).toMatchObject({ students: [student], changes: [
+      { ...difference('group', group, null), student },
+    ] })
+    expect(members[14]).toMatchObject({ group, changes: [difference('leader', secondStudent, null)] })
+    expect(members[15].changes).toEqual([
+      created('text', '合成公告'), created('color', 'green'), created('rotation', 12.5), created('removed', false),
+    ])
+    expect(members[16].changes).toEqual([difference('color', 'green', null), difference('rotation', 12.5, null)])
+    expect(members[17]).toMatchObject({
+      announcement: { id: announcement_id, text: '合成公告' }, changes: [difference('removed', false, true)],
+    })
+    expect(members[18].changes).toEqual([difference('removed', true, false)])
+    expect(members[19].students).toEqual([student, secondStudent])
+    expect(members[20]).toMatchObject({ students: [student], changes: [
+      { ...difference('seat', '1_1', null), student }, difference('objects', objects, {}),
+      difference('custom_objects', custom_objects, []),
+    ] })
+    expect(seats).toEqual([2, 3, 11])
+    const byType = new Map(ops.map(op => [op.type, op]))
+    const undos = [...byType.values()].map(op => operation('op.undo', { target_op_id: op.op_id }))
+    const undone = await f.sql(undos)
+    expect(undone.receipts.map(({ code }) => code)).toEqual(undos.map(() => 'NOT_UNDOABLE'))
+    const stored = await f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)', [undos.map(op => op.op_id)])
+    expect(stored.rows).toEqual(undos.map(() => ({ code: 'NOT_UNDOABLE' })))
   })
 })
