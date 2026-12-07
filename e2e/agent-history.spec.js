@@ -66,8 +66,41 @@ const panel = page => page.getByRole('dialog', { name: '村莊歷史', exact: tr
 
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1180, height: 820 } })
 
+const ledgerProduct = { id: '合成商品一', name: '合成書籤' }
+const ledgerItem = '合成道具一'
+const ledgerRows = [
+  { entity: 'product', key: { product_id: ledgerProduct.id }, rev: 2, value: {
+    name: ledgerProduct.name, icon: null, description: null, price: 15, price_unit: 'point',
+    stock: 3, initial_stock: 3, disabled: false,
+  } },
+  { entity: 'inventory_item', key: { item_id: ledgerItem }, rev: 2, value: {
+    student_id: studentIdOf(1), product_id: ledgerProduct.id, product_name: ledgerProduct.name, status: 'held',
+  } },
+]
+const adjusted = points(1, { type: 'tx.correct', op_id: '合成更正一', amount: -5,
+  root_transaction_id: '合成根交易', changes: [{ field: 'amount', before: 30, after: 25 }] })
+const bought = points(1, { type: 'shop.purchase', op_id: '合成購買一', amount: -15,
+  item_id: ledgerItem, product: ledgerProduct,
+  changes: [{ entity: 'inventory_item', key: { item_id: ledgerItem }, prev_rev: 0, rev: 1 }] })
+const used = { ...bought, type: 'inventory.use', op_id: '合成使用一', amount: 0 }
+
+test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page }) => {
+  const transactions = batch('交易單筆', [adjusted, bought, used], today.effective_at)
+  const { root, sent } = await enter(page, { batches: [transactions], singleUndoBatch: transactions.batch_id,
+    extraRows: ledgerRows })
+  const card = await toggle(root, transactions.batch_id)
+  for (const member of transactions.members) {
+    await button(card, '撤銷這筆').first().click()
+    await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'op.undo', payload: {
+      target_op_id: member.op_id,
+      targets: member.type === 'tx.correct' ? [] : [{ entity: 'inventory_item', key: { item_id: ledgerItem } }],
+    } })
+    await expect(card.locator('[data-agent-result="undone"]')).toHaveCount(transactions.members.indexOf(member) + 1)
+  }
+})
+
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
-  effectConflict = false, concurrentBatchUndo = false, section = 'work', extraRows = [] } = {}) {
+  effectConflict = false, concurrentBatchUndo = false, section = 'work', extraRows = [], singleUndoBatch = today.batch_id } = {}) {
   let seq = 1
   const sent = []
   let rejectOnce = stale
@@ -141,7 +174,7 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
         return !single || concurrentBatchUndo ? { ...member, result: 'undone', can_undo: false } : member
       }),
     })
-    batches = batches.map(row => row.batch_id === (single ? today.batch_id : op.payload.batch_id) ?
+    batches = batches.map(row => row.batch_id === (single ? singleUndoBatch : op.payload.batch_id) ?
       row.batch_id === partial.batch_id ? resolved : next(row) : row)
     return reply({ class_seq: ++seq, receipts: [{
       op_id: op.op_id, status: 'committed', code: 'OK', changes,
