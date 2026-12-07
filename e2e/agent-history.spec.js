@@ -1087,3 +1087,95 @@ test('學務摘要與更正落點在三種寬度通過可見文字及尺寸檢�
     await context.close()
   }
 })
+
+const ledgerShopSizes = [[1440, 900], [1180, 820], [390, 844]]
+const ledgerTechnicalText = /\b(?:name|icon|price|stock|description|disabled|amount|point|fish|cookie|held|used|returned|changed|correctable|undone|unavailable|NOT_FOUND|STALE_STATE|SCOPE_FORBIDDEN|UNDO_CONFLICT)\b/
+
+async function inspectLedgerShopScreen(page, dialog, stage, width) {
+  await inspectSchoolworkScreen(page, dialog, stage, width, { shot: false })
+  const metrics = await dialog.evaluate(node => {
+    const visible = element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible'
+    const controls = [...node.querySelectorAll('button, input, select, summary')].filter(visible)
+    const containers = [...node.querySelectorAll('.ppt-settings__scroll, .ppt-settings__product, .ppt-passport-side, .ppt-passbook-table')]
+    return {
+      texts: [node.innerText, ...controls.map(control => control.selectedOptions?.[0]?.textContent ??
+        (control.type === 'text' ? control.value : ''))].join('\n'),
+      font: Math.min(...controls.map(control => parseFloat(getComputedStyle(control).fontSize))),
+      height: Math.min(...controls.filter(control => control.matches('button, select, summary'))
+        .map(control => control.getBoundingClientRect().height)),
+      overflow: containers.filter(visible).some(element => element.scrollWidth > element.clientWidth),
+    }
+  })
+  const name = stage + ' ' + width
+  expect.soft(metrics.texts, name).not.toMatch(ledgerTechnicalText)
+  expect.soft(metrics.font, name + ' 控制項字級').toBeGreaterThanOrEqual(13)
+  expect.soft(metrics.height, name + ' 控制項高度').toBeGreaterThanOrEqual(44)
+  expect.soft(metrics.overflow, name + ' 落點橫向捲動').toBe(false)
+  if (process.env.PPT_LEDGER_SHOP_HISTORY_SHOTS) {
+    await page.screenshot({
+      path: process.env.PPT_LEDGER_SHOP_HISTORY_SHOTS + '/' + stage + '-' + width + '.png', animations: 'disabled',
+    })
+  }
+}
+
+test('交易商店摘要及三種落點在三種寬度符合文字與尺寸守則', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000)
+  const when = today.effective_at
+  const batches = [
+    batch('量測混合', [adjusted, bought, used, clearedProduct], when), batch('量測更正', [adjusted], when),
+    batch('量測商品', [clearedProduct, priceEdited, currencyEdited, created].map((member, index) =>
+      ({ ...member, op_id: '合成量測商品' + index })), when),
+    batch('量測停用與上架', [{ ...retired, product: disabledProduct }, reopenedProduct], when),
+    batch('量測變更', changedLedger, when),
+  ]
+  for (const [width, height] of ledgerShopSizes) {
+    const context = await browser.newContext({ baseURL, viewport: { width, height }, timezoneId: 'America/Los_Angeles' })
+    const page = await context.newPage()
+    try {
+      const { root } = await enter(page, { batches, transactions: historyTransactions,
+        extraRows: [...productLocationRows, ...itemLocationRows.slice(ledgerRows.length)] })
+      const check = (stage, dialog = root) => inspectLedgerShopScreen(page, dialog, stage, width)
+      await expect(group(root, '量測混合')).toBeVisible()
+      await check('摘要')
+      await toggle(root, '量測混合')
+      await check('展開交易商店混合批次')
+      await toggle(root, '量測更正')
+      await check('更正點數')
+      const products = await toggle(root, '量測商品')
+      await expect(products.getByText('15 小魚乾', { exact: true })).toBeVisible()
+      await check('商品前後值')
+      const settings = shopSettings(page)
+      await button(products, '前往更正：合成書籤').first().click()
+      await expect(originalProduct(settings)).toBeVisible()
+      await check('商店設定落點附修改前', settings)
+      await returnToSummary(settings).click()
+      const lifecycle = await toggle(root, '量測停用與上架')
+      await check('停用與重新上架')
+      await button(lifecycle, '前往更正：合成停用書籤').click()
+      await expect(button(productDestination(settings), '重新啟用')).toBeFocused()
+      await check('停用商品落點', settings)
+      await returnToSummary(settings).click()
+      const mixed = await toggle(root, '量測混合')
+      await button(mixed, '撤銷這批').click()
+      await expect(mixed.locator('[data-agent-result="undone"]')).toHaveCount(3)
+      await check('整批撤銷後')
+      const changed = await toggle(root, '量測變更')
+      await check('後來被改過')
+      const passport = correctionPassport(page)
+      const target = text => changed.locator('[data-agent-result="changed"]').filter({ hasText: text })
+      await button(target('更正點數'), '查看現況').click()
+      await expect(passport.locator('[data-transaction-id="' + adjusted.root_transaction_id + '"]')).toBeFocused()
+      await check('存摺落點', passport)
+      await returnToSummary(passport).click()
+      await button(target('目前在背包'), '查看現況').click()
+      await expect(passport.locator('[data-item-id="' + ledgerItem + '"]')).toBeFocused()
+      await check('背包落點', passport)
+      await returnToSummary(passport).click()
+      await button(target('使用道具合成書籤後來被改過目前已退貨'), '查看現況').click()
+      await expect(passport.getByRole('heading', { name: /^道具背包/ })).toBeFocused()
+      await check('道具已離開背包落點', passport)
+    } finally {
+      await context.close()
+    }
+  }
+})
