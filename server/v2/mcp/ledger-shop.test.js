@@ -118,6 +118,25 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     })
   })
 
+  test('老師摘要列出發薪撤銷的兩位學生、差額及原操作者種類', async () => {
+    const f = await fixture()
+    const { classId, client, studentIds } = f
+    const history = await teacherHistory(f)
+    const jobId = await addPayrollJob(client, classId, studentIds, { salary: 10 })
+    const salary = await commitOperation(client, runPayroll(classId, [jobId]))
+    const undone = await f.submit([undo(classId, salary.op_id)])
+    expect(undone.receipts[0].code).toBe('OK')
+    const reversalAmounts = studentIds.map((id, index) => ({
+      student: { id, seat: index + 1, name: '測試0' + (index + 1) }, amount: -10,
+    }))
+    expect(await history(undone.call_id)).toMatchObject({
+      seats: [1, 2], op_count: 1, members: [{ committed: true, undo_targets: [{
+        op_id: salary.op_id, type: 'payroll.run', by: 'teacher', student: null,
+        reversal_amounts: expect.arrayContaining(reversalAmounts),
+      }] }],
+    })
+  })
+
   test('五種操作從 MCP 成立，舊入口維持拒絕', async () => {
     const f = await fixture()
     await setAgentLimits(f.client, f.classId, { max_points_per_tx: 2 })

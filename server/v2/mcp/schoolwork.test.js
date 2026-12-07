@@ -8,7 +8,7 @@ import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { batchUndo } from '../../db-v2/test-support/batch-undo.js'
 import { confirm, confirmationsFor, propose } from '../../db-v2/test-support/confirmations.js'
 import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
-import { addClass, teacher } from '../../db-v2/test-support/operations.js'
+import { addClass, adjustment, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, saveRule, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
 import { assignTask, balanceOf } from '../../db-v2/test-support/submission-flow.js'
@@ -129,6 +129,33 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect(await submissionRow(client, third)).toMatchObject({ status: 'pending' })
     expect(await balanceOf(client, first)).toBe(0)
     expect(await balanceOf(client, third)).toBe(0)
+  })
+
+  test('老師摘要列出老師及小野的撤銷目標，並從確認記錄找學生', async () => {
+    const f = await fixture(3)
+    const { classId, client } = f
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(client, teacher.id)
+    const [first, second, third] = await addAgentTask(client, f)
+    const teacherPoints = await commitOperation(client, adjustment(first, 5))
+    const own = adjustment(second, 10)
+    expect((await f.submit([own])).receipts[0].code).toBe('OK')
+    const proposed = await commitOperation(client, propose(third, 'on_time'))
+    const confirmed = await commitOperation(client, confirm(classId, proposed.changes[0].key.confirmation_id))
+    const undone = await f.submit([teacherPoints, own, confirmed].map(op => undo(classId, op.op_id)))
+    expect(undone.receipts.map(receipt => receipt.code)).toEqual(['OK', 'OK', 'OK'])
+    const { agent_batches } = await readJson({ app, token, target: f }, 'state')
+    const summary = agent_batches.find(batch => batch.batch_id === undone.call_id)
+    expect(summary).toMatchObject({ seats: [1, 2, 3], op_count: 3 })
+    expect(summary.members.map(member => member.undo_targets)).toEqual([
+      [{ op_id: teacherPoints.op_id, type: 'points.adjust', by: 'teacher',
+        student: { id: first.studentId, seat: 1, name: '測試01' }, amount: 5, status: null }],
+      [{ op_id: own.op_id, type: 'points.adjust', by: 'agent',
+        student: { id: second.studentId, seat: 2, name: '測試02' }, amount: 10, status: null }],
+      [{ op_id: confirmed.op_id, type: 'confirmation.confirm', by: 'teacher',
+        student: { id: third.studentId, seat: 3, name: '測試03' }, amount: null, status: null }],
+    ])
   })
 
   test.each([
