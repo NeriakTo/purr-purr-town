@@ -457,10 +457,13 @@
   display: flex;
   align-items: baseline;
   gap: 2px;
+  min-width: 0;
   border-style: dashed;
   line-height: 1.5;
   white-space: nowrap;
 }
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-seating__original-seat > :first-child { flex: none; }
 
 .ppt-dialog:has(.ppt-dialog__back) .ppt-seating__original-name {
   overflow: hidden;
