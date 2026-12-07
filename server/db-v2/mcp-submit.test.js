@@ -378,7 +378,9 @@ describeDatabase('小野 MCP 固定直寫', () => {
     await commitOperation(client, propose(submission, 'on_time'))
     const single = mode === '單筆'
     const op = single ? undo(classId, mark.op_id) : batchUndo(classId, original.call_id, 2)
-    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [op]))
+    const ops = [op]
+    const callId = randomUUID()
+    const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, ops, callId))
     if (single) {
       expect(result.receipts).toMatchObject([{ ...ok, result: { undo: { target_op_id: mark.op_id } } }])
     } else {
@@ -388,7 +390,17 @@ describeDatabase('小野 MCP 固定直寫', () => {
       ] } }])
     }
     const { rows: [saved] } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
-    expect(saved.receipt).toMatchObject(result.receipts[0])
+    const [receipt] = result.receipts
+    if (single) {
+      const { target_type, reversal_amounts, ...storedResult } = receipt.result
+      expect(target_type).toBe('submission.set_status')
+      expect(reversal_amounts).toEqual([])
+      expect(saved.receipt).toMatchObject({ ...receipt, result: storedResult })
+    } else {
+      expect(saved.receipt).toMatchObject(receipt)
+    }
+    const replay = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, ops, callId))
+    expect(replay).toEqual({ ...result, receipts: [{ ...receipt, replayed: true }] })
     expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
     expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: single ? 2 : 0 }])
