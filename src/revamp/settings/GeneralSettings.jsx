@@ -7,6 +7,7 @@ import { taskTypeTone } from '../ui/task-type-tone.js'
 const classFields = {
   name: '村莊名稱',
   alias: '村莊別名（選填）',
+  school_year: '學年度',
 }
 const dateFields = [
   ['midterm', 'start', '期中 起'], ['midterm', 'end', '期中 迄'],
@@ -70,7 +71,7 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
         <div className="ppt-settings__fields">
           {Object.entries(classFields).map(([key, label]) => <label key={key}>{label}
             <input ref={key === classField ? destination : undefined}
-              value={info[key]} disabled={disabled} aria-invalid={affected.has('class') || undefined}
+              value={info[key] ?? ''} disabled={disabled} aria-invalid={affected.has('class') || undefined}
               onChange={event => onInfo({ ...info, [key]: event.target.value })} />
           </label>)}
           {Object.entries(schoolCommentClassFields).map(([key, { label }]) => <label key={key}>{label}

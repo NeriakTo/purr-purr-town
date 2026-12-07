@@ -6,6 +6,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { schoolCommentClassKey } from '../ops/settings.definitions.js'
+import { requireText } from '../ops/validation.js'
 import { ConnectedPayroll } from './PayrollPreview.jsx'
 import { canAssign } from './payroll-preview.js'
 import { jobAddress, productAddress, readSettings, ruleAddress, settingsAddress } from './settings-data.js'
@@ -249,6 +250,15 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
 
   async function save() {
     if (writing.current || !isActive()) return
+    if (draft.has('class')) {
+      const schoolYear = valueOf('class').school_year
+      if (!schoolYear?.trim()) return setNotice('請輸入學年度')
+      try {
+        requireText(schoolYear, 'school_year', 1, 20)
+      } catch {
+        return setNotice('學年度須為 1 到 20 字')
+      }
+    }
     const plan = draftOperations(draft, scope.classId)
     if (plan.problem) return setNotice(plan.problem)
     if (!plan.items.length) {
