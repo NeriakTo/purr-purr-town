@@ -66,6 +66,10 @@
   overflow-wrap: anywhere;
 }
 
+.ppt-seating__original > [role="status"] {
+  flex: 0 1 100%;
+}
+
 .ppt-dialog--fullscreen .ppt-dialog__back {
   grid-area: back;
   align-self: center;

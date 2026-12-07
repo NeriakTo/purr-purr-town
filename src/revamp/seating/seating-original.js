@@ -46,9 +46,18 @@ export function originalSeatingMarks(value, changes, students, only) {
   return { prior, moved, rows, cols }
 }
 
+function restoreResult(value, blocked) {
+  const conflicts = Object.entries(value.objects).filter(([position]) => Object.hasOwn(value.seats, position))
+  if (!conflicts.length) return { value, blocked }
+
+  const objects = { ...value.objects }
+  for (const [position] of conflicts) delete objects[position]
+  return { value: { ...value, objects }, blocked, blockedObjects: Object.fromEntries(conflicts) }
+}
+
 export function restoreOriginalSeating(value, changes, students) {
   const previous = previousFields(changes)
-  if (!previous.size) return { value, blocked: [] }
+  if (!previous.size) return restoreResult(value, [])
 
   let next = value
   for (const field of ['rows', 'cols']) {
@@ -83,5 +92,5 @@ export function restoreOriginalSeating(value, changes, students) {
     const target = moves.get(id)
     if (target !== null) seats[target] = id
   }
-  return { value: { ...next, seats }, blocked: [...moves.keys()].filter(id => !allowed.has(id)) }
+  return restoreResult({ ...next, seats }, [...moves.keys()].filter(id => !allowed.has(id)))
 }
