@@ -54,6 +54,8 @@ const taskFields = {
   title: text, task_type: text, page_text: nullable(optionalText()), due_on: calendarDay,
 }
 const correctionTarget = { correction_id: text }
+const productTarget = { product_id: text }
+const productQuantity = { type: 'integer', minimum: 0, maximum: 100000 }
 const reverseEffects = { type: 'boolean' }
 const objectSchema = (properties, required) => ({ type: 'object', additionalProperties: false, required, properties })
 const expectSchema = {
@@ -69,7 +71,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -121,6 +123,20 @@ const submitTool = {
           operationSchema('correction.set_due', objectSchema({
             ...correctionTarget, due_on: nullable(calendarDay),
           }, ['correction_id', 'due_on']), expectSchema),
+          operationSchema('tx.correct', objectSchema({
+            transaction_id: text, expect_effective_amount: { type: 'number' },
+            new_amount: { type: 'integer', minimum: -100000, maximum: 100000 }, reason: optionalText(100),
+          }, ['transaction_id', 'expect_effective_amount', 'new_amount'])),
+          operationSchema('shop.purchase', objectSchema({
+            student_id: text, ...productTarget, item_id: uuidV4, expect_price_points: { type: 'number', minimum: 0 },
+          }, ['student_id', 'product_id', 'item_id', 'expect_price_points'])),
+          operationSchema('inventory.use', objectSchema({ item_id: text }, ['item_id'])),
+          operationSchema('product.save', objectSchema({
+            ...productTarget, name: { ...text, maxLength: 100 }, price: productQuantity,
+            stock: productQuantity, initial_stock: productQuantity, price_unit: { enum: ['point', 'fish', 'cookie'] },
+            icon: optionalText(), description: optionalText(),
+          }, ['product_id', 'name', 'price', 'stock', 'initial_stock', 'price_unit']), expectSchema),
+          operationSchema('product.retire', objectSchema(productTarget, ['product_id']), expectSchema),
         ],
       },
     },
@@ -176,6 +192,8 @@ function matchesSchema(schema, value) {
       return value === null
     case 'integer':
       return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum
+    case 'number':
+      return Number.isFinite(value) && value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity)
     case 'string': {
       if (typeof value !== 'string' || !value.isWellFormed() || !new RegExp(schema.pattern, 'u').test(value)) return false
       const length = [...value].length
