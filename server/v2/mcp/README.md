@@ -10,13 +10,20 @@
 | `get_rules` | `class_id`。按規則 ID 列出手動規則的名稱、啟用、點數及 `rev`。點數為十進位字串。 |
 | `get_tasks_and_submissions` | `class_id`。按作業、學生及訂正 ID 續頁。作業帶名稱原值 `title`、頁碼原值 `page_text`（可為 `null`）、類型、狀態、發布與截止日、`task_rev`、`task_last_op_id` 及 `assignee_ids`，並保留 `has_page_text` 表示頁碼是否為非空字串。已知全班指派回 `assignee_ids: null`。匯入作業回有效指派的學生 ID。繳交帶既有狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。`correction` 有單輪的鍵、狀態、輪次、期限及版本。多輪訂正逐列回傳，同生的作業與繳交欄位會重複。沒有學生繳交或訂正的作業仍有一列。 |
 | `get_agent_batches` | `class_id`。回傳近七天成立及仍待確認的 `batches`，依 `effective_at` 由新到舊。各批提供 `batch_id`、`effective_at`、`op_count`、`undone`、`pending_held` 及逐筆 `members`。 |
-| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`；點收、`task.update`、`task.void`、`task.restore` 及 `correction.require` 以外的訂正操作另帶 `expect`，逐類型欄位見下方。 |
+| `get_transactions` | `class_id`，可指定 `student_id`。按發生時間由新到舊回傳根交易的 ID、學生 ID、類型、原始金額 `amount`、時間、事由、規則及操作 ID，以及 `effective_amount`、`reversed`、`can_correct`。 |
+| `get_products` | `class_id`。按商品 ID 回傳商品名稱、圖示、說明、價格與單位、庫存與初始庫存、停用狀態、`rev`、`last_op_id` 及換算點數 `price_points`。 |
+| `get_backpacks` | `class_id`，可指定 `student_id`。按座號回傳學生 ID、座號、餘額 `balance` 及 `items`。每件帶物品 ID、商品 ID、商品名稱、持有或已使用狀態、`rev`、`last_op_id`。 |
+| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`。點收、`task.update`、`task.void`、`task.restore`、`product.save`、`product.retire` 及 `correction.require` 以外的訂正操作另帶 `expect`。 |
 
 分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
 
 批次的 `effective_at` 採新成立成員的最晚成立時間，沒有成立成員時採呼叫時間。`op_count` 是整批撤銷所需的成立筆數。成員提供 `op_id`、`type`、`status`、`code`、`can_undo`。點收另帶 `student_id`、`task_id`、`status_value`，手動加扣分另帶 `student_id`、`amount`，手動規則另帶 `student_id`、`rule_id`，撤銷另帶 `target_op_id` 或 `target_batch_id`。
 
-有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。
+交易更正成員另帶 `transaction_id`，購買另帶 `student_id`、`product_id`、`item_id`，使用道具另帶 `item_id`，商品存檔或停用另帶 `product_id`。
+
+`get_transactions` 與老師存摺一樣保留舊資料作廢或斷鏈的根交易。這些交易的 `can_correct` 為 `false`。有效金額包含根交易與其更正、沖回差額。`amount`、`effective_amount`、`price`、`price_points` 及 `balance` 為十進位字串。將 `effective_amount` 或 `price_points` 帶回寫入工具時，轉成 JSON 數字。
+
+有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。可帶 `only_if_no_proposal: true`，有待確認提議時回 `STALE_STATE`。同值點收保留待確認提議，改動狀態會取代提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
@@ -28,6 +35,11 @@
 - `task.update`、`task.void`、`task.restore` 帶作業 ID 及 `expect`。改作業另帶至少一項要改的欄位。作廢另帶 `reverse_effects`。
 - `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。
 - `correction.mark_returned`、`correction.confirm`、`correction.redo`、`correction.cancel`、`correction.set_due` 帶訂正 ID 及 `expect`。退回重訂另帶新訂正 ID，可帶新期限。取消另帶 `reverse_effects`。改期限另帶 `due_on`。
+- `tx.correct` 帶 `transaction_id`、`expect_effective_amount`、整數 `new_amount`（−100000～100000），可帶 `reason`（最多 100 字）。省略 `expect`。要把一筆交易歸零，帶 `new_amount: 0`。`tx.reverse` 回 `FORBIDDEN_ROLE`。
+- `shop.purchase` 帶 `student_id`、`product_id`、新 UUID v4 `item_id`、非負的 `expect_price_points`。省略 `expect`。
+- `inventory.use` 帶 `item_id`，省略 `expect`。
+- `product.save` 帶 `product_id`、`name`（最多 100 字）、`price`、`stock`、`initial_stock`（三欄皆為 0～100000 的整數）、`price_unit`（`point`、`fish`、`cookie`），可帶字串 `icon` 和 `description`。修改帶現行版本 `expect`，新增用新 UUID v4 和 `expect: { "rev": 0 }`。商品存檔是整份覆寫，沒帶的圖示或說明會存成空白。對停用的商品存檔會重新上架。
+- `product.retire` 帶 `product_id` 與 `expect`。
 
 同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷讓繳交列變成不參與時，相關學生待確認點收會結束。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
 
@@ -35,9 +47,13 @@
 
 新增、修改、作廢、恢復作業及改訂正期限可更正。作廢作業用恢復作業回復。這五種操作用單筆撤銷會回 `NOT_UNDOABLE`，混在整批撤銷時會逐筆跳過。
 
+交易更正、購買及使用道具可撤銷。交易之後又被更正或沖回、購買物品已離開持有狀態、或使用道具的物品已離開已使用狀態時，撤銷回 `UNDO_CONFLICT`，整批撤銷會逐筆跳過。商品存檔與停用可更正，單筆撤銷回 `NOT_UNDOABLE`，整批撤銷會逐筆跳過。停用的商品可存檔重新上架。
+
 `task.void` 成立的收據與 `get_agent_batches` 的作廢成員都帶 `result.reversal_amounts`（逐生的 `{ student_id, amount }`，`amount` 是帳戶餘額的帶號差額，格式同 `points.adjust` 的 JSON 數字）及 `result.cancelled_proposal_count`（取代的待審提議數）。沒有變動時分別回空陣列與 0。作廢時連帶沖回的點數，恢復作業不會補回；要補時依這份清單送加扣分。
 
 收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
+
+五種交易與商店操作成立時回 `op_id`、`status`、`code`、`class_seq`、`replayed`。交易更正遇 `STALE_STATE` 時，`current` 帶 `transaction_id` 及 `effective_amount`。商品存檔或停用遇 `STALE_STATE` 時，`current` 帶 `product_id`、`rev`、`last_op_id` 及 `value` 的停用狀態、價格、價格單位、庫存。在本班找不到該商品版本時，`value` 為 `null`。重送前可用 `get_transactions` 或 `get_products` 重讀現況。其他拒絕只有錯誤碼與基本收據欄位。
 
 ## 資料庫授權與鎖順序
 
@@ -60,10 +76,11 @@
 9. `999-zb-mcp-submit.sql`
 10. `999-zc-mcp-agent-batches.sql`
 11. `999-zd-mcp-schoolwork-versions.sql`
+12. `999-ze-mcp-ledger-shop-reads.sql`
 
-裝過上一版本 branch 的資料庫，先重跑第 1 項以更新執行入口，再重跑第 5～10 項與最後一項，以上在同一交易內完成。
+裝過分段換版前一版的資料庫，先重跑第 1 項以更新執行入口，再重跑第 5～12 項，以上在同一交易內完成。
 
-已套用上一版作業版本讀取的資料庫，可由 `ppt_owner` 在同一交易重跑最後一項，更新作業名稱與頁碼回傳欄位及執行權限。
+已套用作業版本讀取但尚未更新作業名稱及頁碼的資料庫，第 11 項會更新回傳欄位及執行權限。接著依下節換版交易與商店。
 
 SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更新安排在同一維護時段。換版前核對既有權杖的班級範圍與寫入用途。
 
