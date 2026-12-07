@@ -101,7 +101,7 @@ function projectMember(member) {
     ...(type === 'task.void' && member.void_result),
     ...(type === 'tx.correct' && { root_transaction_id: member.root_transaction_id }),
     ...((type === 'shop.purchase' || type === 'inventory.use') && { item_id: payload.item_id, product: member.item_product }),
-    ...(productTypes.has(type) && { product: { id: payload.product_id, name: productChange?.value?.name ?? null } }),
+    ...(productTypes.has(type) && { product: { id: payload.product_id, name: productChange?.value?.name ?? member.product_name } }),
     changes: projectChanges(member, productChange),
   }
 }
@@ -187,9 +187,13 @@ export async function queryAgentBatches(client, classId, readTime) {
         'basis_rev', coalesce(round.basis_rev, submission.basis_rev),
         'transaction_id', transaction.transaction_id,
         'root_transaction_id', root_tx.transaction_id,
-        'item_product', CASE WHEN owned_item.item_id IS NOT NULL THEN jsonb_build_object(
-          'id', owned_item.product_id, 'name', owned_item.product_name
-        ) END,
+        'product_name', product.name,
+        'item_product', CASE
+          WHEN op.type = 'shop.purchase' THEN jsonb_build_object(
+            'id', op.payload->>'product_id', 'name', CASE WHEN op.status = 'committed' THEN owned_item.product_name ELSE product.name END
+          )
+          WHEN op.type = 'inventory.use' THEN jsonb_build_object('id', owned_item.product_id, 'name', owned_item.product_name)
+        END,
         'changes', op.receipt->'changes', 'amount', transaction.amount, 'item', undo_item.item,
         'cancelled_proposal_count', op.receipt->'result'->'cancelled_proposal_count',
         'undo_targets', coalesce(undo_targets.items, '[]'::jsonb),
@@ -221,6 +225,8 @@ export async function queryAgentBatches(client, classId, readTime) {
       LEFT JOIN ppt.corrections AS round ON round.class_id = call.class_id AND op.type LIKE 'correction.%'
         AND round.correction_id = op.payload->>'correction_id'
       ${ledgerTargetJoins('op')}
+      LEFT JOIN ppt.products AS product ON product.class_id = call.class_id
+        AND op.type IN ('shop.purchase', 'product.save', 'product.retire') AND product.product_id = op.payload->>'product_id'
       LEFT JOIN ppt.students AS student ON student.class_id = call.class_id
         AND student.student_id = coalesce(op.payload->>'student_id', round.student_id, root_tx.student_id, owned_item.student_id)
       LEFT JOIN ppt.tasks AS task ON task.class_id = call.class_id

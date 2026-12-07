@@ -233,7 +233,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     const f = await fixture()
     const { classId, client, studentId } = f
     const markers = ['合成商品名稱記號', '合成圖示記號', '合成說明記號', '合成事由記號',
-      '測試01姓名記號', '合成批次備註記號', '合成教師名稱記號']
+      '測試01', '合成批次備註記號', '合成教師名稱記號']
     const [name, icon, description, reason, studentName, note, teacherName] = markers
     await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3', [studentName, classId, studentId])
     await client.query('UPDATE ppt.classes SET teacher = $1 WHERE class_id = $2', [teacherName, classId])
