@@ -490,4 +490,46 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     for (const [type, label] of Object.entries(labels)) expect(actionLabel({ type })).toBe(label)
     expect(actionLabel({ type: 'product.save', changes: [{ field: 'description', before: null, after: '' }] })).toBe('改商品')
   })
+
+  test('老師摘要保留被拒購買與商品異動所指的本班商品', async () => {
+    const f = await fixture()
+    const history = await teacherHistory(f)
+    const product = saveProduct(f.classId, { name: '合成版本商品' })
+    await commitOperation(f.client, product)
+    const productId = product.payload.product_id
+    const buy = purchase({ ...f, productId })
+    const stale = retireProduct(f.classId, productId, 99)
+    const result = await f.submit([buy, stale])
+    expect(result.receipts.map(row => row.code)).toEqual(['INSUFFICIENT_BALANCE', 'STALE_STATE'])
+    expect((await history(result.call_id)).members).toMatchObject([
+      { item_id: buy.payload.item_id, product: { id: productId, name: product.payload.name }, result: 'not_committed' },
+      { product: { id: productId, name: product.payload.name }, result: 'not_committed' },
+    ])
+  })
+
+  test('整批撤銷逐筆跳過使用狀態改變或後來沖回的成員', async () => {
+    const f = await fixture()
+    const history = await teacherHistory(f)
+    const { classId, client } = f
+    const first = (await commitOperation(client, adjustment(f, 50))).result.transactions[0]
+    const second = (await commitOperation(client, adjustment(f, 20))).result.transactions[0]
+    const product = saveProduct(classId, { name: '合成批次商品' })
+    await commitOperation(client, product)
+    const buy = purchase({ ...f, productId: product.payload.product_id })
+    const conflicted = correct(classId, first, 50, 40)
+    const undoable = correct(classId, second, 20, 30)
+    const batch = await f.submit([buy, conflicted, undoable])
+    expect(batch.receipts.map(row => row.code)).toEqual(['OK', 'OK', 'OK'])
+    await commitOperation(client, useItem(classId, buy.payload.item_id))
+    await commitOperation(client, reverse(classId, first, 40))
+    const result = await f.submit([batchUndo(classId, batch.call_id, 3)])
+    expect(result.receipts[0]).toMatchObject({ code: 'OK', result: { items: [
+      { target_op_id: undoable.op_id, code: 'OK' },
+      { target_op_id: conflicted.op_id, code: 'UNDO_CONFLICT', reason: 'tx_changed_later' },
+      { target_op_id: buy.op_id, code: 'UNDO_CONFLICT', reason: 'item_state_changed' },
+    ] } })
+    expect((await history(batch.call_id)).members.map(row => [row.result, row.can_undo])).toEqual([
+      ['changed', false], ['changed', false], ['undone', false],
+    ])
+  })
 })
