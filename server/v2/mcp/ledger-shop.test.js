@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { authorizeAgent } from '../../db-v2/test-support/agent.js'
 import { addAgentClass, setAgentLimits } from '../../db-v2/test-support/agent-fixtures.js'
 import { useItem } from '../../db-v2/test-support/inventory.js'
-import { adjustment } from '../../db-v2/test-support/operations.js'
+import { addClass, adjustment } from '../../db-v2/test-support/operations.js'
 import { retireProduct, saveProduct } from '../../db-v2/test-support/products.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
+import { currency, setSetting } from '../../db-v2/test-support/settings.js'
 import { purchase } from '../../db-v2/test-support/shop.js'
-import { addLegacyTransaction, correct } from '../../db-v2/test-support/transactions.js'
+import { addLegacyTransaction, correct, reverse } from '../../db-v2/test-support/transactions.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
+import { hashMcpToken } from './tokens.js'
 
 const entry = ({ op_id, type, payload, expect }) => ({
   op_id, type, payload, ...(expect && { expect }),
@@ -112,5 +115,98 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     }
     const { receipts } = await f.submit([buy, correction])
     expect(receipts.map(({ code }) => code)).toEqual(['OK', 'OK'])
+  })
+
+  test('交易、商品、背包各自續頁，回傳購買與更正所需數值', async () => {
+    const f = await fixture()
+    const { classId, client, studentIds: [, second] } = f
+    const tx = await commitOperation(client, adjustment(f, 500))
+    const root = tx.result.transactions[0]
+    const legacy = await addLegacyTransaction(client, { ...f, studentId: second }, { amount: 2.75 })
+    await commitOperation(client, correct(classId, root, 500, 600))
+    await commitOperation(client, setSetting(classId, 'currency', currency(7, 19)))
+    const fish = saveProduct(classId, { name: '合成小魚', price_unit: 'fish', icon: '魚', description: '合成說明' })
+    const cookie = saveProduct(classId, { name: '合成餅乾', price_unit: 'cookie' })
+    for (const op of [fish, cookie]) await commitOperation(client, op)
+
+    async function read(name, args) {
+      const response = await f.call('get_' + name, args)
+      expect(response.isError, response.content[0].text).toBeUndefined()
+      return response.structuredContent
+    }
+    for (const [name, key] of [['transactions', 'transaction_id'], ['products', 'product_id'], ['backpacks', 'student_id']]) {
+      const first = await read(name, { limit: 1 })
+      expect(first.next_cursor).toEqual(expect.any(String))
+      const next = await read(name, { limit: 1, cursor: first.next_cursor })
+      expect(next.next_cursor).toBeNull()
+      expect(next[name][0][key]).not.toBe(first[name][0][key])
+    }
+    const transaction = (await read('transactions', { student_id: f.studentId })).transactions
+    expect(transaction).toEqual([{
+      transaction_id: root, student_id: f.studentId, kind: 'adjust', amount: '500',
+      occurred_at: expect.any(String), reason: '手動調整', rule_id: null, op_id: expect.any(String),
+      effective_amount: '600', reversed: false, can_correct: true,
+    }])
+    await commitOperation(client, reverse(classId, root, 600))
+    expect((await read('transactions', { student_id: f.studentId })).transactions).toMatchObject([
+      { transaction_id: root, effective_amount: '0', reversed: true, can_correct: false },
+    ])
+    expect((await read('transactions', { student_id: second })).transactions).toMatchObject([
+      { transaction_id: legacy, effective_amount: '2.75' },
+    ])
+    const { products } = await read('products')
+    expect(products.find(p => p.name === '合成小魚')).toEqual({
+      product_id: fish.payload.product_id, name: '合成小魚', icon: '魚', description: '合成說明',
+      price: '3', price_unit: 'fish', stock: 3, initial_stock: 3, disabled: false, rev: 1,
+      last_op_id: fish.op_id, price_points: '21',
+    })
+    expect(products.find(p => p.name === '合成餅乾').price_points).toBe('57')
+    await commitOperation(client, adjustment(f, 100))
+    const buys = products.map(p => purchase({ ...f, productId: p.product_id }, Number(p.price_points)))
+    expect((await f.submit(buys)).receipts.map(r => r.code)).toEqual(['OK', 'OK'])
+    const used = useItem(classId, buys[0].payload.item_id)
+    await f.submit([used])
+    expect((await read('backpacks', { student_id: f.studentId })).backpacks).toEqual([{
+      student_id: f.studentId, seat_number: 1, balance: '22', items: expect.arrayContaining(buys.map((op, i) => ({
+        item_id: op.payload.item_id, product_id: op.payload.product_id, product_name: products[i].name,
+        status: i === 0 ? 'used' : 'held', rev: i === 0 ? 2 : 1, last_op_id: i === 0 ? used.op_id : op.op_id,
+      }))),
+    }])
+    expect((await read('backpacks', { student_id: second })).backpacks).toEqual([
+      { student_id: second, seat_number: 2, balance: '2.75', items: [] },
+    ])
+  })
+
+  test('三支 SQL 讀取每次都驗有效雜湊、授權交集與執行角色', async () => {
+    const { classId, client, pool, token } = await fixture()
+    const hash = hashMcpToken(token)
+    const tokenOnly = await addClass(client)
+    const classOnly = await addClass(client)
+    await authorizeAgent(client, classOnly.classId)
+    const signatures = [
+      ['mcp_get_transactions', 'text,text,text,text,text,integer', 'NULL, NULL, NULL'],
+      ['mcp_get_products', 'text,text,text,integer', 'NULL'],
+      ['mcp_get_backpacks', 'text,text,text,integer,text,integer', 'NULL, NULL, NULL'],
+    ]
+    await client.query('UPDATE ppt_web_state.mcp_tokens SET class_ids = array_append(class_ids, $2) WHERE token_hash = $1',
+      [hash, tokenOnly.classId])
+    for (const [name, types, pagination] of signatures) {
+      const sql = 'SELECT * FROM ppt_agent.' + name + '($1, $2, ' + pagination + ', 10)'
+      await pool.query(sql, [hash, classId])
+      for (const target of [tokenOnly, classOnly]) {
+        await expect(pool.query(sql, [hash, target.classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_CLASS_FORBIDDEN' })
+      }
+      await expect(pool.query(sql, ['0'.repeat(64), classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_TOKEN_FORBIDDEN' })
+      await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE token_hash = $1', [hash])
+      await expect(pool.query(sql, [hash, classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_TOKEN_FORBIDDEN' })
+      await client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = NULL, revoked_at = now() WHERE token_hash = $1', [hash])
+      await expect(pool.query(sql, [hash, classId])).rejects.toMatchObject({ code: '42501', message: 'MCP_TOKEN_FORBIDDEN' })
+      await client.query('UPDATE ppt_web_state.mcp_tokens SET revoked_at = NULL WHERE token_hash = $1', [hash])
+      const { rows } = await client.query(`
+        SELECT has_function_privilege(role, $1, 'EXECUTE') AS allowed
+        FROM unnest(ARRAY['ppt_web', 'ppt_agent', 'ppt_backup', 'public']) AS roles(role)
+      `, ['ppt_agent.' + name + '(' + types + ')'])
+      expect(rows.map(row => row.allowed)).toEqual([true, false, false, false])
+    }
   })
 })
