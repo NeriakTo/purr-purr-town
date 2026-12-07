@@ -82,6 +82,8 @@ BEGIN
             'amount', CASE WHEN jsonb_typeof(op.payload->'amount') = 'number' THEN op.payload->'amount' END)
           WHEN 'points.apply_rule' THEN jsonb_build_object('student_id', fields.student_id,
             'rule_id', CASE WHEN jsonb_typeof(op.payload->'rule_id') = 'string' THEN op.payload->'rule_id' END)
+          WHEN 'task.void' THEN CASE WHEN op.status = 'committed' THEN jsonb_build_object(
+            'result', mcp_task_void_result(op.receipt->'changes')) ELSE '{}'::jsonb END
           WHEN 'op.undo' THEN jsonb_build_object('target_op_id',
             CASE WHEN jsonb_typeof(op.payload->'target_op_id') = 'string' THEN op.payload->'target_op_id' END)
           WHEN 'batch.undo' THEN jsonb_build_object('target_batch_id',

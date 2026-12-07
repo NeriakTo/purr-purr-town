@@ -10,7 +10,7 @@ import { changeRound, createRound, requireRound } from '../../db-v2/test-support
 import { addClass, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, saveRule, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
-import { balanceOf } from '../../db-v2/test-support/submission-flow.js'
+import { assignTask, balanceOf } from '../../db-v2/test-support/submission-flow.js'
 import { setStatus } from '../../db-v2/test-support/submissions.js'
 import { addLegacyTransaction } from '../../db-v2/test-support/transactions.js'
 import { undo } from '../../db-v2/test-support/undo.js'
@@ -133,7 +133,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     await commitOperation(f.client, saveRule(f.classId, {
       name: '合成缺交規則', kind: 'event', event: 'submission.missing', amount: -5,
     }))
-    const [target] = await addAgentTask(f.client, f)
+    const target = await assignTask(f.client, f, { title: '合成小野作廢作業' })
     const prepare = member => commitOperation(f.client, reverseEffects ? setStatus(member, 'missing') : propose(member, 'on_time'))
     await prepare(target)
     if (reverseEffects) expect(await balanceOf(f.client, target)).toBe(-5)
@@ -143,7 +143,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     if (reverseEffects) expect(await balanceOf(f.client, target)).toBe(0)
     else expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'superseded' }])
 
-    const [teacherTarget] = await addAgentTask(f.client, f)
+    const teacherTarget = await assignTask(f.client, f, { title: '合成老師作廢作業' })
     await prepare(teacherTarget)
     await commitOperation(f.client, voidTask(f.classId, teacherTarget.taskId, reverseEffects))
   })
@@ -151,7 +151,8 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
   test.each([null, '2026-12-30'])('MCP 改訂正期限為 %s 成立並推進基準，老師仍能改期限', async due_on => {
     const f = await fixture()
     const history = await teacherHistory(f)
-    const [target, other] = await addAgentTask(f.client, f)
+    const target = await assignTask(f.client, f, { title: '合成改期限作業' })
+    const other = { ...target, studentId: f.studentIds[1] }
     const initialDue = '2026-12-29'
     const op = requireRound(target, { due_on: initialDue })
     const required = await f.submit([op])
@@ -341,7 +342,15 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     const f = await fixture(3)
     const { taskId, rewarded, penalized, pending } = await taskWithPointEffects(f)
     const targets = [rewarded, penalized, pending]
-    const balances = () => Promise.all(targets.map(target => balanceOf(f.client, target)))
+    const balances = async () => {
+      const { rows } = await f.client.query(`
+        SELECT account.balance::int AS balance
+        FROM unnest($2::text[]) WITH ORDINALITY AS target(student_id, position)
+        JOIN ppt.accounts AS account ON account.class_id = $1 AND account.student_id = target.student_id
+        ORDER BY target.position
+      `, [f.classId, targets.map(({ studentId }) => studentId)])
+      return rows.map(({ balance }) => balance)
+    }
     const before = await balances()
     expect(before).toEqual([7, -5, 0])
     const op = voidTask(f.classId, taskId, true)

@@ -68,6 +68,30 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION ppt.execute_new_mcp_operations(jsonb, jsonb, jsonb) FROM PUBLIC;
 
+-- Keep balance subtraction exact, including accounts with imported fractional balances.
+CREATE OR REPLACE FUNCTION ppt.mcp_task_void_result(p_changes jsonb)
+RETURNS jsonb
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, ppt, pg_temp
+AS $$
+  SELECT jsonb_build_object(
+    'reversal_amounts', coalesce(jsonb_agg(jsonb_build_object(
+      'student_id', change->'key'->>'student_id', 'amount', amount
+    ) ORDER BY position) FILTER (WHERE entity = 'account' AND amount <> 0), '[]'::jsonb),
+    'cancelled_proposal_count', count(*) FILTER (WHERE entity = 'confirmation')
+  )
+  FROM jsonb_array_elements(p_changes) WITH ORDINALITY AS entries(change, position)
+  CROSS JOIN LATERAL (
+    SELECT change->>'entity' AS entity,
+      CASE WHEN change->>'entity' = 'account' THEN
+        (change->'value'->>'balance')::numeric - (change->'prev_value'->>'balance')::numeric
+      END AS amount
+  ) AS fields;
+$$;
+
+REVOKE ALL ON FUNCTION ppt.mcp_task_void_result(jsonb) FROM PUBLIC, ppt_web, ppt_agent, ppt_backup;
+
 -- An op_id can refer to a legacy call; never return data from an operation outside the MCP allowlist.
 CREATE OR REPLACE FUNCTION ppt.mask_mcp_batch_receipts(p_result jsonb, p_ops jsonb)
 RETURNS jsonb
@@ -80,7 +104,10 @@ BEGIN
   END IF;
   RETURN jsonb_set(p_result, '{receipts}', (
     SELECT jsonb_agg(
-      CASE WHEN mcp_operation_allowed(op->>'type')
+      CASE WHEN op->>'type' = 'task.void' AND receipt->>'status' = 'committed'
+               AND mcp_operation_allowed(op->>'type') THEN
+             jsonb_set(receipt, '{result}', receipt->'result' || mcp_task_void_result(receipt->'changes'))
+           WHEN mcp_operation_allowed(op->>'type')
                OR receipt->>'code' IN ('FORBIDDEN_ROLE', 'OP_ID_REUSED') THEN receipt
         ELSE retry_receipt(op->>'op_id', 'OP_ID_REUSED')
       END ORDER BY position

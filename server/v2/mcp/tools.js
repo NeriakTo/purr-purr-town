@@ -224,7 +224,10 @@ function projectReceipt(receipt, { type, payload }) {
   const isTask = type.startsWith('task.')
   const isCorrection = type.startsWith('correction.')
   if (isTask || isCorrection) {
-    if (code === 'STALE_STATE' && current) {
+    if (type === 'task.void' && status === 'committed') {
+      const { reversal_amounts, cancelled_proposal_count } = receipt.result
+      projected.result = { reversal_amounts, cancelled_proposal_count }
+    } else if (code === 'STALE_STATE' && current) {
       const { rev, last_op_id, value } = current
       projected.current = isTask ? {
         task_id: payload.task_id, rev, last_op_id,
