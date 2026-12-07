@@ -5,7 +5,7 @@ import { openNestedDialog } from '../nested/nested-dialog.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import BoardEditor, { BoardDiscard } from './BoardEditor.jsx'
 
-export function openBoardEditor({ scope, date, opener, backLabel, announcementId, originalText }) {
+export function openBoardEditor({ scope, date, opener, backLabel, announcementId, originalText, removedTitle }) {
   const { db, login } = appStore.getState()
   let draftCount = 0
   let confirmation = null
@@ -14,7 +14,7 @@ export function openBoardEditor({ scope, date, opener, backLabel, announcementId
     size: 'M',
     key: 'board',
     returnFocus: opener, backLabel,
-    content: createElement(BoardEditor, { scope, date, announcementId, originalText,
+    content: createElement(BoardEditor, { scope, date, announcementId, originalText, removedTitle,
       reportDraftCount: count => { draftCount = count } }),
     onRequestClose(close) {
       if (draftCount === 0) {

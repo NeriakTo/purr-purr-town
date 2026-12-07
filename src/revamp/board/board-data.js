@@ -49,13 +49,15 @@ async function readBoard(db, scope, date) {
     ]))
   const { rows } = projectRows(confirmed, withLocalClassCreation(queue, state), BOARD_PROJECTORS)
   const board = buildBoard(rows, date)
+  const removedAnnouncements = new Map(rows.filter(row => row.entity === 'announcement' && row.value?.removed)
+    .map(row => [row.key.announcement_id, row]))
   const { eligibleRoster, historicalTarget } = dutyContext(confirmed, scope, date, board)
   const [operations, ...transactions] = await Promise.all([
     listReadOperations(db, scope),
     ...eligibleRoster.map(id => listStudentTransactions(db, scope, id)),
   ])
   return {
-    board: { ...board, eligibleRoster }, confirmed, queue, attention, state, operations, historicalTarget,
+    board: { ...board, eligibleRoster, removedAnnouncements }, confirmed, queue, attention, state, operations, historicalTarget,
     paid: confirmedDutyPay(scope, date, operations, transactions.flat()),
   }
 }

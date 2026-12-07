@@ -4,6 +4,7 @@ import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { ANNOUNCEMENT_COLORS, ANNOUNCEMENT_COLOR_NAMES } from './board-announcement.js'
 import { useBoardData } from './board-data.js'
 import { useBoardPreview } from './board-preview.js'
+import { RemovedAnnouncement } from './RemovedAnnouncement.jsx'
 import './board-editor.css'
 
 const rowStatus = {
@@ -34,6 +35,9 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit, destin
     })
     return () => cancelAnimationFrame(frame)
   }, [destination])
+  useLayoutEffect(() => {
+    if (destination && !pending && canEdit && document.activeElement === row.current) text.current.focus()
+  }, [destination, pending, canEdit])
 
   function choose(color) {
     onChange({ ...current, color, rawColor: ANNOUNCEMENT_COLORS[color] })
@@ -75,7 +79,7 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit, destin
   )
 }
 
-export default function BoardEditor({ scope, date, reportDraftCount, announcementId, originalText }) {
+export default function BoardEditor({ scope, date, reportDraftCount, announcementId, originalText, removedTitle }) {
   const reason = useClassWritePolicy(scope)?.reason
   const preview = useBoardPreview(scope, date)
   const live = useBoardData(scope, date)
@@ -86,6 +90,7 @@ export default function BoardEditor({ scope, date, reportDraftCount, announcemen
   const newId = useId()
   const notes = model?.data.notes ?? []
   const activity = model?.data.activity ?? []
+  const removed = removedTitle && model?.data.removedAnnouncements?.get(announcementId)
   const draftCount = drafts.size + Number(newText.length > 0)
   useLayoutEffect(() => { reportDraftCount(draftCount) }, [draftCount, reportDraftCount])
 
@@ -111,6 +116,8 @@ export default function BoardEditor({ scope, date, reportDraftCount, announcemen
 
   return (
     <div className="ppt-board-editor">
+      {removed && <RemovedAnnouncement row={removed} title={removedTitle} canEdit={!reason}
+        kind={activity.findLast(entry => entry.id === announcementId)?.kind} saveNote={model.actions.saveNote} />}
       {activity.filter(entry => (entry.kind === 'removing' || entry.kind === 'removed') &&
         !dismissed.includes(entry.opId ? entry.opId + entry.kind : entry)).map(entry => (
         <div key={entry.id} className="ppt-board-editor__removal">
@@ -127,7 +134,8 @@ export default function BoardEditor({ scope, date, reportDraftCount, announcemen
             onChange={event => setNewText(event.target.value)} />
           <button className="ppt-button ppt-board-btn ppt-button--primary" type="submit" disabled={Boolean(reason) || !newText.trim()}>新增</button>
         </div>
-        {activity.some(entry => entry.kind === 'addRejected') && <p role="alert">公告沒有存</p>}
+        {activity.some(entry => entry.kind === 'addRejected' && (!removed || entry.id !== announcementId)) &&
+          <p role="alert">公告沒有存</p>}
       </form>
       {notes.length ? (
         <>

@@ -9,7 +9,7 @@ import { ENROLLMENT } from '../passport/passport-model.js'
 import { openSeating } from '../seating/open-seating.js'
 import { openSquadManagement } from '../squad-management/open-squad-management.js'
 import { SQUAD_CODES } from '../squad-management/squad-model.js'
-import { studentLabel } from './agent-history-model.js'
+import { actionLabel, studentLabel } from './agent-history-model.js'
 
 const destinations = {
   'class.update_info': '村莊基本資訊',
@@ -194,9 +194,11 @@ export function openClassroomCorrection(member, rows, scope, returnFocus, backLa
     const id = member.announcement?.id
     const note = rows.find(row => row.entity === 'announcement' && row.key.announcement_id === id && row.value)
     if (!note) return '暫時找不到這則公告。'
-    const destination = member.type === 'announcement.save' && !note.value.removed
+    const editing = actionLabel(member) === '改公告'
+    const removedTitle = member.type === 'announcement.remove' ? '小野移除的公告' : editing ? '已移除的公告' : undefined
     openBoardEditor({ scope, date: machineDate(formatDeviceDate(new Date())), opener: returnFocus, backLabel,
-      announcementId: destination ? id : undefined, originalText: destination ? originalText(changedValues(member)) : '' })
+      announcementId: removedTitle || !note.value.removed ? id : undefined, removedTitle,
+      originalText: editing ? originalText(changedValues(member)) : '' })
   } else if (member.type === 'seating.save') {
     openSeating(findFunction('seating'), { ...options, originalChanges: member.changes })
   }

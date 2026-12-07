@@ -36,7 +36,7 @@ export async function openRestoreDestination(page, members, rows, label, title, 
 export function restoreSeating(page, { first = false, blocked = false, archived = false } = {}) {
   const roster = DEMO_ROWS.filter(row => !['student', 'announcement', 'seating'].includes(row.entity))
     .map(row => archived && row.entity === 'class'
-      ? { ...row, value: { ...row.value, status: 'archived' } } : row)
+      ? { ...row, rev: row.rev + 1, value: { ...row.value, status: 'archived' } } : row)
   for (let number = 1; number <= 7; number++) {
     roster.push({ entity: 'student', key: { student_id: id(number) }, rev: 1,
       value: { name: student(number).name, seat_number: number, enrollment_status: 'enrolled', avatar: null } })
@@ -77,7 +77,7 @@ export function restoreAnnouncement(page, { edit = false, alreadyRestored = fals
   ]
   const rows = [
     ...DEMO_ROWS.filter(row => row.entity !== 'announcement').map(row => archived && row.entity === 'class'
-      ? { ...row, value: { ...row.value, status: 'archived' } } : row),
+      ? { ...row, rev: row.rev + 1, value: { ...row.value, status: 'archived' } } : row),
     ...notes.map(({ id, rev, ...value }) => ({
       entity: 'announcement', key: { announcement_id: id }, rev,
       value: { ...value, removed: id === savedNote.id && !alreadyRestored },

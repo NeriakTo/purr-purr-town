@@ -95,7 +95,8 @@ for (const exit of ['回到小野摘要', '關閉']) {
 test('原座位有人時連鎖受阻者仍有兩種標示與狀態訊息', async ({ page }) => {
   const { dialog } = await restoreSeating(page, { blocked: true })
   await button(dialog, '排回小野修改前').click()
-  await expect(dialog.getByRole('status')).toContainText('3 位村民沒排回，原位置已有人或物件：1號 測試01、2號 測試02、3號 測試03')
+  await expect(dialog.locator('.ppt-seating__original').getByRole('status'))
+    .toHaveText('3 位村民沒排回，原位置已有人或物件：1號 測試01、2號 測試02、3號 測試03')
   await expect(position(dialog, '0_0')).toHaveAccessibleName(/7號 測試07/)
   await expect(position(dialog, '0_0')).toHaveAccessibleDescription('原：1號 測試01')
   await expect(original(dialog)).toHaveCount(3)
