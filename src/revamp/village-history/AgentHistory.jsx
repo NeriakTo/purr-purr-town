@@ -12,6 +12,7 @@ import { publishOverviewChange } from '../task-overview/task-overview-write.js'
 import { editSnapshot } from '../today/edit-task.js'
 import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
+import { classroomCorrectionSubject, classroomSubject, isClassroom } from './agent-history-classroom.js'
 import {
   actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
   isSchoolwork, ledgerShopSubject, productChanges, productOriginal, requiresReview, resultLabels,
@@ -57,10 +58,14 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
   const canView = student && (destination ? member.result === 'changed' && (destination.transactionId || destination.itemId) :
     requiresReview(member) && (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id))
   const product = isProduct(member)
-  const canCorrect = !reversal && (isSchoolwork(member) || product) && member.result === 'correctable'
+  const classroom = !reversal && isClassroom(member)
+  const classroomTarget = classroom && classroomSubject(member)
+  const canCorrect = !reversal && (isSchoolwork(member) || product || classroom) && member.result === 'correctable'
+  const label = actionLabel(member, reversal)
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
-    <td>{actionLabel(member, reversal)}{subject && <span className="ppt-agent-history__change">{subject}</span>}
+    <td>{classroom ? <span>{label}</span> : label}{subject && <span className="ppt-agent-history__change">{subject}</span>}
+      {classroomTarget && <span className="ppt-agent-history__classroom-subject">{classroomTarget}</span>}
       {reversal && member.by === 'teacher' && <span className="ppt-agent-history__change">你在網站上記的</span>}
     </td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
@@ -70,7 +75,8 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
       {canCorrect && <button type="button" className="ppt-button"
-        aria-label={'前往更正：' + (product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
+        aria-label={'前往更正：' + (classroom ? classroomCorrectionSubject(member) :
+          product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
   </tr><MemberDetails member={member} reversal={reversal} schoolwork={!reversal && isSchoolwork(member)}

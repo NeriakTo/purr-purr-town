@@ -302,6 +302,15 @@
   display: block;
 }
 
+.ppt-agent-history__classroom-subject {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ppt-agent-history__values > td {
   padding: 8px;
   background: var(--ppt-card);
