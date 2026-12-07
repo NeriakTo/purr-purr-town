@@ -60,7 +60,9 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
   const canCorrect = !reversal && (isSchoolwork(member) || product) && member.result === 'correctable'
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
-    <td>{actionLabel(member, reversal)}{subject && <span className="ppt-agent-history__change">{subject}</span>}</td>
+    <td>{actionLabel(member, reversal)}{subject && <span className="ppt-agent-history__change">{subject}</span>}
+      {reversal && member.by === 'teacher' && <span className="ppt-agent-history__change">你在網站上記的</span>}
+    </td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
     <td className="ppt-agent-history__operation">
       {member.can_undo && <button type="button" className="ppt-button" disabled={disabled}
@@ -71,15 +73,15 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
         aria-label={'前往更正：' + (product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
-  </tr><MemberDetails member={member} schoolwork={!reversal && isSchoolwork(member)}
+  </tr><MemberDetails member={member} reversal={reversal} schoolwork={!reversal && isSchoolwork(member)}
     product={product && !reversal} rows={rows} currencyNames={currencyNames} /></>
 }
 
-function MemberDetails({ member, schoolwork, product, rows, currencyNames }) {
+function MemberDetails({ member, reversal, schoolwork, product, rows, currencyNames }) {
   const changes = product ? productChanges(member, currentProduct(member, rows), currencyNames) :
     schoolwork ? schoolworkChanges(member) : []
   const isVoid = schoolwork && member.type === 'task.void'
-  const amounts = isVoid ? member.reversal_amounts ?? [] : []
+  const amounts = isVoid || reversal ? member.reversal_amounts ?? [] : []
   const cancelled = member.cancelled_proposal_count ?? 0
   const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
   if (!changes.length && !amounts.length && !cancelled && !unresolved) return null

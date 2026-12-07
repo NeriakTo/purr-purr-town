@@ -63,6 +63,11 @@ const ledgerActions = {
   'shop.purchase': '購買商品',
   'inventory.use': '使用道具',
 }
+const teacherUndoActions = {
+  'payroll.run': '發放薪資',
+  'duty.pay': '發放值日薪資',
+  'confirmation.confirm': '確認學生點收',
+}
 const productActions = {
   'product.save': '新增商品',
   'product.retire': '停用商品',
@@ -135,7 +140,7 @@ function action(member) {
     return member.changes?.some(change => Object.hasOwn(change, 'before')) ? '改商品' : '新增商品'
   }
   return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
-    productActions[member.type] ?? '記錄'
+    productActions[member.type] ?? teacherUndoActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'unavailable' ||
   (member.result === 'changed' && !(member.type === 'shop.purchase' && member.itemStatus === 'used'))
@@ -148,6 +153,7 @@ export const resultLabels = {
 export function actionLabel(member, reversal = false) {
   if (isLedger(member) || isProduct(member)) return action(member)
   if (reversal) {
+    if (Object.hasOwn(teacherUndoActions, member.type)) return action(member)
     if (isCheckIn(member)) return STATUS[member.status] ? '點收：' + STATUS[member.status] : '點收'
     if (Number.isFinite(member.amount) && member.amount !== 0) {
       return (member.amount > 0 ? '加 ' : '扣 ') + Math.abs(member.amount) + ' 分'
@@ -255,20 +261,29 @@ function summarizeMembers(members, reversal = false) {
     if (!member.committed) continue
     const target = isProduct(member) ? member.product?.id :
       !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
-    if (!target) continue
+    const affected = reversal && member.reversal_amounts
+    if (!target && !affected) continue
     const key = action(member)
     const targets = groups.get(key) ?? new Set()
-    targets.add(target)
+    if (affected) {
+      for (const { student } of affected) targets.add(student.id)
+    } else {
+      targets.add(target)
+    }
     groups.set(key, targets)
   }
   const labels = reversal ?
-    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions), '記錄'] :
+    ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions),
+      ...Object.values(teacherUndoActions), '記錄'] :
     ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions),
       ...Object.values(ledgerActions), ...productLabels]
   const summary = labels.flatMap(label => groups.has(label) ?
     [label + ' ' + groups.get(label).size + (productLabels.includes(label) ? ' 項' :
       !reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
-  return summary ? (reversal ? '撤銷' : '') + summary : '沒有記錄成立'
+  if (!summary) return '沒有記錄成立'
+  if (!reversal) return summary
+  const teacherCount = members.filter(member => member.by === 'teacher').length
+  return '撤銷' + summary + (teacherCount ? '，其中 ' + teacherCount + ' 筆是你在網站上記的' : '')
 }
 
 function historyItem(batch, time, members, reversal, id = batch.batch_id) {
