@@ -18,6 +18,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   const [usedOpen, setUsedOpen] = useState(false)
   const [lastDestination, setLastDestination] = useState(null)
   const heading = useRef(null)
+  const heldList = useRef(null)
   const usedList = useRef(null)
   if (destination !== lastDestination) {
     setLastDestination(destination)
@@ -29,9 +30,10 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   useLayoutEffect(() => {
     if (!destination) return
     const frame = requestAnimationFrame(() => {
-      const row = [...(usedList.current?.children ?? [])].find(node => node.dataset.itemId === destination.id)
-      const target = row?.querySelector('button:not(:disabled)') ?? row
-      row?.scrollIntoView({ block: 'nearest' })
+      const row = [...(usedList.current?.children ?? []), ...(heldList.current?.children ?? [])]
+        .find(node => node.dataset.itemId === destination.id)
+      const target = row?.querySelector('button:not(:disabled)') ?? row ?? (destination.fromHistory ? heading.current : null)
+      target?.scrollIntoView({ block: 'nearest' })
       target?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
@@ -75,7 +77,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
         <section className="ppt-passport-card">
           <h3 ref={heading} tabIndex={-1}>道具背包（{held.length}）</h3>
           {offline && !locked && <p>離線時不能核銷，連線後再按</p>}
-          <div className="ppt-passport-actions">
+          <div className="ppt-passport-actions" ref={heldList}>
             {held.map(item => (
               <button type="button" className="ppt-button" key={item.key.item_id} data-item-id={item.key.item_id}
                 disabled={locked || offline} onClick={event => onUse(item, event.currentTarget, heading.current)}>

@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { findFunction } from '../app/functions.js'
+import { findFunction, openFunction } from '../app/functions.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { SKIP_REASONS } from '../checkin/checkin-model.js'
 import { agentUndoOptions } from '../ops/undo.definitions.js'
@@ -14,7 +14,7 @@ import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
   actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
-  isSchoolwork, ledgerShopSubject, productChanges, requiresReview, resultLabels,
+  isSchoolwork, ledgerShopSubject, productChanges, productOriginal, requiresReview, resultLabels,
   schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
@@ -33,12 +33,19 @@ function batchStatus({ counts, batch }) {
   return batch.undone ? '未撤銷' : '已記錄'
 }
 
+function ledgerDestination(member) {
+  if (member.type === 'tx.correct') return { transactionId: member.root_transaction_id, backLabel }
+  if (member.type === 'shop.purchase') return { transactionId: member.transaction_id, backLabel }
+  if (member.type === 'inventory.use') return { itemId: member.item_id, backLabel }
+  return null
+}
+
 function openCurrent(member, trigger) {
-  const options = isCorrection(member) ? {
+  const options = ledgerDestination(member) ?? (isCorrection(member) ? {
     correctionId: member.correction_id, backLabel,
     originalText: member.type === 'correction.set_due' ? schoolworkOriginal(member) : '',
   } :
-    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id }
+    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id })
   openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
 
@@ -46,8 +53,9 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
   const description = changeDescription(member)
   const subject = !reversal && ledgerShopSubject(member, currencyNames)
   const { student } = member
-  const canView = requiresReview(member) && student &&
-    (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id)
+  const destination = ledgerDestination(member)
+  const canView = student && (destination ? member.result === 'changed' && (destination.transactionId || destination.itemId) :
+    requiresReview(member) && (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id))
   const product = isProduct(member)
   const canCorrect = !reversal && (isSchoolwork(member) || product) && member.result === 'correctable'
   return <><tr data-agent-result={member.result}>
@@ -146,7 +154,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   const [starting, setStarting] = useState(false)
   const [localError, setLocalError] = useState('')
   const flight = useRef(false)
-  const batches = data ? agentHistoryBatches(data.agentBatches, date, data.attention) : []
+  const batches = data ? agentHistoryBatches(data.agentBatches, date, data.attention, data.rows) : []
   const currencyNames = data && historyCurrencyNames(data.rows)
   const attention = data?.attention.find(row => row.operation.op_id === attempt?.opId)
   const event = events[attempt?.opId]
@@ -169,6 +177,16 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
 
   function correct(member, opener) {
     if (!isActive()) return
+    if (isProduct(member)) {
+      const product = currentProduct(member, data.rows)
+      if (!product) setLocalError('暫時找不到這個商品。')
+      else {
+        setLocalError('')
+        void openFunction('settings', { returnFocus: opener, backLabel, tab: 'shop', productId: member.product.id,
+          originalText: productOriginal(member, product, currencyNames) })
+      }
+      return
+    }
     if (isCorrection(member)) {
       if (member.student && member.correction_id) openCurrent(member, opener)
       else setLocalError('暫時找不到這一輪訂正。')

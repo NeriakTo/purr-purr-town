@@ -137,7 +137,8 @@ function action(member) {
   return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
     productActions[member.type] ?? '記錄'
 }
-export const requiresReview = member => member.result === 'changed' || member.result === 'unavailable'
+export const requiresReview = member => member.result === 'unavailable' ||
+  (member.result === 'changed' && !(member.type === 'shop.purchase' && member.itemStatus === 'used'))
 
 export const resultLabels = {
   committed: '已記錄', not_committed: '原本未成立', correctable: '可更正', undone: '已撤銷',
@@ -224,7 +225,18 @@ export function productChanges(member, current, currencyNames) {
   })
 }
 
+export function productOriginal(member, current, currencyNames) {
+  if (member.type !== 'product.save' || action(member) !== '改商品') return ''
+  const fields = productChanges(member, current, currencyNames)
+  return fields.length ? '小野修改前：' + fields.map(({ label, before }) => label + ' ' + before).join('、') : ''
+}
+
+const itemStatusLabels = { held: '目前在背包', used: '目前已使用', returned: '目前已退貨' }
+
 export function changeDescription(member) {
+  if (member.result === 'changed' && Object.hasOwn(itemStatusLabels, member.itemStatus)) {
+    return itemStatusLabels[member.itemStatus]
+  }
   if (member.point_changes?.length) return member.point_changes.map(({ original_amount, amount, current_amount }) => {
     const amounts = ['原本 ' + signed(original_amount)]
     if (Number.isFinite(amount) && amount !== current_amount) amounts.push('手改為 ' + signed(amount))
@@ -272,7 +284,9 @@ function historyItem(batch, time, members, reversal, id = batch.batch_id) {
   }
 }
 
-export function agentHistoryBatches(batches, date, attention) {
+export function agentHistoryBatches(batches, date, attention, rows = []) {
+  const itemStatuses = new Map(rows.filter(row => row.entity === 'inventory_item' && !row.incomplete)
+    .map(row => [row.key.item_id, row.value?.status]))
   const conflicts = new Set(attention.filter(record => record.code === 'UNDO_CONFLICT' &&
     record.operation.type === 'op.undo' && record.receipt?.op_id === record.op_id &&
     record.receipt.status === 'rejected').map(record => record.operation.payload.target_op_id))
@@ -283,6 +297,8 @@ export function agentHistoryBatches(batches, date, attention) {
     const members = visible.filter(member => !undoTypes.has(member.type))
       .map(member => member.can_undo && conflicts.has(member.op_id) ?
         { ...member, result: 'changed', can_undo: false } : member)
+      .map(member => member.result === 'changed' && (member.type === 'shop.purchase' || member.type === 'inventory.use') ?
+        { ...member, itemStatus: itemStatuses.get(member.item_id) } : member)
     const undoMembers = visible.filter(member => undoTypes.has(member.type))
     const items = []
     if (members.length) items.push(historyItem(batch, time, members, false))

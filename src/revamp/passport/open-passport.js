@@ -17,7 +17,7 @@ export function openVillagerPassport({ studentId, title }, opener, options = {})
     returnFocus: opener, backLabel: options.backLabel, onRequestClose: (close, viaEscape) => requestClose(close, viaEscape),
     content: passportContent({
       scope, db, studentId, transactionId: options.transactionId, taskId: options.taskId, correctionId: options.correctionId,
-      originalText: options.originalText,
+      originalText: options.originalText, itemId: options.itemId,
       bindClose: handler => { requestClose = handler },
       trackChild: id => children.add(id),
       ...(import.meta.env.MODE === 'test' ? { supplement: options.supplement } : {}),

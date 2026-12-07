@@ -45,8 +45,9 @@ function inferSemester() {
   return year + (month >= 2 && month <= 7 ? '-2' : '-1')
 }
 
-export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, writeReason, canSave, busy, pin, backup, clearSection }) {
-  const [selected, setSelected] = useState('general')
+export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, writeReason, canSave, busy, pin, backup,
+  clearSection, initialTab }) {
+  const [selected, setSelected] = useState(visibleTabs.includes(initialTab) ? initialTab : 'general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
   const prefix = useId()
@@ -62,8 +63,9 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
     if (!element) return
     const observer = new ResizeObserver(() => measure(element))
     observer.observe(element)
+    if (initialTab) element.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     return () => observer.disconnect()
-  }, [measure])
+  }, [initialTab, measure])
 
   function choose(id, fromKeyboard) {
     setSelected(id)
@@ -125,7 +127,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
   </div>
 }
 
-export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }) {
+export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText }) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   const [draft, setDraft] = useState(() => new Map())
@@ -335,7 +337,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     })
   }
 
-  return <VillageSettings pin={pin}
+  return <VillageSettings pin={pin} initialTab={initialTab}
     backup={<ClassBackup db={db} scope={scope} metadata={data?.backup} isActive={isActive} readFailed={readFailed} />}
     clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
     general: {
@@ -366,7 +368,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin }
     },
     shop: {
       meta: valueOf('shopMeta'), metaLocked: entryOf('shopMeta')?.incomplete, products, currency: valueOf('currency'),
-      affected, pendingStock: data.pendingStock, setMeta: value => update('shopMeta', () => value),
+      affected, pendingStock: data.pendingStock, productId, originalText, setMeta: value => update('shopMeta', () => value),
       setProduct: (id, patch) => update(productAddress(id), value => ({ ...value, ...patch })),
     },
     currency: {
