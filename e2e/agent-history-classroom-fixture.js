@@ -54,7 +54,9 @@ export function batch(batchId, members, date = previousDay) {
 export const history = page => page.getByRole('dialog', { name: '村莊歷史', exact: true })
 export const button = (root, name) => root.getByRole('button', { name, exact: true })
 export const agentRows = card => card.locator('[data-agent-result]')
-export const actionRow = (card, label) => agentRows(card).filter({ has: card.getByText(label, { exact: true }) })
+export const actionRow = (card, label) => agentRows(card).filter({
+  has: card.page().getByText(label, { exact: true }),
+})
 export const details = row => row.locator('xpath=following-sibling::tr[1][contains(@class, "ppt-agent-history__values")]')
 export async function expand(root, id) {
   const card = root.locator('[data-agent-batch="' + id + '"]')

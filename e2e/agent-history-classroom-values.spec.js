@@ -16,7 +16,7 @@ test('班級明細只顯示白名單內有變的欄位，免交規則只顯示�
   await expect(root.getByRole('table', { name: '前後值' })).toHaveCount(0)
   const card = await expand(root, '合成課堂批次')
   const values = (action, field) => details(actionRow(card, action)).getByRole('row').filter({
-    has: card.getByRole('rowheader', { name: field, exact: true }),
+    has: page.getByRole('rowheader', { name: field, exact: true }),
   })
   await expect(values('改村莊基本資訊', '村莊別名').getByRole('cell')).toHaveText(['合成原別名', '（空白）'])
   await expect(values('改村莊基本資訊', '村長姓名').getByRole('cell')).toHaveText(['合成原村長', '（空白）'])
@@ -25,7 +25,7 @@ test('班級明細只顯示白名單內有變的欄位，免交規則只顯示�
   await expect(values('新增村民', '村民').getByRole('cell')).toHaveText(['尚未建立', '測試05 · 5 號 · 合成小隊'])
   await expect(values('改村民資料', '座號').getByRole('cell')).toHaveText(['8 號', '5 號'])
   await expect(values('改村民資料', '頭像').getByRole('cell').last()).toHaveText('沒有頭像')
-  await expect(values('改在學狀態', '在學狀態').getByRole('cell')).toHaveText(['在校', '已封存'])
+  await expect(values('改在學狀態', '在學狀態').getByRole('cell')).toHaveText(['在校', '封存'])
   await expect(values('改自動免交規則', '自動免交規則').getByRole('cell')).toHaveText(['1 條', '尚未設定'])
   await expect(values('小隊分配', '1號 測試01').getByRole('cell')).toHaveText(['合成小隊', '待分配'])
   await expect(values('小隊分配', '2號 測試02').getByRole('cell')).toHaveText(['待分配', 'B 小隊'])
