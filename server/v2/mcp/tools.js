@@ -13,6 +13,8 @@ const pageSchema = {
   type: 'object', additionalProperties: false, required: ['class_id'], properties: pageProperties,
 }
 const studentMarker = row => [row.seat_number, row.student_id]
+const studentPageSchema = { ...pageSchema, properties: { ...pageProperties, student_id: text } }
+const studentFilter = ({ student_id = null }) => [student_id]
 
 const pages = {
   get_comments: {
@@ -40,6 +42,23 @@ const pages = {
     sql: 'SELECT * FROM ppt_agent.mcp_get_agent_batches($1, $2, $3, $4, $5)',
     resultKey: 'batches',
     marker: row => [row.effective_at, row.batch_id],
+  },
+  get_transactions: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_transactions($1, $2, $3, $4, $5, $6)',
+    resultKey: 'transactions',
+    marker: row => [row.occurred_at, row.transaction_id],
+    filters: studentFilter,
+  },
+  get_products: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_products($1, $2, $3, $4)',
+    resultKey: 'products',
+    marker: row => [row.product_id],
+  },
+  get_backpacks: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_backpacks($1, $2, $3, $4, $5, $6)',
+    resultKey: 'backpacks',
+    marker: studentMarker,
+    filters: studentFilter,
   },
 }
 
@@ -163,6 +182,9 @@ const tools = [
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
+  { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
+  { name: 'get_products', description: '讀取商品、換算後價格、庫存與版本。', inputSchema: pageSchema },
+  { name: 'get_backpacks', description: '按座號讀取學生點數餘額及持有或已使用的道具。', inputSchema: studentPageSchema },
   submitTool,
 ]
 
