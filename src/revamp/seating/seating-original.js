@@ -1,5 +1,8 @@
 import { isInside, resizeSeating, studentLabel } from './seating-model.js'
 
+// 座位表存檔最多 50 行、50 列。更大的歷史位置鍵不可能對應可用格子。
+const largestSavedGrid = { rows: 50, cols: 50 }
+
 function previousFields(changes) {
   return new Map(changes.filter(change => Object.hasOwn(change, 'before'))
     .map(({ field, before }) => [field, before]))
@@ -34,7 +37,7 @@ export function originalSeatingMarks(value, changes, students, only) {
     const current = positions.get(student.id) ?? null
     if (current === change.before) continue
     if (current !== null) moved.add(current)
-    if (change.before === null) continue
+    if (!isInside(largestSavedGrid, change.before)) continue
     prior.set(change.before, student)
     const [row, col] = change.before.split('_').map(Number)
     rows = Math.max(rows, row + 1)
