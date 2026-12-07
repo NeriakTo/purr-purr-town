@@ -18,7 +18,7 @@
 
 有序提交點收、加扣分、規則、作業與訂正，以及撤銷小野自己成立的單筆或整批，回傳逐筆收據。
 
-- `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。SQL 一律檢查是否有待審提議。
+- `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。可帶 `only_if_no_proposal: true`，有待確認提議時回 `STALE_STATE`。同值點收保留待確認提議，改動狀態會取代提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
 - `points.apply_rule` 帶 `student_id`、`rule_id`、`rule_version`，從 `get_rules` 的 `rev` 取值。同批重複、當日同生同規則已有未沖回交易，或仍有歷史待確認套用時，該筆回 `INVALID_TRANSITION`。
 
@@ -29,7 +29,9 @@
 - `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。
 - `correction.mark_returned`、`correction.confirm`、`correction.redo`、`correction.cancel`、`correction.set_due` 帶訂正 ID 及 `expect`。退回重訂另帶新訂正 ID，可帶新期限。取消另帶 `reverse_effects`。改期限另帶 `due_on`。
 
-同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷若會使待審提議失效，該筆回 `UNDO_CONFLICT`，原因為 `proposal_pending`，整批撤銷會跳過該筆並繼續。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
+同一次呼叫若指定同呼叫中的操作或批次為撤銷目標，該筆回 `NOT_FOUND`。同呼叫的其他筆依序處理。撤銷本身不可再撤。仍待老師確認的暫緩批次回 `NOT_UNDOABLE`，放行後可依一般規則撤銷。撤銷讓繳交列變成不參與時，相關學生待確認點收會結束。整批若遇 `STALE_STATE`，回 `current.op_count`。整批撤銷成立時回 `result.items`（`target_op_id`、`code`，衝突時另有 `reason`）及 `warnings`（`code`、`target_op_id`）。
+
+點收、單筆撤銷與整批撤銷成立時，收據的 `result.cancelled_proposal_count` 帶這次結束的學生待確認點收數。整批撤銷回加總，沒有結束任何提議時回 0。
 
 新增、修改、作廢、恢復作業及改訂正期限可更正。作廢作業用恢復作業回復。這五種操作用單筆撤銷會回 `NOT_UNDOABLE`，混在整批撤銷時會逐筆跳過。
 
