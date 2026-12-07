@@ -64,10 +64,7 @@ BEGIN
     END IF;
     PERFORM check_operation_input_and_target(p_op, p_actor);
 
-    IF p_mcp AND p_op->>'type' = 'submission.set_status' THEN
-      -- Validate and record the original payload, then force the proposal guard for execution.
-      p_op := jsonb_set(p_op, '{payload,only_if_no_proposal}', 'true'::jsonb);
-    ELSIF p_mcp AND p_op->>'type' = 'op.undo' THEN
+    IF p_mcp AND p_op->>'type' = 'op.undo' THEN
       PERFORM check_mcp_undo_proposal(p_op, p_actor);
     ELSIF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
       IF p_rule_repeated OR mcp_rule_already_applied(p_op, p_time) THEN
