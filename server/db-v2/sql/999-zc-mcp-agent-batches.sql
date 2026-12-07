@@ -94,6 +94,25 @@ BEGIN
           WHEN 'inventory.use' THEN jsonb_build_object('item_id', fields.item_id)
           WHEN 'product.save' THEN jsonb_build_object('product_id', fields.product_id)
           WHEN 'product.retire' THEN jsonb_build_object('product_id', fields.product_id)
+          WHEN 'class.set_status' THEN jsonb_strip_nulls(jsonb_build_object(
+            'status_value', CASE WHEN op.payload->>'status' IN ('active', 'archived') THEN op.payload->'status' END))
+          WHEN 'student.add' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
+          WHEN 'student.update_profile' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
+          WHEN 'student.set_exempt_rules' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
+          WHEN 'student.set_enrollment' THEN jsonb_strip_nulls(jsonb_build_object(
+            'student_id', fields.student_id,
+            'enrollment_status', CASE WHEN op.payload->>'enrollment_status' IN (
+              'enrolled', 'home_study', 'transferred', 'archived'
+            ) THEN op.payload->'enrollment_status' END))
+          WHEN 'group.assign_students' THEN CASE WHEN jsonb_typeof(op.payload->'items') = 'array' THEN
+            jsonb_build_object('student_ids', coalesce((
+              SELECT jsonb_agg(value->'student_id' ORDER BY ordinal)
+              FROM jsonb_array_elements(op.payload->'items') WITH ORDINALITY AS item(value, ordinal)
+              WHERE jsonb_typeof(value->'student_id') = 'string'
+            ), '[]'::jsonb)) ELSE '{}'::jsonb END
+          WHEN 'group.save' THEN jsonb_strip_nulls(jsonb_build_object('group_key', fields.group_key))
+          WHEN 'announcement.save' THEN jsonb_strip_nulls(jsonb_build_object('announcement_id', fields.announcement_id))
+          WHEN 'announcement.remove' THEN jsonb_strip_nulls(jsonb_build_object('announcement_id', fields.announcement_id))
           ELSE '{}'::jsonb
         END ORDER BY position
       ), '[]'::jsonb) AS members
@@ -104,7 +123,9 @@ BEGIN
       CROSS JOIN LATERAL (
         SELECT CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload->'student_id' END AS student_id,
                CASE WHEN jsonb_typeof(op.payload->'product_id') = 'string' THEN op.payload->'product_id' END AS product_id,
-               CASE WHEN jsonb_typeof(op.payload->'item_id') = 'string' THEN op.payload->'item_id' END AS item_id
+               CASE WHEN jsonb_typeof(op.payload->'item_id') = 'string' THEN op.payload->'item_id' END AS item_id,
+               CASE WHEN jsonb_typeof(op.payload->'group_key') = 'string' THEN op.payload->'group_key' END AS group_key,
+               CASE WHEN jsonb_typeof(op.payload->'announcement_id') = 'string' THEN op.payload->'announcement_id' END AS announcement_id
       ) AS fields
     ) AS detail
     ORDER BY b.effective DESC, b.call_id COLLATE "C";

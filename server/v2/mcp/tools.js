@@ -318,7 +318,33 @@ function boundedResult(data, id) {
   return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
 }
 
-function projectReceipt(receipt, { type, payload }) {
+function studentGroupState({ student_id, rev, last_op_id, value }) {
+  return { student_id, rev, last_op_id, value: { group_key: value.group_key } }
+}
+
+function projectClassroomState(scope, payload, current) {
+  const { rev, last_op_id, value } = current
+  const version = { rev, last_op_id }
+  switch (scope) {
+    case 'class':
+      return { class_id: payload.class_id, ...version, value: { status: value.status } }
+    case 'student':
+      return {
+        student_id: payload.student_id, ...version,
+        value: { seat_number: value.seat_number, enrollment_status: value.enrollment_status, group_key: value.group_key },
+      }
+    case 'group':
+      return current.items ? { items: current.items.map(studentGroupState) } : {
+        group_key: payload.group_key, ...version, value: value && { leader_student_id: value.leader_student_id },
+      }
+    case 'announcement':
+      return { announcement_id: payload.announcement_id, ...version, value: value && { removed: value.removed } }
+    case 'seating':
+      return version
+  }
+}
+
+function projectReceipt(receipt, { type, payload }, class_id) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
   if (status === 'committed' && ['submission.set_status', 'op.undo', 'batch.undo'].includes(type)) {
@@ -379,6 +405,13 @@ function projectReceipt(receipt, { type, payload }) {
     return projected
   }
   if (type === 'shop.purchase' || type === 'inventory.use') return projected
+  const scope = type.split('.')[0]
+  if (['class', 'student', 'group', 'announcement', 'seating'].includes(scope)) {
+    if (code === 'STALE_STATE' && current) {
+      projected.current = projectClassroomState(scope, { ...payload, class_id }, current)
+    }
+    return projected
+  }
   if (code === 'STALE_STATE' && current) {
     const { rev, last_op_id, value, proposal } = current
     projected.current = {
@@ -400,7 +433,7 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
     return rows[0].receipt
   })
   return boundedResult(receipt.receipts
-    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index])) }
+    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index], class_id)) }
     : receipt, id)
 }
 
