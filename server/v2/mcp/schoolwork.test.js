@@ -446,9 +446,16 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       { student: { id: rewarded.studentId, seat: 1, name: '測試01' }, amount: -7 },
       { student: { id: penalized.studentId, seat: 2, name: '測試02' }, amount: 5 },
     ].sort((a, b) => a.student.id.localeCompare(b.student.id))
+    const { rows: [firstReversal] } = await f.client.query(`
+      SELECT t.transaction_id, t.amount::int AS amount
+      FROM ppt.operations AS op
+      JOIN ppt.transactions AS t ON t.class_id = op.class_id
+        AND t.transaction_id = op.receipt->'result'->'transactions'->>0
+      WHERE op.class_id = $1 AND op.op_id = $2
+    `, [f.classId, voidOp.op_id])
     const [voided, restored] = await history(done.call_id)
     expect.soft(voided).toEqual({
-      ...common, op_id: voidOp.op_id, type: 'task.void',
+      ...common, ...firstReversal, op_id: voidOp.op_id, type: 'task.void',
       changes: [{ field: 'voided', before: false, after: true }],
       reversal_amounts, cancelled_proposal_count: 1, unresolved_legacy_effect_count: 1,
     })
