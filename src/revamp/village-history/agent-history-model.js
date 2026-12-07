@@ -158,7 +158,7 @@ function action(member) {
     return status === 'archived' ? '封存這個班' : '取消封存'
   }
   if (member.type === 'group.save' || member.type === 'announcement.save') {
-    const edited = member.changes?.some(change => Object.hasOwn(change, 'before'))
+    const edited = member.changes?.length === 0 || member.changes?.some(change => Object.hasOwn(change, 'before'))
     if (member.type === 'group.save') return edited ? '改小隊名稱與組長' : '新增小隊'
     return edited ? '改公告' : '新增公告'
   }
