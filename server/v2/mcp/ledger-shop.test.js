@@ -473,6 +473,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     expect((await history(reopened.call_id)).members).toMatchObject([{
       type: 'product.save', changes: expect.arrayContaining([{ field: 'disabled', before: true, after: false }]),
     }])
+    const same = await f.submit([saveProduct(classId, { ...product.payload, stock: 2, description: '' }, { rev: 7 })])
+    const [sameMember] = (await history(same.call_id)).members
+    expect(sameMember.changes).toContainEqual({ field: 'name', before: '合成玩具', after: '合成玩具' })
+    expect(actionLabel(sameMember)).toBe('改商品')
     const teacherBuy = purchase({ ...f, productId })
     await commitOperation(client, teacherBuy)
     expect((await f.submit([undo(classId, teacherBuy.op_id)])).receipts[0].code).toBe('SCOPE_FORBIDDEN')
