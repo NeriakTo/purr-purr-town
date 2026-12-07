@@ -65,3 +65,62 @@ describe('座位表排回小野修改前', () => {
       .toEqual({ ...value, rows: 2, seats: {} })
   })
 })
+
+const occupiedObjectCases = [
+  {
+    title: '未換位的學生留在原處，物件不放回',
+    current: { seats: { '0_0': 'b' } },
+    changes: [{ ...change('objects', { '0_0': 'bookshelf' }), after: {} }],
+    seats: { '0_0': 'b' },
+    blocked: [],
+    skipped: { '0_0': 'bookshelf' },
+  },
+  {
+    title: '受阻的學生留在原處，物件不放回',
+    current: { seats: { '0_0': 'a', '1_1': 'c' } },
+    changes: [seat('a', '1_1', '0_0'), { ...change('objects', { '0_0': 'bookshelf' }), after: {} }],
+    seats: { '0_0': 'a', '1_1': 'c' },
+    blocked: ['a'],
+    skipped: { '0_0': 'bookshelf' },
+  },
+  {
+    title: '名冊外學生保留座位，自訂物件照樣排回清單',
+    current: { rows: 2, seats: { '0_0': 'outside' } },
+    changes: [change('rows', 1), change('objects', { '0_0': 'obj_original', '0_1': 'door' }),
+      change('custom_objects', [{ id: 'obj_original', name: '合成書櫃' }])],
+    seats: { '0_0': 'outside' },
+    blocked: [],
+    skipped: { '0_0': 'obj_original' },
+    objects: { '0_1': 'door' },
+  },
+]
+
+it.each(occupiedObjectCases)('$title', ({ current, changes, seats, blocked, skipped, objects = {} }) => {
+  const result = restore(current, changes)
+  expect(result.value.seats).toEqual(seats)
+  expect(result.value.objects).toEqual(objects)
+  expect(result.blocked).toEqual(blocked)
+  expect(result.blockedObjects).toEqual(skipped)
+  expect(result.value.custom_objects).toEqual(changes.find(item => item.field === 'custom_objects')?.before ?? [])
+})
+
+it('既有六種排回路徑與物件受阻時，每格最多保留一種內容', () => {
+  const existingCases = [
+    [{ rows: 2, cols: 3, seats: { '0_1': 'a', '0_2': 'b', '1_0': 'c', '1_1': 'd' } },
+      [seat('a', '0_0'), seat('b', '0_1'), seat('c', '0_2'), seat('d', null), seat('e', '1_1')]],
+    [{ seats: { '1_1': 'b', '2_2': 'a' } }, [seat('a', '1_1', '2_2'), seat('b', '2_2', '1_1')]],
+    [{ rows: 4, cols: 2, seats: { '1_1': 'a', '3_0': 'b', '3_1': 'outside' }, objects: { '0_1': 'door' } },
+      [change('rows', 2), change('cols', 4), change('view', 'student'), change('objects', { '0_0': 'obj_original' }),
+        change('custom_objects', [{ id: 'obj_original', name: '合成原物件' }]), seat('a', '1_3'), seat('outside', '0_1')]],
+    [{ rows: 2, cols: 2 }, [change('rows', 4), seat('e', '3_1')]],
+    [{ seats: { '0_0': 'f', '0_1': 'a', '0_2': 'b', '1_0': 'c', '1_1': 'd', '1_2': 'e' }, objects: { '2_0': 'window' } },
+      [seat('a', '0_0'), seat('b', '0_1'), seat('c', '0_2'), seat('d', '2_1'), seat('e', null),
+        change('objects', { '2_1': 'door' })]],
+    [{ rows: 4, seats: { '3_0': 'a' }, objects: { '3_1': 'door' } }, [{ field: 'rows', after: 3 }]],
+  ]
+  const cases = [...existingCases, ...occupiedObjectCases.map(({ current, changes }) => [current, changes])]
+  for (const [current, changes] of cases) {
+    const { value } = restore(current, changes)
+    expect(Object.keys(value.objects).filter(position => Object.hasOwn(value.seats, position))).toEqual([])
+  }
+})
