@@ -62,7 +62,7 @@ const ERRORS = {
   save_failed: '變更未能儲存在這台裝置。',
 }
 
-export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId, taskId, correctionId }) {
+export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId, taskId, correctionId, originalText }) {
   const { date, today } = useViewedDay()
   const offline = usePassportOffline()
   const data = usePassportData(db, scope, studentId)
@@ -736,7 +736,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   checkinResult={directedLegacy ? legacyResult : null}
                   onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback}
                   correction={{ rounds: correctionRows, feedback: correctionFeedback, conflicts: correctionConflicts,
-                    trackedRounds, destinationId: correctionId, onEditDue: editCorrectionDue,
+                    trackedRounds, destinationId: correctionId, originalText, onEditDue: editCorrectionDue,
                     disabled: !correctionActive, onSave: saveCorrection, onCancel: cancelCorrection,
                     onConflict: showCorrectionConflict }} />
                 </>

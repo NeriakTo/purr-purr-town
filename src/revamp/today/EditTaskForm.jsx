@@ -15,7 +15,7 @@ const messages = {
   save_failed: '存不進這台裝置',
 }
 
-export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite, close, requireWorkPage = true }) {
+export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite, close, requireWorkPage = true, originalText }) {
   const reason = useClassWritePolicy(scope)?.reason
   const { taskId, edit: snapshot, taskTypes } = card
   const [values, setValues] = useState(() => ({ ...snapshot.value, page_text: snapshot.value.page_text ?? '' }))
@@ -63,6 +63,7 @@ export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite,
   const control = 'ppt-today-form__input'
   return (
     <form className="ppt-today-form ppt-today-form--edit" onSubmit={submit}>
+      {originalText && <p className="ppt-today-form__original">{originalText}</p>}
       <TaskField label={TASK_EDIT_LABELS.title} hint={hint} explicit>
         <input type="text" data-task-edit-title className={control}
           value={values.title} onChange={change('title')} disabled={busy || Boolean(reason)} />

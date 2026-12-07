@@ -66,9 +66,12 @@ export const schoolworkSubject = member => [
 export const studentLabel = student => student ?
   [student.seat == null ? null : student.seat + '號', student.name].filter(Boolean).join(' ') || '—' : '—'
 
-const otherTaskFields = { published_on: '發布日', assignee_ids: '指派對象' }
 const schoolworkFields = {
-  'task.update': { ...TASK_EDIT_LABELS, ...otherTaskFields },
+  'task.update': {
+    title: TASK_EDIT_LABELS.title, task_type: TASK_EDIT_LABELS.task_type,
+    due_on: TASK_EDIT_LABELS.due_on, page_text: TASK_EDIT_LABELS.page_text,
+    published_on: '發布日', assignee_ids: '指派對象',
+  },
   'task.void': { voided: '狀態' },
   'task.restore': { voided: '狀態' },
   'correction.set_due': { due_on: '期限' },
@@ -96,12 +99,18 @@ export function schoolworkChanges(member) {
     return [{ label: '作業', before: '尚未建立', after: parts.join(' · ') }]
   }
   const fields = schoolworkFields[member.type] ?? {}
-  return (member.changes ?? []).flatMap(({ field, before, after }) => {
-    if (!Object.hasOwn(fields, field) || before === undefined || after === undefined || before === after) return []
+  return Object.entries(fields).flatMap(([field, label]) => {
+    const { before, after } = member.changes?.find(change => change.field === field) ?? {}
+    if (before === undefined || after === undefined || before === after) return []
     if (field === 'assignee_ids' && Array.isArray(before) && Array.isArray(after) &&
       before.length === after.length && before.every(id => after.includes(id))) return []
-    return [{ label: fields[field], before: fieldValue(field, before), after: fieldValue(field, after) }]
+    return [{ label, before: fieldValue(field, before), after: fieldValue(field, after) }]
   })
+}
+
+export function schoolworkOriginal(member) {
+  const fields = schoolworkChanges(member)
+  return fields.length ? '小野修改前：' + fields.map(({ label, before }) => label + ' ' + before).join('、') : ''
 }
 function action(member) {
   if (isCheckIn(member)) return '點收'

@@ -11,7 +11,7 @@ const savedLabel = {
   [CONFIRM]: '已記訂正完成。', [CANCEL]: '已取消這一輪。', [UNDO]: '已改為要訂正。',
 }
 
-function CorrectionRow({ round, entry, destination, feedback, failed, disabled, onSave, onCancel, onConflict, onEditDue }) {
+function CorrectionRow({ round, entry, destination, originalText, feedback, failed, disabled, onSave, onCancel, onConflict, onEditDue }) {
   const field = useId()
   const heading = useRef(null)
   const more = useRef(null)
@@ -61,6 +61,7 @@ function CorrectionRow({ round, entry, destination, feedback, failed, disabled, 
           </div>}
       </div>
       <p className="ppt-passport-line">期限 {entry?.dueOn ? formatJournalDate(entry.dueOn) : '未設定'}</p>
+      {originalText && <p className="ppt-passport-line">{originalText}</p>}
       {status !== 'cancelled' && <>
         <p className="ppt-passport-line">
           訂正｜<span className="ppt-passport-checkin__status" data-status={status === 'confirmed' ? 'ok' : undefined}>
@@ -94,13 +95,14 @@ function CorrectionRow({ round, entry, destination, feedback, failed, disabled, 
   )
 }
 
-export default function PassportCorrection({ rounds, feedback, conflicts, disabled, trackedRounds, destinationId, ...actions }) {
+export default function PassportCorrection({ rounds, feedback, conflicts, disabled, trackedRounds, destinationId, originalText, ...actions }) {
   if (!rounds.length) return null
   return (
     <section className="ppt-passport-corrections">
       <h3>訂正清單 <small>{rounds.length} 項</small></h3>
       {rounds.map(round => <CorrectionRow key={round.id} round={round} feedback={feedback.get(round.id)}
         entry={trackedRounds?.get(round.id)} destination={round.id === destinationId}
+        originalText={round.id === destinationId ? originalText : undefined}
         failed={conflicts.get(round.id)} disabled={disabled} {...actions} />)}
     </section>
   )

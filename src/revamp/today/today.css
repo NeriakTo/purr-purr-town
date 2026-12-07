@@ -299,3 +299,7 @@
 .ppt-today-menu__tracking {
   justify-content: space-between;
 }
+.ppt-today-form__original {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

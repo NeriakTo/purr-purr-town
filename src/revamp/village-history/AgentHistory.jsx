@@ -14,7 +14,7 @@ import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
   actionLabel, agentHistoryBatches, changeDescription, isCheckIn, isCorrection, isSchoolwork, requiresReview, resultLabels,
-  schoolworkChanges, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
+  schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
 const staleCodes = new Set(['ALREADY_UNDONE', 'STALE_STATE', 'UNDO_CONFLICT'])
@@ -33,7 +33,10 @@ function batchStatus({ counts, batch }) {
 }
 
 function openCurrent(member, trigger) {
-  const options = isCorrection(member) ? { correctionId: member.correction_id, backLabel } :
+  const options = isCorrection(member) ? {
+    correctionId: member.correction_id, backLabel,
+    originalText: member.type === 'correction.set_due' ? schoolworkOriginal(member) : '',
+  } :
     isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id }
   openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
@@ -171,7 +174,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
     } else {
       const edit = editSnapshot(task)
       if (edit) openEditTask({ taskId, edit, taskTypes: taskTypesOf(data.rows) }, opener,
-        { backLabel, requireWorkPage: false })
+        { backLabel, requireWorkPage: false, originalText: member.type === 'task.update' ? schoolworkOriginal(member) : '' })
       else setLocalError('暫時讀不到可編輯的作業。')
     }
   }
