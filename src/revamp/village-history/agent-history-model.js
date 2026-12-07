@@ -179,6 +179,51 @@ export function ledgerShopSubject(member, currencyNames) {
   return isProduct(member) || member.type === 'inventory.use' ? member.product?.name : ''
 }
 
+const productFields = {
+  name: '商品名稱', icon: '圖示', price: '價格', stock: '庫存', initial_stock: '初始庫存',
+  description: '描述', disabled: '狀態',
+}
+
+function productPrice(price, unit, currencyNames) {
+  return [Number.isFinite(price) ? price : null, Object.hasOwn(currencyNames, unit) ? currencyNames[unit] : null]
+    .filter(value => value != null && value !== '').join(' ')
+}
+
+function productFieldValue(field, value) {
+  if (field === 'disabled') return value ? '已停用' : '使用中'
+  if (field === 'stock' || field === 'initial_stock') return value ?? '未設定'
+  return value || '（空白）'
+}
+
+export function currentProduct(member, rows) {
+  return rows.find(row => row.entity === 'product' && row.key.product_id === member.product?.id)?.value
+}
+
+export function productChanges(member, current, currencyNames) {
+  const fields = new Map(member.changes?.filter(({ field }) => field === 'price_unit' || Object.hasOwn(productFields, field))
+    .map(change => [change.field, change]))
+  if (member.type === 'product.save' && member.committed && action(member) === '新增商品') {
+    const name = fields.get('name')?.after ?? member.product?.name
+    const price = productPrice(fields.get('price')?.after, fields.get('price_unit')?.after, currencyNames)
+    const stock = fields.get('stock')
+    const after = [name, price, stock && '庫存 ' + productFieldValue('stock', stock.after)].filter(Boolean).join(' · ')
+    return after ? [{ label: '商品', before: '尚未建立', after }] : []
+  }
+  const changed = field => fields.has(field) && Object.hasOwn(fields.get(field), 'before') &&
+    Object.hasOwn(fields.get(field), 'after') && fields.get(field).before !== fields.get(field).after
+  return Object.entries(productFields).flatMap(([field, label]) => {
+    if (field === 'price') {
+      if (!changed('price') && !changed('price_unit')) return []
+      const price = side => productPrice(fields.get('price')?.[side] ?? current?.price,
+        fields.get('price_unit')?.[side] ?? current?.price_unit, currencyNames)
+      return [{ label, before: price('before'), after: price('after') }]
+    }
+    if (!changed(field)) return []
+    const { before, after } = fields.get(field)
+    return [{ label, before: productFieldValue(field, before), after: productFieldValue(field, after) }]
+  })
+}
+
 export function changeDescription(member) {
   if (member.point_changes?.length) return member.point_changes.map(({ original_amount, amount, current_amount }) => {
     const amounts = ['原本 ' + signed(original_amount)]

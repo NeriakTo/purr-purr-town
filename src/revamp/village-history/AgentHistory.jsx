@@ -13,8 +13,8 @@ import { editSnapshot } from '../today/edit-task.js'
 import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
-  actionLabel, agentHistoryBatches, changeDescription, historyCurrencyNames, isCheckIn, isCorrection, isProduct, isSchoolwork,
-  ledgerShopSubject, requiresReview, resultLabels,
+  actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
+  isSchoolwork, ledgerShopSubject, productChanges, requiresReview, resultLabels,
   schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
@@ -42,7 +42,7 @@ function openCurrent(member, trigger) {
   openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
 
-function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames }) {
+function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames, rows }) {
   const description = changeDescription(member)
   const subject = !reversal && ledgerShopSubject(member, currencyNames)
   const { student } = member
@@ -63,18 +63,20 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
         aria-label={'前往更正：' + (product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
-  </tr><MemberDetails member={member} schoolwork={!reversal && isSchoolwork(member)} /></>
+  </tr><MemberDetails member={member} schoolwork={!reversal && isSchoolwork(member)}
+    product={product && !reversal} rows={rows} currencyNames={currencyNames} /></>
 }
 
-function MemberDetails({ member, schoolwork }) {
-  const changes = schoolwork ? schoolworkChanges(member) : []
+function MemberDetails({ member, schoolwork, product, rows, currencyNames }) {
+  const changes = product ? productChanges(member, currentProduct(member, rows), currencyNames) :
+    schoolwork ? schoolworkChanges(member) : []
   const isVoid = schoolwork && member.type === 'task.void'
   const amounts = isVoid ? member.reversal_amounts ?? [] : []
   const cancelled = member.cancelled_proposal_count ?? 0
   const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
   if (!changes.length && !amounts.length && !cancelled && !unresolved) return null
   return <tr className="ppt-agent-history__values"><td colSpan={4}>
-    {changes.length > 0 && <table aria-label="前後值">
+    {changes.length > 0 && <table aria-label="前後值" className={product ? 'ppt-agent-history__product-values' : undefined}>
       <thead><tr><td /><th scope="col">修改前</th><th scope="col">修改後</th></tr></thead>
       <tbody>{changes.map(({ label, before, after }) =>
         <tr key={label}><th scope="row">{label}</th><td>{before}</td><td>{after}</td></tr>)}</tbody>
@@ -86,7 +88,7 @@ function MemberDetails({ member, schoolwork }) {
   </td></tr>
 }
 
-function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success, currencyNames }) {
+function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success, currencyNames, rows }) {
   const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
@@ -123,7 +125,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disable
         <thead><tr><th scope="col">學生</th><th scope="col">小野的動作</th><th scope="col">結果</th>
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
-          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal} currencyNames={currencyNames}
+          <MemberRow key={member.op_id ?? index} member={member} reversal={reversal} currencyNames={currencyNames} rows={rows}
             disabled={disabled || staleTarget === member.op_id} onUndo={undo} onCorrect={onCorrect} />)}</tbody>
       </table>
     </div>}
@@ -235,7 +237,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
         const { batch } = item
         const attempted = !item.reversal && attempt?.batchId === batch.batch_id
         const busy = !item.reversal && ((pending && attempted) || data.queue.some(op => representsUndo(op, batch)))
-        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id} currencyNames={currencyNames}
+        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id} currencyNames={currencyNames} rows={data.rows}
           onToggle={() => setExpanded(expanded === item.id ? null : item.id)}
           onUndo={undo} onCorrect={correct} disabled={writeDisabled || starting || pending || busy ||
             (sameStaleBasis && attempted && !attempt.target)}
