@@ -571,6 +571,56 @@ test('小野的撤銷另列原動作與學生，失敗時只顯示沒有成立',
   await expect(source.getByRole('cell', { name: '已撤銷', exact: true })).toBeVisible()
 })
 
+test('小野撤銷老師的加分可展開，混合撤銷只標示老師原操作並保留取消數', async ({ page }) => {
+  const when = today.effective_at
+  const undoMember = (id, target, count = 0) => ({
+    op_id: id, type: 'op.undo', is_new: true, committed: true, can_undo: false,
+    undo_targets: [target], cancelled_proposal_count: count,
+  })
+  const { root } = await enter(page, { batches: [
+    batch('撤銷老師一筆', [undoMember('撤銷老師加分', points(1, { by: 'teacher' }))], when),
+    batch('撤銷混合', [
+      undoMember('撤銷小野原操作', points(2)),
+      undoMember('撤銷老師原操作', points(3, { by: 'teacher' }), 1),
+    ], when),
+  ] })
+  const single = group(root, '撤銷老師一筆')
+  const toggleSingle = single.getByRole('button', { name: /撤銷加分 1 人，其中 1 筆是你在網站上記的/ })
+  await expect(toggleSingle).toContainText('已撤銷 1 筆')
+  await expect(toggleSingle).toBeEnabled()
+  await toggleSingle.click()
+  const teacherRow = single.getByRole('row').filter({ hasText: '測試01' })
+  await expect(teacherRow.getByRole('cell', { name: /加 5 分.*你在網站上記的/ })).toBeVisible()
+  await expect(teacherRow.getByRole('cell', { name: '已撤銷', exact: true })).toBeVisible()
+
+  const mixed = group(root, '撤銷混合')
+  await mixed.getByRole('button', { name: /撤銷加分 2 人，其中 1 筆是你在網站上記的/ }).click()
+  await expect(mixed.getByText('你在網站上記的', { exact: true })).toHaveCount(1)
+  await expect(mixed.getByRole('row').filter({ hasText: '測試03' })).toContainText('你在網站上記的')
+  await expect(mixed.getByText('1 筆學生點收待確認已取消', { exact: true })).toBeVisible()
+})
+
+test('撤銷老師發薪與確認點收顯示動作名稱及受影響學生', async ({ page }) => {
+  const when = today.effective_at
+  const undoMember = (type, fields) => ({
+    op_id: '撤銷' + type, type: 'op.undo', is_new: true, committed: true, can_undo: false,
+    undo_targets: [{ op_id: '原操作' + type, type, by: 'teacher', ...fields }],
+  })
+  const { root } = await enter(page, { batches: [batch('撤銷發薪與點收', [
+    undoMember('payroll.run', { reversal_amounts: [{ student: student(1), amount: -8 }, { student: student(2), amount: -6 }] }),
+    undoMember('duty.pay', { reversal_amounts: [{ student: student(3), amount: -3 }] }),
+    undoMember('confirmation.confirm', { student: student(4), amount: -5 }),
+  ], when)] })
+  const card = group(root, '撤銷發薪與點收')
+  await card.getByRole('button', {
+    name: /撤銷.*發放薪資 2 人.*發放值日薪資 1 人.*確認學生點收 1 人.*其中 3 筆是你在網站上記的/,
+  }).click()
+  for (const text of ['1號 測試01 -8', '2號 測試02 -6', '3號 測試03 -3']) {
+    await expect(card.getByText(text, { exact: true })).toBeVisible()
+  }
+  await expect(card.getByRole('row').filter({ hasText: '測試04' })).toContainText('確認學生點收')
+})
+
 test('直接單筆撤銷會還原繳交狀態並隱藏該筆按鈕', async ({ page }) => {
   const { root, sent } = await enter(page)
   const card = await toggle(root, today.batch_id)
