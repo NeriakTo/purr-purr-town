@@ -216,6 +216,31 @@ test('七天選單以臺灣日期切換，跨午夜保留範圍內日期', async
   await expect(date).toHaveValue('2026-12-08')
 })
 
+const schoolwork = (type, fields = {}) => ({
+  op_id: type, type, task_id: '合成作業甲', task_title: '合成作業甲', student: null,
+  is_new: true, committed: true, result: 'correctable', can_undo: false, changes: [], point_changes: [], ...fields,
+})
+const correction = (type, seat, fields = {}) => schoolwork(type, {
+  op_id: type + seat, student: student(seat), correction_id: '合成訂正' + seat, round: 2,
+  result: 'committed', can_undo: true, ...fields,
+})
+const schoolBatch = (id, members) => batch(id, members, today.effective_at)
+
+test('作業以份、訂正以人計入批次標題，只計已成立的對象', async ({ page }) => {
+  const create = schoolwork('task.create')
+  const { root } = await enter(page, { batches: [
+    schoolBatch('純新增', [create, { ...create, op_id: '重複作業' }]),
+    schoolBatch('純期限', [correction('correction.set_due', 1, { result: 'correctable', can_undo: false })]),
+    schoolBatch('混合', [correction('correction.require', 1), correction('correction.require', 2),
+      correction('correction.require', 3), create]),
+    schoolBatch('未成立', [{ ...create, committed: false, result: 'not_committed' }]),
+  ] })
+  for (const [id, title] of [
+    ['純新增', '新增作業 1 份'], ['純期限', '改訂正期限 1 人'],
+    ['混合', '新增作業 1 份、要求訂正 3 人'], ['未成立', '沒有記錄成立'],
+  ]) await expect(group(root, id)).toContainText(title)
+})
+
 test('預設只列目前班級臺灣當日的點收與加扣分，依成立時間排列', async ({ page }) => {
   const { root } = await enter(page)
   await expect(root.locator('[data-agent-batch] time')).toHaveText(['00:42', '00:18', '00:12', '00:10'])
