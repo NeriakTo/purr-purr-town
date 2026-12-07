@@ -67,7 +67,9 @@ export async function expand(root, id) {
 export async function enterClassroomHistory(page, { batches = [batch('合成課堂批次', cases)], section = 'work', rows: providedRows } = {}) {
   let seq = 1
   let rows = providedRows ?? [
-    ...DEMO_ROWS.filter(row => row.entity !== 'group' || row.key.group_key !== group.key),
+    ...DEMO_ROWS.filter(row => row.entity !== 'group' || row.key.group_key !== group.key).map(row =>
+      row.entity === 'student' && row.key.student_id === student(5).id ?
+        { ...row, value: { ...row.value, enrollment_status: 'archived', avatar: null } } : row),
     { entity: 'group', key: { group_key: group.key }, rev: 2, value: { name: group.name, leader_student_id: null } },
     ...[announcement, removed].map(note => ({
       entity: 'announcement', key: { announcement_id: note.id }, rev: 2,
