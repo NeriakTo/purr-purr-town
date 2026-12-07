@@ -254,6 +254,9 @@ function projectReceipt(receipt, { type, payload }) {
       projected.current = { op_count: current.op_count }
     } else if (code === 'UNDO_CONFLICT' && current) {
       projected.current = { reason: current.reason }
+    } else if (status === 'committed' && type === 'op.undo') {
+      const { target_type, reversal_amounts } = receipt.result
+      Object.assign(projected.result, { target_type, reversal_amounts })
     } else if (status === 'committed' && type === 'batch.undo') {
       projected.result.items = receipt.result.items.map(item => ({
         target_op_id: item.target_op_id,
