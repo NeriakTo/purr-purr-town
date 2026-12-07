@@ -195,7 +195,8 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
       const options = { ...runtime.operationOptions, checkCreateInTransaction: () => isActive() ? undefined : { kind: 'inactive' } }
       const result = member ? await createUndoOperation(db, scope, {
         op_id: member.op_id, type: member.type,
-      }, agentUndoOptions(batch, options, member), { status: 'committed', changes: member.changes }) :
+      }, agentUndoOptions(batch, options, member),
+      member.type === 'tx.correct' ? undefined : { status: 'committed', changes: member.changes }) :
         await createBatchUndoOperation(db, scope, batch, options)
       if (!isActive()) return
       if (result.kind === 'created') {
