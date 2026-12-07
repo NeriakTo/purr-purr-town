@@ -1,11 +1,25 @@
 import { appStore } from '../app/app-store.js'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
-import { sameWorkspace } from '../session/login-identity.js'
+import { ensurePinUnlocked } from '../pin/ensure-pin.js'
+import { sameLogin, sameWorkspace } from '../session/login-identity.js'
 import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 
 const passportContent = createDeferredDialog(() => import('./Passport.jsx'), () => import.meta.resolve('./Passport.jsx'))
 
-export function openVillagerPassport({ studentId, title }, opener, options = {}) {
+export function openVillagerPassport(student, opener, options = {}) {
+  if (options.tab !== 'edit') return openPassport(student, opener, options)
+  const { scope, db, login } = appStore.getState()
+  if (!scope || !db || !login) return null
+  return ensurePinUnlocked({ db, scope: { ...scope, teacherName: login.teacherName },
+    reason: '編輯資料', returnFocus: opener }).then(allowed => {
+    const current = appStore.getState()
+    if (!allowed || !opener?.isConnected || current.db !== db || current.scope !== scope ||
+      !sameLogin(current.login, login)) return null
+    return openPassport(student, opener, options)
+  })
+}
+
+function openPassport({ studentId, title }, opener, options) {
   const { scope, db, login } = appStore.getState()
   const key = JSON.stringify(['villager-passport', scope?.accountId, scope?.classId, studentId])
   const currentDialog = dialogStack.getStack().find(entry => entry.key === key)
@@ -17,7 +31,7 @@ export function openVillagerPassport({ studentId, title }, opener, options = {})
     returnFocus: opener, backLabel: options.backLabel, onRequestClose: (close, viaEscape) => requestClose(close, viaEscape),
     content: passportContent({
       scope, db, studentId, transactionId: options.transactionId, taskId: options.taskId, correctionId: options.correctionId,
-      originalText: options.originalText, itemId: options.itemId,
+      originalText: options.originalText, itemId: options.itemId, initialTab: options.tab, editField: options.field,
       bindClose: handler => { requestClose = handler },
       trackChild: id => children.add(id),
       ...(import.meta.env.MODE === 'test' ? { supplement: options.supplement } : {}),

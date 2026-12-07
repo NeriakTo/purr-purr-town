@@ -14,7 +14,11 @@ AS $$
          ('correction.require', false), ('correction.mark_returned', false), ('correction.confirm', true),
          ('correction.redo', true), ('correction.cancel', true), ('correction.set_due', true),
          ('tx.correct', true), ('shop.purchase', true), ('inventory.use', true),
-         ('product.save', true), ('product.retire', true);
+         ('product.save', true), ('product.retire', true),
+         ('class.update_info', true), ('class.set_status', true), ('student.add', true),
+         ('student.update_profile', true), ('student.set_enrollment', true), ('student.set_exempt_rules', true),
+         ('group.assign_students', true), ('group.save', true), ('announcement.save', true),
+         ('announcement.remove', true), ('seating.save', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)

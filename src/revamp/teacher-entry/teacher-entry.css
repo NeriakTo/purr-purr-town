@@ -65,6 +65,7 @@
 .ppt-entry-picker, .ppt-entry-card { display: grid; gap: 12px; min-width: 0; }
 .ppt-entry-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ppt-entry-card { grid-template-rows: auto 1fr; align-items: start; }
+.ppt-entry-card[data-history-destination] { outline: 2px solid currentColor; outline-offset: -2px; }
 .ppt-entry-card button { justify-self: start; align-self: end; }
 .ppt-entry-meta, .ppt-entry-offline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .ppt-entry-archived { border: 1px dashed currentColor; border-radius: var(--ppt-r-2); padding: 2px 8px; justify-self: start; }

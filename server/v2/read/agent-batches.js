@@ -1,14 +1,23 @@
+import { isDeepStrictEqual } from 'node:util'
+
 const undoTypes = new Set(['op.undo', 'batch.undo'])
+const classroomTypes = new Set([
+  'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
+  'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
+  'announcement.remove', 'seating.save',
+])
+
 export const agentBatchSummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
+  ...classroomTypes,
 ])
 
 const correctableSchoolworkTypes = new Set(['task.create', 'task.update', 'task.void', 'task.restore', 'correction.set_due'])
 const productTypes = new Set(['product.save', 'product.retire'])
-const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes])
+const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes, ...classroomTypes])
 
 // 其他成員仍保留結果，供老師查閱批次撤銷。
 export const agentBatchCorrectableTypes = new Set([
@@ -73,7 +82,116 @@ function projectChanges(member, productChange) {
   return (changes ?? []).map(({ entity, key, prev_rev, rev }) => ({ entity, key, prev_rev, rev }))
 }
 
-function projectMember(member) {
+const classroomFields = {
+  'class.update_info': ['name', 'alias', 'teacher_name', 'school_year'],
+  'class.set_status': ['status'],
+  'student.add': ['name', 'seat_number', 'group_key'],
+  'student.update_profile': ['name', 'seat_number', 'avatar'],
+  'student.set_enrollment': ['enrollment_status'],
+  'student.set_exempt_rules': ['exempt_rules'],
+  'group.save': ['name'],
+  'announcement.save': ['text', 'color', 'rotation', 'removed'],
+  'announcement.remove': ['removed'],
+}
+
+function changedFields(before, after, fields) {
+  return fields.filter(field => Object.hasOwn(after, field) && (!before || !isDeepStrictEqual(before[field], after[field])))
+    .map(field => ({ field, ...(before && { before: before[field] }), after: after[field] }))
+}
+
+function seatingPositions(value) {
+  return new Map(Object.entries(value?.seats ?? {}).map(([key, id]) => [id, key]))
+}
+
+function projectClassroomMember(member, references) {
+  const { type, payload, changes } = member
+  const { prev_value: before, value: after } = changes?.[0] ?? {}
+  const { students, groups, announcements } = references
+  const lookup = (values, key) => Object.hasOwn(values, key) ? values[key] : null
+  const student = id => id == null ? null : lookup(students, id) ?? { id, seat: null, name: null }
+  const group = key => key == null ? null : { key, name: lookup(groups, key) }
+  const projected = { changes: [] }
+  if (type === 'group.assign_students') {
+    projected.changes = (changes ?? []).filter(change => change.prev_value?.group_key !== change.value?.group_key)
+      .map(change => ({
+        field: 'group', student: student(change.key.student_id),
+        before: group(change.prev_value.group_key), after: group(change.value.group_key),
+      }))
+    projected.students = projected.changes.map(change => change.student).filter(Boolean)
+    return projected
+  }
+  if (type === 'seating.save') {
+    const previousSeats = seatingPositions(before)
+    const nextSeats = seatingPositions(after)
+    const moves = [...new Set([...previousSeats.keys(), ...nextSeats.keys()])]
+      .filter(id => previousSeats.get(id) !== nextSeats.get(id))
+      .map(id => ({
+        field: 'seat', student: student(id),
+        ...(before && { before: previousSeats.get(id) ?? null }), after: nextSeats.get(id) ?? null,
+      }))
+    projected.students = moves.map(move => move.student).filter(Boolean)
+    if (after) projected.changes = [
+      ...changedFields(before, after, ['rows', 'cols', 'view']), ...moves,
+      ...changedFields(before, after, ['objects', 'custom_objects']),
+    ]
+    return projected
+  }
+  if (type === 'group.save') projected.group = group(payload.group_key)
+  if (type.startsWith('announcement.')) {
+    projected.announcement = { id: payload.announcement_id, text: lookup(announcements, payload.announcement_id) }
+  }
+  if (after) projected.changes = changedFields(before, after, classroomFields[type])
+  if (type === 'group.save' && Object.hasOwn(payload, 'leader_student_id') && after) {
+    for (const change of changedFields(before, after, ['leader_student_id'])) {
+      projected.changes.push({
+        field: 'leader', ...(before && { before: student(change.before) }), after: student(change.after),
+      })
+    }
+  }
+  return projected
+}
+
+async function queryClassroomReferences(client, classId, rows) {
+  const studentIds = new Set()
+  const groupKeys = new Set()
+  const announcementIds = new Set()
+  for (const { members } of rows) {
+    for (const { type, payload, changes } of members) {
+      if (!classroomTypes.has(type)) continue
+      if (type === 'group.save') groupKeys.add(payload.group_key)
+      if (type === 'announcement.save' || type === 'announcement.remove') announcementIds.add(payload.announcement_id)
+      for (const { key, prev_value: before, value: after } of changes ?? []) {
+        if (type === 'group.assign_students') {
+          studentIds.add(key.student_id)
+          groupKeys.add(before?.group_key)
+          groupKeys.add(after?.group_key)
+        }
+        if (type === 'group.save') {
+          studentIds.add(before?.leader_student_id)
+          studentIds.add(after?.leader_student_id)
+        }
+        if (type === 'seating.save') {
+          for (const id of seatingPositions(before).keys()) studentIds.add(id)
+          for (const id of seatingPositions(after).keys()) studentIds.add(id)
+        }
+      }
+    }
+  }
+  const params = [studentIds, groupKeys, announcementIds].map(keys => [...keys].filter(key => typeof key === 'string'))
+  if (params.every(keys => keys.length === 0)) return { students: {}, groups: {}, announcements: {} }
+  const { rows: [references] } = await client.query(`
+    SELECT
+      coalesce((SELECT jsonb_object_agg(student_id, jsonb_build_object('id', student_id, 'seat', seat_number, 'name', name))
+        FROM ppt.students WHERE class_id = $1 AND student_id = ANY($2)), '{}'::jsonb) AS students,
+      coalesce((SELECT jsonb_object_agg(group_key, name)
+        FROM ppt.groups WHERE class_id = $1 AND group_key = ANY($3)), '{}'::jsonb) AS groups,
+      coalesce((SELECT jsonb_object_agg(announcement_id, text)
+        FROM ppt.announcements WHERE class_id = $1 AND announcement_id = ANY($4)), '{}'::jsonb) AS announcements
+  `, [classId, ...params])
+  return references
+}
+
+function projectMember(member, references) {
   const { op_id, type, is_new, status, payload, student, task_id, task_title, current_status, changes, amount } = member
   const isUndo = undoTypes.has(type)
   const supported = agentBatchSummaryTypes.has(type) && !isUndo
@@ -102,7 +220,7 @@ function projectMember(member) {
     ...(type === 'tx.correct' && { root_transaction_id: member.root_transaction_id }),
     ...((type === 'shop.purchase' || type === 'inventory.use') && { item_id: payload.item_id, product: member.item_product }),
     ...(productTypes.has(type) && { product: { id: payload.product_id, name: productChange?.value?.name ?? member.product_name } }),
-    changes: projectChanges(member, productChange),
+    ...(classroomTypes.has(type) ? projectClassroomMember(member, references) : { changes: projectChanges(member, productChange) }),
   }
 }
 
@@ -328,5 +446,12 @@ export async function queryAgentBatches(client, classId, readTime) {
     ) AS detail
     ORDER BY call.effective_at DESC, call.call_id COLLATE "C"
   `, [classId, readTime])
-  return rows.map(row => ({ ...row, members: row.members.map(projectMember) }))
+  const references = await queryClassroomReferences(client, classId, rows)
+  return rows.map(row => {
+    const members = row.members.map(member => projectMember(member, references))
+    const additionalSeats = members.filter(member => member.committed)
+      .flatMap(member => (member.students ?? []).map(student => student.seat)).filter(seat => seat !== null)
+    const seats = additionalSeats.length ? [...new Set([...row.seats, ...additionalSeats])].sort((a, b) => a - b) : row.seats
+    return { ...row, members, seats }
+  })
 }

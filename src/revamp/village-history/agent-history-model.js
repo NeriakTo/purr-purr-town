@@ -41,6 +41,9 @@ export const agentHistorySummaryTypes = new Set([
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
+  'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
+  'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
+  'announcement.remove', 'seating.save',
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
 export const signed = amount => amount > 0 ? '+' + amount : String(amount)
@@ -131,6 +134,17 @@ export function schoolworkOriginal(member) {
   const fields = schoolworkChanges(member)
   return fields.length ? '小野修改前：' + fields.map(({ label, before }) => label + ' ' + before).join('、') : ''
 }
+const classroomActions = {
+  'class.update_info': '改村莊基本資訊',
+  'student.add': '新增村民',
+  'student.update_profile': '改村民資料',
+  'student.set_enrollment': '改在學狀態',
+  'student.set_exempt_rules': '改自動免交規則',
+  'group.assign_students': '小隊分配',
+  'announcement.remove': '移除公告',
+  'seating.save': '調整座位表',
+}
+
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
@@ -139,7 +153,16 @@ function action(member) {
   if (member.type === 'product.save') {
     return member.changes?.some(change => Object.hasOwn(change, 'before')) ? '改商品' : '新增商品'
   }
-  return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
+  if (member.type === 'class.set_status') {
+    const status = member.status ?? member.changes?.find(({ field }) => field === 'status')?.after
+    return status === 'archived' ? '封存這個班' : '取消封存'
+  }
+  if (member.type === 'group.save' || member.type === 'announcement.save') {
+    const edited = member.changes?.length === 0 || member.changes?.some(change => Object.hasOwn(change, 'before'))
+    if (member.type === 'group.save') return edited ? '改小隊名稱與組長' : '新增小隊'
+    return edited ? '改公告' : '新增公告'
+  }
+  return classroomActions[member.type] ?? taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
     productActions[member.type] ?? teacherUndoActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'unavailable' ||
@@ -255,15 +278,39 @@ export function changeDescription(member) {
   return ''
 }
 
+const classroomSummaryUnits = {
+  '改村莊基本資訊': '', '封存這個班': '', '取消封存': '',
+  '新增村民': '人', '改村民資料': '人', '改在學狀態': '人', '改自動免交規則': '人', '小隊分配': '人',
+  '新增小隊': '隊', '改小隊名稱與組長': '隊',
+  '新增公告': '則', '改公告': '則', '移除公告': '則', '調整座位表': '',
+}
+
+function classroomSummaryTargets(member, unit) {
+  if (!unit) return [true]
+  if (unit === '隊') return [member.group?.key]
+  if (unit === '則') return [member.announcement?.id]
+  if (member.type === 'group.assign_students') return (member.students ?? []).map(student => student.id)
+  return [member.student?.id]
+}
+
 function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
     if (!member.committed) continue
+    const key = action(member)
+    const unit = reversal ? undefined : classroomSummaryUnits[key]
+    if (unit !== undefined) {
+      const targets = groups.get(key) ?? new Set()
+      for (const id of classroomSummaryTargets(member, unit)) {
+        if (id) targets.add(id)
+      }
+      if (targets.size) groups.set(key, targets)
+      continue
+    }
     const target = isProduct(member) ? member.product?.id :
       !reversal && Object.hasOwn(taskActions, member.type) ? member.task_id : member.student?.id
     const affected = reversal && member.reversal_amounts
     if (!target && !affected) continue
-    const key = action(member)
     const targets = groups.get(key) ?? new Set()
     if (affected) {
       for (const { student } of affected) targets.add(student.id)
@@ -276,10 +323,13 @@ function summarizeMembers(members, reversal = false) {
     ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions),
       ...Object.values(teacherUndoActions), '記錄'] :
     ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions),
-      ...Object.values(ledgerActions), ...productLabels]
-  const summary = labels.flatMap(label => groups.has(label) ?
-    [label + ' ' + groups.get(label).size + (productLabels.includes(label) ? ' 項' :
-      !reversal && taskLabels.includes(label) ? ' 份' : ' 人')] : []).join('、')
+      ...Object.values(ledgerActions), ...productLabels, ...Object.keys(classroomSummaryUnits)]
+  const summary = labels.flatMap(label => {
+    if (!groups.has(label)) return []
+    const unit = classroomSummaryUnits[label] ?? (productLabels.includes(label) ? '項' :
+      !reversal && taskLabels.includes(label) ? '份' : '人')
+    return [unit ? label + ' ' + groups.get(label).size + ' ' + unit : label]
+  }).join('、')
   if (!summary) return '沒有記錄成立'
   if (!reversal) return summary
   const teacherCount = members.filter(member => member.by === 'teacher').length

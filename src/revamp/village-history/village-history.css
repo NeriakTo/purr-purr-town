@@ -302,6 +302,41 @@
   display: block;
 }
 
+.ppt-agent-history__classroom-subject {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ppt-agent-history__announcement summary {
+  min-height: 44px;
+  align-content: center;
+  padding-inline: 6px;
+  cursor: pointer;
+}
+
+.ppt-agent-history__announcement p {
+  white-space: pre-wrap;
+}
+
+.ppt-dialog:has(.ppt-dialog__back) [data-history-destination] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.ppt-history-original {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ppt-board-editor__original {
+  grid-column: 1 / -1;
+}
+
 .ppt-agent-history__values > td {
   padding: 8px;
   background: var(--ppt-card);

@@ -13,6 +13,10 @@ import { editSnapshot } from '../today/edit-task.js'
 import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
 import {
+  announcementFullText, announcementPreview, classroomChanges, classroomCorrectionSubject, classroomSubject, isClassroom,
+  openClassroomCorrection,
+} from './agent-history-classroom.js'
+import {
   actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
   isSchoolwork, ledgerShopSubject, productChanges, productOriginal, requiresReview, resultLabels,
   schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
@@ -57,10 +61,14 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
   const canView = student && (destination ? member.result === 'changed' && (destination.transactionId || destination.itemId) :
     requiresReview(member) && (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id))
   const product = isProduct(member)
-  const canCorrect = !reversal && (isSchoolwork(member) || product) && member.result === 'correctable'
+  const classroom = !reversal && isClassroom(member)
+  const classroomTarget = classroom && classroomSubject(member)
+  const canCorrect = !reversal && (isSchoolwork(member) || product || classroom) && member.result === 'correctable'
+  const label = actionLabel(member, reversal)
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
-    <td>{actionLabel(member, reversal)}{subject && <span className="ppt-agent-history__change">{subject}</span>}
+    <td>{classroom ? <span>{label}</span> : label}{subject && <span className="ppt-agent-history__change">{subject}</span>}
+      {classroomTarget && <span className="ppt-agent-history__classroom-subject">{classroomTarget}</span>}
       {reversal && member.by === 'teacher' && <span className="ppt-agent-history__change">你在網站上記的</span>}
     </td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
@@ -70,27 +78,41 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
       {canCorrect && <button type="button" className="ppt-button"
-        aria-label={'前往更正：' + (product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
+        aria-label={'前往更正：' + (classroom ? classroomCorrectionSubject(member) :
+          product ? member.product?.name ?? '商品' : schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
   </tr><MemberDetails member={member} reversal={reversal} schoolwork={!reversal && isSchoolwork(member)}
-    product={product && !reversal} rows={rows} currencyNames={currencyNames} /></>
+    product={product && !reversal} classroom={classroom} rows={rows} currencyNames={currencyNames} /></>
 }
 
-function MemberDetails({ member, reversal, schoolwork, product, rows, currencyNames }) {
+function MemberDetails({ member, reversal, schoolwork, product, classroom, rows, currencyNames }) {
   const changes = product ? productChanges(member, currentProduct(member, rows), currencyNames) :
-    schoolwork ? schoolworkChanges(member) : []
+    schoolwork ? schoolworkChanges(member) : classroom ? classroomChanges(member, rows) : []
+  const fullText = classroom ? announcementFullText(member, changes) : []
   const isVoid = schoolwork && member.type === 'task.void'
   const amounts = isVoid || reversal ? member.reversal_amounts ?? [] : []
   const cancelled = member.cancelled_proposal_count ?? 0
   const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
-  if (!changes.length && !amounts.length && !cancelled && !unresolved) return null
+  if (!changes.length && !fullText.length && !amounts.length && !cancelled && !unresolved) return null
   return <tr className="ppt-agent-history__values"><td colSpan={4}>
     {changes.length > 0 && <table aria-label="前後值" className={product ? 'ppt-agent-history__product-values' : undefined}>
       <thead><tr><td /><th scope="col">修改前</th><th scope="col">修改後</th></tr></thead>
-      <tbody>{changes.map(({ label, before, after }) =>
-        <tr key={label}><th scope="row">{label}</th><td>{before}</td><td>{after}</td></tr>)}</tbody>
+      <tbody>{changes.map(({ key, field, label, before, after }) =>
+        <tr key={key ?? label}><th scope="row">{label}</th>
+          <td>{field === 'text' && classroom ?
+            <span className="ppt-agent-history__classroom-subject">{announcementPreview(before)}</span> : before}</td>
+          <td>{field === 'text' && classroom ?
+            <span className="ppt-agent-history__classroom-subject">{announcementPreview(after)}</span> : after}</td>
+        </tr>)}</tbody>
     </table>}
+    {fullText.length > 0 && <details className="ppt-agent-history__announcement">
+      <summary>查看完整內容</summary>
+      {fullText.map(({ label, text }, index) => <div key={index}>
+        {label && <strong>{label}</strong>}
+        <p>{text}</p>
+      </div>)}
+    </details>}
     {amounts.length > 0 && <ul>{amounts.map(({ student, amount }) =>
       <li key={student.id}>{studentLabel(student)} {signed(amount)}</li>)}</ul>}
     {cancelled > 0 && <p>{cancelled} 筆{SKIP_REASONS.PROPOSAL_PENDING}已取消</p>}
@@ -179,6 +201,10 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
 
   function correct(member, opener) {
     if (!isActive()) return
+    if (isClassroom(member)) {
+      setLocalError(openClassroomCorrection(member, data.rows, scope, opener, backLabel) ?? '')
+      return
+    }
     if (isProduct(member)) {
       const product = currentProduct(member, data.rows)
       if (!product) setLocalError('暫時找不到這個商品。')

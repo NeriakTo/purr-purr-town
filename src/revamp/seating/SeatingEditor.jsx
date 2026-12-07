@@ -9,6 +9,7 @@ import { SeatingToolbar } from './SeatingToolbar.jsx'
 import {
   clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
 } from './seating-model.js'
+import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
 
 const noAnnouncement = () => undefined
 const accessibility = {
@@ -18,7 +19,8 @@ const accessibility = {
   },
 }
 
-export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive, readFailed }) {
+export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive,
+  readFailed, originalChanges }) {
   const [base, setBase] = useState(first)
   const [value, setValue] = useState(first.value)
   const [reset, setReset] = useState(0)
@@ -26,12 +28,32 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   const [selected, setSelected] = useState(null)
   const [drag, setDrag] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [blockedRestore, setBlockedRestore] = useState(null)
   const saving = useRef(false)
   const cancelDrag = useRef(false)
   const body = useRef(null)
   const objects = useMemo(() => objectCatalog(value), [value])
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   const disabled = busy || notCreated || Boolean(writeReason)
+  const originalSummary = blockedRestore === null && originalChanges && originalSeatingSummary(originalChanges, students)
+  const blockedIds = blockedRestore?.students
+  const marks = originalSummary || blockedIds?.length ? originalSeatingMarks(value, originalChanges, students, blockedIds) : null
+  const blockedStudents = blockedIds?.map(id => students.get(id)).filter(Boolean) ?? []
+  const blockedObjectNames = blockedRestore?.objectNames ?? []
+
+  function applyOriginal() {
+    const { value: restored, blocked, blockedObjects } = restoreOriginalSeating(value, originalChanges, students)
+    const restoredCatalog = objectCatalog(restored)
+    setValue(restored)
+    setBlockedRestore({
+      students: blocked,
+      objectNames: Object.values(blockedObjects ?? {}).map(id => objectLabel(restoredCatalog.get(id)) || '物件'),
+    })
+    setSelected(null)
+    setProblem('')
+    setReset(version => version + 1)
+    body.current?.closest('[data-ppt-dialog]')?.querySelector('.ppt-dialog__close')?.focus()
+  }
 
   function place(item, key) {
     if (disabled) return false
@@ -70,6 +92,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
             if (latest?.value) {
               setBase(latest)
               setValue(latest.value)
+              setBlockedRestore(null)
               setSelected(null)
               setProblem('')
               setReset(version => version + 1)
@@ -134,6 +157,18 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
           catch { setProblem('無法開啟列印視窗') }
         }} />
     </div>
+    {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0) && <div className="ppt-seating__original">
+      {originalSummary && <>
+        <p>{originalSummary}</p>
+        <button type="button" className="ppt-button ppt-button--primary" disabled={disabled} onClick={applyOriginal}>
+          排回小野修改前
+        </button>
+      </>}
+      {blockedStudents.length > 0 &&
+        <p role="status">{blockedStudents.length} 位村民沒排回，原位置已有人或物件：{blockedStudents.map(studentLabel).join('、')}</p>}
+      {blockedObjectNames.length > 0 &&
+        <p role="status">{blockedObjectNames.length} 個物件沒放回，原位置已有人：{blockedObjectNames.join('、')}</p>}
+    </div>}
     <div className="ppt-seating__body" ref={body}>
       <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={accessibility}
         onDragStart={({ active }) => {
@@ -153,7 +188,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
             setValue(current => removeCustomObject(current, id))
             if (selected?.object === id) setSelected(null)
           }} />
-        <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled}
+        <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled} marks={marks}
           notCreated={notCreated} writeReason={writeReason} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onRemove={key => {
             const { [key]: removed, ...remaining } = value.objects
             if (removed !== undefined) setValue({ ...value, objects: remaining })

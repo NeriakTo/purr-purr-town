@@ -12,6 +12,7 @@ const pageProperties = { class_id: text, limit: pageLimit, cursor: cursorText }
 const pageSchema = {
   type: 'object', additionalProperties: false, required: ['class_id'], properties: pageProperties,
 }
+const classSchema = { ...pageSchema, properties: { class_id: text } }
 const studentMarker = row => [row.seat_number, row.student_id]
 const studentPageSchema = { ...pageSchema, properties: { ...pageProperties, student_id: text } }
 const studentFilter = ({ student_id = null }) => [student_id]
@@ -24,7 +25,7 @@ const pages = {
     filters: ({ semester, student_id = null }) => [semester, student_id],
   },
   get_students: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_students($1, $2, $3, $4, $5)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_roster($1, $2, $3, $4, $5)',
     resultKey: 'students',
     marker: studentMarker,
   },
@@ -60,6 +61,21 @@ const pages = {
     marker: studentMarker,
     filters: studentFilter,
   },
+  get_groups: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_groups($1, $2, $3, $4)',
+    resultKey: 'groups',
+    marker: row => [row.group_key],
+  },
+  get_announcements: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_announcements($1, $2, $3, $4)',
+    resultKey: 'announcements',
+    marker: row => [row.announcement_id],
+  },
+}
+
+const classReads = {
+  get_class_info: { sql: 'SELECT * FROM ppt_agent.mcp_get_class_info($1, $2)', resultKey: 'class_info' },
+  get_seating: { sql: 'SELECT * FROM ppt_agent.mcp_get_seating($1, $2)', resultKey: 'seating' },
 }
 
 const uuidV4 = {
@@ -83,6 +99,19 @@ const expectSchema = {
     objectSchema({ after_op: text }, ['after_op']),
   ],
 }
+const boundedText = maxLength => ({ ...text, maxLength })
+const seatNumber = { type: 'integer', minimum: 1, maximum: 999 }
+const seatingDimension = { type: 'integer', minimum: 1, maximum: 50 }
+const groupKey = boundedText(50)
+const classInfoFields = {
+  name: boundedText(100), alias: optionalText(100), teacher_name: optionalText(100), school_year: boundedText(20),
+}
+const seatingFields = {
+  rows: seatingDimension, cols: seatingDimension, view: boundedText(20),
+  seats: { type: 'object', additionalProperties: text },
+  objects: { type: 'object', additionalProperties: true },
+  custom_objects: { type: 'array', minItems: 0, items: true },
+}
 function operationSchema(type, payload, expect) {
   const properties = { type: { const: type }, op_id: uuidV4, payload }
   if (expect) properties.expect = expect
@@ -90,7 +119,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具與商品設定。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -156,6 +185,47 @@ const submitTool = {
             icon: optionalText(), description: optionalText(),
           }, ['product_id', 'name', 'price', 'stock', 'initial_stock', 'price_unit']), expectSchema),
           operationSchema('product.retire', objectSchema(productTarget, ['product_id']), expectSchema),
+          operationSchema('class.update_info', objectSchema(classInfoFields, Object.keys(classInfoFields)), expectSchema),
+          operationSchema('class.set_status', objectSchema({
+            status: { enum: ['active', 'archived'] },
+          }, ['status']), expectSchema),
+          operationSchema('student.add', objectSchema({
+            student_id: uuidV4, seat_number: seatNumber, name: boundedText(100), group_key: nullable(groupKey),
+          }, ['student_id', 'seat_number', 'name'])),
+          operationSchema('student.update_profile', {
+            ...objectSchema({
+              student_id: text, name: boundedText(100), seat_number: seatNumber, avatar: nullable(optionalText(200)),
+            }, ['student_id']),
+            minProperties: 2,
+          }, expectSchema),
+          operationSchema('student.set_enrollment', objectSchema({
+            student_id: text, enrollment_status: { enum: ['enrolled', 'home_study', 'transferred', 'archived'] },
+          }, ['student_id', 'enrollment_status']), expectSchema),
+          operationSchema('student.set_exempt_rules', objectSchema({
+            student_id: text, rules: {
+              type: 'array', minItems: 0, maxItems: 50,
+              items: objectSchema({ keyword: boundedText(50), taskType: boundedText(50) }, ['keyword', 'taskType']),
+            },
+          }, ['student_id', 'rules']), expectSchema),
+          operationSchema('group.assign_students', objectSchema({
+            items: {
+              type: 'array', minItems: 1, maxItems: 200,
+              items: objectSchema({ student_id: text, group_key: groupKey, expect: expectSchema },
+                ['student_id', 'group_key', 'expect']),
+            },
+          }, ['items'])),
+          operationSchema('group.save', objectSchema({
+            group_key: { ...groupKey, not: { const: 'unassigned' } },
+            name: boundedText(100), leader_student_id: nullable(text),
+          }, ['group_key', 'name']), expectSchema),
+          operationSchema('announcement.save', objectSchema({
+            announcement_id: text, text: boundedText(500), color: nullable(optionalText(30)),
+            rotation: nullable({ type: 'number', minimum: -360, maximum: 360 }),
+          }, ['announcement_id', 'text']), expectSchema),
+          operationSchema('announcement.remove', objectSchema({
+            announcement_id: text,
+          }, ['announcement_id']), expectSchema),
+          operationSchema('seating.save', objectSchema(seatingFields, Object.keys(seatingFields)), expectSchema),
         ],
       },
     },
@@ -178,13 +248,17 @@ const tools = [
       properties: { ...pageProperties, semester: text, student_id: text },
     },
   },
-  { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
+  { name: 'get_students', description: '按座號讀取班級名冊、分組、免交規則與版本。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
   { name: 'get_products', description: '讀取商品、換算後價格、庫存與版本。', inputSchema: pageSchema },
   { name: 'get_backpacks', description: '按座號讀取學生點數餘額及持有或已使用的道具。', inputSchema: studentPageSchema },
+  { name: 'get_class_info', description: '讀取村莊基本資料、封存狀態與版本。', inputSchema: classSchema },
+  { name: 'get_groups', description: '讀取小隊名稱、組長編號與版本。', inputSchema: pageSchema },
+  { name: 'get_announcements', description: '讀取本班公告、移除狀態與版本。', inputSchema: pageSchema },
+  { name: 'get_seating', description: '讀取本班座位表與版本。', inputSchema: classSchema },
   submitTool,
 ]
 
@@ -193,6 +267,7 @@ export function isObject(value) {
 }
 
 function matchesSchema(schema, value) {
+  if (schema === true || schema === false) return schema
   if (schema.oneOf) return schema.oneOf.filter(option => matchesSchema(option, value)).length === 1
   if (Object.hasOwn(schema, 'const')) return schema.const === value
   if (schema.enum) return schema.enum.includes(value)
@@ -200,11 +275,11 @@ function matchesSchema(schema, value) {
 
   switch (schema.type) {
     case 'object': {
-      const { required = [], properties } = schema
+      const { required = [], properties = {}, additionalProperties = false } = schema
       return isObject(value) && Object.keys(value).length >= (schema.minProperties ?? 0)
         && required.every(key => Object.hasOwn(value, key))
         && Object.entries(value).every(([key, entry]) =>
-          Object.hasOwn(properties, key) && matchesSchema(properties[key], entry))
+          matchesSchema(Object.hasOwn(properties, key) ? properties[key] : additionalProperties, entry))
     }
     case 'array':
       return Array.isArray(value) && value.length >= schema.minItems && value.length <= (schema.maxItems ?? Infinity)
@@ -243,7 +318,33 @@ function boundedResult(data, id) {
   return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
 }
 
-function projectReceipt(receipt, { type, payload }) {
+function studentGroupState({ student_id, rev, last_op_id, value }) {
+  return { student_id, rev, last_op_id, value: { group_key: value.group_key } }
+}
+
+function projectClassroomState(scope, payload, current) {
+  const { rev, last_op_id, value } = current
+  const version = { rev, last_op_id }
+  switch (scope) {
+    case 'class':
+      return { class_id: payload.class_id, ...version, value: { status: value.status } }
+    case 'student':
+      return {
+        student_id: payload.student_id, ...version,
+        value: { seat_number: value.seat_number, enrollment_status: value.enrollment_status, group_key: value.group_key },
+      }
+    case 'group':
+      return current.items ? { items: current.items.map(studentGroupState) } : {
+        group_key: payload.group_key, ...version, value: value && { leader_student_id: value.leader_student_id },
+      }
+    case 'announcement':
+      return { announcement_id: payload.announcement_id, ...version, value: value && { removed: value.removed } }
+    case 'seating':
+      return version
+  }
+}
+
+function projectReceipt(receipt, { type, payload }, class_id) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
   if (status === 'committed' && ['submission.set_status', 'op.undo', 'batch.undo'].includes(type)) {
@@ -304,6 +405,13 @@ function projectReceipt(receipt, { type, payload }) {
     return projected
   }
   if (type === 'shop.purchase' || type === 'inventory.use') return projected
+  const scope = type.split('.')[0]
+  if (['class', 'student', 'group', 'announcement', 'seating'].includes(scope)) {
+    if (code === 'STALE_STATE' && current) {
+      projected.current = projectClassroomState(scope, { ...payload, class_id }, current)
+    }
+    return projected
+  }
   if (code === 'STALE_STATE' && current) {
     const { rev, last_op_id, value, proposal } = current
     projected.current = {
@@ -325,7 +433,7 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
     return rows[0].receipt
   })
   return boundedResult(receipt.receipts
-    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index])) }
+    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index], class_id)) }
     : receipt, id)
 }
 
@@ -421,7 +529,13 @@ export function createMcpTools(pool) {
     if (tool.name === submitTool.name) return submitOperations(pool, token.hash, args, id)
     const page = pages[tool.name]
     if (page) return getPage(tool.name, page, token, args, id)
+    const classRead = classReads[tool.name]
     try {
+      if (classRead) {
+        if (!token.class_ids.includes(args.class_id)) return toolError(classForbidden)
+        const { rows } = await readQuery(pool, classRead.sql, [token.hash, args.class_id])
+        return boundedResult({ [classRead.resultKey]: rows, next_cursor: null }, id)
+      }
       const { rows } = await readQuery(pool, 'SELECT * FROM ppt_agent.mcp_list_classes($1)', [token.hash])
       return boundedResult({ classes: rows }, id)
     } catch (error) {

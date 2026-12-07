@@ -1,12 +1,12 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
-import { useId, useLayoutEffect, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
-import { ANNOUNCEMENT_COLORS } from './board-announcement.js'
+import { ANNOUNCEMENT_COLORS, ANNOUNCEMENT_COLOR_NAMES } from './board-announcement.js'
 import { useBoardData } from './board-data.js'
 import { useBoardPreview } from './board-preview.js'
+import { RemovedAnnouncement } from './RemovedAnnouncement.jsx'
 import './board-editor.css'
 
-const colors = ['白', '淡藍', '杏', '薄荷', '米', '淺藍']
 const rowStatus = {
   adding: '新增待送',
   saving: '儲存待送',
@@ -20,11 +20,24 @@ function isPending(kind) {
   return kind === 'adding' || kind === 'saving'
 }
 
-function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
+function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit, destination, originalText }) {
   const [expanded, setExpanded] = useState(false)
   const palette = useId()
   const current = draft ?? note
   const pending = isPending(kind)
+  const row = useRef(null)
+  const text = useRef(null)
+  useLayoutEffect(() => {
+    if (!destination) return
+    const frame = requestAnimationFrame(() => {
+      const target = text.current?.disabled ? row.current : text.current
+      target?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [destination])
+  useLayoutEffect(() => {
+    if (destination && !pending && canEdit && document.activeElement === row.current) text.current.focus()
+  }, [destination, pending, canEdit])
 
   function choose(color) {
     onChange({ ...current, color, rawColor: ANNOUNCEMENT_COLORS[color] })
@@ -32,14 +45,15 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
   }
 
   return (
-    <div className="ppt-board-editor__row" data-board-row={note.id} data-dirty={Boolean(draft)}>
+    <div className="ppt-board-editor__row" data-board-row={note.id} data-dirty={Boolean(draft)} ref={row}
+      data-history-destination={destination || undefined} tabIndex={destination ? -1 : undefined}>
       <div className="ppt-board-editor__color">
         <button className="ppt-button ppt-board-btn" data-board-color={current.color} type="button"
           aria-expanded={expanded} aria-controls={expanded ? palette : undefined} disabled={pending || !canEdit}
           onClick={() => setExpanded(open => !open)}>顏色</button>
       </div>
       <div className="ppt-board-editor__main">
-        <textarea aria-label="公告內容" maxLength={500} value={current.text} disabled={pending || !canEdit}
+        <textarea aria-label="公告內容" maxLength={500} value={current.text} disabled={pending || !canEdit} ref={text}
           onChange={event => onChange({ ...current, text: event.target.value })} />
         {kind === 'conflict' && <p className="ppt-board-editor__conflict" role="alert">這一則剛被另一台裝置改過，你的修改沒有存</p>}
         {rowStatus[kind] && (pending || kind.endsWith('Rejected') || !draft) && (
@@ -54,17 +68,18 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
       </div>
       {expanded && (
         <div id={palette} className="ppt-board-editor__palette" role="group" aria-label="顏色">
-          {colors.map((name, color) => (
+          {ANNOUNCEMENT_COLOR_NAMES.map((name, color) => (
             <button key={name} type="button" className="ppt-button ppt-board-btn" data-board-color={color}
               aria-pressed={color === current.color} disabled={pending || !canEdit} onClick={() => choose(color)}>{name}</button>
           ))}
         </div>
       )}
+      {destination && originalText && <p className="ppt-history-original ppt-board-editor__original">{originalText}</p>}
     </div>
   )
 }
 
-export default function BoardEditor({ scope, date, reportDraftCount }) {
+export default function BoardEditor({ scope, date, reportDraftCount, announcementId, originalText, removedTitle }) {
   const reason = useClassWritePolicy(scope)?.reason
   const preview = useBoardPreview(scope, date)
   const live = useBoardData(scope, date)
@@ -75,6 +90,7 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
   const newId = useId()
   const notes = model?.data.notes ?? []
   const activity = model?.data.activity ?? []
+  const removed = removedTitle && model?.data.removedAnnouncements?.get(announcementId)
   const draftCount = drafts.size + Number(newText.length > 0)
   useLayoutEffect(() => { reportDraftCount(draftCount) }, [draftCount, reportDraftCount])
 
@@ -100,6 +116,8 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
 
   return (
     <div className="ppt-board-editor">
+      {removed && <RemovedAnnouncement row={removed} title={removedTitle} canEdit={!reason}
+        kind={activity.findLast(entry => entry.id === announcementId)?.kind} saveNote={model.actions.saveNote} />}
       {activity.filter(entry => (entry.kind === 'removing' || entry.kind === 'removed') &&
         !dismissed.includes(entry.opId ? entry.opId + entry.kind : entry)).map(entry => (
         <div key={entry.id} className="ppt-board-editor__removal">
@@ -116,13 +134,15 @@ export default function BoardEditor({ scope, date, reportDraftCount }) {
             onChange={event => setNewText(event.target.value)} />
           <button className="ppt-button ppt-board-btn ppt-button--primary" type="submit" disabled={Boolean(reason) || !newText.trim()}>新增</button>
         </div>
-        {activity.some(entry => entry.kind === 'addRejected') && <p role="alert">公告沒有存</p>}
+        {activity.some(entry => entry.kind === 'addRejected' && (!removed || entry.id !== announcementId)) &&
+          <p role="alert">公告沒有存</p>}
       </form>
       {notes.length ? (
         <>
           <h3>公告 {notes.length} 則</h3>
           {notes.map(note => (
             <AnnouncementRow key={note.id} note={note} draft={drafts.get(note.id)}
+              destination={note.id === announcementId} originalText={originalText}
               canEdit={!reason && (Boolean(preview) || Number.isSafeInteger(note.rev))}
               kind={activity.findLast(entry => entry.id === note.id)?.kind}
               onChange={draft => updateDraft(note, draft)}

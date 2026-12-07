@@ -63,12 +63,12 @@ const ERRORS = {
 }
 
 export default function Passport({ scope, db, studentId, bindClose, trackChild, supplement, transactionId, taskId, correctionId,
-  originalText, itemId }) {
+  originalText, itemId, initialTab, editField }) {
   const { date, today } = useViewedDay()
   const offline = usePassportOffline()
   const data = usePassportData(db, scope, studentId)
   const events = usePassportSettlements(scope)
-  const [tab, setTab] = useState(transactionId ? 'passbook' : 'tasks')
+  const [tab, setTab] = useState(initialTab === 'edit' ? 'edit' : transactionId ? 'passbook' : 'tasks')
   const [destination, setDestination] = useState(() => transactionId ? { kind: 'transaction', id: transactionId } : null)
   const [backpackDestination, setBackpackDestination] = useState(() => itemId ? { id: itemId, fromHistory: true } : null)
   const [edit, setEdit] = useState(null)
@@ -737,7 +737,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   checkinResult={directedLegacy ? legacyResult : null}
                   onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback}
                   correction={{ rounds: correctionRows, feedback: correctionFeedback, conflicts: correctionConflicts,
-                    trackedRounds, destinationId: correctionId, originalText, onEditDue: editCorrectionDue,
+                    trackedRounds, destinationId: correctionId, originalText: editField ? undefined : originalText, onEditDue: editCorrectionDue,
                     disabled: !correctionActive, onSave: saveCorrection, onCancel: cancelCorrection,
                     onConflict: showCorrectionConflict }} />
                 </>
@@ -752,6 +752,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   ))} />
               ) : (
                 <PassportEdit model={model} draft={draft} disabled={locked || busy} studentId={studentId}
+                  destination={editField} originalText={editField ? originalText : undefined}
                   cancelAvatarPicker={cancelAvatarPicker} editSavedId={editSavedId}
                   setDraft={next => { if (!editConflict) setFailure(null); setEdit({ base: edit?.base ?? draft, draft: next }) }}
                   conflictFields={conflictFields} latest={latestEdit}

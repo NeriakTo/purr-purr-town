@@ -6,6 +6,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useAppState } from '../app/use-app.js'
 import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { schoolCommentClassKey } from '../ops/settings.definitions.js'
+import { requireText } from '../ops/validation.js'
 import { ConnectedPayroll } from './PayrollPreview.jsx'
 import { canAssign } from './payroll-preview.js'
 import { jobAddress, productAddress, readSettings, ruleAddress, settingsAddress } from './settings-data.js'
@@ -127,7 +128,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
   </div>
 }
 
-export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText }) {
+export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText, classField }) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   const [draft, setDraft] = useState(() => new Map())
@@ -249,6 +250,15 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
 
   async function save() {
     if (writing.current || !isActive()) return
+    if (draft.has('class')) {
+      const schoolYear = valueOf('class').school_year
+      if (!schoolYear?.trim()) return setNotice('請輸入學年度')
+      try {
+        requireText(schoolYear, 'school_year', 1, 20)
+      } catch {
+        return setNotice('學年度須為 1 到 20 字')
+      }
+    }
     const plan = draftOperations(draft, scope.classId)
     if (plan.problem) return setNotice(plan.problem)
     if (!plan.items.length) {
@@ -345,7 +355,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
       schoolClass: valueOf(schoolCommentClassKey), schoolClassLocked: entryOf(schoolCommentClassKey)?.incomplete,
       onSchoolClass: value => update(schoolCommentClassKey, () => value),
       onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
-      onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed,
+      onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed, classField, originalText,
     },
     jobs: {
       jobs, affected, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,

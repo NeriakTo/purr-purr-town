@@ -8,7 +8,7 @@ import { withScopeLogin } from '../session/login-identity.js'
 const WAIT = '班級資料更新中，請稍候'
 const CHANGED = '班級狀態已更新，請重新確認'
 
-export default function ClassArchiveMenu({ db, login, item, focusHeading, refresh }) {
+export default function ClassArchiveMenu({ db, login, item, focusHeading, refresh, archiveDestination }) {
   const { classId, clearGeneration, policy, archiveDisabled } = item
   const next = policy?.archived ? 'active' : 'archived'
   const label = next === 'active' ? '取消封存' : '封存這個班'
@@ -26,6 +26,12 @@ export default function ClassArchiveMenu({ db, login, item, focusHeading, refres
   const pending = policy?.pending
   const progress = pending && (pending.payload.status === 'active' ? '取消封存' : '封存') +
     (pending.status === 'sending' ? '送出中' : '待送')
+
+  useLayoutEffect(() => {
+    if (!archiveDestination) return
+    const frame = requestAnimationFrame(() => trigger.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [archiveDestination])
 
   useLayoutEffect(() => {
     if (open) entry.current?.focus()

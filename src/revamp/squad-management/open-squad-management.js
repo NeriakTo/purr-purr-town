@@ -10,7 +10,7 @@ const fallback = createElement('div', { className: 'ppt-squad-management' },
 const squadContent = createDeferredDialog(() => import('./SquadManagement.jsx'), () => import.meta.resolve('./SquadManagement.jsx'), fallback,
   module => module.ConnectedSquadManagement)
 
-export function openSquadManagement({ returnFocus } = {}) {
+export function openSquadManagement({ returnFocus, backLabel, destination, originalText } = {}) {
   const { db, scope, login } = appStore.getState()
   if (!db || !scope || login?.accountId !== scope.accountId) return null
 
@@ -26,8 +26,8 @@ export function openSquadManagement({ returnFocus } = {}) {
   const close = () => dialogStack.closeTree(id)
   const isActive = () => inCurrentClass() && dialogStack.getStack().some(entry => entry.id === id)
   const id = openDialog({
-    title: '小隊管理', size: 'L', key, returnFocus,
-    content: squadContent({ db, scope, close, isActive }, () => dialogStack.requestClose(id)),
+    title: '小隊管理', size: 'L', key, returnFocus, backLabel,
+    content: squadContent({ db, scope, close, isActive, destination, originalText }, () => dialogStack.requestClose(id)),
   })
   const stopApp = appStore.subscribe(() => {
     if (!inCurrentClass()) close()

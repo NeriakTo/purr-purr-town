@@ -107,3 +107,24 @@
   gap: 8px;
   overflow-wrap: anywhere;
 }
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-board-editor__restore {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--ppt-v4-r-col);
+}
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-board-editor__restore :is(h3, [role=alert]) { grid-column: 1 / -1; }
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-board-editor__restore p { margin: 0; }
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-board-editor__restore [data-board-color] {
+  padding: 8px 10px;
+  border-radius: var(--ppt-r-2);
+  background: var(--ppt-board-note-color);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

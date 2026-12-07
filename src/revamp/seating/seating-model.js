@@ -12,7 +12,7 @@ export const presetObjects = [
   { id: 'teacherdesk', label: '老師桌', icon: '📝' },
 ]
 
-const isInside = ({ rows, cols }, key) => {
+export const isInside = ({ rows, cols }, key) => {
   if (!/^(0|[1-9]\d*)_(0|[1-9]\d*)$/.test(key)) return false
   const [row, col] = key.split('_').map(Number)
   return row < rows && col < cols
