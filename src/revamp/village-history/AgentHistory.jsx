@@ -1,20 +1,26 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { findFunction } from '../app/functions.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { SKIP_REASONS } from '../checkin/checkin-model.js'
 import { agentUndoOptions } from '../ops/undo.definitions.js'
 import { createBatchUndoOperation, createUndoOperation } from '../ops/undo.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import { usePassportSettlements } from '../passport/passport-data.js'
+import { openTaskOverview } from '../task-overview/open-task-overview.js'
 import { publishOverviewChange } from '../task-overview/task-overview-write.js'
+import { editSnapshot } from '../today/edit-task.js'
+import { openEditTask } from '../today/today-entries.js'
+import { taskTypesOf } from '../today/today-model.js'
 import {
-  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, isSchoolwork, requiresReview, resultLabels,
+  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, isCorrection, isSchoolwork, requiresReview, resultLabels,
   schoolworkChanges, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
 const staleCodes = new Set(['ALREADY_UNDONE', 'STALE_STATE', 'UNDO_CONFLICT'])
 const staleMessage = '資料已變更，請核對更新後的紀錄。'
 const remind = '誤撤時，可回原畫面重新記錄。'
+const backLabel = '回到小野摘要'
 
 function batchStatus({ counts, batch }) {
   const texts = []
@@ -27,16 +33,16 @@ function batchStatus({ counts, batch }) {
 }
 
 function openCurrent(member, trigger) {
-  const { id, seat, name } = member.student
-  const title = seat == null ? name : seat + '號 ' + name
-  openVillagerPassport({ studentId: id, title }, trigger,
-    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id })
+  const options = isCorrection(member) ? { correctionId: member.correction_id, backLabel } :
+    isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id }
+  openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
 
 function MemberRow({ member, reversal, disabled, onUndo, onCorrect }) {
   const description = changeDescription(member)
   const { student } = member
-  const canView = requiresReview(member) && student && (member.task_id || member.transaction_id)
+  const canView = requiresReview(member) && student &&
+    (isCorrection(member) ? member.correction_id : member.task_id || member.transaction_id)
   const canCorrect = !reversal && isSchoolwork(member) && member.result === 'correctable'
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
@@ -48,7 +54,7 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect }) {
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
       {canCorrect && <button type="button" className="ppt-button" aria-label={'前往更正：' + schoolworkSubject(member)}
-        onClick={event => onCorrect?.(member, event.currentTarget)}>前往更正</button>}
+        onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
   </tr>{!reversal && isSchoolwork(member) && <SchoolworkDetails member={member} />}</>
 }
@@ -73,7 +79,7 @@ function SchoolworkDetails({ member }) {
   </td></tr>
 }
 
-function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTarget, success }) {
+function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success }) {
   const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
@@ -111,7 +117,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTar
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
           <MemberRow key={member.op_id ?? index} member={member} reversal={reversal}
-            disabled={disabled || staleTarget === member.op_id} onUndo={undo} />)}</tbody>
+            disabled={disabled || staleTarget === member.op_id} onUndo={undo} onCorrect={onCorrect} />)}</tbody>
       </table>
     </div>}
   </article>
@@ -150,6 +156,25 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
   useEffect(() => {
     if (stale) getSyncRuntime()?.requestRead(scope)
   }, [attempt?.opId, scope, stale])
+
+  function correct(member, opener) {
+    if (!isActive()) return
+    if (isCorrection(member)) {
+      if (member.student && member.correction_id) openCurrent(member, opener)
+      else setLocalError('暫時找不到這一輪訂正。')
+      return
+    }
+    const taskId = member.task_id
+    const task = data.rows.find(row => row.entity === 'task' && row.key.task_id === taskId)
+    if (member.type === 'task.void' || member.type === 'task.restore' || task?.value?.voided) {
+      openTaskOverview(findFunction('tasks'), { returnFocus: opener, backLabel, destinationTaskId: taskId })
+    } else {
+      const edit = editSnapshot(task)
+      if (edit) openEditTask({ taskId, edit, taskTypes: taskTypesOf(data.rows) }, opener,
+        { backLabel, requireWorkPage: false })
+      else setLocalError('暫時讀不到可編輯的作業。')
+    }
+  }
 
   async function undo(batch, member) {
     if (!isActive() || flight.current || pending) return
@@ -203,7 +228,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
         const busy = !item.reversal && ((pending && attempted) || data.queue.some(op => representsUndo(op, batch)))
         return <AgentBatch key={item.id} item={item} expanded={expanded === item.id}
           onToggle={() => setExpanded(expanded === item.id ? null : item.id)}
-          onUndo={undo} disabled={writeDisabled || starting || pending || busy ||
+          onUndo={undo} onCorrect={correct} disabled={writeDisabled || starting || pending || busy ||
             (sameStaleBasis && attempted && !attempt.target)}
           staleTarget={sameStaleBasis && attempted ? attempt.target : undefined}
           busy={busy} success={attempted && finished} />

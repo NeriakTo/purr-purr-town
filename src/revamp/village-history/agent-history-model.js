@@ -1,11 +1,11 @@
 import { useState, useSyncExternalStore } from 'react'
+import { formatJournalDate } from '../journal/calendar-model.js'
 import { STATUS } from '../passport/passport-model.js'
 import { TASK_EDIT_LABELS } from '../today/edit-task.js'
 
 const zone = 'Asia/Taipei'
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
 const shortDay = new Intl.DateTimeFormat('zh-TW', { timeZone: zone, month: 'numeric', day: 'numeric' })
-const weekday = new Intl.DateTimeFormat('zh-TW', { timeZone: zone, weekday: 'narrow' })
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' })
 const today = () => day.format(Date.now())
 const subscribe = notify => {
@@ -20,11 +20,6 @@ const subscribe = notify => {
   return () => clearTimeout(timer)
 }
 
-export function historyDateLabel(date) {
-  const instant = new Date(date + 'T00:00:00+08:00')
-  return shortDay.format(instant) + '（' + weekday.format(instant) + '）'
-}
-
 export function useAgentHistoryDate() {
   const current = useSyncExternalStore(subscribe, today, today)
   const [selected, setDate] = useState(current)
@@ -32,7 +27,7 @@ export function useAgentHistoryDate() {
   const options = Array.from({ length: 7 }, (_, offset) => {
     const date = day.format(midnight - offset * 86_400_000)
     const prefix = ['今天 · ', '昨天 · '][offset] ?? ''
-    return { date, label: prefix + historyDateLabel(date) }
+    return { date, label: prefix + formatJournalDate(date) }
   })
   const inRange = options.some(option => option.date === selected)
   if (!inRange) setDate(current)
@@ -86,7 +81,7 @@ function assignmentLabel(value) {
 function fieldValue(field, value) {
   if (field === 'voided') return value ? '已作廢' : '使用中'
   if (field === 'assignee_ids') return assignmentLabel(value)
-  if (field === 'due_on' || field === 'published_on') return value ? historyDateLabel(value) : '未設定'
+  if (field === 'due_on' || field === 'published_on') return value ? formatJournalDate(value) : '未設定'
   return value || '（空白）'
 }
 

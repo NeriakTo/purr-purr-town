@@ -15,7 +15,7 @@ import { MARKS } from './task-overview-model.js'
 import { useOverviewStatus } from './use-overview-status.js'
 import { useTaskLifecycle } from './use-task-lifecycle.js'
 
-export default function ConnectedTaskOverview({ context, close }) {
+export default function ConnectedTaskOverview({ context, close, destinationTaskId }) {
   const { db, scope, isActive } = context
   const data = useOverview(db, scope)
   const status = useOverviewStatus(context, data)
@@ -63,7 +63,7 @@ export default function ConnectedTaskOverview({ context, close }) {
   }
 
   return <TaskOverview data={data} actions={actions} renderBatch={renderBatch} batch={status.batch}
-    restricted={status.restricted} focusSelection={status.focusSelection} results={<>
+    restricted={status.restricted} focusSelection={status.focusSelection} destinationTaskId={destinationTaskId} results={<>
       <StatusResult result={status.result} card={status.card} error={status.error} busy={actions.busy}
         outcomes={status.outcomes} restores={status.restores} onRestore={event => void status.restore(event.currentTarget)}
         onLocate={status.locate} onClose={status.dismiss} />

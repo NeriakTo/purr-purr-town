@@ -4,7 +4,7 @@ import { dialogStack, openDialog } from '../app/dialog-stack.js'
 import ConnectedTaskOverview from './ConnectedTaskOverview.jsx'
 import { activeOverviewClass } from './task-overview-data.js'
 
-export function openTaskOverview({ name, size }, { returnFocus } = {}) {
+export function openTaskOverview({ name, size }, { returnFocus, backLabel, destinationTaskId } = {}) {
   const { db, scope, login } = appStore.getState()
   const isCurrent = () => activeOverviewClass(db, scope)
   if (!isCurrent()) return null
@@ -15,8 +15,8 @@ export function openTaskOverview({ name, size }, { returnFocus } = {}) {
   const close = () => dialogStack.closeTree(id)
   const context = { db, scope, isActive: () => isCurrent() && present() }
   const id = openDialog({
-    title: name, size, key, returnFocus, initialFocus: '.ppt-dialog__close',
-    content: createElement(ConnectedTaskOverview, { context, close }),
+    title: name, size, key, returnFocus, initialFocus: '.ppt-dialog__close', backLabel,
+    content: createElement(ConnectedTaskOverview, { context, close, destinationTaskId }),
   })
   let timeout
   let expiry = login.expiresAt

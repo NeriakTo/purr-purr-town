@@ -561,7 +561,7 @@ test('地圖上的作業更正能存目前投影，回摘要保留昨天、展�
 
   const voidedEdit = await toggle(root, '昨天改過已作廢作業')
   await correct(voidedEdit, '合成作業乙').click()
-  const overview = page.getByRole('dialog', { name: '作業總覽' })
+  const overview = page.getByRole('dialog', { name: '任務總覽' })
   const voidedCard = overview.locator('[data-task-overview-card="合成作業乙"]')
   await expect(button(voidedCard, '恢復')).toBeFocused()
   await expect(overview.getByRole('button', { name: /^已作廢/ })).toHaveAttribute('aria-pressed', 'true')

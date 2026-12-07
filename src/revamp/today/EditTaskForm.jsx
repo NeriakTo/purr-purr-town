@@ -15,7 +15,7 @@ const messages = {
   save_failed: '存不進這台裝置',
 }
 
-export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite, close }) {
+export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite, close, requireWorkPage = true }) {
   const reason = useClassWritePolicy(scope)?.reason
   const { taskId, edit: snapshot, taskTypes } = card
   const [values, setValues] = useState(() => ({ ...snapshot.value, page_text: snapshot.value.page_text ?? '' }))
@@ -40,7 +40,7 @@ export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite,
     if (!canSave) return
     const isCurrent = () => {
       const state = appStore.getState()
-      return state.page === PAGES.work && state.db === db && state.scope === scope &&
+      return (!requireWorkPage || state.page === PAGES.work) && state.db === db && state.scope === scope &&
         state.login?.accountId === scope.accountId
     }
     if (!isCurrent() || !beginWrite()) return

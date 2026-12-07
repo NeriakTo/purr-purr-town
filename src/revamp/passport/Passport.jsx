@@ -2,10 +2,13 @@ import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useS
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
+import { correctionRoster, trackedCorrections } from '../correction/correction-model.js'
+import { openCorrectionRoundForm } from '../correction/correction-round-dialogs.js'
 import { classWriteMessages } from '../data/class-write-policy.js'
 import { useViewedDay } from '../journal/viewed-day.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
+import { SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
 import { createUndoOperation } from '../ops/undo.js'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
 import { pinGate } from '../pin/pin-gate.js'
@@ -107,6 +110,12 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
     lookup: lookupReceipts,
   }) : [], [model, data, correctionFocus, correctionWrites, correctionFailures, lookupReceipts])
   const correctionActive = ['enrolled', 'home_study'].includes(model?.student.enrollment_status)
+  const trackedRounds = useMemo(() => {
+    if (!data) return new Map()
+    const roster = correctionRoster(data.rows.filter(row => row.key.student_id === studentId))
+    const groups = trackedCorrections(data.rows, roster, data.queue, { operations: data.operations })
+    return new Map(groups.flatMap(group => [...group.entries, ...group.ended].map(entry => [entry.id, entry])))
+  }, [data, studentId])
 
   if (model) {
     const evidence = correctionEvidence(data)
@@ -384,6 +393,15 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
 
   function correctionHeading(id) {
     return taskPanel.current?.querySelector('[data-correction-id="' + CSS.escape(id) + '"] h4')
+  }
+
+  function editCorrectionDue(round, opener) {
+    const entry = trackedRounds.get(round.id)
+    if (!entry?.actions.includes(SET_CORRECTION_DUE)) return
+    trackChild(openCorrectionRoundForm({
+      entry, title: round.title, action: SET_CORRECTION_DUE, db, scope, opener,
+      focusRound: () => correctionHeading(round.id),
+    }))
   }
 
   useLayoutEffect(() => {
@@ -718,6 +736,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
                   checkinResult={directedLegacy ? legacyResult : null}
                   onCheckinSave={correctCheckin} checkinFeedback={checkinFeedback}
                   correction={{ rounds: correctionRows, feedback: correctionFeedback, conflicts: correctionConflicts,
+                    trackedRounds, destinationId: correctionId, onEditDue: editCorrectionDue,
                     disabled: !correctionActive, onSave: saveCorrection, onCancel: cancelCorrection,
                     onConflict: showCorrectionConflict }} />
                 </>

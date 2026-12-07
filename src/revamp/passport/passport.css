@@ -378,6 +378,15 @@
   outline-offset: 3px;
 }
 
+.ppt-passport-correction[data-correction-destination] {
+  outline: 2px solid var(--ppt-text);
+  outline-offset: -2px;
+}
+
+.ppt-passport-correction__head {
+  flex-wrap: wrap;
+}
+
 .ppt-passport-correction__more {
   position: relative;
   margin-inline-start: auto;

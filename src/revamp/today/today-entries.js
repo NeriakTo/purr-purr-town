@@ -46,7 +46,7 @@ export function openRecordCorrection(card, opener) {
 }
 
 // 「更多」的編輯：共用視窗預設寬度。
-export function openEditTask(card, opener) {
+export function openEditTask(card, opener, { backLabel, requireWorkPage = true } = {}) {
   const { db, scope } = appStore.getState()
   let writing = false
   function beginWrite() {
@@ -62,13 +62,13 @@ export function openEditTask(card, opener) {
     })
   }
   const id = openDialog({
-    title: '編輯', returnFocus: opener, initialFocus: '[data-task-edit-title]',
+    title: '編輯', returnFocus: opener, initialFocus: '[data-task-edit-title]', backLabel,
     onRequestClose(close) {
       if (writing) return
       close()
       restoreFallback(false)
     },
-    content: createElement(EditTaskForm, { db, scope, card, beginWrite, finishWrite, close(moved) {
+    content: createElement(EditTaskForm, { db, scope, card, beginWrite, finishWrite, requireWorkPage, close(moved) {
       closeDialog(id)
       restoreFallback(moved)
     } }),
