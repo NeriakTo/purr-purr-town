@@ -1,8 +1,9 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
+import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
-import { pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
+import { pinPrompt, typeTestPin } from './pin-fixture.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const { apiOrigin } = readE2eSettings(process.env)
@@ -121,9 +122,9 @@ const historyTransactions = [
   [adjusted.root_transaction_id, adjusted.op_id, 30, 'adjust', '合成原交易'],
   ['合成更正子交易', adjusted.op_id, -5, 'correction', '合成更正', adjusted.root_transaction_id],
   [bought.transaction_id, bought.op_id, -15, 'shop_purchase', '購買合成書籤'],
-].map(([transaction_id, op_id, amount, kind, reason, root_transaction_id]) => ({
+].map(([transaction_id, op_id, amount, kind, reason, root_transaction_id], index) => ({
   transaction_id, op_id, amount, kind, reason, root_transaction_id, student_id: studentIdOf(1), earned_delta: 0,
-  class_seq: 1, effective_at: instant, occurred_at: instant, origin: 'op',
+  class_seq: index + 2, effective_at: instant, occurred_at: instant, origin: 'op',
 }))
 
 test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page }) => {
@@ -291,11 +292,9 @@ test('地圖摘要定位商店商品，存檔後保留摘要日期、展開、�
 })
 
 test('商品更正經過 PIN，取消回原按鈕並能以正確 PIN 定位商品', async ({ page }) => {
+  const verifier = await createPinVerifier('2468')
   const { root } = await enter(page, { extraRows: ledgerRows, batches: [batch('上鎖商品', [saved], today.effective_at)],
-    beforeHistory: async () => {
-      await saveTestPin(page)
-      await button(page.locator('.ppt-work-topbar'), '已解鎖').click()
-    },
+    pin: { status: 'set', ...verifier },
   })
   const opener = button(await toggle(root, '上鎖商品'), '前往更正：合成書籤')
   await opener.click()
@@ -352,8 +351,8 @@ test('查看交易與道具現況定位原列，只有購買後已使用免列�
 
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
   effectConflict = false, concurrentBatchUndo = false, section = 'work', extraRows = [], singleUndoBatch = today.batch_id,
-  transactions = [], beforeHistory } = {}) {
-  let seq = 1
+  transactions = [], pin } = {}) {
+  let seq = Math.max(1, ...transactions.map(row => row.class_seq))
   const sent = []
   let rejectOnce = stale
   const rows = [
@@ -449,7 +448,23 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
   }, section)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   if (section === 'work') await revealWorkFunctions(page)
-  await beforeHistory?.()
+  if (pin) await page.evaluate(async ({ accountId, pin }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('ppt-revamp')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('accountSettings', 'readwrite')
+        tx.objectStore('accountSettings').put(pin, [accountId, 'teacherPin'])
+        tx.oncomplete = resolve
+        tx.onerror = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  }, { accountId: DEMO_SCOPE.accountId, pin })
   await page.locator('[data-ppt-function="history"]:visible').click()
   return { root: panel(page), sent }
 }
