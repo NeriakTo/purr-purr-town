@@ -1,3 +1,4 @@
+import { appStore } from '../app/app-store.js'
 import { findFunction, openFunction } from '../app/functions.js'
 import { avatarName, parseAvatarKey } from '../avatar/catalog.js'
 import { ANNOUNCEMENT_COLOR_NAMES, announcementColor } from '../board/board-announcement.js'
@@ -184,6 +185,9 @@ export function openClassroomCorrection(member, rows, scope, returnFocus, backLa
     const changes = changedValues(member)
     void openFunction('settings', { ...options, tab: 'general', classField: changes[0]?.field ?? 'name',
       originalText: originalText(changes) })
+  } else if (member.type === 'class.set_status') {
+    appStore.requestClassArchiveFocus()
+    openFunction('back-to-list')
   } else if (member.type === 'group.save' || member.type === 'group.assign_students') {
     return openSquadCorrection(member, options)
   } else if (announcementTypes.has(member.type)) {

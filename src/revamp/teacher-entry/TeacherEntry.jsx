@@ -95,10 +95,10 @@ async function loadClasses({ db, login, expired, online, localClassId, signal })
   return { kind: 'success', classes: await selectableClasses(db, accountId, false) }
 }
 
-function ClassCard({ db, login, item, onEnter, focusHeading, refresh }) {
+function ClassCard({ db, login, item, onEnter, focusHeading, refresh, archiveDestination }) {
   const { classId, value } = item
   const name = value.alias || value.name
-  return <article className="ppt-entry-card">
+  return <article className="ppt-entry-card" data-history-destination={archiveDestination || undefined}>
     <h3>{name}</h3>
     {(value.school_year || value.teacher_name) && <div className="ppt-entry-meta">
       {value.school_year && <span>{value.school_year}學年</span>}
@@ -117,7 +117,8 @@ function ClassCard({ db, login, item, onEnter, focusHeading, refresh }) {
       <p>要清掉，請進班到設定清除</p>
     </div>}
     <button className="ppt-button ppt-entry-primary" type="button" onClick={() => onEnter(classId, name)}>進入村莊</button>
-    <ClassArchiveMenu db={db} login={login} item={item} focusHeading={focusHeading} refresh={refresh} />
+    <ClassArchiveMenu db={db} login={login} item={item} focusHeading={focusHeading} refresh={refresh}
+      archiveDestination={archiveDestination} />
   </article>
 }
 
@@ -128,8 +129,13 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const [unavailable, setUnavailable] = useState([])
   const [createdHere, setCreatedHere] = useState(null)
   const [cachedClasses, setCachedClasses] = useState(null)
+  const [archiveDestination, setArchiveDestination] = useState(null)
   const pickerHeading = useRef(null)
   const focusHeading = useCallback(() => pickerHeading.current?.focus({ preventScroll: true }), [])
+  useLayoutEffect(() => {
+    const classId = appStore.consumeClassArchiveFocus(login)
+    if (classId) setArchiveDestination(classId)
+  }, [login])
   useLayoutEffect(() => {
     if (!focusPicker) return undefined
     const frame = requestAnimationFrame(() => {
@@ -263,7 +269,7 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
       onClick={event => openCreateVillage(db, login, event.currentTarget, setCreatedHere)}>＋ 建立新村莊</button></div>
     {(items.length > 0 || unavailable.length > 0) && <div className="ppt-entry-cards">
       {items.map(item => <ClassCard key={item.classId} db={db} login={login} item={item} onEnter={openClass}
-        focusHeading={focusHeading} refresh={refreshStatus} />)}
+        focusHeading={focusHeading} refresh={refreshStatus} archiveDestination={item.classId === archiveDestination} />)}
       {unavailable.map(({ classId, name, clearGeneration }) => <article className="ppt-entry-card" key={classId}>
         <h3>{name}</h3>
         <ClearLocalClassButton db={db} scope={{ accountId, classId, clearGeneration }} name={name} />

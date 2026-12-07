@@ -62,6 +62,7 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
   let loginReads = 0
   let entryToken = null
   let focusedClearVersion = 0
+  let classArchiveFocus = null
 
   function setState(patch) {
     const changed = Object.entries(patch).some(([key, value]) => !Object.is(state[key], value))
@@ -173,6 +174,16 @@ export function createAppStore({ openDatabase = () => openQueueDatabase(), readL
       if (focusedClearVersion === state.classClearVersion) return false
       focusedClearVersion = state.classClearVersion
       return true
+    },
+    requestClassArchiveFocus() {
+      if (state.scope && state.login?.accountId === state.scope.accountId) {
+        classArchiveFocus = { classId: state.scope.classId, login: state.login }
+      }
+    },
+    consumeClassArchiveFocus(login) {
+      const pending = classArchiveFocus
+      classArchiveFocus = null
+      return pending && !state.scope && sameWorkspace(pending.login, login) ? pending.classId : null
     },
     finishClassClear(scope) {
       if (scope) leaveClearedClass(scope)
