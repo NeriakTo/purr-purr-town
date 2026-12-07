@@ -9,7 +9,8 @@ import { confirm, confirmationsFor, propose } from '../../db-v2/test-support/con
 import { changeRound, createRound, requireRound } from '../../db-v2/test-support/correction-rounds.js'
 import { addClass, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
-import { commitOperation, createTask, restoreTask, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
+import { commitOperation, createTask, restoreTask, saveRule, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
+import { balanceOf } from '../../db-v2/test-support/submission-flow.js'
 import { setStatus } from '../../db-v2/test-support/submissions.js'
 import { undo } from '../../db-v2/test-support/undo.js'
 import { buildV2App } from '../app.js'
@@ -33,6 +34,9 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
   async function fixture(count = 2, useHttp = false) {
     const { client } = database
     const target = await addAgentClass(client, count)
+    await client.query(`
+      UPDATE ppt.students SET name = '測試' || lpad(seat_number::text, 2, '0') WHERE class_id = $1
+    `, [target.classId])
     const pool = database.createWebsitePool()
     let token
     await runTokenCommand(pool, ['issue', '--label', '合成作業訂正', '--class', target.classId], value => { token = value })
@@ -89,56 +93,82 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect(receipts.map(({ code }) => code)).toEqual(ops.map(() => 'OK'))
   })
 
-  async function expectBlocked({ client, submit }, op, code, reason) {
-    const { receipts } = await submit([op])
-    expect(receipts).toMatchObject([{ op_id: op.op_id, status: 'rejected', code }])
-    const { rows } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
-    expect(rows).toMatchObject([{ receipt: { status: 'rejected', code, current: { reason } } }])
+  async function teacherHistory(f) {
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(f.client, teacher.id)
+    return async callId => {
+      const { agent_batches } = await readJson({ app, token, target: f }, 'state')
+      return agent_batches.find(batch => batch.batch_id === callId).members
+    }
   }
 
   test.each([
-    ['空值', { page_text: null }],
-    ['空字串', { page_text: '' }],
-    ['整組作業資料省略頁碼', { title: '合成新名稱', task_type: '作業', due_on: '2026-11-24' }],
-  ])('MCP 擋下改作業的%s並保存收據，老師仍能送出', async (_, fields) => {
+    ['空值', { page_text: null }, null],
+    ['空字串', { page_text: '' }, ''],
+    ['整組作業資料省略頁碼', { title: '合成新名稱', task_type: '作業', due_on: '2026-11-24' }, '合成頁碼'],
+  ])('MCP 改作業的%s成立且摘要保留實際差異，老師仍能送出', async (_, fields, pageAfter) => {
     const f = await fixture()
-    const created = createTask(f.classId, { page_text: '合成頁碼' })
+    const history = await teacherHistory(f)
+    const created = createTask(f.classId, { title: '合成作業', page_text: '合成頁碼' })
     await commitOperation(f.client, created)
     const taskId = created.payload.task_id
-    await expectBlocked(f, updateTask(f.classId, taskId, fields), 'SCOPE_FORBIDDEN', 'clears_field')
-    await commitOperation(f.client, updateTask(f.classId, taskId, fields))
+    const edited = await f.submit([updateTask(f.classId, taskId, fields)])
+    expect(edited.receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+    const [member] = await history(edited.call_id)
+    expect(member.changes.filter(change => change.field === 'page_text')).toEqual(
+      Object.hasOwn(fields, 'page_text') ? [{ field: 'page_text', before: '合成頁碼', after: pageAfter }] : [],
+    )
+    const { rows } = await f.client.query('SELECT page_text FROM ppt.tasks WHERE class_id = $1 AND task_id = $2',
+      [f.classId, taskId])
+    expect(rows).toEqual([{ page_text: pageAfter }])
+    const teacherTask = createTask(f.classId, { title: '合成老師作業', page_text: '合成頁碼' })
+    await commitOperation(f.client, teacherTask)
+    await commitOperation(f.client, updateTask(f.classId, teacherTask.payload.task_id, fields))
   })
 
-  test('MCP 擋下要求沖回點數及有待審提議的作廢並保存收據，老師仍能作廢', async () => {
+  test.each([true, false])('MCP 作廢（沖回點數 %s）成立，老師仍能作廢', async reverseEffects => {
     const f = await fixture()
-    const [first] = await addAgentTask(f.client, f)
-    const [second] = await addAgentTask(f.client, f)
-    await expectBlocked(f, voidTask(f.classId, first.taskId, true), 'SCOPE_FORBIDDEN', 'reverse_effects')
-    await commitOperation(f.client, voidTask(f.classId, first.taskId, true))
-    await commitOperation(f.client, propose(second, 'on_time'))
-    await expectBlocked(f, voidTask(f.classId, second.taskId, false), 'SCOPE_FORBIDDEN', 'proposal_pending')
-    expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'pending' }])
-    await commitOperation(f.client, voidTask(f.classId, second.taskId, false))
-    expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'superseded' }])
+    await commitOperation(f.client, saveRule(f.classId, {
+      name: '合成缺交規則', kind: 'event', event: 'submission.missing', amount: -5,
+    }))
+    const [target] = await addAgentTask(f.client, f)
+    const prepare = member => commitOperation(f.client, reverseEffects ? setStatus(member, 'missing') : propose(member, 'on_time'))
+    await prepare(target)
+    if (reverseEffects) expect(await balanceOf(f.client, target)).toBe(-5)
+    else expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'pending' }])
+    const result = await f.submit([voidTask(f.classId, target.taskId, reverseEffects)])
+    expect(result.receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+    if (reverseEffects) expect(await balanceOf(f.client, target)).toBe(0)
+    else expect(await confirmationsFor(f.client, f.classId)).toMatchObject([{ status: 'superseded' }])
+
+    const [teacherTarget] = await addAgentTask(f.client, f)
+    await prepare(teacherTarget)
+    await commitOperation(f.client, voidTask(f.classId, teacherTarget.taskId, reverseEffects))
   })
 
-  test('MCP 擋下清空期限及破壞訂正撤銷的期限變更並保存收據，老師仍能改期限', async () => {
+  test.each([null, '2026-12-30'])('MCP 改訂正期限為 %s 成立並推進基準，老師仍能改期限', async due_on => {
     const f = await fixture()
+    const history = await teacherHistory(f)
     const [target, other] = await addAgentTask(f.client, f)
-    const first = await createRound(f.client, target, { due_on: '2026-12-29' })
-    const clear = rev => changeRound(first, 'set_due', { rev }, { due_on: null })
-    await expectBlocked(f, clear(1), 'SCOPE_FORBIDDEN', 'clears_field')
-    await commitOperation(f.client, clear(1))
-    const second = await createRound(f.client, other, { due_on: '2026-12-29' })
-    const change = rev => changeRound(second, 'set_due', { rev }, { due_on: '2026-12-30' })
-    await expectBlocked(f, change(1), 'UNDO_CONFLICT', 'basis_advance')
-    await commitOperation(f.client, change(1))
-    const { receipts } = await f.submit([change(2)])
-    expect(receipts).toMatchObject([{ code: 'OK' }])
-    const { receipts: changed } = await f.submit([
-      changeRound(second, 'set_due', { rev: 2 }, { due_on: '2026-12-31' }),
-    ])
-    expect(changed).toMatchObject([{ code: 'OK' }])
+    const initialDue = '2026-12-29'
+    const op = requireRound(target, { due_on: initialDue })
+    const required = await f.submit([op])
+    expect(required.receipts).toMatchObject([{ code: 'OK' }])
+    const round = { ...target, correctionId: op.payload.correction_id }
+    const changed = await f.submit([changeRound(round, 'set_due', { rev: 1 }, { due_on })])
+    expect(changed.receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+    expect(await history(changed.call_id)).toMatchObject([{
+      changes: [{ field: 'due_on', before: initialDue, after: due_on }],
+    }])
+    expect(await history(required.call_id)).toMatchObject([{ result: 'changed', can_undo: false }])
+
+    const teacherRound = await createRound(f.client, other, { due_on: initialDue })
+    await commitOperation(f.client, changeRound(teacherRound, 'set_due', { rev: 1 }, { due_on }))
+    expect((await f.submit([changeRound(teacherRound, 'set_due', { rev: 2 }, { due_on: '2026-12-31' })])).receipts)
+      .toMatchObject([{ code: 'OK' }])
+    expect((await f.submit([changeRound(round, 'set_due', { rev: 2 }, { due_on: '2026-12-31' })])).receipts)
+      .toMatchObject([{ code: 'OK' }])
   })
 
   test('小野只能自撤訂正，混合批次跳過建作業且老師摘要保留可更正結果', async () => {
@@ -235,7 +265,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     ])
   })
 
-  test('作業讀取回傳名稱與頁碼，批次與寫入遮蔽自由文字，版本衝突與受限分支只回必要資料', async () => {
+  test('作業讀取回傳名稱與頁碼，批次與寫入遮蔽自由文字，版本衝突與作廢只回必要資料', async () => {
     const { client, classId, studentId, call } = await fixture()
     const markers = ['合成作業名稱記號', '合成頁碼範圍記號', '合成說明記號', '合成學生姓名記號', '合成批次備註記號']
     const [title, page_text, note, name, batchNote] = markers
@@ -270,12 +300,12 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       { code: 'STALE_STATE', current: { correction_id: correctionId, rev: 1, last_op_id: require.op_id,
         value: { status: 'required', round: 1, due_on: '2026-12-30' } } },
     ])
-    const blocked = await submit([voidTask(classId, taskId, true)])
-    expect(blocked.receipts[0].current).toEqual({ reason: 'reverse_effects' })
     const undone = await submit([batchUndo(classId, done.call_id, 2)])
     expect(undone.receipts).toMatchObject([{ code: 'OK', result: { items: [
       { code: 'OK' }, { code: 'NOT_UNDOABLE' },
     ] } }])
+    const voided = await submit([voidTask(classId, taskId, true)])
+    expect(voided.receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
   })
 
   test('老師摘要從收據讀作業與訂正的欄位差異，建作業只有新增值', async () => {
@@ -409,26 +439,35 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       SELECT n.nspname, p.proname, pg_get_functiondef(p.oid) AS definition, p.proacl
       FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
       WHERE n.nspname IN ('ppt', 'ppt_agent') AND p.proname IN (
-        'mcp_operation_registry', 'execute_claimed_operation', 'check_mcp_schoolwork_branch',
-        'correction_has_undoable_basis', 'mcp_get_tasks_and_submissions', 'mcp_get_schoolwork'
+        'mcp_operation_registry', 'execute_claimed_operation',
+        'mcp_get_tasks_and_submissions', 'mcp_get_schoolwork', 'mcp_get_agent_batches'
       )
       ORDER BY n.nspname, p.proname, p.pronargs
     `
     const installed = (await client.query(signature)).rows
+    const guards = `
+      SELECT to_regprocedure('ppt.check_mcp_schoolwork_branch(jsonb, jsonb)') AS guard,
+        to_regprocedure('ppt.correction_has_undoable_basis(ppt.corrections)') AS basis
+    `
+    expect.soft((await client.query(guards)).rows).toEqual([{ guard: null, basis: null }])
     const scripts = [
-      '091-operation-execution.sql', '349-mcp-schoolwork-guards.sql', '999-zd-mcp-schoolwork-versions.sql',
+      '091-operation-execution.sql', '349-mcp-schoolwork-guards.sql',
+      '999-zc-mcp-agent-batches.sql', '999-zd-mcp-schoolwork-versions.sql',
     ]
     await client.query('BEGIN')
     try {
       await client.query(`
         SET LOCAL ROLE ppt_owner;
-        DROP FUNCTION ppt.check_mcp_schoolwork_branch(jsonb, jsonb);
-        DROP FUNCTION ppt.correction_has_undoable_basis(ppt.corrections);
+        CREATE OR REPLACE FUNCTION ppt.check_mcp_schoolwork_branch(p_op jsonb, p_actor jsonb)
+          RETURNS void LANGUAGE sql AS 'SELECT NULL::void';
+        CREATE OR REPLACE FUNCTION ppt.correction_has_undoable_basis(p_round ppt.corrections)
+          RETURNS boolean LANGUAGE sql AS 'SELECT false';
         DROP FUNCTION ppt_agent.mcp_get_schoolwork(text, text, text, text, text, integer);
       `)
       for (const file of scripts) {
         await client.query(await readFile(new URL('../../db-v2/sql/' + file, import.meta.url), 'utf8'))
       }
+      expect.soft((await client.query(guards)).rows).toEqual([{ guard: null, basis: null }])
       expect((await client.query(signature)).rows).toEqual(installed)
     } finally {
       await client.query('ROLLBACK')
