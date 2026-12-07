@@ -12,6 +12,7 @@ import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { commitOperation, createTask, restoreTask, saveRule, updateTask, voidTask } from '../../db-v2/test-support/schoolwork.js'
 import { balanceOf } from '../../db-v2/test-support/submission-flow.js'
 import { setStatus } from '../../db-v2/test-support/submissions.js'
+import { addLegacyTransaction } from '../../db-v2/test-support/transactions.js'
 import { undo } from '../../db-v2/test-support/undo.js'
 import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
@@ -370,6 +371,22 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect(batches.find(batch => batch.batch_id === voided.call_id).members[0].result).toEqual(expected)
   })
 
+  test('有舊版小數餘額時，作廢的 MCP 點數差額仍保留精確整數', async () => {
+    const f = await fixture()
+    const task = createTask(f.classId, { title: '合成舊餘額作業' })
+    await commitOperation(f.client, task)
+    await addLegacyTransaction(f.client, f, { amount: 2.3 })
+    await commitOperation(f.client, saveRule(f.classId, {
+      name: '合成缺交規則', kind: 'event', event: 'submission.missing', amount: -2,
+    }))
+    const taskId = task.payload.task_id
+    await commitOperation(f.client, setStatus({ ...f, taskId }, 'missing'))
+    const voided = await f.submit([voidTask(f.classId, taskId, true)])
+    expect(voided.receipts).toMatchObject([{ status: 'committed', code: 'OK', result: {
+      reversal_amounts: [{ student_id: f.studentId, amount: 2 }], cancelled_proposal_count: 0,
+    } }])
+  })
+
   test('老師摘要從收據讀作業與訂正的欄位差異，建作業只有新增值', async () => {
     const f = await fixture()
     const { client, classId, studentId, pool, submit } = f
@@ -502,7 +519,8 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
       WHERE n.nspname IN ('ppt', 'ppt_agent') AND p.proname IN (
         'mcp_operation_registry', 'execute_claimed_operation',
-        'mcp_get_tasks_and_submissions', 'mcp_get_schoolwork', 'mcp_get_agent_batches'
+        'mcp_get_tasks_and_submissions', 'mcp_get_schoolwork', 'mcp_get_agent_batches',
+        'mcp_submit_operations', 'mcp_task_void_result'
       )
       ORDER BY n.nspname, p.proname, p.pronargs
     `
@@ -514,7 +532,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     expect.soft((await client.query(guards)).rows).toEqual([{ guard: null, basis: null }])
     const scripts = [
       '091-operation-execution.sql', '349-mcp-schoolwork-guards.sql',
-      '999-zc-mcp-agent-batches.sql', '999-zd-mcp-schoolwork-versions.sql',
+      '999-zb-mcp-submit.sql', '999-zc-mcp-agent-batches.sql', '999-zd-mcp-schoolwork-versions.sql',
     ]
     await client.query('BEGIN')
     try {
