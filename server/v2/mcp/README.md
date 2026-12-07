@@ -95,3 +95,11 @@ SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更�
 3. `999-zb-mcp-submit.sql`
 4. `999-zc-mcp-agent-batches.sql`
 5. `999-ze-mcp-ledger-shop-reads.sql`
+
+### 從 `bfe0ecc` 換版
+
+由 `ppt_owner` 在同一交易依序重跑 `server/db-v2/sql/` 的三份檔案，再換上使用新工具的網站版本。
+
+1. `091-operation-execution.sql`
+2. `999-zc-mcp-agent-batches.sql`
+3. `999-zf-mcp-classroom-reads.sql`
