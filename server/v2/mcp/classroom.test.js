@@ -318,4 +318,27 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     const stored = await f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)', [undos.map(op => op.op_id)])
     expect(stored.rows).toEqual(undos.map(() => ({ code: 'NOT_UNDOABLE' })))
   })
+
+  test('建班與承接維持關閉，SQL 保存拒絕收據而工具在寫入前拒絕', async () => {
+    const f = await fixture()
+    const counts = async () => (await f.client.query(`
+      SELECT (SELECT count(*) FROM ppt.classes) AS classes,
+        (SELECT count(*) FROM ppt.class_ownership) AS ownership,
+        (SELECT count(*) FROM ppt.class_authorizations) AS authorizations
+    `)).rows
+    const before = await counts()
+    const ops = [
+      operation('class.create', { name: '合成新班', alias: '', teacher_name: '合成村長', school_year: '115' }),
+      operation('class.create', { inherit_from_class_id: f.classId }),
+    ]
+    const stored = () => f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)', [ops.map(op => op.op_id)])
+    for (const op of ops) {
+      expect(await f.call('submit_operations', { call_id: randomUUID(), ops: [op] }))
+        .toMatchObject({ isError: true, content: [{ text: '工具參數不合法' }] })
+    }
+    expect((await stored()).rows).toEqual([])
+    expect((await f.sql(ops)).receipts).toMatchObject(ops.map(() => ({ code: 'FORBIDDEN_ROLE' })))
+    expect((await stored()).rows).toEqual(ops.map(() => ({ code: 'FORBIDDEN_ROLE' })))
+    expect(await counts()).toEqual(before)
+  })
 })
