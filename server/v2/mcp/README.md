@@ -10,7 +10,7 @@
 | `get_rules` | `class_id`。按規則 ID 列出手動規則的名稱、啟用、點數及 `rev`。點數為十進位字串。 |
 | `get_tasks_and_submissions` | `class_id`。按作業、學生及訂正 ID 續頁。作業帶名稱原值 `title`、頁碼原值 `page_text`（可為 `null`）、類型、狀態、發布與截止日、`task_rev`、`task_last_op_id` 及 `assignee_ids`，並保留 `has_page_text` 表示頁碼是否為非空字串。已知全班指派回 `assignee_ids: null`。匯入作業回有效指派的學生 ID。繳交帶既有狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。`correction` 有單輪的鍵、狀態、輪次、期限及版本。多輪訂正逐列回傳，同生的作業與繳交欄位會重複。沒有學生繳交或訂正的作業仍有一列。 |
 | `get_agent_batches` | `class_id`。回傳近七天成立及仍待確認的 `batches`，依 `effective_at` 由新到舊。各批提供 `batch_id`、`effective_at`、`op_count`、`undone`、`pending_held` 及逐筆 `members`。 |
-| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`，點收另帶 `expect`。 |
+| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`；點收、`task.update`、`task.void`、`task.restore` 及 `correction.require` 以外的訂正操作另帶 `expect`，逐類型欄位見下方。 |
 
 分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
 
@@ -61,7 +61,7 @@
 10. `999-zc-mcp-agent-batches.sql`
 11. `999-zd-mcp-schoolwork-versions.sql`
 
-裝過上一版本 branch 的資料庫，先重跑第 1 項以更新執行入口，再重跑第 7 項、第 9～10 項與最後一項，以上在同一交易內完成。
+裝過上一版本 branch 的資料庫，先重跑第 1 項以更新執行入口，再重跑第 5～10 項與最後一項，以上在同一交易內完成。
 
 已套用上一版作業版本讀取的資料庫，可由 `ppt_owner` 在同一交易重跑最後一項，更新作業名稱與頁碼回傳欄位及執行權限。
 
