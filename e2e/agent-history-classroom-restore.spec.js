@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { button } from './agent-history-classroom-fixture.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
-import { moved, original, originalCustomObjects, originalObjects, originalSeats, position, restoreSeating } from './agent-history-classroom-restore-fixture.js'
+import { boardRows, moved, original, originalCustomObjects, originalNoteText, originalObjects, originalSeats, position,
+  recovery, restoreAnnouncement, restoreSeating, savedNote } from './agent-history-classroom-restore-fixture.js'
 
 test('原座位與換位名牌跟著格子翻轉，延伸格不可排位', async ({ page }) => {
   const { dialog } = await restoreSeating(page)
@@ -125,4 +126,85 @@ test('排回後發生版本衝突，重新載入可按新版排法再次排回',
   await expect(position(dialog, '2_1')).toHaveAccessibleName(/3號 測試03/)
   await expect(position(dialog, '0_2')).toHaveAccessibleDescription('原：3號 測試03')
   await expect(original(dialog)).toHaveCount(2)
+})
+
+test('移除的公告保留原文、原色與原角度，貼回原排序並回摘要', async ({ page }) => {
+  const state = await restoreAnnouncement(page)
+  const { dialog, sent } = state
+  const row = recovery(dialog)
+  const reattach = button(row, '重新貼回')
+  await expect(row.getByText('小野移除的公告', { exact: true })).toBeVisible()
+  await expect(row).toHaveAttribute('data-history-destination', 'true')
+  await expect(row.locator('[data-board-color]')).toHaveText(savedNote.text, { useInnerText: true })
+  expect(await row.locator('[data-board-color]').textContent()).toBe(savedNote.text)
+  await expect(row.locator('[data-board-color]')).toHaveCSS('white-space', 'pre-wrap')
+  await expect(row.locator('[data-board-color]')).toHaveAttribute('data-board-color', '0')
+  await expect(reattach).toBeFocused()
+  await reattach.click()
+  await expect.poll(() => sent.filter(op => op.type === 'announcement.save')).toMatchObject([{
+    payload: { announcement_id: savedNote.id, text: savedNote.text, color: savedNote.color, rotation: 12.5 },
+    expect: { rev: savedNote.rev },
+  }])
+  await expect(row).toHaveCount(0)
+  const notes = boardRows(dialog)
+  await expect(notes).toHaveCount(3)
+  await expect(notes.nth(0).getByRole('textbox')).toHaveValue('合成先貼的公告')
+  await expect(notes.nth(1).getByRole('textbox')).toHaveValue(savedNote.text)
+  await expect(notes.nth(2).getByRole('textbox')).toHaveValue('合成後貼的公告')
+  await expect(notes.nth(1)).toHaveAttribute('data-history-destination', 'true')
+  await expect(notes.nth(1).getByRole('textbox', { name: '公告內容' })).toBeFocused()
+  await expect(dialog.getByText(/小野修改前/)).toHaveCount(0)
+  await button(dialog, '回到小野摘要').click()
+  await checkReturned(state)
+})
+
+test('從改公告找回時，能看見原底色且貼回後列出小野修改前全文', async ({ page }) => {
+  const { dialog } = await restoreAnnouncement(page, { edit: true, color: '#DFF5E1' })
+  const row = recovery(dialog)
+  await expect(row.getByText('已移除的公告', { exact: true })).toBeVisible()
+  await expect(row.locator('[data-board-color]')).toHaveAttribute('data-board-color', '3')
+  await expect(row.locator('[data-board-color]')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await button(row, '重新貼回').click()
+  const note = boardRows(dialog).filter({ has: dialog.getByText(/小野修改前/) })
+  await expect(note).toHaveAttribute('data-history-destination', 'true')
+  await expect(note.getByText(/小野修改前/)).toContainText(originalNoteText.replace('\n', ' '))
+  await expect(note.getByRole('textbox', { name: '公告內容' })).toBeFocused()
+})
+
+test('重新貼回被拒時只在找回列提示，按鈕仍可再送', async ({ page }) => {
+  const { dialog, sent } = await restoreAnnouncement(page, { rejectAnnouncementSaves: 1 })
+  const row = recovery(dialog)
+  await expect(row).toBeVisible()
+  await button(row, '重新貼回').click()
+  await expect(row.getByRole('alert')).toHaveText('公告沒有存')
+  await expect(dialog.locator('.ppt-board-editor__add').getByRole('alert')).toHaveCount(0)
+  await expect(boardRows(dialog)).toHaveCount(2)
+  await expect(button(row, '重新貼回')).toBeEnabled()
+  await button(row, '重新貼回').click()
+  await expect(row).toHaveCount(0)
+  await expect(boardRows(dialog)).toHaveCount(3)
+  await expect.poll(() => sent.filter(op => op.type === 'announcement.save').length).toBe(2)
+})
+
+test('別處已貼回時直接定位原公告，從齒輪開也沒有找回列', async ({ page }) => {
+  const { dialog, root } = await restoreAnnouncement(page, { alreadyRestored: true })
+  const destination = boardRows(dialog).and(dialog.locator('[data-history-destination]'))
+  await expect(destination.getByRole('textbox', { name: '公告內容' })).toBeFocused()
+  await expect(destination.getByRole('textbox')).toHaveValue(savedNote.text)
+  await expect(recovery(dialog)).toHaveCount(0)
+  await expect(dialog.getByText(/小野修改前/)).toHaveCount(0)
+  await button(dialog, '回到小野摘要').click()
+  await button(root, '關閉').click()
+  await button(page, '編輯村莊布告欄').click()
+  await expect(boardRows(dialog)).toHaveCount(3)
+  await expect(recovery(dialog)).toHaveCount(0)
+  await expect(button(dialog, '回到小野摘要')).toHaveCount(0)
+})
+
+test('封存的布告欄可讀移除原文，重新貼回停用且焦點停在找回列', async ({ page }) => {
+  const { dialog } = await restoreAnnouncement(page, { archived: true })
+  const row = recovery(dialog)
+  await expect(row).toBeFocused()
+  await expect(row.locator('[data-board-color]')).toHaveText(savedNote.text)
+  await expect(button(row, '重新貼回')).toBeDisabled()
 })

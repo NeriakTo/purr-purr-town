@@ -66,8 +66,8 @@ export async function expand(root, id) {
 }
 
 export async function enterClassroomHistory(page, { batches = [batch('合成課堂批次', cases)], section = 'work',
-  rows: providedRows, pin = false } = {}) {
-  let seq = 1
+  rows: providedRows, pin = false, operations = [], rejectAnnouncementSaves = 0 } = {}) {
+  let seq = Math.max(1, ...operations.map(op => op.class_seq))
   let rows = providedRows ?? [
     ...DEMO_ROWS.filter(row => row.entity !== 'group' || row.key.group_key !== group.key).map(row =>
       row.entity === 'student' && row.key.student_id === student(5).id ?
@@ -93,13 +93,20 @@ export async function enterClassroomHistory(page, { batches = [batch('合成課�
         class_id: body.class_id, class_seq: seq, rows, payroll: [], legacy_effects: [],
         agent_batches: body.class_id === DEMO_SCOPE.classId ? batches : [],
         ...(path.endsWith('/state')
-          ? { operations: { items: [], next: null }, transactions: { items: [], next: null } }
-          : { full: false, since_seq: body.since_seq, operations: [], transactions: [] }),
+          ? { operations: { items: operations, next: null }, transactions: { items: [], next: null } }
+          : { full: false, since_seq: body.since_seq,
+            operations: operations.filter(op => op.class_seq > body.since_seq), transactions: [] }),
       })
     }
     if (!path.endsWith('/ops')) return route.abort()
     const receipts = body.ops.map(op => {
       sent.push(op)
+      if (op.type === 'announcement.save' && rejectAnnouncementSaves > 0) {
+        rejectAnnouncementSaves--
+        return { op_id: op.op_id, status: 'rejected', code: 'STALE_STATE', changes: [], class_seq: null,
+          replayed: false, committed_at: null, warnings: [],
+          result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] } }
+      }
       if (op.type === 'batch.undo') {
         batches = batches.map(entry => entry.batch_id !== op.payload.batch_id ? entry : {
           ...entry, undone: true, members: entry.members.map(record => record.can_undo ?
@@ -122,7 +129,8 @@ export async function enterClassroomHistory(page, { batches = [batch('合成課�
         if (index >= 0) {
           const prior = rows[index]
           const next = { ...prior, rev: prior.rev + 1, prev_rev: prior.rev, prev_value: prior.value,
-            last_op_id: op.op_id, value: { ...prior.value, ...op.payload } }
+            last_op_id: op.op_id, value: { ...prior.value, ...op.payload,
+              ...(op.type === 'announcement.save' && { removed: false }) } }
           rows = rows.with(index, next)
           changes.push(next)
         }

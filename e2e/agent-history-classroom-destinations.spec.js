@@ -131,7 +131,7 @@ test('小隊定位清單與欄位，保存更正並回摘要', async ({ page }) 
   await returnAndCheck(root, leaderCard, squad, leaderState)
 })
 
-test('公告定位原文、可更正後儲存，移除公告只開編輯器', async ({ page }) => {
+test('公告定位原文、可更正後儲存，移除公告開到找回列', async ({ page }) => {
   const { sent } = await enterClassroomHistory(page)
   const root = await openClassroomHistory(page)
   const card = await expand(root, '合成課堂批次')
@@ -150,7 +150,9 @@ test('公告定位原文、可更正後儲存，移除公告只開編輯器', as
   await expect(board.getByText(/小野修改前/)).toHaveCount(0)
   await returnAndCheck(root, card, board, created)
   const removal = await openAndRemember(root, card, '移除公告')
-  await expect(board.locator('[data-history-destination]')).toHaveCount(0)
+  await expect(board.locator('[data-history-destination]')).toHaveCount(1)
+  await expect(board.locator('[data-history-destination]').getByText('小野移除的公告', { exact: true })).toBeVisible()
+  await expect(board.locator('[data-board-row][data-history-destination]')).toHaveCount(0)
   await expect(board.getByText(/小野修改前/)).toHaveCount(0)
   await returnAndCheck(root, card, board, removal)
   await correction(card, '改公告').click()
