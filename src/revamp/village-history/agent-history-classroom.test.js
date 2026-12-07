@@ -16,6 +16,8 @@ test.each([
     '改小隊名稱與組長'],
   ['announcement.save', [{ field: 'text', after: '合成公告' }], '新增公告'],
   ['announcement.save', [{ field: 'text', before: '合成原公告', after: '合成公告' }], '改公告'],
+  ['group.save', [], '改小隊名稱與組長'],
+  ['announcement.save', [], '改公告'],
   ['announcement.remove', [{ field: 'removed', before: false, after: true }], '移除公告'],
   ['seating.save', [{ field: 'seat', before: '1_1', after: null }], '調整座位表'],
 ])('%s 依前後值顯示產品動作', (type, changes, label) => {

@@ -76,7 +76,7 @@
 
 `task.void` 成立的收據與 `get_agent_batches` 的作廢成員都帶 `result.reversal_amounts`（逐生的 `{ student_id, amount }`，`amount` 是帳戶餘額的帶號差額，格式同 `points.adjust` 的 JSON 數字）及 `result.cancelled_proposal_count`（取代的待審提議數）。沒有變動時分別回空陣列與 0。作廢時連帶沖回的點數，恢復作業不會補回；要補時依這份清單送加扣分。
 
-收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
+收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，可撤銷的操作可由老師用既有撤銷入口處理。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
 
 五種交易與商店操作成立時回 `op_id`、`status`、`code`、`class_seq`、`replayed`。交易更正遇 `STALE_STATE` 時，`current` 帶 `transaction_id` 及 `effective_amount`。商品存檔或停用遇 `STALE_STATE` 時，`current` 帶 `product_id`、`rev`、`last_op_id` 及 `value` 的停用狀態、價格、價格單位、庫存。在本班找不到該商品版本時，`value` 為 `null`。重送前可用 `get_transactions` 或 `get_products` 重讀現況。其他拒絕只有錯誤碼與基本收據欄位。
 

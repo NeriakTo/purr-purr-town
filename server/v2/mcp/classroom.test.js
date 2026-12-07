@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass } from '../../db-v2/test-support/agent-fixtures.js'
+import { submit as teacherSubmit, teacher } from '../../db-v2/test-support/operations.js'
+import { buildV2App } from '../app.js'
+import { queryOwnedClasses } from '../read/classes.js'
+import { createTestSession } from '../test-support/fixtures.js'
+import { readJson } from '../test-support/read-json.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { queryAgentBatches } from '../read/agent-batches.js'
 import { buildMcpApp } from './endpoint.js'
@@ -16,7 +21,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
   beforeAll(async () => { database = await openWebTestDatabase() }, 15000)
   afterAll(async () => { await database?.close() }, 15000)
 
-  async function fixture() {
+  async function fixture(useHttp = false) {
     const { client } = database
     const target = await addAgentClass(client, 2)
     await client.query(
@@ -31,16 +36,28 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     await runTokenCommand(pool, ['issue', '--label', '合成村莊', '--class', target.classId], value => { token = value })
     const app = buildMcpApp({ pool })
     onTestFinished(() => app.close())
+    const origin = useHttp ? await app.listen({ host: '127.0.0.1', port: 0 }) : null
 
     async function call(name, args = {}) {
-      const response = await app.inject({
-        method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token },
-        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-          name, arguments: { class_id: target.classId, ...args },
-        } },
-      })
-      expect(response.statusCode).toBe(200)
-      return response.json().result
+      const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+      const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name, arguments: { class_id: target.classId, ...args },
+      } }
+      const response = origin
+        ? await fetch(origin + '/mcp', { method: 'POST', headers, body: JSON.stringify(payload) })
+        : await app.inject({ method: 'POST', url: '/mcp', headers, payload })
+      expect(response.status ?? response.statusCode).toBe(200)
+      return (await response.json()).result
+    }
+
+    async function read(name, args) {
+      const result = await call(name, args)
+      expect(result?.isError, result?.content[0].text).toBeUndefined()
+      return result.structuredContent
+    }
+
+    async function write(ops, args = {}) {
+      return (await read('submit_operations', { call_id: randomUUID(), ops, ...args })).receipts
     }
 
     async function sql(ops, callId = randomUUID()) {
@@ -51,7 +68,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
       return receipt
     }
 
-    return { ...target, client, call, sql }
+    return { ...target, client, pool, token, call, read, write, sql }
   }
 
   test('MCP 可依序提交十一種村莊操作，接受老師可儲存的空值及座位物件', async () => {
@@ -115,7 +132,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     const seats = {
       rows: 2, cols: 2, view: 'teacher', seats: { '1_1': student_id },
       objects: { '1_2': 'custom-1', legacy: [false, null, 2] },
-      custom_objects: [{ id: 'custom-1', name: '合成物件', icon: '⭐' }, '合成舊物件'],
+      custom_objects: [{ id: 'custom-1', label: '合成物件', icon: '⭐' }, '合成舊物件'],
     }
     await write([
       operation('student.set_exempt_rules', { student_id, rules }, 1),
@@ -327,9 +344,13 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
         (SELECT count(*) FROM ppt.class_authorizations) AS authorizations
     `)).rows
     const before = await counts()
+    const newClass = {
+      class_id: randomUUID(), name: '合成新班', alias: '', teacher_name: '合成村長', school_year: '115',
+      student_count: 1, student_ids: [randomUUID()],
+    }
     const ops = [
-      operation('class.create', { name: '合成新班', alias: '', teacher_name: '合成村長', school_year: '115' }),
-      operation('class.create', { inherit_from_class_id: f.classId }),
+      operation('class.create', newClass),
+      operation('class.create', { ...newClass, class_id: randomUUID(), inherit_from_class_id: f.classId }),
     ]
     const stored = () => f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)', [ops.map(op => op.op_id)])
     for (const op of ops) {
@@ -340,5 +361,299 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     expect((await f.sql(ops)).receipts).toMatchObject(ops.map(() => ({ code: 'FORBIDDEN_ROLE' })))
     expect((await stored()).rows).toEqual(ops.map(() => ({ code: 'FORBIDDEN_ROLE' })))
     expect(await counts()).toEqual(before)
+  })
+
+  test('封存期間讀取保留，其他十種操作均留拒絕收據，老師與小野都能解封', async () => {
+    const f = await fixture()
+    const [student_id] = f.studentIds
+    const announcement_id = randomUUID()
+    const archiveId = randomUUID()
+    const archived = operation('class.set_status', { status: 'archived' }, 1)
+    expect(await f.write([archived], { call_id: archiveId })).toMatchObject([{ code: 'OK' }])
+    expect(await queryOwnedClasses(f.client, teacher.id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ class_id: f.classId, value: expect.objectContaining({ status: 'archived' }) }),
+    ]))
+    expect((await f.read('get_class_info')).class_info).toMatchObject([{ status: 'archived', rev: 2 }])
+    expect((await f.read('get_students')).students).toHaveLength(2)
+    expect((await f.read('get_groups')).groups).toEqual([])
+    expect((await f.read('get_announcements')).announcements).toEqual([])
+    expect((await f.read('get_seating')).seating).toEqual([])
+    const ops = [
+      operation('class.update_info', { name: '合成新班', alias: '', teacher_name: '', school_year: '115' }, 2),
+      operation('student.add', { student_id: randomUUID(), name: '測試03', seat_number: 3 }),
+      operation('student.update_profile', { student_id, name: '測試11' }, 1),
+      operation('student.set_enrollment', { student_id, enrollment_status: 'home_study' }, 2),
+      operation('student.set_exempt_rules', { student_id, rules: [] }, 3),
+      operation('group.assign_students', { items: [{ student_id, group_key: 'a', expect: { rev: 3 } }] }),
+      operation('group.save', { group_key: 'a', name: '合成小隊' }, 0),
+      operation('announcement.save', { announcement_id, text: '合成公告' }, 0),
+      operation('announcement.remove', { announcement_id }, 1),
+      operation('seating.save', { rows: 2, cols: 2, view: 'teacher', seats: {}, objects: {}, custom_objects: [] }, 0),
+    ]
+    const denied = await f.write(ops)
+    expect(denied).toEqual(ops.map(({ op_id }) => ({
+      op_id, status: 'rejected', code: 'CLASS_ARCHIVED', class_seq: null, replayed: false,
+    })))
+    const stored = await f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)', [ops.map(op => op.op_id)])
+    expect(stored.rows).toEqual(ops.map(() => ({ code: 'CLASS_ARCHIVED' })))
+    const batches = (await f.read('get_agent_batches')).batches
+    expect(batches.flatMap(batch => batch.members).every(member => member.can_undo === false)).toBe(true)
+    expect(batches.find(batch => batch.batch_id === archiveId).members).toMatchObject([
+      { op_id: archived.op_id, type: 'class.set_status', status_value: 'archived' },
+    ])
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const auth = await createTestSession(f.client, teacher.id)
+    const summary = (await readJson({ app, token: auth, target: f }, 'state')).agent_batches
+    expect(summary.find(batch => batch.batch_id === archiveId).members).toMatchObject([
+      { type: 'class.set_status', result: 'correctable', can_undo: false },
+    ])
+    const restored = await teacherSubmit(f.client, {
+      class_id: f.classId, ...operation('class.set_status', { status: 'active' }, 2),
+    })
+    expect(restored.code).toBe('OK')
+    const retries = ops.map((op, index) => ({
+      ...op, op_id: randomUUID(), ...(index === 0 && { expect: { rev: 3 } }),
+    }))
+    expect((await f.write(retries)).map(({ code }) => code)).toEqual(ops.map(() => 'OK'))
+    expect((await f.write([
+      operation('class.set_status', { status: 'archived' }, 4),
+      operation('class.set_status', { status: 'active' }, 5),
+    ])).map(({ code }) => code)).toEqual(['OK', 'OK'])
+  })
+
+  test('業務拒絕保存收據，跨班寫入維持班級邊界與既有同編號語意', async () => {
+    const f = await fixture()
+    const foreign = await fixture()
+    const [student_id] = f.studentIds
+    const foreignId = foreign.studentIds[0]
+    const announcement_id = randomUUID()
+    expect(await foreign.write([operation('announcement.save', { announcement_id, text: '合成外班公告' }, 0)]))
+      .toMatchObject([{ code: 'OK' }])
+    const rejected = [
+      operation('student.update_profile', { student_id: foreignId, name: '測試11' }, 1),
+      operation('student.set_enrollment', { student_id: foreignId, enrollment_status: 'archived' }, 1),
+      operation('student.set_exempt_rules', { student_id: foreignId, rules: [] }, 1),
+      operation('group.assign_students', { items: [{ student_id: foreignId, group_key: 'a', expect: { rev: 1 } }] }),
+      operation('group.save', { group_key: 'a', name: '合成小隊', leader_student_id: foreignId }, 0),
+      operation('seating.save', {
+        rows: 2, cols: 2, view: 'teacher', seats: { '1_1': foreignId }, objects: {}, custom_objects: [],
+      }, 0),
+      operation('announcement.remove', { announcement_id }, 1),
+      operation('student.add', { student_id: randomUUID(), name: '測試03', seat_number: 1 }),
+      operation('student.add', { student_id, name: '測試03', seat_number: 3 }),
+    ]
+    expect(await f.write(rejected)).toEqual(rejected.map(({ op_id }, index) => ({
+      op_id, status: 'rejected', class_seq: null, replayed: false,
+      code: index < 7 ? 'NOT_FOUND' : index === 7 ? 'INVALID_PAYLOAD' : 'ID_CONFLICT',
+    })))
+    const cross = operation('student.update_profile', { student_id: foreignId, name: '測試11' }, 1)
+    expect(await f.read('submit_operations', { class_id: foreign.classId, call_id: randomUUID(), ops: [cross] }))
+      .toMatchObject({ status: 'retry', code: 'CLASS_FORBIDDEN' })
+    const stored = await f.client.query('SELECT op_id FROM ppt.operations WHERE op_id = ANY($1)', [
+      [...rejected.map(op => op.op_id), cross.op_id],
+    ])
+    expect(stored.rows.map(row => row.op_id).sort()).toEqual(rejected.map(op => op.op_id).sort())
+    expect((await f.write([
+      operation('student.set_enrollment', { student_id, enrollment_status: 'transferred' }, 1),
+      operation('student.add', { student_id: foreignId, name: '測試03', seat_number: 1 }),
+      operation('student.set_enrollment', { student_id, enrollment_status: 'enrolled' }, 2),
+      operation('student.update_profile', { student_id, seat_number: 4 }, 2),
+      operation('student.set_enrollment', { student_id, enrollment_status: 'enrolled' }, 3),
+      operation('announcement.save', { announcement_id, text: '合成本班公告' }, 0),
+    ])).map(({ code }) => code)).toEqual(['OK', 'OK', 'INVALID_TRANSITION', 'OK', 'OK', 'OK'])
+    const students = (await foreign.read('get_students')).students
+    expect(students.find(student => student.student_id === foreignId)).toMatchObject({
+      name: '測試01', enrollment_status: 'enrolled', exempt_rules: [], rev: 1,
+    })
+    expect((await foreign.read('get_announcements')).announcements).toMatchObject([
+      { announcement_id, text: '合成外班公告', removed: false, rev: 1 },
+    ])
+  })
+
+  test('空正文與越界角度的舊公告保留，SQL 原值寫回拒絕並可改成合法值', async () => {
+    const f = await fixture()
+    const ids = [randomUUID(), randomUUID()].sort()
+    await f.client.query(`
+      INSERT INTO ppt.announcements (class_id, announcement_id, text, rotation)
+      VALUES ($1, $2, '', 0), ($1, $3, '合成舊公告', 361)
+    `, [f.classId, ...ids])
+    const first = await f.read('get_announcements', { limit: 1 })
+    const second = await f.read('get_announcements', { cursor: first.next_cursor })
+    const original = [...first.announcements, ...second.announcements]
+    expect(original).toMatchObject([{ text: '', rotation: '0' }, { text: '合成舊公告', rotation: '361' }])
+    const originalSaves = original.map(({ announcement_id, text, color, rotation, rev }) =>
+      operation('announcement.save', { announcement_id, text, color, rotation: Number(rotation) }, rev))
+    expect(await f.call('submit_operations', { call_id: randomUUID(), ops: originalSaves }))
+      .toMatchObject({ isError: true, content: [{ text: '工具參數不合法' }] })
+    expect((await f.sql(originalSaves)).receipts).toMatchObject(original.map(() => ({ code: 'INVALID_PAYLOAD' })))
+    const rejected = await f.client.query('SELECT code FROM ppt.operations WHERE op_id = ANY($1)',
+      [originalSaves.map(op => op.op_id)])
+    expect(rejected.rows).toEqual(original.map(() => ({ code: 'INVALID_PAYLOAD' })))
+    expect((await f.read('get_announcements')).announcements).toEqual(original)
+    const legal = originalSaves.map(op => operation('announcement.save', {
+      ...op.payload, text: op.payload.text || '合成補正文', rotation: Math.min(360, op.payload.rotation),
+    }, 1))
+    expect(await f.write(legal)).toMatchObject(legal.map(() => ({ code: 'OK' })))
+  })
+
+  test('五支 SQL 讀取各自驗權杖有效期及班級交集', async () => {
+    const f = await fixture()
+    const classOnly = await addAgentClass(f.client)
+    const tokenOnly = await fixture()
+    await f.client.query('DELETE FROM ppt.class_authorizations WHERE class_id = $1', [tokenOnly.classId])
+    const calls = [
+      'mcp_get_roster($1, $2, NULL, NULL, 10)', 'mcp_get_class_info($1, $2)',
+      'mcp_get_groups($1, $2, NULL, 10)', 'mcp_get_announcements($1, $2, NULL, 10)', 'mcp_get_seating($1, $2)',
+    ]
+    const q = (call, hash, id) => f.pool.query('SELECT * FROM ppt_agent.' + call, [hash, id])
+    const hash = hashMcpToken(f.token)
+    for (const call of calls) {
+      await expect(q(call, hash, f.classId)).resolves.toHaveProperty('rows')
+      await expect(q(call, '錯誤雜湊', f.classId)).rejects.toMatchObject({ code: '42501' })
+      await expect(q(call, hash, classOnly.classId)).rejects.toMatchObject({ code: '42501' })
+      await expect(q(call, hashMcpToken(tokenOnly.token), tokenOnly.classId)).rejects.toMatchObject({ code: '42501' })
+    }
+    await f.client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = created_at WHERE token_hash = $1', [hash])
+    for (const call of calls) await expect(q(call, hash, f.classId)).rejects.toMatchObject({ code: '42501' })
+    await f.client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = NULL, revoked_at = now() WHERE token_hash = $1', [hash])
+    for (const call of calls) await expect(q(call, hash, f.classId)).rejects.toMatchObject({ code: '42501' })
+  })
+
+  test('混合批次撤銷加分，村民與公告略過且可更正，工具回覆保留核准的結果', async () => {
+    const f = await fixture()
+    const [student_id] = f.studentIds
+    const targets = rev => [
+      operation('announcement.save', { announcement_id: randomUUID(), text: '合成公告正文' }, 0),
+      operation('student.update_profile', { student_id, name: rev === 1 ? '測試11' : '測試12' }, rev),
+      operation('points.adjust', { student_id, amount: 5 }),
+    ]
+    const firstId = randomUUID()
+    const first = targets(1)
+    await f.sql(first, firstId)
+    const undo = (id, opCount = 3) => operation('batch.undo', { batch_id: id, expect_op_count: opCount })
+    const { receipts: [{ result }] } = await f.sql([undo(firstId)])
+    expect(result.items).toMatchObject([...first].reverse().map(({ op_id }, index) => ({
+      target_op_id: op_id, outcome: index === 0 ? 'undone' : 'skipped', ...(index > 0 && { code: 'NOT_UNDOABLE' }),
+    })))
+    expect(result.items[0]).not.toHaveProperty('code')
+    const secondId = randomUUID()
+    const second = targets(2)
+    await f.write(second, { call_id: secondId, note: '合成備註' })
+    const [receipt] = await f.write([undo(secondId)])
+    expect(receipt.result.items).toEqual([...second].reverse().map(({ op_id }, index) => ({
+      target_op_id: op_id, code: index === 0 ? 'OK' : 'NOT_UNDOABLE',
+    })))
+    for (const marker of ['合成公告正文', '合成備註', '測試11', '測試12']) {
+      expect(JSON.stringify(receipt)).not.toContain(marker)
+    }
+    const summaries = await queryAgentBatches(f.client, f.classId, new Date().toISOString())
+    expect(summaries.find(batch => batch.batch_id === secondId).members.map(member => member.result))
+      .toEqual(['correctable', 'correctable', 'undone'])
+  })
+
+  test('HTTP 讀取五域，四筆共同修改後從批次找到對象並以原值更正', async () => {
+    const f = await fixture(true)
+    const [student_id, second] = f.studentIds
+    const group_key = 'team'
+    const announcement_id = randomUUID()
+    const seating = {
+      rows: 2, cols: 2, view: 'teacher', seats: { '1_1': student_id, '2_2': second },
+      objects: { '1_2': 'obj_1' }, custom_objects: [{ id: 'obj_1', label: '合成物件', icon: '⭐' }],
+    }
+    const original = [
+      operation('class.update_info', {
+        name: '合成專屬班名', alias: '合成專屬別名', teacher_name: '合成新村長', school_year: '115',
+      }, 1),
+      operation('student.set_exempt_rules', { student_id, rules: [{ keyword: '合成免交關鍵字', taskType: '合成類型' }] }, 1),
+      operation('group.save', { group_key, name: '合成專屬小隊', leader_student_id: second }, 0),
+      operation('announcement.save', { announcement_id, text: '合成原公告', color: 'green', rotation: 12.5 }, 0),
+      operation('seating.save', seating, 0),
+    ]
+    const expectOk = (receipts, length) => expect(receipts.map(({ code }) => code)).toEqual(Array(length).fill('OK'))
+    expectOk(await f.write(original), 5)
+    const snapshot = async () => ({
+      student: (await f.read('get_students')).students.find(student => student.student_id === student_id),
+      info: (await f.read('get_class_info')).class_info[0],
+      group: (await f.read('get_groups')).groups[0],
+      announcement: (await f.read('get_announcements')).announcements[0],
+      seating: (await f.read('get_seating')).seating[0],
+    })
+    const before = await snapshot()
+    const scopedMarkers = {
+      student: ['測試01', '合成免交關鍵字'],
+      info: ['合成專屬班名', '合成專屬別名', '合成新村長'],
+      group: ['合成專屬小隊'],
+      announcement: ['合成原公告'],
+      seating: ['合成物件'],
+    }
+    const allMarkers = [...Object.values(scopedMarkers).flat(), '合成備註', '合成村長']
+    for (const [field, markers] of Object.entries(scopedMarkers)) {
+      const exported = JSON.stringify(before[field])
+      for (const marker of allMarkers) {
+        if (markers.includes(marker)) expect(exported).toContain(marker)
+        else expect(exported).not.toContain(marker)
+      }
+    }
+    const note = '合成備註'
+    const callId = randomUUID()
+    const profile = operation('student.update_profile', { student_id, name: '測試11', seat_number: 11 }, before.student.rev)
+    const assign = (key, expect) => operation('group.assign_students', { items: [{ student_id, group_key: key, expect }] })
+    const changed = [
+      profile, assign(group_key, { after_op: profile.op_id }),
+      operation('announcement.save', { announcement_id, text: '合成新公告' }, before.announcement.rev),
+      operation('seating.save', { ...seating, seats: { '1_1': second, '2_2': student_id } }, before.seating.rev),
+    ]
+    const changedReceipts = await f.write(changed, { call_id: callId, note })
+    expectOk(changedReceipts, 4)
+    const after = await snapshot()
+    expect(after).toMatchObject({
+      student: { student_id, name: '測試11', seat_number: 11, group_key },
+      announcement: { text: '合成新公告', color: null, rotation: null },
+      seating: { seats: { '1_1': second, '2_2': student_id } },
+    })
+    expect(after.info).toEqual(before.info)
+    expect(after.group).toEqual(before.group)
+
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const teacherToken = await createTestSession(f.client, teacher.id)
+    const summaries = (await readJson({ app, token: teacherToken, target: f }, 'state')).agent_batches
+    const card = summaries.find(batch => batch.batch_id === callId)
+    expect(card).toMatchObject({ note, seats: [2, 11], members: [
+      { changes: [{ field: 'name', before: '測試01', after: '測試11' }, { field: 'seat_number', before: 1, after: 11 }] },
+      { changes: [{ field: 'group', before: null, after: { key: group_key, name: before.group.name } }] },
+      { changes: [
+        { field: 'text', before: '合成原公告', after: '合成新公告' },
+        { field: 'color', before: 'green', after: null }, { field: 'rotation', before: 12.5, after: null },
+      ] },
+      { changes: [
+        { field: 'seat', before: '1_1', after: '2_2' }, { field: 'seat', before: '2_2', after: '1_1' },
+      ] },
+    ] })
+    const batchRead = await f.read('get_agent_batches')
+    const priorEdit = batchRead.batches.find(batch => batch.batch_id === callId).members
+      .find(member => member.type === 'student.update_profile')
+    expect(priorEdit.student_id).toBe(student_id)
+    const nameAndSeat = operation('student.update_profile', {
+      student_id: priorEdit.student_id, name: before.student.name, seat_number: before.student.seat_number,
+    }, after.student.rev)
+    const { rotation, color, text } = before.announcement
+    expectOk(await f.write([
+      nameAndSeat, assign(before.student.group_key ?? 'unassigned', { after_op: nameAndSeat.op_id }),
+      operation('announcement.save', { announcement_id, text, color, rotation: Number(rotation) }, after.announcement.rev),
+      operation('seating.save', seating, after.seating.rev),
+    ]), 4)
+    const versionless = input => Object.fromEntries(Object.entries(input).map(([key, row]) => [
+      key, Object.fromEntries(Object.entries(row).filter(([field]) => field !== 'rev' && field !== 'last_op_id')),
+    ]))
+    const restored = await snapshot()
+    expect(versionless(restored)).toEqual(versionless(before))
+    const markers = [...allMarkers, '測試11', '合成新公告']
+    for (const marker of markers) expect(JSON.stringify([changedReceipts, batchRead])).not.toContain(marker)
+    expectOk(await f.write([
+      operation('class.set_status', { status: 'archived' }, restored.info.rev),
+      operation('class.set_status', { status: 'active' }, restored.info.rev + 1),
+    ]), 2)
   })
 })
