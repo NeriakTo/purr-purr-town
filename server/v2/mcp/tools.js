@@ -233,8 +233,6 @@ function projectReceipt(receipt, { type, payload }) {
         correction_id: payload.correction_id, rev, last_op_id,
         value: { status: value.status, round: value.round, due_on: value.due_on },
       }
-    } else if ((code === 'SCOPE_FORBIDDEN' || code === 'UNDO_CONFLICT') && current?.reason) {
-      projected.current = { reason: current.reason }
     }
     return projected
   }

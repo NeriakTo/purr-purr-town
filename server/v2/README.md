@@ -158,18 +158,6 @@
 
 排程與評語都沿用 `ppt.submit_operation`，第 5 版編號由 Node 計算。
 
-## 小野作業與訂正的分支拒絕
-
-以下檢查在 MCP 固定 SQL 入口的班級鎖內執行。拒絕會留下逐筆收據，原因寫入 `current.reason`。
-
-| 操作 | 情況 | 錯誤碼 | `reason` |
-|---|---|---|---|
-| `task.update` | 以空值或空字串清空原有頁碼，或提交名稱、類型及截止日整組資料卻省略原有頁碼 | `SCOPE_FORBIDDEN` | `clears_field` |
-| `task.void` | 要求沖回點數效果 | `SCOPE_FORBIDDEN` | `reverse_effects` |
-| `task.void` | 作業有待審提議 | `SCOPE_FORBIDDEN` | `proposal_pending` |
-| `correction.set_due` | 清空原有期限 | `SCOPE_FORBIDDEN` | `clears_field` |
-| `correction.set_due` | 期限變更會推進基準，阻斷原本可撤銷的訂正 | `UNDO_CONFLICT` | `basis_advance` |
-
 ## 登入
 
 `POST /api/v2/auth/login` 接受至多 4 KiB 的 JSON 物件。必填 `name`（1 至 50 字）及 `passcode`（非空字串），可帶先前收到的 `device_marker`。

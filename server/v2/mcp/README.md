@@ -33,7 +33,7 @@
 
 新增、修改、恢復作業及改訂正期限可更正。作廢作業用恢復作業回復。這五種操作用單筆撤銷會回 `NOT_UNDOABLE`，混在整批撤銷時會逐筆跳過。
 
-收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。受限分支另帶 `current.reason`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
+收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，老師可用既有 OP-50 或 OP-51 撤銷。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
 
 ## 資料庫授權與鎖順序
 
@@ -51,11 +51,13 @@
 4. `999-za-mcp-schoolwork-reads.sql`
 5. `335-undo-submissions.sql`
 6. `340-undo-operation.sql`
-7. `349-mcp-schoolwork-guards.sql`
+7. `349-mcp-schoolwork-guards.sql` 移除作業與訂正的兩支分支檢查函式。
 8. `350-batch-undo.sql`
 9. `999-zb-mcp-submit.sql`
 10. `999-zc-mcp-agent-batches.sql`
 11. `999-zd-mcp-schoolwork-versions.sql`
+
+裝過上一版本 branch 的資料庫，先重跑第 1 項以更新執行入口，再重跑第 7 項與最後一項，以上在同一交易內完成。
 
 已套用上一版作業版本讀取的資料庫，可由 `ppt_owner` 在同一交易重跑最後一項，更新作業名稱與頁碼回傳欄位及執行權限。
 
