@@ -169,3 +169,60 @@ export async function openClassroomHistory(page, section = 'work') {
   await root.getByRole('combobox', { name: '日期' }).selectOption('2026-12-07')
   return root
 }
+
+export const pickedClass = page => page.getByRole('article').filter({
+  has: page.getByRole('heading', { name: '測試班01', exact: true }),
+})
+export async function enterPickedClass(page) {
+  await button(pickedClass(page), '進入村莊').click()
+  await button(page.getByRole('banner'), '進入小鎮').click()
+}
+export async function enterClassroomPicker(page, status = 'active') {
+  const classId = 'test-class-01'
+  const currentTime = new Date(instant)
+  let seq = 2
+  let value = { name: '測試班01', alias: '', teacher_name: '測試01', school_year: '115', status }
+  const history = batch('合成選班批次', [
+    cases[1], cases[2], member('class.update_info', [diff('school_year', '114', '115')]),
+  ])
+  const sent = []
+  await page.clock.setFixedTime(currentTime)
+  await page.route(apiOrigin + '/api/v2/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON()
+    const reply = json => route.fulfill({ json: { server_time: currentTime.toISOString(), ...json } })
+    if (path.endsWith('/auth/login') || path.endsWith('/auth/session')) {
+      return reply({ teacher: { id: 'test-account-01', name: '測試01' }, token: 'a'.repeat(64),
+        device_marker: 'd'.repeat(64), pin: { status: 'unset' }, expires_at: '2026-12-09T08:00:00+08:00' })
+    }
+    if (path.endsWith('/read/classes')) {
+      return reply({ classes: [{ class_id: classId, class_seq: seq, rev: seq, value, last_export_at: null }] })
+    }
+    const key = { class_id: classId }
+    if (path.endsWith('/read/state') || path.endsWith('/read/changes')) {
+      return reply({ class_id: classId, class_seq: seq, rows: [{ entity: 'class', rev: seq, key, value }],
+        legacy_effects: [], payroll: [], agent_batches: [history],
+        ...(path.endsWith('/state') ? { transactions: { items: [], next: null }, operations: { items: [], next: null } }
+          : { full: false, since_seq: body.since_seq, transactions: [], operations: [] }),
+      })
+    }
+    if (!path.endsWith('/ops')) return route.abort()
+    const receipts = body.ops.map(op => {
+      sent.push(op)
+      const before = value
+      value = Object.fromEntries(Object.keys(value).map(field => [field, op.payload[field] ?? value[field]]))
+      const previous = seq++
+      return { op_id: op.op_id, status: 'committed', code: 'OK', class_seq: seq, committed_at: currentTime.toISOString(),
+        replayed: false, warnings: [], result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+        changes: [{ entity: 'class', key, prev_rev: previous, rev: seq, prev_value: before, value, last_op_id: op.op_id }],
+      }
+    })
+    return reply({ class_seq: seq, receipts })
+  })
+  await page.goto('./')
+  await page.getByLabel('老師名稱', { exact: true }).fill('測試01')
+  await page.getByLabel('密碼', { exact: true }).fill('測試01')
+  await button(page, '登入').click()
+  await expect(pickedClass(page)).toBeVisible()
+  return { sent }
+}
