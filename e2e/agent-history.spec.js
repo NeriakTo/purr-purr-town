@@ -66,7 +66,7 @@ const panel = page => page.getByRole('dialog', { name: '村莊歷史', exact: tr
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1180, height: 820 } })
 
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
-  effectConflict = false, concurrentBatchUndo = false } = {}) {
+  effectConflict = false, concurrentBatchUndo = false, section = 'work', extraRows = [] } = {}) {
   let seq = 1
   const sent = []
   let rejectOnce = stale
@@ -76,6 +76,7 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
       title: '測試閱讀紀錄', task_type: '作業', published_on: '2026-12-05', due_on: '2026-12-06', voided: false,
     } },
     { entity: 'submission', key: mark(1).changes[0].key, rev: 2, value: { status: 'on_time', assignment_active: true } },
+    ...extraRows,
   ]
   await page.clock.setFixedTime(new Date(instant))
   await page.route(apiOrigin + '/api/v2/**', async route => {
@@ -111,10 +112,23 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     }
     const single = op.type === 'op.undo'
     let changes = []
+    const update = (match, fields) => {
+      const index = rows.findIndex(match)
+      const row = rows[index]
+      const next = { ...row, rev: row.rev + 1, prev_rev: row.rev, prev_value: row.value,
+        value: { ...row.value, ...fields }, last_op_id: op.op_id }
+      rows[index] = next
+      changes = [next]
+    }
     if (single && op.payload.target_op_id === mark(1).op_id) {
-      const row = rows.at(-1)
-      changes = [{ ...row, rev: 3, prev_rev: 2, value: { ...row.value, status: 'pending' }, prev_value: row.value, last_op_id: op.op_id }]
-      rows[rows.length - 1] = changes[0]
+      update(row => row.entity === 'submission' && row.key.task_id === taskId && row.key.student_id === studentIdOf(1),
+        { status: 'pending' })
+    } else if (op.type === 'task.update') {
+      const { task_id, ...fields } = op.payload
+      update(row => row.entity === 'task' && row.key.task_id === task_id, fields)
+    } else if (op.type === 'correction.set_due') {
+      const { correction_id, due_on } = op.payload
+      update(row => row.entity === 'correction' && row.key.correction_id === correction_id, { due_on })
     }
     const next = old => ({
       ...old, undone: !single || concurrentBatchUndo,
@@ -136,12 +150,12 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
   })
   await page.goto('./')
   await page.waitForFunction(() => Boolean(window.__pptTest?.studentMode))
-  await page.evaluate(async () => {
+  await page.evaluate(async section => {
     const { demoClass, board, shell } = window.__pptTest
     await demoClass.enter()
     await board.loadConfirmed({ rows: [], token: 'a'.repeat(64) })
-    shell.navigate('work')
-  })
+    shell.navigate(section)
+  }, section)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   const more = button(page.locator('.ppt-work-topbar'), '更多功能')
   if (await more.isVisible()) await more.click()
@@ -482,4 +496,120 @@ test('十種學務動作逐筆顯示，只有訂正的可撤銷操作會被整�
   await expect(due.getByText('未設定')).toBeVisible()
   await expect(correct(due, '合成作業甲 · 第 2 輪')).toBeVisible()
   await expect(due.getByRole('button', { name: /^撤銷這/ })).toHaveCount(0)
+})
+
+const projectedTask = (title, fields) => ({
+  entity: 'task', key: { task_id: title }, rev: 4,
+  value: { title, due_on: '2026-12-09', published_on: '2026-12-04', task_type: '作業',
+    page_text: '第 31 頁', voided: false, ...fields },
+})
+const projectedRound = (correction_id, round, fields) => ({
+  entity: 'correction', key: { correction_id }, rev: 3, basis_rev: 1,
+  value: { task_id: '合成作業甲', student_id: studentIdOf(1), status: 'required',
+    round, due_on: '2026-12-09', ...fields },
+})
+const schoolRows = [
+  projectedTask('合成作業甲', { title: '合成作業甲現況' }), projectedTask('合成作業乙', { voided: true }),
+  projectedRound('合成訂正1', 2), projectedRound('合成第一輪', 1, { status: 'cancelled', due_on: null }),
+]
+const previousEdit = batch('昨天作業', [editedTask], '2026-12-05T13:17:00Z')
+const previousVoidedEdit = batch('昨天改過已作廢作業', [{
+  ...editedTask, task_id: '合成作業乙', task_title: '合成作業乙',
+}], '2026-12-05T13:16:00Z')
+const changedCorrection = batch('訂正後來被改過', [correction('correction.require', 1, {
+  correction_id: '合成第一輪', round: 1, result: 'changed', can_undo: false, transaction_id: '合成交易',
+})], '2026-12-05T13:15:00Z')
+const returnToSummary = root => button(root, '回到小野摘要')
+const editDialog = page => page.getByRole('dialog', { name: '編輯', exact: true })
+const correctionPassport = page => page.getByRole('dialog', { name: /測試01/ })
+const roundRow = (root, id = '合成訂正1') => root.locator('[data-correction-id="' + id + '"]')
+const dateMenu = root => root.getByRole('combobox', { name: '日期' })
+
+test('地圖上的作業更正能存目前投影，回摘要保留昨天、展開、捲動與焦點', async ({ page }) => {
+  const filler = Array.from({ length: 18 }, (_, index) =>
+    batch('合成批次' + index, [mark(1)], '2026-12-05T14:00:00Z'))
+  const { root, sent } = await enter(page, { section: 'map', extraRows: schoolRows,
+    batches: [...filler, previousEdit, previousVoidedEdit, ...correctableBatches] })
+  await dateMenu(root).selectOption('2026-12-05')
+  const previous = await toggle(root, '昨天作業')
+  await expect(previous.getByText('12/7（一）')).toBeVisible()
+  const opener = correct(previous)
+  await opener.scrollIntoViewIfNeeded()
+  const scroll = () => root.locator('.ppt-agent-history').evaluate(node => node.scrollTop)
+  const savedScroll = await scroll()
+  expect(savedScroll).toBeGreaterThan(0)
+  await opener.click()
+  const edit = editDialog(page)
+  await expect(edit.getByLabel('任務名稱')).toHaveValue('合成作業甲現況')
+  await expect(edit.getByLabel('頁碼')).toHaveValue('第 31 頁')
+  await expect(edit.getByLabel('截止日')).toHaveValue('2026-12-09')
+  await returnToSummary(edit).click()
+  await expect(opener).toBeFocused()
+  await expect(dateMenu(root)).toHaveValue('2026-12-05')
+  await expect(previous.getByRole('table', { name: '逐筆明細' })).toBeVisible()
+  expect(await scroll()).toBe(savedScroll)
+  await opener.click()
+  await edit.getByLabel('任務名稱').fill('合成作業甲手動更正')
+  await button(edit, '儲存變更').click()
+  await expect(opener).toBeFocused()
+  await expect.poll(() => sent.at(-1)).toMatchObject({
+    type: 'task.update', payload: { task_id: '合成作業甲', title: '合成作業甲手動更正' },
+  })
+  await opener.click()
+  await expect(edit.getByLabel('任務名稱')).toHaveValue('合成作業甲手動更正')
+  await returnToSummary(edit).click()
+
+  const voidedEdit = await toggle(root, '昨天改過已作廢作業')
+  await correct(voidedEdit, '合成作業乙').click()
+  const overview = page.getByRole('dialog', { name: '作業總覽' })
+  const voidedCard = overview.locator('[data-task-overview-card="合成作業乙"]')
+  await expect(button(voidedCard, '恢復')).toBeFocused()
+  await expect(overview.getByRole('button', { name: /^已作廢/ })).toHaveAttribute('aria-pressed', 'true')
+  await returnToSummary(overview).click()
+
+  await dateMenu(root).selectOption('2026-12-06')
+  const create = await toggle(root, '混合學務')
+  await correct(create).click()
+  await expect(edit.getByLabel('任務名稱')).toHaveValue('合成作業甲手動更正')
+  await returnToSummary(edit).click()
+  const lifecycle = await toggle(root, '作廢與恢復')
+  await correct(lifecycle, '合成作業乙').click()
+  await expect(button(voidedCard, '恢復')).toBeFocused()
+  await returnToSummary(overview).click()
+  await correct(lifecycle).click()
+  await expect(button(overview.locator('[data-task-overview-card="合成作業甲"]'), '作廢')).toBeFocused()
+  await returnToSummary(overview).click()
+  await expect(correct(lifecycle)).toBeFocused()
+})
+
+test('護照定位到指定訂正輪次，改期限存檔後焦點留在該輪', async ({ page }) => {
+  const { root, sent } = await enter(page, { extraRows: schoolRows, batches: [...correctableBatches, changedCorrection] })
+  await dateMenu(root).selectOption('2026-12-05')
+  const due = await toggle(root, '昨天期限')
+  const opener = correct(due, '合成作業甲 · 第 2 輪')
+  await opener.click()
+  const passport = correctionPassport(page)
+  const round = roundRow(passport)
+  await expect(round.getByRole('heading')).toBeFocused()
+  await expect(round.getByText('期限 12/9（三）')).toBeVisible()
+  await button(round, '改期限').click()
+  const form = page.getByRole('dialog', { name: '改期限', exact: true })
+  const input = form.getByLabel('期限（可空白）')
+  await expect(input).toHaveValue('2026-12-09')
+  await input.fill('2026-12-10')
+  await button(form, '儲存變更').click()
+  await expect(round.getByText('期限 12/10（四）')).toBeVisible()
+  await expect(round.locator(':focus')).toHaveCount(1)
+  await expect.poll(() => sent.at(-1)).toMatchObject({
+    type: 'correction.set_due', payload: { correction_id: '合成訂正1', due_on: '2026-12-10' },
+  })
+  await returnToSummary(passport).click()
+  await expect(opener).toBeFocused()
+  const changed = await toggle(root, '訂正後來被改過')
+  await button(changed, '查看現況').click()
+  const first = roundRow(passport, '合成第一輪')
+  await expect(first.getByRole('heading')).toBeFocused()
+  await expect(button(first, '改期限')).toHaveCount(0)
+  await returnToSummary(passport).click()
+  await expect(button(changed, '查看現況')).toBeFocused()
 })
