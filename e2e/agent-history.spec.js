@@ -83,6 +83,17 @@ const bought = points(1, { type: 'shop.purchase', op_id: '合成購買一', amou
   item_id: ledgerItem, product: ledgerProduct,
   changes: [{ entity: 'inventory_item', key: { item_id: ledgerItem }, prev_rev: 0, rev: 1 }] })
 const used = { ...bought, type: 'inventory.use', op_id: '合成使用一', amount: 0 }
+const saved = {
+  type: 'product.save', op_id: '合成改商品', product: ledgerProduct, student: null, amount: null,
+  is_new: true, committed: true, result: 'correctable', can_undo: false,
+  changes: [{ field: 'description', before: '合成原說明', after: null }],
+}
+const created = { ...saved, op_id: '合成新增商品', changes: [
+  { field: 'name', after: ledgerProduct.name }, { field: 'price', after: 15 },
+  { field: 'price_unit', after: 'point' }, { field: 'stock', after: 3 },
+] }
+const retired = { ...saved, type: 'product.retire', op_id: '合成停用商品',
+  changes: [{ field: 'disabled', before: false, after: true }] }
 
 test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page }) => {
   const transactions = batch('交易單筆', [adjusted, bought, used], today.effective_at)
@@ -94,6 +105,63 @@ test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page 
     await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'op.undo', payload: { target_op_id: member.op_id } })
     await expect(card.locator('[data-agent-result="undone"]')).toHaveCount(transactions.members.indexOf(member) + 1)
   }
+})
+
+test('交易商店批次按人與商品去重，依動作順序顯示標題', async ({ page }) => {
+  const when = today.effective_at
+  const namedTask = { ...saved, type: 'task.create', task_id: '合成作業一' }
+  const due = { ...adjusted, type: 'correction.set_due' }
+  const { root } = await enter(page, { extraRows: ledgerRows, batches: [
+    batch('單一更正', [adjusted], when),
+    batch('商品操作', [saved, created, { ...saved, op_id: '合成再次修改' }], when),
+    batch('同人購買', [bought, { ...bought, op_id: '合成購買二', item_id: '合成道具二' }], when),
+    batch('全部未成立', [{ ...adjusted, committed: false, result: 'not_committed', can_undo: false }], when),
+    batch('全部類別', [retired, used, due, bought, saved, adjusted, namedTask, points(2), mark(1), created], when),
+    batch('小野撤銷購買', [{ ...agentReversal.members[0], undo_targets: [
+      { op_id: bought.op_id, type: bought.type, student: bought.student, status: null, amount: bought.amount },
+    ] }], when),
+  ] })
+  const titles = {
+    單一更正: '更正點數 1 人', 商品操作: '新增商品 1 項、改商品 1 項', 同人購買: '購買商品 1 人',
+    全部未成立: '沒有記錄成立', 小野撤銷購買: '撤銷購買商品 1 人',
+    全部類別: '點收 1 人、加分 1 人、新增作業 1 份、改訂正期限 1 人、更正點數 1 人、購買商品 1 人、使用道具 1 人、新增商品 1 項、改商品 1 項、停用商品 1 項',
+  }
+  for (const [id, title] of Object.entries(titles)) {
+    await expect(group(root, id).getByText(title, { exact: true })).toBeVisible()
+  }
+  const reversed = await toggle(root, '小野撤銷購買')
+  await expect(reversed.getByRole('cell', { name: '購買商品', exact: true })).toBeVisible()
+  await expect(reversed.getByText('扣 15 分')).toHaveCount(0)
+})
+
+test('逐筆顯示交易對象與幣名，整批撤銷後保留商品更正', async ({ page }) => {
+  const when = today.effective_at
+  const { root, sent } = await enter(page, { extraRows: ledgerRows, batches: [
+    batch('交易商品混合', [adjusted, bought, used, saved], when), batch('只含商品', [created, retired], when),
+    batch('同額與空額更正', [
+      { ...adjusted, op_id: '合成同額', changes: [{ field: 'amount', before: 30, after: 30 }] },
+      { ...adjusted, op_id: '合成空額', changes: [] },
+    ], when),
+  ] })
+  const only = await toggle(root, '只含商品')
+  await expect(button(only, '撤銷這批')).toHaveCount(0)
+  await expect(button(only, '撤銷這筆')).toHaveCount(0)
+  const same = await toggle(root, '同額與空額更正')
+  await expect(same.getByText('+30 積分', { exact: true })).toBeVisible()
+  await expect(same.getByRole('cell', { name: '更正點數', exact: true })).toHaveCount(1)
+  const mixed = await toggle(root, '交易商品混合')
+  await expect(mixed.getByText('+30 → +25 積分', { exact: true })).toBeVisible()
+  await expect(mixed.getByText('合成書籤 · -15 積分', { exact: true })).toBeVisible()
+  await expect(mixed.getByRole('cell', { name: '使用道具 合成書籤', exact: true })).toBeVisible()
+  const product = mixed.getByRole('row').filter({ hasText: '改商品' })
+  await expect(product.getByText('可更正', { exact: true })).toBeVisible()
+  await expect(button(product, '前往更正：合成書籤')).toBeVisible()
+  await expect(button(product, '撤銷這筆')).toHaveCount(0)
+  await button(mixed, '撤銷這批').click()
+  await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'batch.undo', payload: { batch_id: '交易商品混合' } })
+  await expect(mixed.getByRole('row').filter({ hasText: '購買商品' }).getByText('已撤銷', { exact: true })).toBeVisible()
+  await expect(product.getByText('可更正', { exact: true })).toBeVisible()
+  await expect(button(product, '前往更正：合成書籤')).toBeVisible()
 })
 
 async function enter(page, { batches = [partial, yesterday, today, correctable, settled, ignored], stale = false,
@@ -164,7 +232,8 @@ async function enter(page, { batches = [partial, yesterday, today, correctable, 
     const next = old => ({
       ...old, undone: !single || concurrentBatchUndo,
       members: old.members.map(member => {
-        if (member.type.startsWith('task.') || member.type === 'correction.set_due') return member
+        if (member.type.startsWith('task.') || member.type === 'correction.set_due' ||
+          ['product.save', 'product.retire'].includes(member.type)) return member
         if (member.op_id === op.payload.target_op_id) {
           return { ...member, result: concurrentBatchUndo ? 'previously_undone' : 'undone', can_undo: false }
         }
