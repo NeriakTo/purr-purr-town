@@ -41,6 +41,9 @@ export const agentHistorySummaryTypes = new Set([
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
+  'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
+  'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
+  'announcement.remove', 'seating.save',
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
 export const signed = amount => amount > 0 ? '+' + amount : String(amount)
@@ -131,6 +134,17 @@ export function schoolworkOriginal(member) {
   const fields = schoolworkChanges(member)
   return fields.length ? '小野修改前：' + fields.map(({ label, before }) => label + ' ' + before).join('、') : ''
 }
+const classroomActions = {
+  'class.update_info': '改村莊基本資訊',
+  'student.add': '新增村民',
+  'student.update_profile': '改村民資料',
+  'student.set_enrollment': '改在學狀態',
+  'student.set_exempt_rules': '改自動免交規則',
+  'group.assign_students': '小隊分配',
+  'announcement.remove': '移除公告',
+  'seating.save': '調整座位表',
+}
+
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
@@ -139,7 +153,16 @@ function action(member) {
   if (member.type === 'product.save') {
     return member.changes?.some(change => Object.hasOwn(change, 'before')) ? '改商品' : '新增商品'
   }
-  return taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
+  if (member.type === 'class.set_status') {
+    const status = member.status ?? member.changes?.find(({ field }) => field === 'status')?.after
+    return status === 'archived' ? '封存這個班' : '取消封存'
+  }
+  if (member.type === 'group.save' || member.type === 'announcement.save') {
+    const edited = member.changes?.some(change => Object.hasOwn(change, 'before'))
+    if (member.type === 'group.save') return edited ? '改小隊名稱與組長' : '新增小隊'
+    return edited ? '改公告' : '新增公告'
+  }
+  return classroomActions[member.type] ?? taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
     productActions[member.type] ?? teacherUndoActions[member.type] ?? '記錄'
 }
 export const requiresReview = member => member.result === 'unavailable' ||
