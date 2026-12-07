@@ -1,13 +1,15 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { SKIP_REASONS } from '../checkin/checkin-model.js'
 import { agentUndoOptions } from '../ops/undo.definitions.js'
 import { createBatchUndoOperation, createUndoOperation } from '../ops/undo.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import { usePassportSettlements } from '../passport/passport-data.js'
 import { publishOverviewChange } from '../task-overview/task-overview-write.js'
 import {
-  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, requiresReview, resultLabels, useAgentHistoryDate,
+  actionLabel, agentHistoryBatches, changeDescription, isCheckIn, isSchoolwork, requiresReview, resultLabels,
+  schoolworkChanges, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
 
 const staleCodes = new Set(['ALREADY_UNDONE', 'STALE_STATE', 'UNDO_CONFLICT'])
@@ -31,12 +33,13 @@ function openCurrent(member, trigger) {
     isCheckIn(member) ? { taskId: member.task_id } : { transactionId: member.transaction_id })
 }
 
-function MemberRow({ member, reversal, disabled, onUndo }) {
+function MemberRow({ member, reversal, disabled, onUndo, onCorrect }) {
   const description = changeDescription(member)
   const { student } = member
   const canView = requiresReview(member) && student && (member.task_id || member.transaction_id)
-  return <tr data-agent-result={member.result}>
-    <td>{student ? [student.seat == null ? null : student.seat + '號', student.name].filter(Boolean).join(' ') : '—'}</td>
+  const canCorrect = !reversal && isSchoolwork(member) && member.result === 'correctable'
+  return <><tr data-agent-result={member.result}>
+    <td>{studentLabel(student)}</td>
     <td>{actionLabel(member, reversal)}</td>
     <td>{resultLabels[member.result]}{description && <span className="ppt-agent-history__change">{description}</span>}</td>
     <td className="ppt-agent-history__operation">
@@ -44,8 +47,30 @@ function MemberRow({ member, reversal, disabled, onUndo }) {
         onClick={() => onUndo(member)}>撤銷這筆</button>}
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
+      {canCorrect && <button type="button" className="ppt-button" aria-label={'前往更正：' + schoolworkSubject(member)}
+        onClick={event => onCorrect?.(member, event.currentTarget)}>前往更正</button>}
     </td>
-  </tr>
+  </tr>{!reversal && isSchoolwork(member) && <SchoolworkDetails member={member} />}</>
+}
+
+function SchoolworkDetails({ member }) {
+  const changes = schoolworkChanges(member)
+  const isVoid = member.type === 'task.void'
+  const amounts = isVoid ? member.reversal_amounts ?? [] : []
+  const cancelled = isVoid ? member.cancelled_proposal_count ?? 0 : 0
+  const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
+  if (!changes.length && !amounts.length && !cancelled && !unresolved) return null
+  return <tr className="ppt-agent-history__values"><td colSpan={4}>
+    {changes.length > 0 && <table aria-label="前後值">
+      <thead><tr><td /><th scope="col">修改前</th><th scope="col">修改後</th></tr></thead>
+      <tbody>{changes.map(({ label, before, after }) =>
+        <tr key={label}><th scope="row">{label}</th><td>{before}</td><td>{after}</td></tr>)}</tbody>
+    </table>}
+    {amounts.length > 0 && <ul>{amounts.map(({ student, amount }) =>
+      <li key={student.id}>{studentLabel(student)} {signed(amount)}</li>)}</ul>}
+    {cancelled > 0 && <p>{cancelled} 筆{SKIP_REASONS.PROPOSAL_PENDING}已取消</p>}
+    {unresolved > 0 && <p>{unresolved} 筆舊紀錄的扣分還沒裁決，這次沒有退</p>}
+  </td></tr>
 }
 
 function AgentBatch({ item, expanded, onToggle, onUndo, busy, disabled, staleTarget, success }) {

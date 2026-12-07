@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { STATUS } from '../passport/passport-model.js'
+import { TASK_EDIT_LABELS } from '../today/edit-task.js'
 
 const zone = 'Asia/Taipei'
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
@@ -45,7 +46,7 @@ export const agentHistorySummaryTypes = new Set([
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
-const signed = amount => amount > 0 ? '+' + amount : String(amount)
+export const signed = amount => amount > 0 ? '+' + amount : String(amount)
 const taskActions = {
   'task.create': '新增作業',
   'task.update': '改作業資料',
@@ -61,6 +62,52 @@ const correctionActions = {
   'correction.set_due': '改訂正期限',
 }
 const taskLabels = Object.values(taskActions)
+export const isCorrection = member => Object.hasOwn(correctionActions, member.type)
+export const isSchoolwork = member => Object.hasOwn(taskActions, member.type) || isCorrection(member)
+export const schoolworkSubject = member => [
+  member.task_title || '作業',
+  isCorrection(member) && Number.isInteger(member.round) ? '第 ' + member.round + ' 輪' : null,
+].filter(Boolean).join(' · ')
+export const studentLabel = student => student ?
+  [student.seat == null ? null : student.seat + '號', student.name].filter(Boolean).join(' ') || '—' : '—'
+
+const otherTaskFields = { published_on: '發布日', assignee_ids: '指派對象' }
+const schoolworkFields = {
+  'task.update': { ...TASK_EDIT_LABELS, ...otherTaskFields },
+  'task.void': { voided: '狀態' },
+  'task.restore': { voided: '狀態' },
+  'correction.set_due': { due_on: '期限' },
+}
+
+function assignmentLabel(value) {
+  return Array.isArray(value) && value.length ? '指定 ' + value.length + ' 人' : '全班'
+}
+
+function fieldValue(field, value) {
+  if (field === 'voided') return value ? '已作廢' : '使用中'
+  if (field === 'assignee_ids') return assignmentLabel(value)
+  if (field === 'due_on' || field === 'published_on') return value ? historyDateLabel(value) : '未設定'
+  return value || '（空白）'
+}
+
+export function schoolworkChanges(member) {
+  if (member.type === 'task.create' && member.committed) {
+    const values = new Map(member.changes?.map(({ field, after }) => [field, after]))
+    const due = values.get('due_on')
+    const assignees = values.get('assignee_ids')
+    const parts = [values.get('title') || schoolworkSubject(member)]
+    if (due) parts.push('截止 ' + shortDay.format(new Date(due + 'T00:00:00+08:00')))
+    if (Array.isArray(assignees) && assignees.length) parts.push(assignmentLabel(assignees))
+    return [{ label: '作業', before: '尚未建立', after: parts.join(' · ') }]
+  }
+  const fields = schoolworkFields[member.type] ?? {}
+  return (member.changes ?? []).flatMap(({ field, before, after }) => {
+    if (!Object.hasOwn(fields, field) || before === undefined || after === undefined || before === after) return []
+    if (field === 'assignee_ids' && Array.isArray(before) && Array.isArray(after) &&
+      before.length === after.length && before.every(id => after.includes(id))) return []
+    return [{ label: fields[field], before: fieldValue(field, before), after: fieldValue(field, after) }]
+  })
+}
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
@@ -84,6 +131,7 @@ export function actionLabel(member, reversal = false) {
     return action(member)
   }
   if (isCheckIn(member)) return [member.task_title, STATUS[member.status]].filter(Boolean).join(' · ') || '點收'
+  if (isSchoolwork(member)) return action(member) + ' ' + schoolworkSubject(member)
   return [action(member), Number.isFinite(member.amount) ? signed(member.amount) : null].filter(Boolean).join(' ')
 }
 
