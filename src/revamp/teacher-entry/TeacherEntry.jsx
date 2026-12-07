@@ -133,8 +133,11 @@ function ClassPicker({ db, login, localClassId, focusPicker }) {
   const pickerHeading = useRef(null)
   const focusHeading = useCallback(() => pickerHeading.current?.focus({ preventScroll: true }), [])
   useLayoutEffect(() => {
-    const classId = appStore.consumeClassArchiveFocus(login)
-    if (classId) setArchiveDestination(classId)
+    const frame = requestAnimationFrame(() => {
+      const classId = appStore.consumeClassArchiveFocus(login)
+      if (classId) setArchiveDestination(classId)
+    })
+    return () => cancelAnimationFrame(frame)
   }, [login])
   useLayoutEffect(() => {
     if (!focusPicker) return undefined
