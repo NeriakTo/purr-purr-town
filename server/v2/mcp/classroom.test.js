@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass } from '../../db-v2/test-support/agent-fixtures.js'
-import { submit as teacherSubmit, teacher } from '../../db-v2/test-support/operations.js'
+import { teacher } from '../../db-v2/test-support/operations.js'
 import { buildV2App } from '../app.js'
-import { queryOwnedClasses } from '../read/classes.js'
 import { createTestSession } from '../test-support/fixtures.js'
+import { envelope, sendOps } from '../test-support/ops.js'
 import { readJson } from '../test-support/read-json.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { queryAgentBatches } from '../read/agent-batches.js'
@@ -394,7 +394,11 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     const archiveId = randomUUID()
     const archived = operation('class.set_status', { status: 'archived' }, 1)
     expect(await f.write([archived], { call_id: archiveId })).toMatchObject([{ code: 'OK' }])
-    expect(await queryOwnedClasses(f.client, teacher.id)).toEqual(expect.arrayContaining([
+    const app = buildV2App({ pool: f.pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(f.client, teacher.id)
+    const context = { app, token, target: f }
+    expect((await readJson(context, 'classes')).classes).toEqual(expect.arrayContaining([
       expect.objectContaining({ class_id: f.classId, value: expect.objectContaining({ status: 'archived' }) }),
     ]))
     expect((await f.read('get_class_info')).class_info).toMatchObject([{ status: 'archived', rev: 2 }])
@@ -425,17 +429,15 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     expect(batches.find(batch => batch.batch_id === archiveId).members).toMatchObject([
       { op_id: archived.op_id, type: 'class.set_status', status_value: 'archived' },
     ])
-    const app = buildV2App({ pool: f.pool })
-    onTestFinished(() => app.close())
-    const auth = await createTestSession(f.client, teacher.id)
-    const summary = (await readJson({ app, token: auth, target: f }, 'state')).agent_batches
+    const summary = (await readJson(context, 'state')).agent_batches
     expect(summary.find(batch => batch.batch_id === archiveId).members).toMatchObject([
       { type: 'class.set_status', result: 'correctable', can_undo: false },
     ])
-    const restored = await teacherSubmit(f.client, {
+    const restored = await sendOps(context, envelope(f.classId, [{
       class_id: f.classId, ...operation('class.set_status', { status: 'active' }, 2),
-    })
-    expect(restored.code).toBe('OK')
+    }]))
+    expect(restored.statusCode).toBe(200)
+    expect(restored.json()).toMatchObject({ receipts: [{ code: 'OK' }] })
     const retries = ops.map((op, index) => ({
       ...op, op_id: randomUUID(), ...(index === 0 && { expect: { rev: 3 } }),
     }))
