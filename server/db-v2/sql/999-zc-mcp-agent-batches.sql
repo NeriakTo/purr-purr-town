@@ -11,7 +11,6 @@ DECLARE
   );
 BEGIN
   PERFORM check_operation_input_and_target(request, actor);
-  PERFORM check_mcp_undo_proposal(request, actor);
   RETURN true;
 EXCEPTION WHEN SQLSTATE 'P604R' THEN
   RETURN false;

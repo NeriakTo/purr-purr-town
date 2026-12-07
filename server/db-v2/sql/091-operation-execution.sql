@@ -64,9 +64,7 @@ BEGIN
     END IF;
     PERFORM check_operation_input_and_target(p_op, p_actor);
 
-    IF p_mcp AND p_op->>'type' = 'op.undo' THEN
-      PERFORM check_mcp_undo_proposal(p_op, p_actor);
-    ELSIF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
+    IF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
       IF p_rule_repeated OR mcp_rule_already_applied(p_op, p_time) THEN
         PERFORM reject_operation('INVALID_TRANSITION');
       END IF;

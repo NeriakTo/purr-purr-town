@@ -90,20 +90,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION ppt.check_mcp_undo_proposal(p_op jsonb, p_actor jsonb)
-RETURNS void
-LANGUAGE plpgsql
-SET search_path = pg_catalog, ppt, pg_temp
-AS $$
-DECLARE
-  target operations := load_undo_target(p_op);
-BEGIN
-  IF target.type IN ('submission.set_status', 'confirmation.confirm')
-      AND target.receipt->'result'->'noop' IS DISTINCT FROM 'true'::jsonb THEN
-    PERFORM check_mcp_undo_submission_proposal(target, p_actor);
-  END IF;
-END;
-$$;
+DROP FUNCTION IF EXISTS ppt.check_mcp_undo_proposal(jsonb, jsonb);
 
 CREATE OR REPLACE FUNCTION ppt.apply_undo_operation(p_op jsonb, p_time timestamptz)
 RETURNS ppt.operation_outcome
