@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 
 import { addAgentClass, addAgentTask, addManualRule } from '../../db-v2/test-support/agent-fixtures.js'
 import { propose } from '../../db-v2/test-support/confirmations.js'
 import { teacher as classOwner } from '../../db-v2/test-support/operations.js'
-import { commitOperation } from '../../db-v2/test-support/schoolwork.js'
+import { commitOperation, createTask } from '../../db-v2/test-support/schoolwork.js'
 import { buildV2App } from '../app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { createTestSession } from '../test-support/fixtures.js'
@@ -245,6 +245,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     const submitted = result(await call(app, 'submit_operations', args, token))
     expect(submitted.receipts[0]).toMatchObject({
       op_id: args.ops[0].op_id, status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
+      result: { cancelled_proposal_count: 1 },
     })
     expect(result(await read('get_tasks_and_submissions')).tasks_and_submissions).toContainEqual(
       expect.objectContaining({ task_id: taskId, student_id: studentId, has_pending_proposal: false }),
@@ -290,7 +291,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     await commitOperation(client, propose(target, 'on_time'))
     expect((await read()).batches[0].members).toMatchObject([{ op_id: mark.op_id, can_undo: true }])
     expect((await submit(batch([undoOp(mark.op_id)], classId))).receipts).toMatchObject([
-      { status: 'committed', code: 'OK' },
+      { status: 'committed', code: 'OK', result: { cancelled_proposal_count: 1 } },
     ])
     const additions = [firstId, secondId].map(studentId => {
       const op = adjust(studentId)
@@ -344,4 +345,53 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     }])
   })
 
+  test('回覆及老師摘要保留點收、單筆撤銷與整批撤銷的提議取消數', async () => {
+    const { client } = database
+    const fixture = await addAgentClass(client, 4)
+    const { classId, studentIds } = fixture
+    for (const [index, studentId] of studentIds.entries()) {
+      await client.query('UPDATE ppt.students SET name = $1 WHERE class_id = $2 AND student_id = $3',
+        ['測試0' + (index + 1), classId, studentId])
+    }
+    const task = createTask(classId, { title: '合成提議取消驗收' })
+    await commitOperation(client, task)
+    const taskId = task.payload.task_id
+    await client.query('DELETE FROM ppt.submissions WHERE class_id = $1 AND task_id = $2 AND student_id <> $3',
+      [classId, taskId, studentIds[0]])
+    const pool = database.createWebsitePool()
+    const print = vi.fn()
+    await runTokenCommand(pool, ['issue', '--label', '合成提議取消驗收', '--class', classId], print)
+    const mcp = buildMcpApp({ pool })
+    const teacherApp = buildV2App({ pool })
+    onTestFinished(async () => {
+      await mcp.close()
+      await teacherApp.close()
+    })
+    const submit = async args => result(await call(mcp, 'submit_operations', args, print.mock.calls[0][0]))
+    const proposeFor = studentId => commitOperation(client, propose({ classId, taskId, studentId }, 'on_time'))
+
+    await proposeFor(studentIds[0])
+    const noop = await submit(batch([checkIn(studentIds[0], taskId, 'pending', { rev: 1 })], classId))
+    const checked = await submit(batch([checkIn(studentIds[0], taskId, 'on_time', { rev: 1 })], classId))
+    const assigned = studentIds.slice(1).map(id => checkIn(id, taskId, 'pending', { rev: 0 }))
+    expect((await submit(batch([assigned[0]], classId))).receipts).toMatchObject([{ code: 'OK' }])
+    const original = batch([...assigned.slice(1), adjust(studentIds[0])], classId)
+    expect((await submit(original)).receipts).toMatchObject(Array(3).fill({ code: 'OK' }))
+    for (const studentId of studentIds.slice(1)) await proposeFor(studentId)
+
+    const single = await submit(batch([undoOp(assigned[0].op_id)], classId))
+    const reverseAll = batch([undoBatch(original.call_id, 3)], classId)
+    const whole = await submit(reverseAll)
+    expect(whole.receipts[0].result.items).toEqual(original.ops.toReversed().map(op => ({
+      target_op_id: op.op_id, code: 'OK',
+    })))
+    const token = await createTestSession(client, classOwner.id)
+    const { agent_batches: history } = await readJson({ app: teacherApp, token, target: fixture }, 'state')
+    for (const [saved, count] of [[noop, 0], [checked, 1], [single, 1], [whole, 2]]) {
+      expect(saved.receipts).toMatchObject([{ code: 'OK', result: { cancelled_proposal_count: count } }])
+      expect(history.find(row => row.batch_id === saved.call_id)?.members)
+        .toMatchObject([{ cancelled_proposal_count: count }])
+    }
+    expect((await submit(reverseAll)).receipts).toEqual([{ ...whole.receipts[0], replayed: true }])
+  })
 })

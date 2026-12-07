@@ -408,6 +408,30 @@ const correction = (type, seat, fields = {}) => schoolwork(type, {
 })
 const schoolBatch = (id, members) => batch(id, members, today.effective_at)
 
+test('展開點收及撤銷後逐筆顯示取消數，整批合計只出現一次且零筆不顯示', async ({ page }) => {
+  const point = seat => mark(seat, { task_title: '合成取消提議作業' })
+  const reversal = (type, count, undo_targets) => ({
+    op_id: type, type, is_new: true, committed: true, can_undo: false,
+    cancelled_proposal_count: count, undo_targets,
+  })
+  const { root } = await enter(page, { batches: [
+    schoolBatch('合成取消點收', [
+      { ...point(1), cancelled_proposal_count: 1 }, { ...point(2), cancelled_proposal_count: 0 },
+    ]),
+    schoolBatch('合成取消單撤', [reversal('op.undo', 1, [point(3)])]),
+    schoolBatch('合成取消整撤', [reversal('batch.undo', 2, [point(4), point(5)])]),
+  ] })
+  for (const [id, count, seat] of [
+    ['合成取消點收', 1, 1], ['合成取消單撤', 1, 3], ['合成取消整撤', 2, 4],
+  ]) {
+    const expanded = await toggle(root, id)
+    const detail = expanded.locator('tr.ppt-agent-history__values')
+    await expect(detail).toHaveCount(1)
+    await expect(detail.getByText(count + ' 筆學生點收待確認已取消', { exact: true })).toBeVisible()
+    await expect(detail.locator('xpath=preceding-sibling::tr[1]')).toContainText(student(seat).name)
+  }
+})
+
 test('作業以份、訂正以人計入批次標題，只計已成立的對象', async ({ page }) => {
   const create = schoolwork('task.create')
   const { root } = await enter(page, { batches: [
