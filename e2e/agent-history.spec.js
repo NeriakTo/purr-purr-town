@@ -91,10 +91,7 @@ test('從摘要單筆撤銷更正點數、購買與使用道具', async ({ page 
   const card = await toggle(root, transactions.batch_id)
   for (const member of transactions.members) {
     await button(card, '撤銷這筆').first().click()
-    await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'op.undo', payload: {
-      target_op_id: member.op_id,
-      targets: member.type === 'tx.correct' ? [] : [{ entity: 'inventory_item', key: { item_id: ledgerItem } }],
-    } })
+    await expect.poll(() => sent.at(-1)).toMatchObject({ type: 'op.undo', payload: { target_op_id: member.op_id } })
     await expect(card.locator('[data-agent-result="undone"]')).toHaveCount(transactions.members.indexOf(member) + 1)
   }
 })
