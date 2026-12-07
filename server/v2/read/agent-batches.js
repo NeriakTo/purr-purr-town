@@ -62,6 +62,10 @@ function projectMember(member) {
     !member.basis_changed && member.item?.undo_op_id !== null && member.item?.code !== 'NOT_UNDOABLE' &&
     member.item?.code !== 'UNDO_CONFLICT'
   const base = { op_id, type, is_new, committed: is_new && status === 'committed', result, can_undo }
+  if (base.committed && (type === 'submission.set_status' || isUndo)) {
+    base.cancelled_proposal_count = member.cancelled_proposal_count ??
+      (changes ?? []).filter(({ entity, value }) => entity === 'confirmation' && value?.status === 'superseded').length
+  }
   if (isUndo) return { ...base, undo_targets: member.undo_targets }
   if (!supported) return base
   return {
@@ -144,6 +148,7 @@ export async function queryAgentBatches(client, classId, readTime) {
         'basis_rev', coalesce(round.basis_rev, submission.basis_rev),
         'transaction_id', transaction.transaction_id,
         'changes', op.receipt->'changes', 'amount', transaction.amount, 'item', undo_item.item,
+        'cancelled_proposal_count', op.receipt->'result'->'cancelled_proposal_count',
         'undo_targets', coalesce(undo_targets.items, '[]'::jsonb),
         'undo_id', undo.op_id, 'undo_batch', undo.batch_id, 'batch_undo_id', batch_undo.op_id,
         'inactive', (op.type = 'submission.set_status' OR round.correction_id IS NOT NULL)

@@ -199,8 +199,11 @@ export function agentHistoryBatches(batches, date, attention) {
     const items = []
     if (members.length) items.push(historyItem(batch, time, members, false))
     if (undoMembers.length) {
-      const targets = undoMembers.filter(member => member.committed).flatMap(member => member.undo_targets ?? [])
-        .map(target => ({ ...target, committed: true, result: 'undone', can_undo: false }))
+      const targets = undoMembers.filter(member => member.committed).flatMap(member =>
+        (member.undo_targets ?? []).map((target, index) => ({
+          ...target, committed: true, result: 'undone', can_undo: false,
+          cancelled_proposal_count: index === 0 ? member.cancelled_proposal_count : 0,
+        })))
       items.push(historyItem(batch, time, targets, true, members.length ? batch.batch_id + ':undo' : batch.batch_id))
     }
     return items

@@ -206,17 +206,20 @@ function boundedResult(data, id) {
 function projectReceipt(receipt, { type, payload }) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
+  if (status === 'committed' && ['submission.set_status', 'op.undo', 'batch.undo'].includes(type)) {
+    projected.result = { cancelled_proposal_count: receipt.result?.cancelled_proposal_count ?? 0 }
+  }
   if (type === 'op.undo' || type === 'batch.undo') {
     if (code === 'STALE_STATE' && type === 'batch.undo' && current) {
       projected.current = { op_count: current.op_count }
     } else if (code === 'UNDO_CONFLICT' && current) {
       projected.current = { reason: current.reason }
     } else if (status === 'committed' && type === 'batch.undo') {
-      projected.result = { items: receipt.result.items.map(item => ({
+      projected.result.items = receipt.result.items.map(item => ({
         target_op_id: item.target_op_id,
         code: item.code ?? 'OK',
         ...(item.code === 'UNDO_CONFLICT' && { reason: item.current?.reason }),
-      })) }
+      }))
       projected.warnings = receipt.warnings.map(({ code, target_op_id }) => ({ code, target_op_id }))
     }
     return projected

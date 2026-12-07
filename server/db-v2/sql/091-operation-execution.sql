@@ -80,6 +80,12 @@ BEGIN
       -- The first change is the task; subsequent changes describe its submissions.
       outcome.changes := jsonb_set(outcome.changes, '{0,value,assignee_ids}',
         coalesce(p_op->'payload'->'assignee_ids', 'null'::jsonb));
+    ELSIF p_mcp AND p_op->>'type' IN ('submission.set_status', 'op.undo') THEN
+      outcome.result := outcome.result || (
+        SELECT jsonb_build_object('cancelled_proposal_count', count(*))
+        FROM jsonb_array_elements(outcome.changes) AS entries(change)
+        WHERE change->>'entity' = 'confirmation' AND change->'value'->>'status' = 'superseded'
+      );
     END IF;
     seq := advance_class_sequence(p_op->>'class_id');
     receipt := operation_receipt(

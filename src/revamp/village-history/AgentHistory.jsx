@@ -59,14 +59,14 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect }) {
       {canCorrect && <button type="button" className="ppt-button" aria-label={'前往更正：' + schoolworkSubject(member)}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
-  </tr>{!reversal && isSchoolwork(member) && <SchoolworkDetails member={member} />}</>
+  </tr><MemberDetails member={member} schoolwork={!reversal && isSchoolwork(member)} /></>
 }
 
-function SchoolworkDetails({ member }) {
-  const changes = schoolworkChanges(member)
-  const isVoid = member.type === 'task.void'
+function MemberDetails({ member, schoolwork }) {
+  const changes = schoolwork ? schoolworkChanges(member) : []
+  const isVoid = schoolwork && member.type === 'task.void'
   const amounts = isVoid ? member.reversal_amounts ?? [] : []
-  const cancelled = isVoid ? member.cancelled_proposal_count ?? 0 : 0
+  const cancelled = member.cancelled_proposal_count ?? 0
   const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
   if (!changes.length && !amounts.length && !cancelled && !unresolved) return null
   return <tr className="ppt-agent-history__values"><td colSpan={4}>
