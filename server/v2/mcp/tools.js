@@ -12,6 +12,7 @@ const pageProperties = { class_id: text, limit: pageLimit, cursor: cursorText }
 const pageSchema = {
   type: 'object', additionalProperties: false, required: ['class_id'], properties: pageProperties,
 }
+const classSchema = { ...pageSchema, properties: { class_id: text } }
 const studentMarker = row => [row.seat_number, row.student_id]
 const studentPageSchema = { ...pageSchema, properties: { ...pageProperties, student_id: text } }
 const studentFilter = ({ student_id = null }) => [student_id]
@@ -24,7 +25,7 @@ const pages = {
     filters: ({ semester, student_id = null }) => [semester, student_id],
   },
   get_students: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_students($1, $2, $3, $4, $5)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_roster($1, $2, $3, $4, $5)',
     resultKey: 'students',
     marker: studentMarker,
   },
@@ -60,6 +61,21 @@ const pages = {
     marker: studentMarker,
     filters: studentFilter,
   },
+  get_groups: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_groups($1, $2, $3, $4)',
+    resultKey: 'groups',
+    marker: row => [row.group_key],
+  },
+  get_announcements: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_announcements($1, $2, $3, $4)',
+    resultKey: 'announcements',
+    marker: row => [row.announcement_id],
+  },
+}
+
+const classReads = {
+  get_class_info: { sql: 'SELECT * FROM ppt_agent.mcp_get_class_info($1, $2)', resultKey: 'class_info' },
+  get_seating: { sql: 'SELECT * FROM ppt_agent.mcp_get_seating($1, $2)', resultKey: 'seating' },
 }
 
 const uuidV4 = {
@@ -232,13 +248,17 @@ const tools = [
       properties: { ...pageProperties, semester: text, student_id: text },
     },
   },
-  { name: 'get_students', description: '按座號讀取班級名冊與分組。', inputSchema: pageSchema },
+  { name: 'get_students', description: '按座號讀取班級名冊、分組、免交規則與版本。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
   { name: 'get_products', description: '讀取商品、換算後價格、庫存與版本。', inputSchema: pageSchema },
   { name: 'get_backpacks', description: '按座號讀取學生點數餘額及持有或已使用的道具。', inputSchema: studentPageSchema },
+  { name: 'get_class_info', description: '讀取村莊基本資料、封存狀態與版本。', inputSchema: classSchema },
+  { name: 'get_groups', description: '讀取小隊名稱、組長編號與版本。', inputSchema: pageSchema },
+  { name: 'get_announcements', description: '讀取本班公告、移除狀態與版本。', inputSchema: pageSchema },
+  { name: 'get_seating', description: '讀取本班座位表與版本。', inputSchema: classSchema },
   submitTool,
 ]
 
@@ -476,7 +496,13 @@ export function createMcpTools(pool) {
     if (tool.name === submitTool.name) return submitOperations(pool, token.hash, args, id)
     const page = pages[tool.name]
     if (page) return getPage(tool.name, page, token, args, id)
+    const classRead = classReads[tool.name]
     try {
+      if (classRead) {
+        if (!token.class_ids.includes(args.class_id)) return toolError(classForbidden)
+        const { rows } = await readQuery(pool, classRead.sql, [token.hash, args.class_id])
+        return boundedResult({ [classRead.resultKey]: rows, next_cursor: null }, id)
+      }
       const { rows } = await readQuery(pool, 'SELECT * FROM ppt_agent.mcp_list_classes($1)', [token.hash])
       return boundedResult({ classes: rows }, id)
     } catch (error) {

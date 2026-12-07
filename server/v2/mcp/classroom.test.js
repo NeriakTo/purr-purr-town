@@ -21,6 +21,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     await client.query(
       "UPDATE ppt.students SET name = '測試' || lpad(seat_number::text, 2, '0') WHERE class_id = $1", [target.classId],
     )
+    await client.query(
+      "UPDATE ppt.classes SET name = '合成村莊', teacher = '合成村長', school_year = '115' WHERE class_id = $1",
+      [target.classId],
+    )
     const pool = database.createWebsitePool()
     let token
     await runTokenCommand(pool, ['issue', '--label', '合成村莊', '--class', target.classId], value => { token = value })
@@ -137,7 +141,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     const { seating: [seating] } = await read('get_seating')
     expect(info).toEqual({
       class_id: f.classId, name: expect.any(String), alias: null, teacher_name: expect.any(String),
-      school_year: expect.any(String), status: 'active', rev: 1, last_op_id: expect.any(String),
+      school_year: expect.any(String), status: 'active', rev: 1, last_op_id: null,
     })
     expect(announcement).toEqual({
       announcement_id, text: '合成公告', color: 'green', rotation: '12.5',
