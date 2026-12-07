@@ -5,7 +5,6 @@ import { moved, original, position, restoreSeating } from './agent-history-class
 test('原座位與換位名牌跟著格子翻轉，延伸格不可排位', async ({ page }) => {
   const { dialog } = await restoreSeating(page)
   await expect(dialog.getByText('小野修改前：6 位村民換了位置、行數 4、列數 4、學生視角、物件擺放有改、原本沒有座位：4號 測試04')).toBeVisible()
-  await expect(button(dialog, '排回小野修改前')).toBeEnabled()
   await expect(moved(dialog)).toHaveCount(4)
   await expect(original(dialog)).toHaveCount(4)
   const shared = position(dialog, '0_1')

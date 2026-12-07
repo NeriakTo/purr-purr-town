@@ -6,7 +6,7 @@ import { SeatingEditor } from './SeatingEditor.jsx'
 import { exportSeating, printSeating } from './seating-export.js'
 import { readSeating, saveSeating } from './seating-write.js'
 
-export function ConnectedSeating({ db, scope, isActive, registerClose }) {
+export function ConnectedSeating({ db, scope, isActive, registerClose, originalChanges }) {
   const { dataVersion } = useAppState()
   const [snapshot, setSnapshot] = useState(null)
   const [readFailed, setReadFailed] = useState(false)
@@ -40,7 +40,7 @@ export function ConnectedSeating({ db, scope, isActive, registerClose }) {
   return <>
     <span hidden ref={exportHost} />
     <SeatingEditor first={snapshot.base} students={snapshot.students} notCreated={snapshot.notCreated} writeReason={snapshot.writeReason}
-      registerClose={registerClose} isActive={isActive} readFailed={readFailed}
+      registerClose={registerClose} isActive={isActive} readFailed={readFailed} originalChanges={originalChanges}
       onReload={async () => {
         const latest = await readSeating(db, scope)
         if (latest?.base && isActive()) setSnapshot(latest)

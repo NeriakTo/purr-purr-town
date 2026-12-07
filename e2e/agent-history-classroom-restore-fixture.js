@@ -47,7 +47,7 @@ export function restoreSeating(page, { first = false, blocked = false, archived 
       ...(blocked && { '0_0': id(7) }) },
     objects: { '2_0': 'door' }, custom_objects: [],
   }
-  const changes = first ? seatingChanges.map(({ before: omitted, ...change }) => change) : seatingChanges
+  const changes = first ? seatingChanges.map(({ before: _before, ...change }) => change) : seatingChanges
   return openRestoreDestination(page, [member('seating.save', changes)], [
     ...roster, { entity: 'seating', key: { class_id: DEMO_SCOPE.classId }, rev: 1, value },
   ], '調整座位表', '座位表')

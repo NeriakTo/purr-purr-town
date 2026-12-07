@@ -198,6 +198,6 @@ export function openClassroomCorrection(member, rows, scope, returnFocus, backLa
     openBoardEditor({ scope, date: machineDate(formatDeviceDate(new Date())), opener: returnFocus, backLabel,
       announcementId: destination ? id : undefined, originalText: destination ? originalText(changedValues(member)) : '' })
   } else if (member.type === 'seating.save') {
-    openSeating(findFunction('seating'), options)
+    openSeating(findFunction('seating'), { ...options, originalChanges: member.changes })
   }
 }

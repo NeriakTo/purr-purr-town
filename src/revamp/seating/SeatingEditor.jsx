@@ -9,6 +9,7 @@ import { SeatingToolbar } from './SeatingToolbar.jsx'
 import {
   clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
 } from './seating-model.js'
+import { originalSeatingMarks, originalSeatingSummary } from './seating-original.js'
 
 const noAnnouncement = () => undefined
 const accessibility = {
@@ -18,7 +19,8 @@ const accessibility = {
   },
 }
 
-export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive, readFailed }) {
+export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive,
+  readFailed, originalChanges }) {
   const [base, setBase] = useState(first)
   const [value, setValue] = useState(first.value)
   const [reset, setReset] = useState(0)
@@ -32,6 +34,8 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   const objects = useMemo(() => objectCatalog(value), [value])
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   const disabled = busy || notCreated || Boolean(writeReason)
+  const originalSummary = originalChanges && originalSeatingSummary(originalChanges, students)
+  const marks = originalSummary ? originalSeatingMarks(value, originalChanges, students) : null
 
   function place(item, key) {
     if (disabled) return false
@@ -134,6 +138,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
           catch { setProblem('無法開啟列印視窗') }
         }} />
     </div>
+    {originalSummary && <div className="ppt-seating__original"><p>{originalSummary}</p></div>}
     <div className="ppt-seating__body" ref={body}>
       <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={accessibility}
         onDragStart={({ active }) => {
@@ -153,7 +158,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
             setValue(current => removeCustomObject(current, id))
             if (selected?.object === id) setSelected(null)
           }} />
-        <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled}
+        <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled} marks={marks}
           notCreated={notCreated} writeReason={writeReason} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onRemove={key => {
             const { [key]: removed, ...remaining } = value.objects
             if (removed !== undefined) setValue({ ...value, objects: remaining })
