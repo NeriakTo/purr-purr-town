@@ -109,6 +109,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     const f = await fixture(3)
     const { classId, client } = f
     const [first, second, third] = await addAgentTask(client, f, -5)
+    await client.query("UPDATE ppt.tasks SET title = '合成撤銷作業' WHERE class_id = $1 AND task_id = $2", [classId, first.taskId])
     const missing = await commitOperation(client, setStatus(first, 'missing'))
     const round = await createRound(client, second, { note: '合成訂正備註' })
     const proposed = await commitOperation(client, propose(third, 'missing'))
@@ -138,6 +139,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
     onTestFinished(() => app.close())
     const token = await createTestSession(client, teacher.id)
     const [first, second, third] = await addAgentTask(client, f)
+    await client.query("UPDATE ppt.tasks SET title = '合成點收摘要作業' WHERE class_id = $1 AND task_id = $2", [classId, first.taskId])
     const teacherPoints = await commitOperation(client, adjustment(first, 5))
     const own = adjustment(second, 10)
     expect((await f.submit([own])).receipts[0].code).toBe('OK')
@@ -156,6 +158,17 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野作業與訂正', () 
       [{ op_id: confirmed.op_id, type: 'confirmation.confirm', by: 'teacher',
         student: { id: third.studentId, seat: 3, name: '測試03' }, amount: null, status: null }],
     ])
+  })
+
+  test('小野撤銷老師改過基準的點收，仍只收到基準衝突原因', async () => {
+    const f = await fixture()
+    const target = await assignTask(f.client, f, { title: '合成點收基準作業' })
+    const mark = await commitOperation(f.client, setStatus(target, 'missing'))
+    await commitOperation(f.client, setStatus(target, 'on_time', { rev: 2 }))
+    const { receipts: [{ status, code, current }] } = await f.submit([undo(f.classId, mark.op_id)])
+    expect({ status, code, current }).toEqual({
+      status: 'rejected', code: 'UNDO_CONFLICT', current: { reason: 'basis_changed' },
+    })
   })
 
   test.each([

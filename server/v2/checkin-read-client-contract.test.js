@@ -72,7 +72,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('跨機點收讀取契約', 
 
 describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', () => {
   const fixtureForTest = useOpsFixtures()
-  async function setup() {
+  async function setup(title = '測試作業1') {
     const source = fixtureForTest()
     const f = { ...source, app: source.makeApp({ pool: source.database.createWebsitePool() }) }
     const { client, teacher } = f
@@ -86,7 +86,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', 
     }
     const roundId = ops[0].op_id
     const snapshot = { v: 1, round_id: roundId, task_id: taskId, view_date: '2026-11-22',
-      title: '測試作業1', device_created_at: '2026-11-22T08:00:00.000Z', skipped: [],
+      title, device_created_at: '2026-11-22T08:00:00.000Z', skipped: [],
       originals: ops.map((op, index) => ({ op_id: op.op_id, student_id: op.payload.student_id,
         name: '測試0' + (index + 1), seat: index + 1, mark: 'missing', before: 'pending',
         automatic: false, estimated_deduction: 999 })),
@@ -105,7 +105,12 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('遠端原輪復原資格', 
   }
 
   test('小野撤銷原輪一筆後，老師讀取仍可復原其餘列', async () => {
-    const { f, classId, taskId, ops, send, batch, undo, read, roundId } = await setup()
+    const title = '合成點收輪次作業'
+    const { f, classId, taskId, ops, send, batch, undo, read, roundId } = await setup(title)
+    await f.client.query('UPDATE ppt.tasks SET title = $3 WHERE class_id = $1 AND task_id = $2', [classId, taskId, title])
+    await f.client.query(
+      "UPDATE ppt.students SET name = '測試' || lpad(seat_number::text, 2, '0') WHERE class_id = $1", [classId],
+    )
     expect((await send(ops, batch)).map(item => item.status)).toEqual(['committed', 'committed'])
     await authorizeAgent(f.client, classId)
     const pool = f.database.createWebsitePool()

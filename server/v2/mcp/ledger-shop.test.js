@@ -137,6 +137,25 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野交易與商店', () 
     })
   })
 
+  test('小野撤銷老師後來改過的交易與已使用的購物，仍只收到衝突原因', async () => {
+    const f = await fixture()
+    const { classId, client } = f
+    const { result: { transactions: [root] } } = await commitOperation(client, adjustment(f, 50))
+    const correction = await commitOperation(client, correct(classId, root, 50, 42))
+    await commitOperation(client, correct(classId, root, 42, 40))
+    const product = saveProduct(classId, { name: '合成已使用商品' })
+    await commitOperation(client, product)
+    const buy = purchase({ ...f, productId: product.payload.product_id })
+    await commitOperation(client, buy)
+    await commitOperation(client, useItem(classId, buy.payload.item_id))
+    const { receipts } = await f.submit([correction, buy].map(op => undo(classId, op.op_id)))
+    expect(receipts.map(({ status, code, current }) => ({ status, code, current }))).toEqual(
+      ['tx_changed_later', 'item_state_changed'].map(reason => ({
+        status: 'rejected', code: 'UNDO_CONFLICT', current: { reason },
+      })),
+    )
+  })
+
   test('五種操作從 MCP 成立，舊入口維持拒絕', async () => {
     const f = await fixture()
     await setAgentLimits(f.client, f.classId, { max_points_per_tx: 2 })
