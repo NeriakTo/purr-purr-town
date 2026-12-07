@@ -118,6 +118,9 @@ function ledgerTargetJoins(op) {
   `
 }
 
+const balanceDelta = `CASE WHEN change->>'entity' = 'account' THEN
+  (change->'value'->>'balance')::numeric - (change->'prev_value'->>'balance')::numeric END`
+
 export async function queryAgentBatches(client, classId, readTime) {
   const { rows } = await client.query(`
     WITH batches AS (
@@ -129,7 +132,8 @@ export async function queryAgentBatches(client, classId, readTime) {
       FROM ppt.agent_calls AS call
       WHERE call.class_id = $1
     ), members AS (
-      SELECT call.call_id, call.class_id, op.committed_at,
+      SELECT call.call_id, call.class_id, op.op_id, op.committed_at,
+        CASE WHEN original.type IN ('payroll.run', 'duty.pay') THEN op.receipt->'changes' END AS salary_changes,
         CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.type
              WHEN op.type = 'op.undo' THEN original.type ELSE op.type END AS type,
         CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload
@@ -139,21 +143,27 @@ export async function queryAgentBatches(client, classId, readTime) {
       JOIN ppt.operations AS op ON op.class_id = call.class_id AND op.op_id = entry->>'op_id'
         AND op.status = 'committed'
       LEFT JOIN ppt.operations AS original ON original.class_id = op.class_id AND op.type = 'op.undo'
-        AND original.op_id = op.payload->>'target_op_id' AND original.actor_kind = 'agent'
-        AND original.actor_id = 'agent' AND original.type <> 'op.undo'
+        AND original.op_id = op.payload->>'target_op_id' AND original.type <> 'op.undo'
       WHERE entry->'is_new' = 'true'::jsonb
     ), counts AS (
-      SELECT member.call_id, count(*)::int AS op_count, max(member.committed_at) AS committed_at,
+      SELECT member.call_id, count(DISTINCT member.op_id)::int AS op_count, max(member.committed_at) AS committed_at,
              array_agg(DISTINCT student.seat_number ORDER BY student.seat_number)
                FILTER (WHERE student.seat_number IS NOT NULL) AS seats
       FROM members AS member
       LEFT JOIN ppt.corrections AS correction
         ON correction.class_id = member.class_id AND member.type LIKE 'correction.%'
         AND correction.correction_id = member.payload->>'correction_id'
+      LEFT JOIN ppt.confirmations AS confirmation ON confirmation.class_id = member.class_id
+        AND member.type = 'confirmation.confirm' AND confirmation.confirmation_id = member.payload->>'confirmation_id'
       ${ledgerTargetJoins('member')}
+      LEFT JOIN LATERAL (
+        SELECT change->'key'->>'student_id' AS student_id
+        FROM jsonb_array_elements(member.salary_changes) AS entries(change)
+        WHERE (${balanceDelta}) <> 0
+      ) AS salary ON true
       LEFT JOIN ppt.students AS student ON student.class_id = member.class_id AND student.student_id = CASE
         WHEN jsonb_typeof(member.payload->'student_id') = 'string' THEN member.payload->>'student_id'
-        ELSE coalesce(correction.student_id, root_tx.student_id, owned_item.student_id) END
+        ELSE coalesce(correction.student_id, root_tx.student_id, owned_item.student_id, confirmation.student_id, salary.student_id) END
       GROUP BY member.call_id
     ), visible_batches AS (
       SELECT call.*, coalesce(counts.committed_at, call.created_at) AS effective_at,
@@ -243,38 +253,6 @@ export async function queryAgentBatches(client, classId, readTime) {
       LEFT JOIN ppt.operations AS undo ON undo.class_id = call.class_id AND undo.type = 'op.undo'
         AND undo.status = 'committed' AND undo.payload->>'target_op_id' = op.op_id
       LEFT JOIN LATERAL (
-        SELECT jsonb_agg(jsonb_build_object(
-          'op_id', original.op_id, 'type', original.type,
-          'student', CASE WHEN owner.student_id IS NOT NULL THEN jsonb_build_object(
-            'id', owner.student_id, 'seat', owner.seat_number, 'name', owner.name
-          ) END,
-          'status', original.payload->'status',
-          'amount', coalesce(to_jsonb(original_tx.amount), original.payload->'amount')
-        ) ORDER BY reversed.position) AS items
-        FROM (
-          SELECT op.payload->>'target_op_id' AS target_id, 1::bigint AS position
-          WHERE op.type = 'op.undo'
-          UNION ALL
-          SELECT item->>'target_op_id', position
-          FROM jsonb_array_elements(op.receipt->'result'->'items') WITH ORDINALITY AS results(item, position)
-          WHERE op.type = 'batch.undo' AND item->>'outcome' = 'undone'
-        ) AS reversed
-        JOIN ppt.operations AS original ON original.class_id = call.class_id AND original.op_id = reversed.target_id
-          AND original.actor_kind = 'agent' AND original.actor_id = 'agent'
-        LEFT JOIN ppt.corrections AS correction ON correction.class_id = original.class_id
-          AND correction.correction_id = original.payload->>'correction_id'
-        ${ledgerTargetJoins('original')}
-        LEFT JOIN ppt.students AS owner ON owner.class_id = original.class_id
-          AND owner.student_id = coalesce(original.payload->>'student_id', correction.student_id, root_tx.student_id, owned_item.student_id)
-        LEFT JOIN ppt.transactions AS original_tx ON original_tx.class_id = original.class_id
-          AND original_tx.transaction_id = original.receipt->'result'->'transactions'->>0
-        WHERE op.status = 'committed' AND op.type IN ('op.undo', 'batch.undo') AND entry->'is_new' = 'true'::jsonb
-      ) AS undo_targets ON true
-      LEFT JOIN LATERAL (
-        SELECT change FROM jsonb_array_elements(op.receipt->'changes') AS changes(change)
-        WHERE change->>'entity' = 'submission'
-      ) AS submission_change ON op.type = 'submission.set_status'
-      LEFT JOIN LATERAL (
         SELECT jsonb_build_object(
           'reversal_amounts', coalesce(jsonb_agg(jsonb_build_object(
             'student', jsonb_build_object('id', fields.student_id, 'seat', affected.seat_number, 'name', affected.name),
@@ -285,14 +263,48 @@ export async function queryAgentBatches(client, classId, readTime) {
         ) AS value
         FROM jsonb_array_elements(op.receipt->'changes') WITH ORDINALITY AS entries(change, position)
         CROSS JOIN LATERAL (
-          SELECT change->'key'->>'student_id' AS student_id,
-            CASE WHEN change->>'entity' = 'account' THEN
-              (change->'value'->>'balance')::numeric - (change->'prev_value'->>'balance')::numeric
-            END AS amount
+          SELECT change->'key'->>'student_id' AS student_id, ${balanceDelta} AS amount
         ) AS fields
         LEFT JOIN ppt.students AS affected ON affected.class_id = call.class_id AND affected.student_id = fields.student_id
-        WHERE op.type = 'task.void'
-      ) AS void_result ON op.type = 'task.void'
+        WHERE op.type IN ('task.void', 'op.undo')
+      ) AS void_result ON op.type IN ('task.void', 'op.undo')
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object(
+          'op_id', original.op_id, 'type', original.type, 'by', original.actor_kind,
+          'student', CASE WHEN owner.student_id IS NOT NULL THEN jsonb_build_object(
+            'id', owner.student_id, 'seat', owner.seat_number, 'name', owner.name
+          ) END,
+          'status', original.payload->'status',
+          'amount', coalesce(to_jsonb(original_tx.amount), original.payload->'amount')
+        ) || CASE WHEN original.type IN ('payroll.run', 'duty.pay') THEN
+          jsonb_build_object('reversal_amounts', void_result.value->'reversal_amounts')
+        ELSE '{}'::jsonb END ORDER BY reversed.position) AS items
+        FROM (
+          SELECT op.payload->>'target_op_id' AS target_id, 1::bigint AS position
+          WHERE op.type = 'op.undo'
+          UNION ALL
+          SELECT item->>'target_op_id', position
+          FROM jsonb_array_elements(op.receipt->'result'->'items') WITH ORDINALITY AS results(item, position)
+          WHERE op.type = 'batch.undo' AND item->>'outcome' = 'undone'
+        ) AS reversed
+        JOIN ppt.operations AS original ON original.class_id = call.class_id AND original.op_id = reversed.target_id
+          AND original.type <> 'op.undo'
+        LEFT JOIN ppt.corrections AS correction ON correction.class_id = original.class_id
+          AND correction.correction_id = original.payload->>'correction_id'
+        LEFT JOIN ppt.confirmations AS confirmation ON confirmation.class_id = original.class_id
+          AND original.type = 'confirmation.confirm' AND confirmation.confirmation_id = original.payload->>'confirmation_id'
+        ${ledgerTargetJoins('original')}
+        LEFT JOIN ppt.students AS owner ON owner.class_id = original.class_id
+          AND owner.student_id = coalesce(original.payload->>'student_id', correction.student_id,
+            root_tx.student_id, owned_item.student_id, confirmation.student_id)
+        LEFT JOIN ppt.transactions AS original_tx ON original_tx.class_id = original.class_id
+          AND original_tx.transaction_id = original.receipt->'result'->'transactions'->>0
+        WHERE op.status = 'committed' AND op.type IN ('op.undo', 'batch.undo') AND entry->'is_new' = 'true'::jsonb
+      ) AS undo_targets ON true
+      LEFT JOIN LATERAL (
+        SELECT change FROM jsonb_array_elements(op.receipt->'changes') AS changes(change)
+        WHERE change->>'entity' = 'submission'
+      ) AS submission_change ON op.type = 'submission.set_status'
       LEFT JOIN LATERAL (
         SELECT item FROM jsonb_array_elements(batch_undo.receipt->'result'->'items') AS items(item)
         WHERE item->>'target_op_id' = op.op_id
