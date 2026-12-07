@@ -288,8 +288,9 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野 MCP 讀寫串接', (
     const markCall = batch([mark], classId)
     expect((await submit(markCall)).receipts).toMatchObject([{ code: 'OK' }])
     await commitOperation(client, propose(target, 'on_time'))
+    expect((await read()).batches[0].members).toMatchObject([{ op_id: mark.op_id, can_undo: true }])
     expect((await submit(batch([undoOp(mark.op_id)], classId))).receipts).toMatchObject([
-      { code: 'UNDO_CONFLICT', current: { reason: 'proposal_pending' } },
+      { status: 'committed', code: 'OK' },
     ])
     const additions = [firstId, secondId].map(studentId => {
       const op = adjust(studentId)

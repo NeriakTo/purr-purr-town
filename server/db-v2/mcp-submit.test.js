@@ -357,7 +357,7 @@ describeDatabase('小野 MCP 固定直寫', () => {
     expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: 10 }])
   })
 
-  it.each(['單筆', '整批'])('小野%s撤銷保留待審提議，老師仍可撤銷並結清提議', async mode => {
+  it.each(['單筆', '整批'])('小野%s撤銷撤回指派並結清提議', async mode => {
     const { client } = db()
     const target = await fixture()
     const { classId, hash } = target
@@ -369,27 +369,22 @@ describeDatabase('小野 MCP 固定直寫', () => {
     const original = await send(client, hash, classId, [mark, points])
     expect(original.receipts).toMatchObject([ok, ok])
     await commitOperation(client, propose(submission, 'on_time'))
-    const before = await confirmationsFor(client, classId)
     const single = mode === '單筆'
     const op = single ? undo(classId, mark.op_id) : batchUndo(classId, original.call_id, 2)
-    const blocked = { ...rejection('UNDO_CONFLICT'), current: { reason: 'proposal_pending' } }
     const result = await withViewRole(db(), 'ppt_web', web => send(web, hash, classId, [op]))
     if (single) {
-      expect(result.receipts).toMatchObject([blocked])
+      expect(result.receipts).toMatchObject([{ ...ok, result: { undo: { target_op_id: mark.op_id } } }])
     } else {
       expect(result.receipts).toMatchObject([{ ...ok, result: { items: [
         { target_op_id: points.op_id, outcome: 'undone' },
-        { target_op_id: mark.op_id, outcome: 'skipped', code: 'UNDO_CONFLICT', current: blocked.current },
+        { target_op_id: mark.op_id, outcome: 'undone' },
       ] } }])
     }
     const { rows: [saved] } = await client.query('SELECT receipt FROM ppt.operations WHERE op_id = $1', [op.op_id])
     expect(saved.receipt).toMatchObject(result.receipts[0])
-    expect(await confirmationsFor(client, classId)).toEqual(before)
-    expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: true })
-    // Once the agent has closed a batch, the teacher can still undo any skipped member individually.
-    await commitOperation(client, single ? replaceId(op) : undo(classId, mark.op_id))
     expect(await confirmationsFor(client, classId)).toMatchObject([{ status: 'superseded' }])
     expect(await submissionRow(client, submission)).toMatchObject({ assignment_active: false })
+    expect((await submissionData(client, classId)).accounts).toMatchObject([{ balance: single ? 2 : 0 }])
   })
 
 
