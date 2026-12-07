@@ -168,4 +168,69 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     expect((await read('get_announcements')).announcements)
       .toMatchObject([{ announcement_id, removed: true, rev: 2 }])
   })
+
+  test('十種版本衝突只回必要現況，批次只保留目標鍵', async () => {
+    const f = await fixture()
+    const [student_id] = f.studentIds
+    const announcement_id = randomUUID()
+    const group_key = 'team'
+    const classInfo = { name: '合成班名', alias: '合成別名', teacher_name: '合成村長新名', school_year: '115' }
+    const rules = [{ keyword: '合成規則關鍵字', taskType: '合成類型' }]
+    const group = { group_key, name: '合成小隊名稱', leader_student_id: student_id }
+    const announcement = { announcement_id, text: '合成公告正文', color: 'green', rotation: 12.5 }
+    const seating = {
+      rows: 2, cols: 2, view: 'teacher', seats: { '1_1': student_id },
+      objects: {}, custom_objects: [{ name: '合成自訂物件' }],
+    }
+    const send = args => f.call('submit_operations', args)
+    const call_id = randomUUID()
+    const note = '合成備註'
+    const committed = [
+      operation('class.update_info', classInfo, 1),
+      operation('student.update_profile', { student_id, name: '測試11', avatar: '合成頭像' }, 1),
+      operation('student.set_exempt_rules', { student_id, rules }, 2),
+      operation('group.save', group, 0),
+      operation('group.assign_students', { items: [{ student_id, group_key, expect: { rev: 3 } }] }),
+      operation('announcement.save', announcement, 0),
+      operation('seating.save', seating, 0),
+    ]
+    const result = await send({ call_id, note, ops: committed })
+    expect(result.structuredContent.receipts).toEqual(committed.map(({ op_id }) => ({
+      op_id, status: 'committed', code: 'OK', class_seq: expect.any(Number), replayed: false,
+    })))
+    const stale = [
+      operation('class.update_info', classInfo, 99), operation('class.set_status', { status: 'archived' }, 99),
+      operation('student.update_profile', { student_id, name: '測試12' }, 99),
+      operation('student.set_enrollment', { student_id, enrollment_status: 'home_study' }, 99),
+      operation('student.set_exempt_rules', { student_id, rules }, 99),
+      operation('group.assign_students', { items: [{ student_id, group_key, expect: { rev: 99 } }] }),
+      operation('group.save', group, 99), operation('announcement.save', announcement, 99),
+      operation('announcement.remove', { announcement_id }, 99), operation('seating.save', seating, 99),
+    ]
+    const staleResult = await send({ call_id: randomUUID(), note, ops: stale })
+    const { receipts } = staleResult.structuredContent
+    const version = (rev, opIndex) => ({ rev, last_op_id: committed[opIndex].op_id })
+    const student = { student_id, ...version(4, 4), value: { group_key, seat_number: 1, enrollment_status: 'enrolled' } }
+    const classState = { class_id: f.classId, ...version(2, 0), value: { status: 'active' } }
+    const announcementState = { announcement_id, ...version(1, 5), value: { removed: false } }
+    expect(receipts).toEqual([
+      classState, classState, student, student, student,
+      { items: [{ student_id, ...version(4, 4), value: { group_key } }] },
+      { group_key, ...version(1, 3), value: { leader_student_id: student_id } },
+      announcementState, announcementState, version(1, 6),
+    ].map((current, index) => ({
+      op_id: stale[index].op_id, status: 'rejected', code: 'STALE_STATE', class_seq: null, replayed: false, current,
+    })))
+    const batches = await f.call('get_agent_batches')
+    const member = batches.structuredContent.batches.find(batch => batch.batch_id === call_id).members
+    expect(member).toMatchObject([
+      {}, { student_id }, { student_id }, { group_key }, { student_ids: [student_id] }, { announcement_id }, {},
+    ])
+    expect(member.every(({ can_undo }) => can_undo === false)).toBe(true)
+    const exported = JSON.stringify([result, staleResult, batches])
+    for (const marker of ['測試01', '測試11', '測試12', '合成村莊', '合成村長', ...Object.values(classInfo).slice(0, 3),
+      note, rules[0].keyword, group.name, announcement.text, seating.custom_objects[0].name, '合成頭像']) {
+      expect(exported).not.toContain(marker)
+    }
+  })
 })
