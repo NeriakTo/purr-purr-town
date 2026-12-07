@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { saveTestPin, typeTestPin, pinPrompt, pinHeader } from './pin-fixture.js'
+import { typeTestPin, pinPrompt } from './pin-fixture.js'
 import {
   actionRow, announcement, batch, button, cases, diff, enterClassroomHistory, expand, history, member,
   openClassroomHistory, originalAnnouncement, privateRule, student,
@@ -26,9 +26,7 @@ async function returnAndCheck(root, card, dialog, { trigger, scroll }) {
 }
 
 test('基本資訊先過 PIN 並聚焦變動欄位，能按原值更正', async ({ page }) => {
-  const { sent } = await enterClassroomHistory(page)
-  await saveTestPin(page)
-  await button(pinHeader(page), '已解鎖').click()
+  const { sent } = await enterClassroomHistory(page, { pin: true })
   const root = await openClassroomHistory(page)
   const card = await expand(root, '合成課堂批次')
   const trigger = correction(card, '改村莊基本資訊')
@@ -65,9 +63,7 @@ test('地圖上的小野摘要也能定位村莊基本資訊', async ({ page }) 
 })
 
 test('護照四種落點聚焦指定欄位，免交規則過 PIN 才顯示', async ({ page }) => {
-  const { sent } = await enterClassroomHistory(page)
-  await saveTestPin(page)
-  await button(pinHeader(page), '已解鎖').click()
+  const { sent } = await enterClassroomHistory(page, { pin: true })
   const root = await openClassroomHistory(page)
   const card = await expand(root, '合成課堂批次')
   const passport = destination(page, '5號 測試05')
@@ -159,7 +155,7 @@ test('公告定位原文、可更正後儲存，移除公告只開編輯器', as
   await returnAndCheck(root, card, board, removal)
   await correction(card, '改公告').click()
   await expect(board).toBeVisible()
-  await page.evaluate(() => window.__pptTest.shell.leaveClass())
+  await page.evaluate(() => window.__pptTest.shell.openFunction('back-to-list'))
   await expect(board).toHaveCount(0)
 })
 

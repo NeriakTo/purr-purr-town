@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { expect } from '@playwright/test'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
+import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
@@ -64,7 +65,8 @@ export async function expand(root, id) {
   return card
 }
 
-export async function enterClassroomHistory(page, { batches = [batch('合成課堂批次', cases)], section = 'work', rows: providedRows } = {}) {
+export async function enterClassroomHistory(page, { batches = [batch('合成課堂批次', cases)], section = 'work',
+  rows: providedRows, pin = false } = {}) {
   let seq = 1
   let rows = providedRows ?? [
     ...DEMO_ROWS.filter(row => row.entity !== 'group' || row.key.group_key !== group.key).map(row =>
@@ -140,6 +142,23 @@ export async function enterClassroomHistory(page, { batches = [batch('合成課�
     shell.navigate(section)
   }, section)
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
+  if (pin) await page.evaluate(async ({ accountId, verifier }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('ppt-revamp')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('accountSettings', 'readwrite')
+        tx.objectStore('accountSettings').put({ status: 'set', ...verifier }, [accountId, 'teacherPin'])
+        tx.oncomplete = resolve
+        tx.onerror = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  }, { accountId: DEMO_SCOPE.accountId, verifier: await createPinVerifier('2468') })
   return { sent }
 }
 
