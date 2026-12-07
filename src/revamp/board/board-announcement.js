@@ -1,6 +1,7 @@
 import { sameBoardScope } from './board-write.js'
 
 export const ANNOUNCEMENT_COLORS = ['white', 'pale-blue', 'apricot', 'mint', 'cream', 'light-blue']
+export const ANNOUNCEMENT_COLOR_NAMES = ['白', '淡藍', '杏', '薄荷', '米', '淺藍']
 
 // 這些鍵只用來辨認舊資料，畫面仍由色票索引選擇樣式。
 const legacyColors = new Map([

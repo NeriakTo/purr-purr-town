@@ -311,6 +311,17 @@
   white-space: nowrap;
 }
 
+.ppt-agent-history__announcement summary {
+  min-height: 44px;
+  align-content: center;
+  padding-inline: 6px;
+  cursor: pointer;
+}
+
+.ppt-agent-history__announcement p {
+  white-space: pre-wrap;
+}
+
 .ppt-agent-history__values > td {
   padding: 8px;
   background: var(--ppt-card);

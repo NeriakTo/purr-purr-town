@@ -1,12 +1,11 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useId, useLayoutEffect, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
-import { ANNOUNCEMENT_COLORS } from './board-announcement.js'
+import { ANNOUNCEMENT_COLORS, ANNOUNCEMENT_COLOR_NAMES } from './board-announcement.js'
 import { useBoardData } from './board-data.js'
 import { useBoardPreview } from './board-preview.js'
 import './board-editor.css'
 
-const colors = ['白', '淡藍', '杏', '薄荷', '米', '淺藍']
 const rowStatus = {
   adding: '新增待送',
   saving: '儲存待送',
@@ -54,7 +53,7 @@ function AnnouncementRow({ note, draft, kind, onChange, actions, canEdit }) {
       </div>
       {expanded && (
         <div id={palette} className="ppt-board-editor__palette" role="group" aria-label="顏色">
-          {colors.map((name, color) => (
+          {ANNOUNCEMENT_COLOR_NAMES.map((name, color) => (
             <button key={name} type="button" className="ppt-button ppt-board-btn" data-board-color={color}
               aria-pressed={color === current.color} disabled={pending || !canEdit} onClick={() => choose(color)}>{name}</button>
           ))}
