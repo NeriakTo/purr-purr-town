@@ -1,6 +1,9 @@
 .ppt-journal { position: relative; --journal-panel-padding: 20px; }
 .ppt-journal :is(h2, p) { margin: 0; }
 .ppt-journal__toggle { margin-left: auto; }
+.ppt-journal :is(.ppt-look-icon-btn, .ppt-look-btn):focus-visible {
+  outline: none; box-shadow: var(--ppt-look-focus);
+}
 .ppt-journal__toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .ppt-journal__date { display: flex; align-items: center; gap: 8px; }
 .ppt-journal__date time { font: 700 16px/24px var(--ppt-look-font); }
@@ -25,9 +28,7 @@
   background: var(--ppt-look-mint-deep); color: var(--ppt-look-card); font-weight: 700;
 }
 .ppt-journal__grid button:focus-visible { outline: 0; }
-.ppt-journal__grid button:focus-visible .ppt-journal__day-mark {
-  box-shadow: var(--ppt-look-focus), var(--ppt-look-select-halo);
-}
+.ppt-journal__grid button:focus-visible .ppt-journal__day-mark { box-shadow: var(--ppt-look-focus); }
 @media (max-width: 1279px) {
   .ppt-journal { --journal-panel-padding: 16px; }
   .ppt-journal__grid button { font-size: 13px; }
