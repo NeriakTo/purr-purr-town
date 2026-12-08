@@ -19,8 +19,9 @@ const position = (root, row, col) => root.locator(`[data-seating-position="${row
 const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
 const close = root => button(root, '關閉')
 
-async function enter(page, { demo = false, value = baseValue, section = 'work', width = 1180, connected = false } = {}) {
-  await page.setViewportSize({ width, height: width === 390 ? 844 : 820 })
+async function enter(page, { demo = false, value = baseValue, section = 'work', width = 1180,
+  height = width === 390 ? 844 : 820, connected = false } = {}) {
+  await page.setViewportSize({ width, height })
   await page.goto(demo ? './?demo=1' : './')
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
   if (!demo) {
@@ -189,31 +190,23 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(false)
   const hitArea = await remove.evaluate(controlHitArea)
   expect(hitArea.width).toBeGreaterThanOrEqual(44)
-  expect(hitArea.height).toBeGreaterThanOrEqual(44)
+  // 基準可點範圍（12/8 晚修訂）：延伸區止於 1180 的 40px 工具列外框。
+  expect(hitArea.height).toBe(40)
   const { x, y, width } = await remove.boundingBox()
   await page.mouse.click(x + width / 2, y - 4)
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('測試物件一')
-  await root.evaluate(dialog => {
-    const pair = document.createElement('div')
-    pair.dataset.hitAreaProbe = ''
-    Object.assign(pair.style, { position: 'fixed', top: '120px', left: '120px', display: 'flex', gap: '4px', zIndex: '10' })
-    for (const label of ['甲', '乙']) {
-      const target = document.createElement('button')
-      target.type = 'button'
-      target.className = 'ppt-look-icon-btn'
-      target.textContent = label
-      target.onclick = () => { pair.dataset.clicked = (pair.dataset.clicked ?? '') + label }
-      pair.append(target)
-    }
-    dialog.append(pair)
-  })
-  const pair = root.locator('[data-hit-area-probe]')
-  const first = await pair.getByRole('button', { name: '甲' }).boundingBox()
-  await page.mouse.click(first.x + first.width + 1, first.y + first.height / 2)
-  await page.mouse.click(first.x + first.width + 3, first.y + first.height / 2)
-  await expect(pair).toHaveAttribute('data-clicked', '甲乙')
-  await pair.evaluate(element => element.remove())
+  const students = root.getByRole('tab', { name: /^學生/ })
+  const objects = root.getByRole('tab', { name: '物件', exact: true })
+  const first = await students.boundingBox()
+  const second = await objects.boundingBox()
+  const gap = second.x - first.x - first.width
+  expect(gap).toBe(2)
+  // 基準可點範圍（12/8 晚修訂）：用兩個分頁實際驗證各自只取一半。
+  await page.mouse.click(first.x + first.width + 0.25, first.y + first.height / 2)
+  await expect(students).toHaveAttribute('aria-selected', 'true')
+  await page.mouse.click(second.x - 0.25, second.y + second.height / 2)
+  await expect(objects).toHaveAttribute('aria-selected', 'true')
   await button(root, '清空').click()
   await expect(custom).toBeVisible()
   for (const col of [0, 1]) {
@@ -224,6 +217,85 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('空位')
 })
+
+async function clickCenter(page, locator) {
+  const box = await locator.boundingBox()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+for (const [width, height] of [[1920, 1080], [1180, 820]]) {
+  test(`${width} 座位物件移除限於浮動工具列，中央確實能移除`, async ({ page }) => {
+    await enter(page, { width, height })
+    const root = await openEditor(page)
+    const door = position(root, 0, 2)
+    const toolbar = root.getByRole('toolbar', { name: '已選物件' })
+    const remove = toolbar.getByRole('button', { name: '移除座位格物件 門' })
+    await door.click()
+    await expect(toolbar).toBeVisible()
+    await expect(toolbar).toHaveCSS('height', width === 1180 ? '40px' : '44px')
+    if (width === 1180 && process.env.PPT_P4_SCREENSHOTS) {
+      await page.screenshot({ path: process.env.PPT_P4_SCREENSHOTS + '/座位表-1180-已選物件.png' })
+    }
+    const tool = await toolbar.boundingBox()
+    const box = await remove.boundingBox()
+    await page.mouse.click(box.x + box.width / 2, tool.y + tool.height + 1)
+    await expect(door).toHaveText('門')
+    await expect(toolbar).toBeVisible()
+    // 現行版位在工具列底緣與首排座位之間留白，另點座位格內的第一個像素。
+    const neighbor = position(root, 0, 3)
+    const seat = await neighbor.boundingBox()
+    await page.mouse.click(seat.x + seat.width / 2, seat.y + 1)
+    await expect(door).toHaveText('門')
+    await expect(toolbar).toHaveCount(0)
+    await door.click()
+    await clickCenter(page, remove)
+    await expect(door).toHaveText('空位')
+  })
+
+  test(`${width} 自訂物件卡右上外側不移除，中央確實能移除`, async ({ page }) => {
+    const value = { ...baseValue, custom_objects: [
+      { id: 'obj_book', label: '測試書櫃', icon: '📚' },
+      { id: 'obj_box', label: '測試收納箱', icon: '📦' },
+    ] }
+    await enter(page, { width, height, value })
+    const root = await openEditor(page)
+    await root.getByRole('tab', { name: '物件', exact: true }).click()
+    const first = root.getByRole('button', { name: '移除自訂物件 測試書櫃' })
+    const second = root.getByRole('button', { name: '移除自訂物件 測試收納箱' })
+    await second.scrollIntoViewIfNeeded()
+    await expect(first).toBeInViewport()
+    await expect(second).toBeInViewport()
+    if (width === 1920 && process.env.PPT_P4_SCREENSHOTS) {
+      await page.screenshot({ path: process.env.PPT_P4_SCREENSHOTS + '/座位表-1920-兩個自訂物件.png' })
+    }
+    const card = await first.locator('..').boundingBox()
+    const remove = await first.boundingBox()
+    await page.mouse.click(remove.x + remove.width / 2, card.y - 1)
+    await expect(first).toBeVisible()
+    await page.mouse.click(card.x + card.width + 1, remove.y + remove.height / 2)
+    await expect(first).toBeVisible()
+    await clickCenter(page, first)
+    await expect(first).toHaveCount(0)
+    await expect(second).toBeVisible()
+  })
+
+  test(`${width} 清空上下外側不清座位，中央確實能清空`, async ({ page }) => {
+    await enter(page, { width, height })
+    const root = await openEditor(page)
+    const clear = button(root, '清空')
+    const box = await clear.boundingBox()
+    const seat = position(root, 0, 0)
+    const door = position(root, 0, 2)
+    for (const y of [box.y - 1, box.y + box.height + 1]) {
+      await page.mouse.click(box.x + box.width / 2, y)
+      await expect(seat).toHaveText('1號 測試01')
+      await expect(door).toHaveText('門')
+    }
+    await clickCenter(page, clear)
+    await expect(seat).toHaveText('空位')
+    await expect(door).toHaveText('空位')
+  })
+}
 
 test('已知版本更動只有取消與重新載入，重新載入後使用新版落盤', async ({ page, context }) => {
   await enter(page)

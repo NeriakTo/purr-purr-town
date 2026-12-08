@@ -133,8 +133,9 @@
 .ppt-seating__custom-row .ppt-seating__object-delete {
   position: absolute; inset: 4px 4px auto auto; width: 22px; height: 22px;
   border-radius: 50%; background: var(--ppt-look-object-remove-bg);
-  --ppt-hit-top: 4px; --ppt-hit-bottom: 11px; --ppt-hit-start: 4px; --ppt-hit-end: 4px;
+  --ppt-hit-start: 4px; --ppt-hit-end: 4px;
 }
+.ppt-seating__custom-row .ppt-seating__object-delete::after { inset-block: -4px -18px; }
 .ppt-seating__object-delete > .ppt-look-ico { width: 12px; height: 12px; }
 .ppt-seating__custom { grid-column: 1 / -1; margin-top: 10px; color: var(--ppt-look-text-2); font: var(--ppt-look-label); }
 .ppt-seating__object-form, .ppt-seating__object-form label { display: grid; gap: 4px; }
@@ -220,7 +221,7 @@
 .ppt-seating__object-toolbar > span { margin-right: 6px; font: 600 14px/20px var(--ppt-look-font); }
 .ppt-seating__object-toolbar > span > span:last-child { color: var(--ppt-look-text-2); font-weight: 400; }
 .ppt-seating__object-toolbar i { color: var(--ppt-look-text-3); font-style: normal; }
-.ppt-seating__object-toolbar .ppt-look-pill { --ppt-hit-top: 7px; --ppt-hit-bottom: 7px; }
+.ppt-seating__object-toolbar .ppt-look-pill { --ppt-hit-top: 8px; --ppt-hit-bottom: 8px; }
 .ppt-seating__drag { padding: 4px 8px; border: 1px solid var(--ppt-look-mint); border-radius: 8px; background: var(--ppt-look-mint-tint); }
 .ppt-dialog--fullscreen .ppt-seating__read-error { grid-area: body; padding: 12px; color: var(--ppt-miss-fg); }
 
@@ -245,7 +246,7 @@
     --ppt-seating-card-top: 16px; --ppt-seating-card-inline: 20px; --ppt-seating-card-bottom: 18px; --ppt-seating-podium-margin: 12px;
   }
   .ppt-seating__object-toolbar { top: 10px; height: 40px; }
-  .ppt-seating__object-toolbar .ppt-look-pill { --ppt-hit-top: 5px; --ppt-hit-bottom: 5px; }
+  .ppt-seating__object-toolbar .ppt-look-pill { --ppt-hit-top: 6px; --ppt-hit-bottom: 6px; }
   .ppt-seating__cell > [data-seating-position] { padding-block: 0; }
   .ppt-seating__student-label b { font-size: 13px; line-height: 17px; }
   .ppt-seating__student-label > span { font-size: 12px; line-height: 15px; }
