@@ -194,6 +194,26 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
   await page.mouse.click(x + width / 2, y - 4)
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('測試物件一')
+  await root.evaluate(dialog => {
+    const pair = document.createElement('div')
+    pair.dataset.hitAreaProbe = ''
+    Object.assign(pair.style, { position: 'fixed', top: '120px', left: '120px', display: 'flex', gap: '4px', zIndex: '10' })
+    for (const label of ['甲', '乙']) {
+      const target = document.createElement('button')
+      target.type = 'button'
+      target.className = 'ppt-look-icon-btn'
+      target.textContent = label
+      target.onclick = () => { pair.dataset.clicked = (pair.dataset.clicked ?? '') + label }
+      pair.append(target)
+    }
+    dialog.append(pair)
+  })
+  const pair = root.locator('[data-hit-area-probe]')
+  const first = await pair.getByRole('button', { name: '甲' }).boundingBox()
+  await page.mouse.click(first.x + first.width + 1, first.y + first.height / 2)
+  await page.mouse.click(first.x + first.width + 3, first.y + first.height / 2)
+  await expect(pair).toHaveAttribute('data-clicked', '甲乙')
+  await pair.evaluate(element => element.remove())
   await button(root, '清空').click()
   await expect(custom).toBeVisible()
   for (const col of [0, 1]) {
