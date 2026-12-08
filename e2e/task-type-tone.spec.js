@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const palette = [
   ['作業', 'rgb(122, 184, 211)'], ['訂正', 'rgb(180, 222, 195)'], ['攜帶物品', 'rgb(255, 246, 204)'],
@@ -45,7 +46,10 @@ for (const width of [1180, 390]) {
   test(`${width} 任務類型單一色塊、平面刪除鍵與鍵盤確認`, async ({ page }) => {
     await enter(page, width)
     if (width === 390) await page.locator('[data-ppt-map-list-function="settings"]').click()
-    else await button(page, '村莊設定').click()
+    else {
+      await revealWorkFunctions(page)
+      await button(page, '村莊設定').click()
+    }
     const dialog = page.getByRole('dialog', { name: '村莊設定' })
     const section = dialog.locator('section').filter({ has: page.getByRole('heading', { name: '任務類型', exact: true }) })
     const chips = section.locator('.ppt-settings__chip')
@@ -118,6 +122,7 @@ test('任務總覽只在選中類型時套用對應底色', async ({ page }) => 
 
 test('村莊歷史選取類型後上色且全部保留原色', async ({ page }) => {
   await enter(page)
+  await revealWorkFunctions(page)
   await button(page, '村莊歷史').click()
   const dialog = page.getByRole('dialog', { name: '村莊歷史' })
   await dialog.getByRole('button', { name: '過期任務', exact: true }).click()

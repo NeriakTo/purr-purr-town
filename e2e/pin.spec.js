@@ -5,11 +5,17 @@ import process from 'node:process'
 import { expectCheckinReturn } from './checkin-fixture.js'
 import { DEMO_SCOPE, openCard, tab } from './passport-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 
 const prompt = page => page.getByRole('alertdialog', { name: '輸入四位數 PIN' })
 const work = page => page.locator('.ppt-work-topbar')
 const button = (root, name) => root.getByRole('button', { name, exact: true })
+
+async function openSettings(page) {
+  await revealWorkFunctions(page)
+  await button(work(page), '村莊設定').click()
+}
 
 async function demo(page) {
   await page.goto('./?demo=1&scenario=review')
@@ -18,7 +24,7 @@ async function demo(page) {
   if (await work(page).count() === 0) await page.evaluate(() => window.__pptTest.shell.navigate('work'))
 }
 async function setPin(page) {
-  await button(work(page), '村莊設定').first().click()
+  await openSettings(page)
   const form = page.getByRole('dialog', { name: '村莊設定' })
   await form.getByLabel('四位數 PIN', { exact: true }).fill('2468')
   await form.getByLabel('再輸入一次').fill('2468')
@@ -35,7 +41,7 @@ async function openLockedSettings(page) {
   await demo(page)
   await setPin(page)
   await button(work(page), '已解鎖').click()
-  await button(work(page), '村莊設定').click()
+  await openSettings(page)
   await expect(button(prompt(page), '1')).toBeFocused()
 }
 
@@ -108,14 +114,15 @@ test('設定 PIN 後鎖上，設定和評語要驗證，地圖仍可進入', asy
   await demo(page)
   await setPin(page)
   await button(work(page), '已解鎖').click()
-  await expect(work(page).getByText('已鎖上', { exact: true })).toBeVisible()
+  await expect(button(work(page), '已鎖上')).toBeVisible()
   for (const name of ['村莊設定', '評語助手']) {
-    await button(work(page), name).first().click()
+    if (name === '村莊設定') await openSettings(page)
+    else await button(work(page), name).click()
     await expect(prompt(page)).toBeVisible()
     await button(prompt(page), '取消').click()
     await expect(page.getByRole('dialog', { name })).toHaveCount(0)
   }
-  await button(work(page), '地圖').click()
+  await button(work(page), '回到小鎮地圖').click()
   await expect(page.locator('[data-page="map"]')).toBeVisible()
 })
 
@@ -124,7 +131,7 @@ test('冷卻跨重整保存，驗證成功後再重整仍解鎖，新開頁保�
   await demo(page)
   await setPin(page)
   await button(work(page), '已解鎖').click()
-  await button(work(page), '村莊設定').first().click()
+  await openSettings(page)
   for (let count = 0; count < 5; count++) {
     await digits(page, '1111')
     if (count < 4) await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
@@ -160,11 +167,11 @@ test('鎖上時護照鍵盤不會跳過驗證，點收與復原仍可操作', as
   await saveTestPin(page, { beforeSave: () => shot(page, '07-第一次設定') })
   await shot(page, '01-頁首鎖上')
   await button(work(page), '已解鎖').click()
-  await expect(work(page).getByText('已鎖上')).toBeVisible()
+  await expect(button(work(page), '已鎖上')).toBeVisible()
   await openCard(page)
   await shot(page, '02-已鎖上')
   await page.keyboard.press('Escape')
-  await button(work(page), '村莊設定').click()
+  await openSettings(page)
   await expect(prompt(page)).toBeVisible()
   await expect(button(prompt(page), '1')).toBeFocused()
   await shot(page, '03-進設定跳PIN')
@@ -314,7 +321,7 @@ test('忘記 PIN 先驗證密碼再顯示設定表單，重設後舊 PIN 失效'
   await demo(page)
   await setPin(page)
   await button(work(page), '已解鎖').click()
-  await button(work(page), '村莊設定').click()
+  await openSettings(page)
   await button(prompt(page), '忘記 PIN').click()
   const login = page.getByRole('alertdialog', { name: '重新登入' })
   await login.getByLabel('帳號密碼').fill('錯誤密碼')
@@ -330,7 +337,7 @@ test('忘記 PIN 先驗證密碼再顯示設定表單，重設後舊 PIN 失效'
   await expect(page.getByRole('dialog', { name: '村莊設定' })).toBeVisible()
   await page.keyboard.press('Escape')
   await button(work(page), '已解鎖').click()
-  await button(work(page), '村莊設定').click()
+  await openSettings(page)
   await digits(page, '2468')
   await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
   await digits(page, '1357')

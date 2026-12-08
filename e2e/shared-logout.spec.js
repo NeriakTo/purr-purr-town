@@ -7,6 +7,7 @@ import { CLASS_DATA_STORES } from '../src/revamp/storage/queue-storage.js'
 import { active, archived, back, boot, button, cardButton, intercept, loginButton, photo, readLogin,
   response, signIn, storage, teacher, token, renewedToken } from './teacher-entry-fixture.js'
 import { pinHeader, pinPrompt, typeTestPin } from './pin-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const headerButton = (page, name) => button(pinHeader(page), name)
 const settings = page => page.getByRole('dialog', { name: '村莊設定', exact: true })
@@ -99,6 +100,7 @@ for (const width of [1180, 390]) {
       await expect(headerButton(other, '已解鎖')).toBeVisible()
       expect((await readLogin(page)).token).toBe(oldLogin.token)
       expect(calls.filter(call => call.path.endsWith('/logout'))).toEqual([])
+      if (width === 390) await revealWorkFunctions(page)
       await back(page).click()
       await work(page, archived)
       await openSettings(page)
@@ -111,6 +113,7 @@ for (const width of [1180, 390]) {
         await expect(menu).toBeFocused()
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await photo(page, '包5-390-設定關閉回焦')
+        await revealWorkFunctions(page)
         await back(page).click()
         await work(page)
         await button(page, '發布新任務').click()
@@ -123,6 +126,7 @@ for (const width of [1180, 390]) {
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await page.keyboard.press('Escape')
         await expect(menu).toBeFocused()
+        await revealWorkFunctions(page)
         await back(page).click()
         await work(page, archived)
         await openSettings(page)

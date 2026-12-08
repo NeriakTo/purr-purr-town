@@ -10,7 +10,7 @@ test.use({ timezoneId: 'Asia/Taipei', launchOptions: { ignoreDefaultArgs: ['--hi
 
 const retired = page => page.locator('[data-ppt-bell-slot], .ppt-bell__trigger, .ppt-bell__live')
 const connection = page => page.getByRole('dialog', { name: '連線與待送' })
-const status = page => page.locator('.ppt-band [data-sync-kind]')
+const status = page => page.locator('.ppt-work-topbar__status [data-sync-kind], .ppt-map-topbar [data-sync-kind]')
 const ready = page => page.locator('.ppt-class-name')
 
 async function navigate(page, name) {
@@ -39,19 +39,21 @@ for (const name of ['work', 'map']) {
       await seedWaitingConnection(page, 1)
       await expect(retired(page)).toHaveCount(0)
       await expect(status(page)).toBeVisible()
-      const date = name === 'map' ? page.locator('.ppt-map-topbar time') : page.locator('.ppt-journal time')
+      const date = page.locator(name === 'map' ? '.ppt-map-topbar time' : '.ppt-work-topbar time')
       await expect(date).toBeVisible()
       if (name === 'work') {
         const direct = page.locator('.ppt-work-topbar__nav > button').filter({ visible: true })
-        await expect(direct).toHaveCount(width === 390 ? 2 : 12)
-        if (width === 390) {
-          const menu = page.getByRole('button', { name: '功能選單' })
-          await menu.click()
-          await expect(page.locator('.ppt-work-topbar__menu button')).toHaveText([
-            '任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '學生點收',
-          ])
-          await menu.click()
+        const primary = ['任務總覽', '橘喵商店', '評語助手', '學生點收', '返回列表']
+        const secondary = ['村莊歷史', '財富榜', '課堂法寶', '座位表', '小隊管理', '村莊設定']
+        const showDirect = width !== 390
+        await expect(direct).toHaveCount(showDirect ? primary.length : 0)
+        for (const [index, label] of (showDirect ? primary : []).entries()) {
+          await expect(direct.nth(index)).toHaveAccessibleName(label)
         }
+        const menu = page.getByRole('button', { name: '更多功能', exact: true })
+        await menu.click()
+        await expect(page.locator('.ppt-work-topbar__menu button:visible')).toHaveText(showDirect ? secondary : [...primary, ...secondary])
+        await menu.click()
       }
       await status(page).click()
       await expect(connection(page)).toBeVisible()
@@ -206,7 +208,7 @@ for (const [name, width] of [['work', 1180], ['work', 1163], ['map', 1180], ['ma
     await seedWaitingConnection(page, 128)
     await expect(status(page)).toHaveAccessibleName('離線')
     await expect(page.locator('[data-banner=offline]')).toContainText('待送 128 筆')
-    await expect(page.locator('.ppt-band time')).toBeVisible()
+    await expect(page.locator(name === 'work' ? '.ppt-work-topbar time' : '.ppt-band time')).toBeVisible()
     await page.evaluate(() => window.__pptTest.shell.setSyncInputs({ offline: false }))
     await expect(status(page)).toHaveAccessibleName('待送 128')
     await page.evaluate(() => window.__pptTest.demoClass.createNeedsAttention(128))
@@ -217,15 +219,21 @@ for (const [name, width] of [['work', 1180], ['work', 1163], ['map', 1180], ['ma
       const box = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON()
       return {
         viewport: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
-        band: box('.ppt-band'), card: box('.ppt-band-card'), title: box('.ppt-class-name'),
-        sync: box('.ppt-work-topbar__waiting, .ppt-map-topbar [data-sync-kind]'), date: box('.ppt-band time'),
+        band: box('.ppt-work-topbar, .ppt-band'), card: box('.ppt-work-topbar__card, .ppt-band-card'), title: box('.ppt-class-name'),
+        sync: box('.ppt-work-topbar__status [data-sync-kind], .ppt-map-topbar [data-sync-kind]'), date: box('.ppt-work-topbar time, .ppt-band time'),
         nav: box('.ppt-work-topbar__nav, .ppt-map-topbar__actions'), island: box('.ppt-work-topbar__island'),
       }
     })
     expect(geometry.scrollWidth).toBe(width)
     expect(geometry.sync.width).toBeGreaterThan(0)
-    expect(Boolean(geometry.date)).toBe(name === 'map')
-    expect(geometry.nav.y).toBe(geometry.card.y)
+    expect(Boolean(geometry.date)).toBe(true)
+    if (name === 'work') {
+      expect(geometry.sync.x).toBeGreaterThanOrEqual(geometry.card.right)
+      expect(geometry.sync.right).toBeLessThanOrEqual(geometry.nav.x)
+      expect(geometry.nav.y + geometry.nav.height / 2).toBeCloseTo(geometry.card.y + geometry.card.height / 2, 0)
+    } else {
+      expect(geometry.nav.y).toBe(geometry.card.y)
+    }
     await status(page).focus()
     await page.keyboard.press('Enter')
     await expect(connection(page)).toBeVisible()

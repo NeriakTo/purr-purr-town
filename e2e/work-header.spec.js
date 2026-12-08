@@ -12,7 +12,7 @@ const NAME = `${CARD} .ppt-class-name`
 const NAME_COL = '.ppt-work-topbar__name-col'
 const BAR = '.ppt-work-topbar__bar'
 const RATE = '.ppt-work-topbar__rate'
-const SYNC = `${CARD} [data-sync-kind]`
+const SYNC = '.ppt-work-topbar__status [data-sync-kind]'
 const BELL_SLOT = '[data-ppt-bell-slot]'
 const BUTTONS = '.ppt-work-topbar__nav > button'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
@@ -232,7 +232,7 @@ for (const width of [1440, 1180, 1163]) {
   })
 }
 
-test('同步指示仍位於頁首白卡，沒有鈴鐺槽位', async ({ page }) => {
+test('同步指示位於頁首狀態列，沒有鈴鐺槽位', async ({ page }) => {
   await openWorkPage(page, 1180)
   await seedWaitingConnection(page, 1)
   await expect(page.locator(SYNC)).toBeVisible()
