@@ -229,11 +229,10 @@ test('月曆覆蓋三點零位移，切換日期不換值日，長名單與公�
   await shot(page, '月曆覆蓋')
   await calendar(page).locator('button[data-date="2026-11-18"]').click()
   await expect(page.locator('.ppt-journal time')).toHaveText('11/18（三）')
-  await expect(calendar(page)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '展開月曆' })).toBeFocused()
   await expect(board(page).getByText('已發放 100 pt / 人')).toBeVisible()
   await expect(board(page).locator('li')).toHaveCount(2)
-  await page.locator('.ppt-journal__date').getByRole('button', { name: '回到今天' }).click()
+  await calendar(page).getByRole('button', { name: '回到今天' }).click()
+  await page.getByRole('button', { name: '收起月曆' }).click()
   expect(await anchors()).toEqual(closed)
   expect(await hit()).toEqual([true, null])
   await seed(page, { ...assigned, roster: Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1)),

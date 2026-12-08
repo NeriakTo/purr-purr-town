@@ -125,7 +125,7 @@ const viewed = '11/18（三）'
 const selected = '11 月 18 日'
 
 for (const [width, height] of [[1180, 820], [1440, 900]]) {
-  test(`${width} 寬依序操作八步，只有收折鈕能關閉月曆，本機待送不變`, async ({ page }) => {
+  test(`${width} 寬選日與回到今天保留月曆，手動關閉後還焦，本機待送不變`, async ({ page }) => {
     await enter(page, { width, height })
     const before = await readSync(page)
     const check = async state => {
@@ -136,9 +136,6 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     await toggle(page).click()
     await check({ month: november })
     await day(page, '2026-11-18').click()
-    await check({ viewed })
-    await expect(toggle(page)).toBeFocused()
-    await toggle(page).click()
     await check({ viewed, month: november, selected })
     await calendar(page).getByRole('button', { name: '下個月' }).click()
     await check({ viewed, month: '2026 年 12 月', selected: null })
@@ -159,7 +156,11 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     await expect(toggle(page)).toBeFocused()
     await toggle(page).click()
     await monthRow(page).getByRole('button', backName).click()
+    await check({ month: november })
+    await expect(day(page, '2026-11-15')).toBeFocused()
+    await toggle(page).click()
     await check()
+    await expect(toggle(page)).toBeFocused()
 
     for (const key of ['Enter', 'Space']) {
       await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false')
@@ -215,9 +216,10 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
 
     await day(page, '2026-11-18').click()
     expect(await anchors()).toEqual(before)
-    await expect(calendar(page)).toHaveCount(0)
+    await expect(calendar(page)).toBeVisible()
     await toggle(page).click()
     expect(await anchors()).toEqual(before)
+    await toggle(page).click()
     const reopened = await calendar(page).boundingBox()
     for (let i = 0; i < 3; i++) await monthRow(page).getByRole('button', { name: '上個月' }).click()
     await expect(monthRow(page)).toContainText('2026 年 8 月')
@@ -245,9 +247,8 @@ test('月曆依星期、週末、鄰月、今天與選取分別畫日期格', as
   await checkStyle(mark(page, '2026-12-01'), { ...circle, color: 'var(--ppt-look-text-3)', 'box-shadow': 'none' })
   await checkStyle(mark(page, '2026-12-05'), { color: 'var(--ppt-look-text-3)', 'background-color': 'transparent' })
   await day(page, '2026-11-18').click()
-  await checkDay(page, { viewed })
-  await toggle(page).click()
-  await toggle(page).blur()
+  await checkDay(page, { viewed, month: november, selected })
+  await day(page, '2026-11-18').blur()
   await page.mouse.move(1, 1)
   await checkStyle(mark(page, '2026-11-18'), { 'background-color': 'transparent', 'box-shadow': 'var(--ppt-look-select-halo)' })
   await toggle(page).click()
@@ -255,8 +256,6 @@ test('月曆依星期、週末、鄰月、今天與選取分別畫日期格', as
   await toggle(page).click()
   await checkDay(page, { viewed, month: november, selected })
   await day(page, '2026-12-01').click()
-  await checkDay(page, { viewed: '12/1（二）' })
-  await toggle(page).click()
   await checkDay(page, { viewed: '12/1（二）', month: '2026 年 12 月', selected: '12 月 1 日' })
   await dateRow(page).getByRole('button', backName).click()
   await checkDay(page)
@@ -293,28 +292,24 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
   await expect(projection).toBeFocused()
 
   await day(page, '2026-11-18').press('Enter')
-  await expect(toggle(page)).toBeFocused()
-  await expect(calendar(page)).toHaveCount(0)
-  await checkStyle(toggle(page), buttonStyle)
-  await toggle(page).press('Enter')
+  await expect(day(page, '2026-11-18')).toBeFocused()
+  await checkStyle(mark(page, '2026-11-18'), buttonStyle)
   const monthBack = monthRow(page).getByRole('button', backName)
   const dateBack = dateRow(page).getByRole('button', backName)
   await monthBack.focus()
   await checkStyle(monthBack, buttonStyle)
   await page.keyboard.press('Enter')
-  await expect(toggle(page)).toBeFocused()
-  await checkStyle(toggle(page), buttonStyle)
-  await toggle(page).press('Space')
+  await expect(day(page, '2026-11-15')).toBeFocused()
+  await checkStyle(mark(page, '2026-11-15'), buttonStyle)
   await day(page, '2026-12-01').press('Space')
-  await expect(toggle(page)).toBeFocused()
-  await toggle(page).press('Enter')
+  await expect(day(page, '2026-12-01')).toBeFocused()
   await expect(day(page, '2026-12-01')).toHaveAttribute('aria-pressed', 'true')
   await expect(monthRow(page)).toContainText('2026 年 12 月')
   await dateBack.focus()
   await checkStyle(dateBack, buttonStyle)
   await page.keyboard.press('Enter')
   await expect(toggle(page)).toBeFocused()
-  await expect(calendar(page)).toHaveCount(0)
+  await expect(calendar(page)).toBeVisible()
 })
 
 const todayKey = '2026-11-15'
@@ -338,9 +333,9 @@ async function checkViewedData(page, check, whenOther) {
     if (date === otherKey) {
       await toggle(page).click()
       await day(page, date).click()
-    } else {
-      const back = dateRow(page).getByRole('button', backName)
-      if (await back.isVisible()) await back.click()
+    } else if (await dateRow(page).getByRole('button', backName).isVisible()) {
+      const back = await calendar(page).isVisible() ? monthRow(page) : dateRow(page)
+      await back.getByRole('button', backName).click()
     }
     await check({ rows, date, today: todayKey })
     if (date === otherKey && whenOther) await whenOther()
@@ -392,7 +387,6 @@ test('所看日期切換村民廣場五格、小隊達成率與完成數，欠�
     await expect(overdue(25)).toHaveCount(1)
     await expect(overdue(24)).toHaveCount(0)
   }, async () => {
-    await toggle(page).click()
     await day(page, '2026-11-10').click()
     await expect(overdue(25)).toHaveCount(1)
     await expect(overdue(24)).toHaveCount(0)
@@ -413,7 +407,6 @@ test('切回工作畫面與重新整理都回到今天並收起月曆', async ({
   const selectDate = async () => {
     await toggle(page).click()
     await day(page, otherKey).click()
-    await toggle(page).click()
     await checkDay(page, { viewed, month: november, selected })
   }
   await selectDate()
@@ -436,11 +429,12 @@ for (const picked of [false, true]) {
     if (picked) {
       await toggle(page).click()
       await day(page, otherKey).click()
+      await toggle(page).click()
     } else {
       await toggle(page).click()
       await day(page, otherKey).click()
-      await toggle(page).click()
       await day(page, todayKey).click()
+      await toggle(page).click()
     }
     await page.clock.fastForward(60_000)
     await expect(dateRow(page).locator('time')).toHaveText(picked ? viewed : '11/16（一）')
@@ -486,11 +480,7 @@ for (const [width, height] of [[1440, 900], [1180, 820], [1024, 820], [820, 820]
     await toggle(page).click()
     await check(true)
     await day(page, otherKey).click()
-    if (width >= 1024) {
-      await expect(calendar(page)).toHaveCount(0)
-      await expect(toggle(page)).toBeFocused()
-      await toggle(page).click()
-    }
+    await expect(calendar(page)).toBeVisible()
     await check(true)
   })
 }
@@ -507,10 +497,7 @@ test('日誌條與月曆的可見字、提示與無障礙名稱都在定案清�
   expect(await text()).toEqual(['村莊日誌', '11/15（日）', '今天'])
   await toggle(page).click()
   for (const isOther of [false, true]) {
-    if (isOther) {
-      await day(page, otherKey).click()
-      await toggle(page).click()
-    }
+    if (isOther) await day(page, otherKey).click()
     const prefix = isOther ? ['村莊日誌', '11/18（三）', '回到今天', november, '回到今天'] : ['村莊日誌', '11/15（日）', '今天', november]
     const expectedDates = [...Array.from({ length: 30 }, (_, i) => `11 月 ${i + 1} 日`), ...Array.from({ length: 5 }, (_, i) => `12 月 ${i + 1} 日`)]
     const numbers = expectedDates.map(label => label.split(' ')[2])

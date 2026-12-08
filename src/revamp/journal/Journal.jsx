@@ -53,7 +53,7 @@ export default function Journal() {
     }
 
     function escape(event) {
-      if (event.key !== 'Escape' || event.defaultPrevented || !isFloating(calendar)) return
+      if (event.key !== 'Escape' || event.defaultPrevented) return
       if (document.querySelector('[data-ppt-dialog]')) return
       event.preventDefault()
       closeCalendar()
@@ -88,27 +88,17 @@ export default function Journal() {
   }
 
   function toggleCalendar() {
-    setBrowsedMonth(null)
-    setOpen(!open)
+    if (open) closeCalendar()
+    else setOpen(true)
   }
 
   function select(day) {
-    if (isFloating(calendarRef.current)) {
-      showDay(day.date)
-      closeCalendar()
-      return
-    }
     focusSelection.current = day.adjacent
     setBrowsedMonth(null)
     showDay(day.date)
   }
 
   function returnToToday(fromCalendar) {
-    if (isFloating(calendarRef.current)) {
-      backToToday()
-      closeCalendar()
-      return
-    }
     if (fromCalendar) focusSelection.current = true
     else toggleRef.current.focus({ preventScroll: true })
     setBrowsedMonth(null)
