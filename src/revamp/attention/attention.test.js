@@ -116,6 +116,12 @@ it.each([
   ['其他錯誤', {}, { code: 'NOT_FOUND' }],
   ['無版本目標', { type: '測試操作' }, {}],
   ['點收提議', { type: 'submission.propose' }, {}],
+  ['座位表存檔', {
+    type: 'seating.save',
+    payload: { rows: 2, cols: 2, view: 'teacher', seats: {}, objects: {}, custom_objects: [] },
+    targets: [{ entity: 'seating', key: { class_id: scope.classId } }],
+  }, { current: { entity: 'seating', key: { class_id: scope.classId }, rev: 4,
+    value: { rows: 2, cols: 2, view: 'teacher', seats: { '0_1': '測試學生甲' }, objects: {}, custom_objects: [] } } }],
 ])('仍要改不支援%s', async (_label, input, details) => {
   const op = await add(input, details)
   const before = await list()
