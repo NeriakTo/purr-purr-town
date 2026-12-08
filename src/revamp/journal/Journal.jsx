@@ -60,7 +60,9 @@ export default function Journal() {
     }
 
     function outside(event) {
-      if (!isFloating(calendar) || calendar.contains(event.target) || toggleRef.current.contains(event.target)) return
+      // 回到今天會移除被點的按鈕，事件路徑仍保留原本的月曆節點。
+      const path = event.composedPath()
+      if (!isFloating(calendar) || path.includes(calendar) || path.includes(toggleRef.current)) return
       if (!document.querySelector('[data-ppt-dialog]')) closeCalendar()
     }
 

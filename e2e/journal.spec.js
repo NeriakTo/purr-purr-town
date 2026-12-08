@@ -262,7 +262,7 @@ test('月曆依星期、週末、鄰月、今天與選取分別畫日期格', as
 })
 
 test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入口把焦點放回可操作處', async ({ page }) => {
-  await enter(page)
+  await enter(page, { width: 1920, height: 1080 })
   const projection = page.getByRole('button', { name: '投影模式', exact: true })
   await page.locator('header button').first().focus()
   for (let i = 0; i < 25; i++) {
