@@ -82,7 +82,14 @@ for (const [width, height, columnWidth] of [[1180, 820, 250], [1163, 820, 250], 
         column: rect(column), board: rect(element), journal: rect(element.previousElementSibling),
         title: rect(element.querySelector('h2')), duty: rect(element.querySelector('.ppt-board__duty')),
         notes: Array.from(element.querySelectorAll('.ppt-board__note'), rect),
-        clipped: [...element.querySelectorAll('h2, li, button, .ppt-board__note')].filter(node => node.scrollWidth > node.clientWidth).length,
+        clipped: [...element.querySelectorAll('h2, li, button, .ppt-board__note')].filter(node => {
+          if (!node.matches('.ppt-look-icon-btn')) return node.scrollWidth > node.clientWidth
+          const buttonBox = node.getBoundingClientRect()
+          return [...node.children].some(child => {
+            const contentBox = child.getBoundingClientRect()
+            return contentBox.left < buttonBox.left || contentBox.right > buttonBox.right
+          })
+        }).length,
         scrollY: window.scrollY,
         boardText: element.innerText,
       }

@@ -186,7 +186,10 @@ for (const width of [1180, 390]) {
       await expect(publish).toBeVisible()
       await expect(publish).toBeEnabled()
       const publishLook = await look(publish)
-      expect(publishLook).toMatchObject({ height: 40, radius: '12px', shadow: 'none', color: 'rgb(255, 255, 255)' })
+      expect(publishLook).toMatchObject({
+        height: 40, radius: '12px', border: 'solid',
+        shadow: 'rgba(62, 50, 35, 0.06) 0px 1px 2px 0px', color: 'rgb(255, 255, 255)',
+      })
       expect(publishLook.font).toBeGreaterThanOrEqual(15)
       expect(contrast(publishLook.color, publishLook.face)).toBeGreaterThanOrEqual(4.5)
       const publishArea = await publish.evaluate(controlHitArea)
