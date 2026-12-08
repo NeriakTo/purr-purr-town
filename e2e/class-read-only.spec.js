@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { DEMO_SCOPE, DAY, FIRST, SAMPLE, compact, enter, row } from './passport-fixture.js'
 import { button, intercept, photo, storage } from './teacher-entry-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 test.use({ viewport: { width: 1180, height: 820 }, timezoneId: 'Asia/Taipei' })
 
@@ -66,6 +67,7 @@ for (const [label, state, reason] of reasons) {
     const requests = await intercept(context)
     await enter(page)
     const original = await snapshot(page)
+    await revealWorkFunctions(page)
     await button(page, '小隊管理').click()
     const squads = select(page, '小隊管理')
     await squads.getByRole('button', { name: /海風小隊|A 小隊/ }).first().click()
@@ -83,6 +85,7 @@ for (const [label, state, reason] of reasons) {
     if (await discard.isVisible()) await discard.getByRole('button', { name: /捨棄|放棄/ }).click()
     if (await squads.isVisible()) await page.keyboard.press('Escape')
     await expect(squads).toHaveCount(0)
+    await revealWorkFunctions(page)
     await page.locator('[data-ppt-function="seating"]').click()
     const seats = select(page, '座位表')
     await expect(seats.getByText(reason, { exact: true })).toBeVisible()
