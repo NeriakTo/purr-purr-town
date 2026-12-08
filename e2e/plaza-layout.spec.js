@@ -119,16 +119,15 @@ for (const width of [1000, 820, 390]) {
     await moveToSquadA(page, [5, 6, 7])
     const cards = await boxes(page, squadCards('A'))
     const row = firstRow(cards)
-    expect(row).toHaveLength(3)
+    const contentWidth = await page.locator('[data-ppt-squad="A"] .ppt-plaza-grid').evaluate(grid => grid.clientWidth)
+    expect(row).toHaveLength(contentWidth < 440 ? 3 : 4)
     for (const card of row) {
       expect(Math.abs(card.width - row[0].width)).toBeLessThanOrEqual(1)
       if (width === 390) expect(card.width).toBe(112)
       else expect(card.width).toBeGreaterThanOrEqual(104)
     }
-    if (width === 390) {
-      await expectStyles(page, '.ppt-work-page', { 'flex-direction': 'column' })
-      expect((await box(page, PLAZA_COL)).y).toBeGreaterThanOrEqual((await box(page, '.ppt-work-col--today')).bottom)
-    }
+    await expectStyles(page, '.ppt-work-page', { 'flex-direction': 'column' })
+    expect((await box(page, PLAZA_COL)).y).toBeGreaterThanOrEqual((await box(page, '.ppt-work-col--today')).bottom)
   })
 }
 

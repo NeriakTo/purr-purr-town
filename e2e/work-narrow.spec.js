@@ -40,21 +40,11 @@ for (const width of [1000, 820, 390]) {
     await openWorkPage(page, width)
     const container = await box(page, PAGE)
     const [first, second, third] = await Promise.all([1, 2, 3].map(n => box(page, col(n))))
-    if (width === 390) {
-      expect(second.y).toBeGreaterThanOrEqual(first.bottom)
-      expect(third.y).toBeGreaterThanOrEqual(second.bottom)
-      for (const item of [first, second, third]) {
-        expect(item.x).toBeCloseTo(container.x + 8, 1)
-        expect(item.width).toBeCloseTo(container.width - 16, 1)
-      }
-    } else {
-      expect(first.width).toBe(250)
-      expect(second.width).toBe(290)
-      expect(second.x - first.right).toBe(12)
-      expect(third.x - second.right).toBe(12)
-      expect(first.x).toBeCloseTo(container.x + 16, 1)
-      expect(third.right).toBeCloseTo(container.right - 16, 1)
-      expect([second.y, third.y]).toEqual([first.y, first.y])
+    expect(second.y).toBeGreaterThanOrEqual(first.bottom)
+    expect(third.y).toBeGreaterThanOrEqual(second.bottom)
+    for (const item of [first, second, third]) {
+      expect(item.x).toBeCloseTo(container.x + 8, 1)
+      expect(item.width).toBeCloseTo(container.width - 16, 1)
     }
   })
 }
