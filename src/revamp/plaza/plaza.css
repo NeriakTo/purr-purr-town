@@ -126,6 +126,7 @@
 .ppt-plaza__result-task span { font-size: 12px; }
 
 .ppt-plaza-card.ppt-plaza-card--result {
+  --result-avatar-size: 34px;
   height: 80px;
   justify-content: space-between;
   padding: 8px;
@@ -169,17 +170,14 @@
 .ppt-plaza-card__queued-status { white-space: nowrap; }
 .ppt-plaza-card__result-status .ppt-plaza-mark { flex: none; }
 .ppt-plaza-card__result-status .ppt-plaza-mark svg { width: 10px; height: 10px; }
-.ppt-plaza-card--result .ppt-plaza-card__name { max-width: calc(100% - 29px); text-align: start; }
-.ppt-plaza-card__result-avatar {
-  position: absolute;
-  bottom: 7px;
-  right: 6px;
-  line-height: 0;
-  transform: scale(.85);
-  transform-origin: bottom right;
+.ppt-plaza-card__result-person {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px; width: 100%;
+}
+.ppt-plaza-card--result .ppt-plaza-card__name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  margin: 0; line-height: 20px; overflow-wrap: anywhere; white-space: normal; text-align: start;
 }
 
 @container ppt-shell (width < 611px) {
-  .ppt-plaza-card.ppt-plaza-card--result { height: 70px; }
-  .ppt-plaza-card__result-avatar { transform: scale(.7); }
+  .ppt-plaza-card.ppt-plaza-card--result { --result-avatar-size: 28px; height: 70px; }
 }

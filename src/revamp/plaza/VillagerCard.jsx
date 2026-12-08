@@ -36,8 +36,10 @@ export default function VillagerCard({ card, onOpen }) {
         <LineIcon name={icon} />{card.taskQueued ? <span className="ppt-plaza-card__queued-status">{label}</span> : label}
         {card.taskQueued && <span className="ppt-plaza-mark ppt-plaza-mark--pending" title="待送"><LineIcon name="up" /></span>}
       </span>
-      <span className="ppt-plaza-card__name">{card.name}</span>
-      <span className="ppt-plaza-card__result-avatar"><Avatar value={card.avatar} size={40} /></span>
+      <span className="ppt-plaza-card__result-person">
+        <span className="ppt-plaza-card__name">{card.name}</span>
+        <Avatar value={card.avatar} size={40} displaySize="var(--result-avatar-size)" />
+      </span>
     </button>
   }
   return (

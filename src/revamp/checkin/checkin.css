@@ -139,6 +139,7 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  max-width: 100%;
   overflow: hidden;
   overflow-wrap: anywhere;
   font-weight: 700;

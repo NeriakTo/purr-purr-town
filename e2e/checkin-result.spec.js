@@ -408,6 +408,53 @@ for (const size of dimensions) {
   })
 }
 
+test('1180、1440、1920 寬逐張驗證點收中與結果卡的姓名完整且不被遮住', async ({ page }) => {
+  const [taskId] = await openWork(page)
+  await page.evaluate(() => window.__pptTest.plaza.updateStudent(25, { name: '歐陽文華' }))
+  await task(page, title).locator('.ppt-today-card__body').click()
+  const activeCards = page.locator('.ppt-checkin-card[data-checkin-student]')
+  const resultCards = page.locator('.ppt-plaza-card--result')
+
+  async function checkNames(cards, nameSelector, state, width) {
+    await expect(cards).toHaveCount(25)
+    const metrics = await cards.evaluateAll((nodes, selector) => nodes.map(card => {
+      const name = card.querySelector(selector)
+      const box = name.getBoundingClientRect()
+      const overlaps = element => {
+        if (!element) return false
+        const other = element.getBoundingClientRect()
+        return box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
+      }
+      return {
+        name: name.textContent, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth,
+        scrollHeight: name.scrollHeight, clientHeight: name.clientHeight,
+        avatarOverlap: overlaps(card.querySelector('.ppt-avatar')),
+        passportOverlap: overlaps(card.querySelector('.ppt-checkin-card__passport')),
+      }
+    }), nameSelector)
+    expect(metrics.map(metric => metric.name)).toContain('歐陽文華')
+    for (const metric of metrics) {
+      const label = `${width} ${state} ${metric.name}`
+      expect(metric.scrollWidth, label).toBeLessThanOrEqual(metric.clientWidth)
+      expect(metric.scrollHeight, label).toBeLessThanOrEqual(metric.clientHeight)
+      expect(metric.avatarOverlap, label).toBe(false)
+      expect(metric.passportOverlap, label).toBe(false)
+    }
+  }
+
+  const sizes = [[1180, 820], [1440, 900], [1920, 1080]]
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await checkNames(activeCards, '.ppt-checkin-card__name', '點收中', width)
+  }
+  await button(page, '離開').click()
+  await show(page, taskId, { failOnce: true })
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await checkNames(resultCards, '.ppt-plaza-card__name', '結果', width)
+  }
+})
+
 test('820、1023、1024、1025 依工作欄斷點讓位，轉寬與閉窗後維持結果', async ({ page }) => {
   const [taskId] = await openWork(page)
   await show(page, taskId)
