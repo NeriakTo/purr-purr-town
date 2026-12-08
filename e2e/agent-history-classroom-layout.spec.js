@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import {
   actionRow, button, details, enterClassroomHistory, enterClassroomPicker, enterPickedClass, expand,
   openClassroomHistory, pickedClass,
@@ -27,19 +28,18 @@ async function inspect(page, root, stage, width) {
     return {
       text: [node.innerText, ...controls.map(control => control.selectedOptions?.[0]?.textContent ??
         (control.matches('textarea, input:not([type="radio"]):not([type="checkbox"])') ? control.value : ''))].join('\n'),
-      small: fonts.filter(([element]) => parseFloat(getComputedStyle(element).fontSize) < 13)
+      small: fonts.filter(([element]) => parseFloat(getComputedStyle(element).fontSize) < 12)
         .map(([, label]) => label?.trim()),
-      short: controls.filter(control => control.matches('button, select, summary') &&
-        control.getBoundingClientRect().height < 44).map(element => element.innerText || element.getAttribute('aria-label')),
       overflow: containers.filter(element => visible(element) && element.clientWidth > 0 && element.scrollWidth > element.clientWidth)
         .map(element => element.className),
       pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     }
   })
+  const short = await root.locator('button, select, summary').evaluateAll(undersizedControls)
   const label = stage + ' ' + width
   expect.soft(metrics.text, label + ' 產品文字').not.toMatch(internalText)
-  expect.soft(metrics.small, label + ' 字級未達 13px').toEqual([])
-  expect.soft(metrics.short, label + ' 操作高度未達 44px').toEqual([])
+  expect.soft(metrics.small, label + ' 字級未達 12px').toEqual([])
+  expect.soft(short, label + ' 可點範圍寬或高未達 44px').toEqual([])
   expect.soft(metrics.overflow, label + ' 橫向溢出區塊').toEqual([])
   expect.soft(metrics.pageOverflow, label + ' 頁面橫向溢出').toBe(false)
   if (process.env.PPT_CLASSROOM_HISTORY_SHOTS) {

@@ -5,12 +5,14 @@ import { setReloginAction, startApp } from './app/app-store.js'
 import { startSyncRuntime } from './app/sync-runtime-browser.js'
 import { openTeacherRelogin } from './teacher-entry/open-relogin.js'
 import TeacherRoot from './teacher-entry/TeacherRoot.jsx'
+import { preferClosestControl } from './ui/appearance-hit-area.js'
 import './ui/tokens.css'
 import './ui/task-type-tokens.css'
 import './ui/look-tokens.css'
 import './ui/appearance.css'
 
 setReloginAction(openTeacherRelogin)
+document.addEventListener('click', preferClosestControl, { capture: true })
 startApp()
 startSyncRuntime({ backendOrigin: __PPT_BACKEND_ORIGIN__, gasUrl: __PPT_GAS_URL__ })
 

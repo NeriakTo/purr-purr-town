@@ -270,7 +270,7 @@
 }
 .ppt-settings { color: var(--ppt-look-text); }
 .ppt-settings__tabbar { border: 0; background: var(--ppt-look-card); }
-.ppt-settings__tabs.ppt-look-tabs { gap: 28px; padding: 0 24px; }
+.ppt-settings__tabs.ppt-look-tabs { gap: 28px; padding-inline: 24px; }
 .ppt-settings .ppt-look-tab[aria-selected=true] { background: transparent; }
 .ppt-settings__scroll { padding: 20px 24px 24px; scrollbar-gutter: auto; }
 .ppt-settings__section, .ppt-settings__job, .ppt-settings__pay-row {
@@ -336,7 +336,7 @@
 }
 @media (max-width: 760px) {
   .ppt-dialog.ppt-look-dialog-frame:has(.ppt-settings) { width: 100%; max-height: none; height: 100dvh; border-radius: 0; }
-  .ppt-settings__tabs.ppt-look-tabs { gap: 20px; padding: 0 12px; }
+  .ppt-settings__tabs.ppt-look-tabs { gap: 20px; padding-inline: 12px; }
   .ppt-settings__scroll { padding-inline: 12px; }
   .ppt-settings__general > :is(.ppt-settings__types, .ppt-settings__periods, .ppt-settings__entry, .ppt-settings__backup, .ppt-pin-settings) { grid-column: span 12; }
   .ppt-settings__general .ppt-settings__fields { grid-template-columns: minmax(0, 1fr); }

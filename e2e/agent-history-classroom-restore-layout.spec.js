@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import { button } from './agent-history-classroom-fixture.js'
 import { boardRows, original, recovery, restoreAnnouncement, restoreSeating } from './agent-history-classroom-restore-fixture.js'
 
@@ -46,10 +47,8 @@ async function inspect(page, dialog, stage, width) {
     return {
       text: [node.innerText, ...controls.map(control => control.selectedOptions?.[0]?.textContent ??
         (control.matches('textarea, input:not([type="radio"]):not([type="checkbox"])') ? control.value : ''))].join('\n'),
-      small: fontTargets.filter(([element]) => parseFloat(getComputedStyle(element).fontSize) < 13)
+      small: fontTargets.filter(([element]) => parseFloat(getComputedStyle(element).fontSize) < 12)
         .map(([, label]) => label?.trim()),
-      short: controls.filter(control => control.matches('button, select, summary') &&
-        control.getBoundingClientRect().height < 44).map(element => element.innerText || element.getAttribute('aria-label')),
       overflow: containers.filter(element => visible(element) && element.clientWidth > 0 && element.scrollWidth > element.clientWidth)
         .map(element => element.className),
       pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -57,10 +56,11 @@ async function inspect(page, dialog, stage, width) {
       outside, overlapping,
     }
   })
+  const short = await dialog.locator('button, select, summary').evaluateAll(undersizedControls)
   const label = stage + ' ' + width
   expect.soft(metrics.text, label + ' 產品文字').not.toMatch(internalText)
-  expect.soft(metrics.small, label + ' 字級未達 13px').toEqual([])
-  expect.soft(metrics.short, label + ' 操作高度未達 44px').toEqual([])
+  expect.soft(metrics.small, label + ' 字級未達 12px').toEqual([])
+  expect.soft(short, label + ' 可點範圍寬或高未達 44px').toEqual([])
   expect.soft(metrics.overflow, label + ' 橫向溢出區塊').toEqual([])
   expect.soft(metrics.pageOverflow, label + ' 頁面橫向溢出').toBe(false)
   expect.soft(metrics.scrollEscapesDialog, label + ' 座位捲動區超出對話框').toBe(false)

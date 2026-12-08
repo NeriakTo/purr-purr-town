@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { controlHitArea } from './appearance-hit-area.js'
 
 // 今日任務（工作畫面第二欄）的版面：欄框的子元素與欄內捲動、首屏、任務卡尺寸與外觀、標題列、立體小圖。
 // 狀態一律經測試入口（window.__pptTest）帶入；都等任務卡出現後才量。
@@ -242,5 +243,8 @@ test('立體小圖：像素比 1 載 1 倍檔、顯示 20×20；圖片請求被�
   }
   await expect(blocked.locator('.ppt-today__heading')).toHaveText('今日任務')
   const projection = blocked.getByRole('button', { name: '投影模式', exact: true })
-  expect(await projection.evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 44, height: 44 })
+  expect(await projection.evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 32, height: 32 })
+  const hitArea = await projection.evaluate(controlHitArea)
+  expect(hitArea.width).toBeGreaterThanOrEqual(44)
+  expect(hitArea.height).toBeGreaterThanOrEqual(44)
 })

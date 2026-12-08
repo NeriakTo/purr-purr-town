@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
+import { controlHitArea } from './appearance-hit-area.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
@@ -185,24 +186,12 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
   const remove = root.getByRole('toolbar', { name: '已選物件' }).getByRole('button', { name: '移除座位格物件 測試物件一' })
   expect(await remove.boundingBox()).toMatchObject({ height: 28 })
   await expect(position(root, 2, 0).locator('..').getByRole('button', { name: '移除座位格物件 測試物件一' })).toHaveCount(0)
-  const touch = await page.context().newCDPSession(page)
-  try {
-    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
-    await expect.poll(() => page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
-    const hitArea = await remove.evaluate(button => {
-      const target = getComputedStyle(button, '::after')
-      return { width: parseFloat(target.width), height: parseFloat(target.height) }
-    })
-    expect(hitArea.width).toBeGreaterThanOrEqual(44)
-    expect(hitArea.height).toBeGreaterThanOrEqual(44)
-    const { x, y, width } = await remove.boundingBox()
-    const pressedAt = { x: x + width / 2, y: y - 4 }
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pressedAt] })
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  } finally {
-    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
-    await touch.detach()
-  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(false)
+  const hitArea = await remove.evaluate(controlHitArea)
+  expect(hitArea.width).toBeGreaterThanOrEqual(44)
+  expect(hitArea.height).toBeGreaterThanOrEqual(44)
+  const { x, y, width } = await remove.boundingBox()
+  await page.mouse.click(x + width / 2, y - 4)
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('測試物件一')
   await button(root, '清空').click()
