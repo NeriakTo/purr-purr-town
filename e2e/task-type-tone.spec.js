@@ -78,8 +78,12 @@ for (const width of [1180, 390]) {
       await expect(remove).toHaveCSS('border-bottom-width', '0px')
       const [face, hit] = await Promise.all([chip.boundingBox(), remove.boundingBox()])
       const hitArea = await remove.evaluate(controlHitArea)
-      expect(hitArea.width).toBeGreaterThanOrEqual(44)
-      expect(hitArea.height).toBeGreaterThanOrEqual(44)
+      // 基準可點範圍（12/8 晚修訂）：補到 44 見方，延伸止於色塊外框。
+      const needed = (44 - hit.width) / 2
+      const left = hit.x - face.x
+      const right = face.x + face.width - hit.x - hit.width
+      expect(hitArea.width).toBe(hit.width + Math.min(needed, left) + Math.min(needed, right))
+      expect(hitArea.height).toBe(Math.min(44, face.height))
       expect(hit.x).toBeGreaterThanOrEqual(face.x)
       expect(hit.y).toBeGreaterThanOrEqual(face.y)
       expect(hit.x + hit.width).toBeLessThanOrEqual(face.x + face.width)
