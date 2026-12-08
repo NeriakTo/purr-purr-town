@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { expect, test } from '@playwright/test'
 import {
   address, captureBlobs, card, checkDownload, day, dialog, enter, evidence, exportButton, exportsOf,
@@ -31,7 +32,7 @@ function downloaded(page) {
 }
 const waitForDownload = page => page.waitForEvent('download', { timeout: 5000 })
 async function fromPicker(page) {
-  const menu = button(pinHeader(page), '功能選單')
+  const menu = button(pinHeader(page), '更多功能')
   if (await menu.isVisible()) await menu.click()
   await back(page).click()
   await expect(heading(page)).toBeVisible()
@@ -447,6 +448,7 @@ test('設定保留 PIN，成功與錯誤都沿用原解鎖', async ({ page, cont
   await enter(page)
   await saveTestPin(page)
   await button(pinHeader(page), '已解鎖').click()
+  await revealWorkFunctions(page)
   await button(pinHeader(page), '村莊設定').click()
   await typeTestPin(page)
   await expect(dialog(page)).toBeVisible()

@@ -86,7 +86,7 @@ export async function enter(page, classroom = name) {
 }
 
 export async function settings(page) {
-  const menu = button(pinHeader(page), '功能選單')
+  const menu = button(pinHeader(page), '更多功能')
   if (await menu.isVisible()) await menu.click()
   const entry = button(pinHeader(page), '村莊設定')
   await entry.click()

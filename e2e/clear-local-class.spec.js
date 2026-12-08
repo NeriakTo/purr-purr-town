@@ -22,7 +22,7 @@ async function enter(page, classroom = name) {
 }
 
 async function openSettings(page) {
-  const menu = button(pinHeader(page), '功能選單')
+  const menu = button(pinHeader(page), '更多功能')
   if (await menu.isVisible()) await menu.click()
   await button(pinHeader(page), '村莊設定').click()
   await expect(clearSettings(page)).toBeVisible()

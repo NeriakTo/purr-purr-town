@@ -182,6 +182,7 @@ test('開啟者卸載時還焦到目前頁面，PIN 關閉後回到受保護入�
   await saveTestPin(page)
   await pinHeader(page).getByRole('button', { name: '已解鎖', exact: true }).click()
   const settings = pinHeader(page).getByRole('button', { name: '村莊設定', exact: true })
+  await revealWorkFunctions(page)
   await settings.click()
   await expect(pinPrompt(page)).toBeVisible()
   await expect(dialogOf(page)).toHaveCount(0)

@@ -578,6 +578,7 @@ test('B10 正式設定停用重啟、跨頁確認列、原道具與成交價退�
   const panel = settings.getByRole('tabpanel', { name: '商店設定' })
   await expect(peer.getByRole('dialog', { name: title })).toBeVisible()
   await closeShop(peer)
+  await revealWorkFunctions(peer)
   await button(peer.locator('.ppt-work-topbar'), '村莊設定').click()
   const peerSettings = peer.getByRole('dialog', { name: '村莊設定', exact: true })
   await peerSettings.getByRole('tab', { name: '商店設定' }).click()
@@ -591,6 +592,7 @@ test('B10 正式設定停用重啟、跨頁確認列、原道具與成交價退�
   const [purchase] = server.submitted
   await closeBox(page)
   await closeShop(page)
+  await revealWorkFunctions(page)
   await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
   await settings.getByRole('tab', { name: '商店設定' }).click()
   await panel.getByLabel('商品名稱').first().fill('測試商品新版')

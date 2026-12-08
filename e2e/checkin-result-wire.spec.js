@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { expect, test } from '@playwright/test'
 import { expectCheckinReturn } from './checkin-fixture.js'
 import { randomUUID } from 'node:crypto'
@@ -1347,6 +1348,7 @@ test('正式登出保留尚未補建的點收復原，同帳重新登入後接�
     expect(preserved.rows[0]).toMatchObject({ opId: originalId, abandonRequested: true })
     expect(preserved.rows[0].undo).toBeUndefined()
 
+    await revealWorkFunctions(page)
     await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
     const settings = page.getByRole('dialog', { name: '村莊設定', exact: true })
     await settings.getByRole('tab', { name: '雲端同步', exact: true }).click()

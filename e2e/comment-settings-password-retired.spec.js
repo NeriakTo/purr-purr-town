@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { shot } from './comments-fixture.js'
@@ -11,6 +12,7 @@ test('評語設定已退場的老師密碼欄不出現，既有裝置值仍保�
   await page.waitForFunction(() => Boolean(window.__pptTest?.shell))
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
+  await revealWorkFunctions(page)
   await page.locator('.ppt-work-topbar').getByRole('button', { name: '村莊設定', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '村莊設定', exact: true })
   await dialog.getByRole('tab', { name: '評語設定', exact: true }).click()

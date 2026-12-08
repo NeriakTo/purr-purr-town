@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { deliveryDetails, seedDeliveryIssue, seedWaitingConnection } from './delivery-fixture.js'
 import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
@@ -247,6 +248,7 @@ test('換班、離班、登出會關閉班級面板，PIN 視窗沒有頁首通�
   await navigate(page, 'work')
   await saveTestPin(page)
   await pinHeader(page).getByRole('button', { name: '已解鎖', exact: true }).click()
+  await revealWorkFunctions(page)
   await pinHeader(page).getByRole('button', { name: '村莊設定', exact: true }).click()
   await expect(pinPrompt(page)).toBeVisible()
   await expect(retired(page)).toHaveCount(0)

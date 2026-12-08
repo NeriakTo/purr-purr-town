@@ -412,7 +412,7 @@ test('建班拒絕加成功空清單後，重整與離線仍可查閱', async ({
   if (await enter.isVisible()) await enter.click()
   await expect(page.locator('.ppt-checkin-task-message').getByText('這個班沒有建成，不能再記')).toBeVisible()
   expect(await queue(page)).toEqual([])
-  const menu = button(pinHeader(page), '功能選單')
+  const menu = button(pinHeader(page), '更多功能')
   if (await menu.isVisible()) await menu.click()
   await button(pinHeader(page), '村莊設定').click()
   const settings = page.getByRole('dialog', { name: '村莊設定', exact: true })

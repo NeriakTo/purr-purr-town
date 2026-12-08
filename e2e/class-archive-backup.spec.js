@@ -48,7 +48,7 @@ async function changeStatus(page, target, label) {
 async function returnToPicker(page) {
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toHaveCount(0)
-  const menu = button(pinHeader(page), '功能選單')
+  const menu = button(pinHeader(page), '更多功能')
   if (await menu.isVisible()) await menu.click()
   await back(page).click()
   await expect(page.getByRole('heading', { name: '選擇村莊', exact: true })).toBeVisible()

@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { button, DAY, DEMO_ROWS, DEMO_SCOPE, enter, FIRST, NOW, openCard, passport, queue, student, submission, tab, task } from './passport-fixture.js'
@@ -130,6 +131,7 @@ for (const { title, rejected, clearOrder } of [
           await reading.promise
           expect((await queue(page)).attention).toMatchObject([{ op_id: op.op_id, code: 'STALE_STATE' }])
         }
+        await revealWorkFunctions(page)
         await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
         await button(page.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料').click()
         await button(page.getByRole('alertdialog'), '清除').click()
