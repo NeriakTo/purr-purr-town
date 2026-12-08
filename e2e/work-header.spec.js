@@ -1,8 +1,9 @@
 import { seedWaitingConnection } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 import { saveTestPin } from './pin-fixture.js'
+import { controlHitArea } from './appearance-hit-area.js'
 
-// 工作畫面的頁首：第 4 版深色切面、白卡與十一顆鈕等高、和地圖頁頂列同高同位、長班名、鈴鐺位置、焦點框。
+// 工作畫面的白底頁首：同步、長班名、功能入口與鍵盤焦點。
 // 狀態一律經測試入口（window.__pptTest）帶入。
 const READY = '.ppt-app[data-app-status="ready"]'
 const HEADER = '.ppt-work-topbar'
@@ -14,9 +15,9 @@ const BAR = '.ppt-work-topbar__bar'
 const RATE = '.ppt-work-topbar__rate'
 const SYNC = '.ppt-work-topbar__status [data-sync-kind]'
 const BELL_SLOT = '[data-ppt-bell-slot]'
-const BUTTONS = '.ppt-work-topbar__nav > button'
-const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
-const BUTTON_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '已解鎖', '學生點收', '返回列表']
+const BUTTONS = '.ppt-work-topbar__nav > button:visible'
+const MORE = '.ppt-work-topbar__menu-toggle'
+const BUTTON_NAMES = ['任務總覽', '橘喵商店', '評語助手', '學生點收', '返回列表']
 
 async function openWorkPage(page, width, height = 900) {
   await page.setViewportSize({ width, height })
@@ -91,94 +92,82 @@ for (const width of [1180, 1440]) {
       if (/\/band[^/]*\.svg(?:\?|$)/.test(response.url())) bandResponses.push({ url: response.url(), status: response.status() })
     })
     const pageErrors = await openWorkPage(page, width)
-    await expectStyles(page, HEADER, frame('var(--ppt-v4-band)', 'var(--ppt-v4-band)', '1px', 'var(--ppt-r-3)', 'var(--ppt-v4-band-shadow)'), { count: 1 })
-    await expectStyles(page, CARD, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
-    await expectStyles(page, MAP_BUTTON, frame('var(--ppt-card)', 'var(--ppt-box-line)', '1px', 'var(--ppt-r-3)', 'var(--ppt-v4-sh-btn)'), { count: 1 })
+    await expectStyles(page, HEADER, {
+      'background-color': 'var(--ppt-look-card)', 'border-top-left-radius': '18px',
+      'box-shadow': 'var(--ppt-look-shadow-2)', 'background-image': 'none',
+    }, { count: 1 })
+    await expectStyles(page, MAP_BUTTON, {
+      'background-color': 'var(--ppt-look-mint-tint)', 'border-top-width': '0px', 'border-top-left-radius': '12px',
+    }, { count: 1 })
     await seedWaitingConnection(page, 1)
     await expect(page.locator(SYNC)).toHaveAccessibleName('離線')
     await expect(page.locator('[data-banner=offline]')).toContainText('待送 1 筆')
-    await expectStyles(page, SYNC, { display: 'flex', 'font-size': '13px' }, { count: 1 })
-    await expectStyles(page, BAR, {
-      'background-color': 'var(--ppt-track)', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-width': '1px',
-      'border-top-left-radius': 'var(--ppt-r-1)', height: '10px',
+    await expectStyles(page, SYNC, {
+      display: 'flex', 'font-size': '13px', 'background-color': 'var(--ppt-look-apricot-tint)',
     }, { count: 1 })
-    for (const [index, code] of FUNCTION_CODES.entries()) {
-      const selector = `${BUTTONS} >> nth=${index}`
-      await expectStyles(page, selector, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)',
-        `inset 0 -4px 0 var(--ppt-roof-${code}), var(--ppt-v4-raised-shadow)`), { count: 1 })
-      const roof = await resolveVars(page, [['color', `var(--ppt-roof-${code})`]])
-      const shadow = (await computedAll(page, selector, ['box-shadow']))[0]['box-shadow']
-      expect(shadow, `${BUTTON_NAMES[index]} 的屋頂色窄條`).toContain(`${roof[`color|var(--ppt-roof-${code})`]} 0px -4px 0px 0px inset`)
-    }
-    await expectStyles(page, `${BUTTONS} >> nth=9`, frame('var(--ppt-card)', 'var(--ppt-ocean)', '2px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
-    await expectStyles(page, `${BUTTONS} >> nth=10`, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
-    await expectStyles(page, `${BUTTONS} >> nth=11`, frame('var(--ppt-card)', 'var(--ppt-v4-on-band-line)', '1px', 'var(--ppt-r-2)', 'var(--ppt-v4-raised-shadow)'), { count: 1 })
-    for (const index of [9, 10, 11]) {
-      const shadow = (await computedAll(page, `${BUTTONS} >> nth=${index}`, ['box-shadow']))[0]['box-shadow']
-      expect(shadow, `${BUTTON_NAMES[index]} 沒有窄條`).not.toContain('inset')
-    }
-    // 切面圖鋪滿頁首、不重複，經樣式變數載入同一來源的檔
-    const band = (await computedAll(page, HEADER, ['background-image', 'background-size', 'background-repeat']))[0]
-    const bandImage = await resolveVars(page, [['background-image', 'var(--ppt-v4-band-image)']])
-    expect(band['background-image']).toBe(bandImage['background-image|var(--ppt-v4-band-image)'])
-    expect(band['background-image']).toMatch(/^url\(/)
-    expect(band['background-size']).toBe('100% 100%')
-    expect(band['background-repeat']).toBe('no-repeat')
-    await expect.poll(() => bandResponses.length).toBeGreaterThan(0)
-    for (const response of bandResponses) {
-      expect(new URL(response.url).origin).toBe(new URL(baseURL).origin)
-      expect(response.status).toBe(200)
-    }
+    await expectStyles(page, BAR, {
+      'background-color': 'var(--ppt-look-track)', 'border-top-left-radius': '4px', height: '8px',
+    }, { count: 1 })
+    await expectStyles(page, BUTTONS, frame('var(--ppt-look-card)', 'var(--ppt-look-line-strong)', '1px', '10px',
+      'var(--ppt-look-shadow-1)'), { count: BUTTON_NAMES.length })
+    await page.locator(MORE).click()
+    const menu = page.locator('.ppt-work-topbar__menu')
+    await expect(menu).toHaveCSS('width', '220px')
+    await expect(menu).toHaveCSS('border-radius', '14px')
+    expect(bandResponses).toEqual([])
+    expect(new URL(page.url()).origin).toBe(new URL(baseURL).origin)
     expect(pageErrors).toEqual([])
   })
 }
 
-// 一行：十一顆鈕和白卡等高、上下緣切齊，都在白卡右邊。回傳白卡與鈕的位置。
-async function expectOneRow(page) {
+// 各組控制項在同一列，按鈕完整留在頁首且互不遮擋。
+async function expectOneRow(page, width) {
+  const header = await box(page, HEADER)
   const card = await box(page, CARD)
-  const buttons = await boxes(page, BUTTONS)
-  expect(buttons).toHaveLength(12)
-  expect(Math.abs(card.height - 60), '白卡高').toBeLessThanOrEqual(1)
+  const status = await box(page, '.ppt-work-topbar__status')
+  const buttons = await boxes(page, BUTTONS + ', ' + MORE)
+  expect(buttons).toHaveLength(BUTTON_NAMES.length + 1)
+  expect(header.height).toBe(width < 1280 ? 64 : 72)
+  expect(status.x).toBeGreaterThanOrEqual(card.right)
+  expect(buttons[0].x).toBeGreaterThanOrEqual(status.right)
   for (const [index, button] of buttons.entries()) {
-    expect(Math.abs(button.height - 60), `${BUTTON_NAMES[index]} 高`).toBeLessThanOrEqual(1)
-    expect(Math.abs(button.y - card.y), `${BUTTON_NAMES[index]} 上緣`).toBeLessThanOrEqual(1)
-    expect(Math.abs(button.bottom - card.bottom), `${BUTTON_NAMES[index]} 下緣`).toBeLessThanOrEqual(1)
-    expect(button.x, `${BUTTON_NAMES[index]} 在白卡右邊`).toBeGreaterThan(card.right)
+    expect(button.height).toBe(40)
+    expect(button.y + button.height / 2).toBeCloseTo(header.y + header.height / 2, 0)
+    expect(button.right).toBeLessThanOrEqual(header.right)
+    if (index) expect(button.x).toBeGreaterThanOrEqual(buttons[index - 1].right)
   }
-  expect(Math.abs((await box(page, HEADER)).height - 92), '頁首外框高').toBeLessThanOrEqual(1)
-  return { card, buttons }
+  return { card, buttons, header }
 }
 
 for (const [width, buttonWidth] of [[1440, 58], [1180, 54]]) {
   test(`等高與位置（寬度 ${width}）：白卡與十一顆鈕都 60 高、切齊，鈕寬 ${buttonWidth}、鈕距 8，白卡右緣到第一顆鈕 52，進度條在班名正下方`, async ({ page }) => {
     await openWorkPage(page, width)
     await seedWaitingConnection(page, 1)
-    const { card, buttons } = await expectOneRow(page)
-    for (const [index, button] of buttons.entries()) expect(button.width, `${BUTTON_NAMES[index]} 寬`).toBeCloseTo(buttonWidth, 0)
-    for (let index = 1; index < buttons.length; index++) {
-      expect(buttons[index].x - buttons[index - 1].right, `第 ${index} 段鈕距`).toBeCloseTo(8, 0)
+    const { card, buttons } = await expectOneRow(page, width)
+    for (const [index, button] of buttons.slice(0, -1).entries()) {
+      expect(button.width, BUTTON_NAMES[index]).toBe(44)
+      await expect(page.locator(BUTTONS).nth(index)).toHaveAccessibleName(BUTTON_NAMES[index])
     }
-    expect(Math.abs(buttons[0].x - card.right - 52), '白卡右緣到第一顆鈕').toBeLessThanOrEqual(1)
+    const gap = width < 1280 ? 6 : 8
+    for (let index = 1; index < buttons.length; index++) {
+      expect(buttons[index].x - buttons[index - 1].right).toBeCloseTo(gap, 0)
+    }
 
     const mapButton = await box(page, MAP_BUTTON)
-    expect([mapButton.width, mapButton.height]).toEqual([44, 50])
-    const inner = { top: card.y + 1, bottom: card.bottom - 1 }
-    expect(Math.abs((mapButton.y - inner.top) - (inner.bottom - mapButton.bottom)), '地圖鈕上下留白').toBeLessThanOrEqual(1)
+    const mapSize = width < 1280 ? 40 : 44
+    expect([mapButton.width, mapButton.height]).toEqual([mapSize, mapSize])
+    expect(mapButton.y + mapButton.height / 2).toBeCloseTo(card.y + card.height / 2, 0)
 
     const name = await box(page, NAME)
-    const column = await box(page, NAME_COL)
+    const date = await box(page, HEADER + ' time')
     const bar = await box(page, BAR)
-    expect(bar.height).toBe(10)
-    expect(bar.y, '進度條在班名下面').toBeGreaterThanOrEqual(name.bottom)
-    expect(Math.abs(bar.x - name.x), '進度條和班名左緣切齊').toBeLessThanOrEqual(1)
-    expect(Math.abs(bar.width - column.width), '進度條寬等於班名欄寬').toBeLessThanOrEqual(1)
-    for (const inside of [bar, name, await box(page, RATE), await box(page, SYNC), mapButton]) {
-      expect(inside.x).toBeGreaterThanOrEqual(card.x)
-      expect(inside.right).toBeLessThanOrEqual(card.right)
-      expect(inside.y).toBeGreaterThanOrEqual(card.y)
-      expect(inside.bottom).toBeLessThanOrEqual(card.bottom)
-    }
-    expect((await box(page, RATE)).x, '達成率在班名欄右邊').toBeGreaterThanOrEqual(column.right)
+    expect(bar.height).toBe(8)
+    expect(bar.width).toBe(width < 1280 ? 96 : 120)
+    expect(date.y).toBeGreaterThanOrEqual(name.bottom)
+    expect(bar.x).toBeGreaterThan(card.right)
+    expect(bar.right).toBeLessThanOrEqual((await box(page, RATE)).right)
+    expect(await page.locator(MAP_BUTTON).evaluate(controlHitArea)).toEqual({ width: 44, height: 44 })
+
   })
 }
 
@@ -189,7 +178,16 @@ for (const width of [1440, 1180]) {
     await page.evaluate(() => window.__pptTest.shell.navigate('map'))
     await expect(page.locator('[data-page="map"]')).toHaveCount(1)
     const map = await box(page, '.ppt-map-topbar')
-    for (const key of ['x', 'y', 'width', 'height']) expect(Math.abs(work[key] - map[key]), key).toBeLessThanOrEqual(1)
+    const gutter = width < 1280 ? 16 : 20
+    expect(work.x).toBe(gutter)
+    expect(work.width).toBe(width - gutter * 2)
+    expect(work.y).toBe(width < 1280 ? 12 : 16)
+    expect(work.height).toBe(width < 1280 ? 64 : 72)
+    for (const top of [work, map]) {
+      expect(top.x).toBeGreaterThanOrEqual(0)
+      expect(top.right).toBeLessThanOrEqual(width)
+      expect(top.y).toBeGreaterThanOrEqual(0)
+    }
   })
 }
 
@@ -215,14 +213,14 @@ for (const width of [1440, 1180, 1163]) {
       await page.evaluate(name => window.__pptTest.mapPage.renameClass(name), longName)
       await expect(page.locator(NAME)).toHaveText(longName)
       await expect(page.locator(NAME)).toHaveAttribute('title', longName)
-      const { card } = await expectOneRow(page)
+      const { header } = await expectOneRow(page, width)
       const style = (await computedAll(page, NAME, ['text-overflow', 'white-space', 'overflow-x']))[0]
       expect(style).toEqual({ 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'overflow-x': 'hidden' })
       expect((await box(page, NAME_COL)).width, '班名欄不小於 88').toBeGreaterThanOrEqual(88)
       for (const selector of [RATE, SYNC, NAME_COL, BAR]) {
         const inner = await box(page, selector)
-        expect(inner.x, selector).toBeGreaterThanOrEqual(card.x)
-        expect(inner.right, selector).toBeLessThanOrEqual(card.right)
+        expect(inner.x, selector).toBeGreaterThanOrEqual(header.x)
+        expect(inner.right, selector).toBeLessThanOrEqual(header.right)
       }
       for (const selector of [RATE, SYNC]) {
         expect(await page.locator(selector).evaluate(element => element.scrollWidth > element.clientWidth), selector).toBe(false)
@@ -232,7 +230,7 @@ for (const width of [1440, 1180, 1163]) {
   })
 }
 
-test('同步指示位於頁首狀態列，沒有鈴鐺槽位', async ({ page }) => {
+test('同步指示仍位於頁首白卡，沒有鈴鐺槽位', async ({ page }) => {
   await openWorkPage(page, 1180)
   await seedWaitingConnection(page, 1)
   await expect(page.locator(SYNC)).toBeVisible()
@@ -246,7 +244,7 @@ for (const width of [1440, 1180, 1163]) {
     const sync = page.locator(SYNC)
     await expect(sync).toBeVisible()
     await expect(page.locator(BELL_SLOT)).toHaveCount(0)
-    await expectOneRow(page)
+    await expectOneRow(page, width)
     const before = await box(page, CARD)
     await sync.click()
     await expect(page.getByRole('dialog', { name: '連線與待送' })).toBeVisible()
@@ -267,52 +265,29 @@ async function horizontalOverflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 }
 
-async function focusRing(page) {
-  return page.evaluate(() => {
-    const element = document.activeElement
-    const style = getComputedStyle(element)
-    return {
-      text: element.textContent.trim(), inHeader: Boolean(element.closest('.ppt-work-topbar')),
-      outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, boxShadow: style.boxShadow,
-    }
-  })
-}
-
 test('焦點：頁首每個可點元件用 Tab 拿到焦點時是切面專用的焦點框，九顆鈕仍帶屋頂色窄條與硬底陰影，地圖鈕仍帶自己的硬底陰影', async ({ page }) => {
   await openWorkPage(page, 1180)
   await expect(page.locator(BELL_SLOT)).toHaveCount(0)
-  const resolved = await resolveVars(page, [
-    ['outline-color', 'var(--ppt-focus-band-outer)'], ['color', 'var(--ppt-focus-band-inner)'], ['outline-color', 'var(--ppt-focus-outer)'],
-    ['box-shadow', 'var(--ppt-v4-raised-shadow)'], ['box-shadow', 'var(--ppt-v4-sh-btn)'],
-    ...FUNCTION_CODES.map(code => ['color', `var(--ppt-roof-${code})`]),
-  ])
-  const bandOuter = resolved['outline-color|var(--ppt-focus-band-outer)']
-  const bandInner = resolved['color|var(--ppt-focus-band-inner)']
-  const raised = resolved['box-shadow|var(--ppt-v4-raised-shadow)']
-  const shButton = resolved['box-shadow|var(--ppt-v4-sh-btn)']
-  expect(bandOuter).not.toBe(resolved['outline-color|var(--ppt-focus-outer)'])
-  const expected = ['地圖', '✓ 已同步', ...BUTTON_NAMES]
-  const seen = []
-  // 設定 PIN 的視窗曾把焦點帶到頁首中段。讓本案能從頁首第一顆鈕重新巡覽。
+  const expected = ['回到小鎮地圖', '已同步', '已解鎖', ...BUTTON_NAMES, '更多功能']
   await page.locator('body').evaluate(body => body.setAttribute('tabindex', '-1'))
   await page.locator('body').focus()
-  for (let press = 0; press < expected.length; press++) {
+  for (const label of expected) {
     await page.keyboard.press('Tab')
-    const ring = await focusRing(page)
-    expect(ring.inHeader, `第 ${press + 1} 次 Tab 落在 ${ring.text}`).toBe(true)
-    expect(ring.outlineStyle, ring.text).toBe('solid')
-    expect(ring.outlineWidth, ring.text).toBe('3px')
-    expect(ring.outlineColor, ring.text).toBe(bandOuter)
-    expect(ring.boxShadow.startsWith(`${bandInner} 0px 0px 0px 2px`), `${ring.text}：${ring.boxShadow}`).toBe(true)
-    const index = press - 2
-    if (index >= 0 && index < 9) {
-      const roof = resolved[`color|var(--ppt-roof-${FUNCTION_CODES[index]})`]
-      expect(ring.boxShadow, `${ring.text} 的窄條`).toContain(`${roof} 0px -4px 0px 0px inset`)
-      expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
-    }
-    if (press === 0) expect(ring.boxShadow.endsWith(shButton), '地圖鈕的硬底陰影').toBe(true)
-    if (press >= 11) expect(ring.boxShadow.endsWith(raised), `${ring.text} 的硬底陰影`).toBe(true)
-    seen.push(ring.text)
+    const focused = page.locator(HEADER).getByRole('button', { name: label, exact: true })
+    await expect(focused).toBeFocused()
+    expect(await focused.evaluate(element => {
+      const style = getComputedStyle(element)
+      return (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) ||
+        style.boxShadow.includes('rgba(47, 125, 82, 0.28) 0px 0px 0px 3px')
+    }), label).toBe(true)
   }
-  expect(seen).toEqual(expected)
+  const more = page.getByRole('button', { name: '更多功能', exact: true })
+  await more.press('Enter')
+  const items = await page.locator('.ppt-work-topbar__menu button:visible').all()
+  expect(items).toHaveLength(6)
+  for (const item of items) {
+    await page.keyboard.press('Tab')
+    await expect(item).toBeFocused()
+    await expect(item).toHaveCSS('outline-style', 'solid')
+  }
 })

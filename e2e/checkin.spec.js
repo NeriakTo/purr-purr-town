@@ -329,7 +329,20 @@ for (const { width, height, columns } of layout) {
     const calendar = page.locator('.ppt-journal__title button')
     await calendar.evaluate(node => node.click())
     await expect(page.getByRole('dialog', { name: '月曆' })).toBeVisible()
-    expect(await positions(page)).toEqual(beforeCalendar)
+    const expandedPositions = await positions(page)
+    if (width < 1024) {
+      expect(expandedPositions['.ppt-header']).toEqual(beforeCalendar['.ppt-header'])
+      for (const selector of ['.ppt-board h2', '.ppt-today__title', '.ppt-today-card']) {
+        if (!beforeCalendar[selector]) {
+          expect(expandedPositions[selector]).toBeNull()
+          continue
+        }
+        expect(expandedPositions[selector][0]).toBe(beforeCalendar[selector][0])
+        expect(expandedPositions[selector][1]).toBeGreaterThan(beforeCalendar[selector][1])
+      }
+    } else {
+      expect(expandedPositions).toEqual(beforeCalendar)
+    }
     await calendar.evaluate(node => node.click())
     expect(await positions(page)).toEqual(beforeCalendar)
     const measures = await page.locator(right).evaluate(root => {

@@ -1,10 +1,20 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { controlHitArea } from './appearance-hit-area.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const palette = [
   ['作業', 'rgb(122, 184, 211)'], ['訂正', 'rgb(180, 222, 195)'], ['攜帶物品', 'rgb(255, 246, 204)'],
   ['考試', 'rgb(240, 233, 248)'], ['通知單', 'rgb(255, 173, 173)'], ['回條', 'rgb(203, 230, 224)'],
+]
+// 共用.css 15～24、36～39 行。
+const labels = [
+  ['rgb(234, 243, 250)', 'rgb(43, 110, 158)'],
+  ['rgb(234, 246, 238)', 'rgb(47, 125, 82)'],
+  ['rgb(255, 244, 230)', 'rgb(166, 95, 18)'],
+  ['rgb(242, 237, 250)', 'rgb(107, 79, 160)'],
+  ['rgb(255, 239, 239)', 'rgb(185, 56, 58)'],
+  ['rgb(229, 244, 241)', 'rgb(44, 122, 110)'],
 ]
 const title = index => `測試${String(index + 1).padStart(2, '0')}`
 const button = (root, name) => root.getByRole('button', { name, exact: true })
@@ -54,20 +64,22 @@ for (const width of [1180, 390]) {
     const section = dialog.locator('section').filter({ has: page.getByRole('heading', { name: '任務類型', exact: true }) })
     const chips = section.locator('.ppt-settings__chip')
     await expect(chips).toHaveCount(palette.length)
-    for (const [index, [name, color]] of palette.entries()) {
+    for (const [index, [name]] of palette.entries()) {
+      const [color, ink] = labels[index]
       const chip = chips.nth(index)
       await expect(chip.getByText(name, { exact: true })).toBeVisible()
       await expect(chip).toHaveCSS('background-color', color)
-      await expect(chip).toHaveCSS('color', 'rgb(48, 62, 72)')
+      await expect(chip).toHaveCSS('color', ink)
       const remove = button(chip, `刪除任務類型：${name}`)
       await expect(chip.getByRole('button')).toHaveCount(1)
-      await expect(remove).toHaveText('×')
+      await expect(remove.locator('svg')).toBeVisible()
       await expect(remove).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await expect(remove).toHaveCSS('box-shadow', 'none')
       await expect(remove).toHaveCSS('border-bottom-width', '0px')
       const [face, hit] = await Promise.all([chip.boundingBox(), remove.boundingBox()])
-      expect(hit.width).toBeGreaterThanOrEqual(44)
-      expect(hit.height).toBeGreaterThanOrEqual(44)
+      const hitArea = await remove.evaluate(controlHitArea)
+      expect(hitArea.width).toBeGreaterThanOrEqual(44)
+      expect(hitArea.height).toBeGreaterThanOrEqual(44)
       expect(hit.x).toBeGreaterThanOrEqual(face.x)
       expect(hit.y).toBeGreaterThanOrEqual(face.y)
       expect(hit.x + hit.width).toBeLessThanOrEqual(face.x + face.width)
@@ -95,9 +107,12 @@ for (const width of [1180, 390]) {
 
 test('今日任務卡窄條跟隨任務類型', async ({ page }) => {
   await enter(page)
-  for (const [index, [, color]] of palette.entries()) {
+  for (const [index, [name]] of palette.entries()) {
     const card = page.locator('.ppt-today-card').filter({ has: page.getByText(title(index), { exact: true }) })
-    await expect(card).toHaveCSS('box-shadow', new RegExp(`^${color.replace(/[()]/g, '\\$&')} 4px 0px 0px 0px inset,`))
+    const label = card.locator('.ppt-today-card__type')
+    await expect(label).toHaveText(name)
+    await expect(label).toHaveCSS('background-color', labels[index][0])
+    await expect(label).toHaveCSS('color', labels[index][1])
   }
   await shot(page, 'today-1180')
 })

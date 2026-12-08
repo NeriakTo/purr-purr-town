@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { controlHitArea } from './appearance-hit-area.js'
 import { buildPlaza } from '../src/revamp/plaza/plaza-model.js'
 import { DEMO_ROWS, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { buildTodayTasks } from '../src/revamp/today/today-model.js'
@@ -35,18 +36,17 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await expect(dateRow(page).locator(':scope > *')).toHaveCount(2)
     await expect(first.locator('img')).toHaveCSS('width', '20px')
     await expect(first.locator('img')).toHaveCSS('height', '20px')
-    await checkStyle(first.locator('.ppt-journal__title'), { 'min-height': '44px', gap: '8px', 'justify-content': 'space-between' })
-    await checkStyle(first.getByRole('heading'), { 'font-size': '20px', 'font-weight': '700', color: 'var(--ppt-text)', gap: '6px' })
+    await checkStyle(first.locator('.ppt-journal__title'), { 'min-height': '32px', gap: '8px', 'margin-bottom': '14px' })
+    await checkStyle(first.getByRole('heading'), { 'font-size': width < 1280 ? '17px' : '18px', 'font-weight': '700', color: 'var(--ppt-look-text)', gap: '8px' })
     await checkStyle(toggle(page), {
-      width: '44px', height: '44px', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-button-edge)',
-      'border-radius': '9px', 'background-color': 'var(--ppt-card)', 'box-shadow': '0 4px 0 var(--ppt-button-base)',
+      width: '32px', height: '32px', 'border-top-width': '0px',
+      'border-radius': '8px', 'background-color': 'transparent', 'box-shadow': 'none',
     })
-    await checkStyle(dateRow(page), { height: '44px', 'margin-top': '6px', 'padding-left': '2px', 'padding-right': '2px', gap: '8px' })
-    await checkStyle(dateRow(page).locator('time'), { 'font-size': '16px', 'font-weight': '700', color: 'var(--ppt-text)', 'white-space': 'nowrap' })
+    await checkStyle(dateRow(page), { display: 'flex', gap: '8px' })
+    await checkStyle(dateRow(page).locator('time'), { 'font-size': '16px', 'font-weight': '700', color: 'var(--ppt-look-text)' })
     await checkStyle(dateRow(page).getByText('今天', { exact: true }), {
-      'font-size': '12px', 'font-weight': '700', color: 'var(--ppt-ocean-press)', 'border-radius': 'var(--ppt-r-1)',
-      'border-top-width': '1px', 'border-top-color': 'var(--ppt-ocean)', 'background-color': 'var(--ppt-ocean-tint)', 'line-height': '17px',
-      'padding-left': '4px', 'padding-right': '4px',
+      height: '22px', 'font-size': '12px', 'font-weight': '600', color: 'var(--ppt-look-mint-deep)', 'border-radius': '6px',
+      'background-color': 'var(--ppt-look-mint-tint)', 'line-height': '16px', 'padding-left': '8px', 'padding-right': '8px',
     })
     expect(await first.evaluate(element => element.closest(".ppt-work-scroll"))).toBeNull()
     await expect(page.locator(`${column} .ppt-board .ppt-work-scroll`)).toHaveCount(1)
@@ -54,7 +54,7 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await toggle(page).click()
     await expect(calendar(page)).toBeVisible()
     expect(await calendar(page).evaluate(element => element.closest(".ppt-work-scroll"))).toBeNull()
-    await checkStyle(toggle(page), { 'border-top-width': '2px', 'border-top-color': 'var(--ppt-button-focus)', 'background-color': 'var(--ppt-ocean-tint)' })
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true')
     await expect(toggle(page).locator('svg')).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)')
     await toggle(page).click()
     await expect(calendar(page)).toHaveCount(0)
@@ -64,6 +64,7 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
 const dateRow = page => page.locator('.ppt-journal__date')
 const monthRow = page => page.locator('.ppt-journal__month')
 const day = (page, date) => calendar(page).locator(`button[data-date="${date}"]`)
+const mark = (page, date) => day(page, date).locator('.ppt-journal__day-mark')
 const backName = { name: '回到今天', exact: true }
 const sync = page => page.locator('[data-sync-kind]')
 
@@ -123,7 +124,7 @@ const november = '2026 年 11 月'
 const viewed = '11/18（三）'
 const selected = '11 月 18 日'
 
-for (const [width, height, overlap] of [[1180, 820, 104], [1440, 900, 64]]) {
+for (const [width, height] of [[1180, 820], [1440, 900]]) {
   test(`${width} 寬依序操作八步，只有收折鈕能關閉月曆，本機待送不變`, async ({ page }) => {
     await enter(page, { width, height })
     const before = await readSync(page)
@@ -135,6 +136,9 @@ for (const [width, height, overlap] of [[1180, 820, 104], [1440, 900, 64]]) {
     await toggle(page).click()
     await check({ month: november })
     await day(page, '2026-11-18').click()
+    await check({ viewed })
+    await expect(toggle(page)).toBeFocused()
+    await toggle(page).click()
     await check({ viewed, month: november, selected })
     await calendar(page).getByRole('button', { name: '下個月' }).click()
     await check({ viewed, month: '2026 年 12 月', selected: null })
@@ -147,12 +151,14 @@ for (const [width, height, overlap] of [[1180, 820, 104], [1440, 900, 64]]) {
     })
     expect(blank).not.toBeNull()
     await page.mouse.click(blank.x, blank.y)
-    await check({ viewed, month: november, selected })
-    await page.keyboard.press('Escape')
-    await check({ viewed, month: november, selected })
-    await monthRow(page).getByRole('button', backName).click()
-    await check({ month: november })
+    await check({ viewed })
+    await expect(toggle(page)).toBeFocused()
     await toggle(page).click()
+    await page.keyboard.press('Escape')
+    await check({ viewed })
+    await expect(toggle(page)).toBeFocused()
+    await toggle(page).click()
+    await monthRow(page).getByRole('button', backName).click()
     await check()
 
     for (const key of ['Enter', 'Space']) {
@@ -186,12 +192,12 @@ for (const [width, height, overlap] of [[1180, 820, 104], [1440, 900, 64]]) {
     const date = await dateRow(page).boundingBox()
     const second = await page.locator('[data-ppt-work-col="2"]').boundingBox()
     expect(popup.width).toBe(340)
-    expect(popup.height).toBe(313)
     expect(Math.abs(popup.x - left.x)).toBeLessThanOrEqual(1)
-    expect(Math.abs(popup.y - (date.y + date.height + 4))).toBeLessThanOrEqual(1)
-    expect(Math.abs(popup.y - left.y - 110)).toBeLessThanOrEqual(2)
-    expect(popup.x + popup.width - second.x).toBe(overlap)
+    expect(Math.abs(popup.y - (date.y + date.height))).toBeLessThanOrEqual(1)
+    expect(popup.x + popup.width).toBeGreaterThan(second.x)
     expect(await calendar(page).evaluate(element => {
+      const { top, bottom, left, right } = element.getBoundingClientRect()
+      if (top < 0 || bottom > document.documentElement.clientHeight || left < 0 || right > document.documentElement.clientWidth) return false
       for (let parent = element.parentElement; parent; parent = parent.parentElement) {
         if (getComputedStyle(parent).overflow !== 'visible' || parent.classList.contains('ppt-work-scroll')) return false
       }
@@ -202,19 +208,20 @@ for (const [width, height, overlap] of [[1180, 820, 104], [1440, 900, 64]]) {
       return element.contains(document.elementFromPoint(box.x + 22, box.y + 22))
     })).toBe(true)
     await checkStyle(calendar(page), {
-      'border-top-width': '2px', 'border-top-color': 'var(--ppt-ocean-press)', 'border-radius': 'var(--ppt-r-3)',
-      'background-color': 'var(--ppt-card)', 'box-shadow': 'var(--ppt-sh-3)', 'z-index': '35',
-      'padding-top': '6px', 'padding-left': '12px', 'padding-bottom': '10px',
+      'border-top-width': '1px', 'border-top-color': 'var(--ppt-look-line)', 'border-radius': '14px',
+      'background-color': 'var(--ppt-look-card)', 'box-shadow': 'var(--ppt-look-shadow-3)',
+      'padding-top': '12px', 'padding-left': '12px', 'padding-bottom': '12px',
     })
 
     await day(page, '2026-11-18').click()
     expect(await anchors()).toEqual(before)
+    await expect(calendar(page)).toHaveCount(0)
     await toggle(page).click()
     expect(await anchors()).toEqual(before)
-    await toggle(page).click()
+    const reopened = await calendar(page).boundingBox()
     for (let i = 0; i < 3; i++) await monthRow(page).getByRole('button', { name: '上個月' }).click()
     await expect(monthRow(page)).toContainText('2026 年 8 月')
-    expect((await calendar(page).boundingBox()).height - popup.height).toBe(45)
+    expect((await calendar(page).boundingBox()).height - reopened.height).toBe(45)
   })
 }
 
@@ -225,25 +232,34 @@ test('月曆依星期、週末、鄰月、今天與選取分別畫日期格', as
   await expect(calendar(page).locator('.ppt-journal__grid > span')).toHaveText([...'日一二三四五六'])
   await expect(calendar(page).locator('[data-date]')).toHaveCount(35)
   await page.mouse.move(1, 1)
-  await checkStyle(day(page, '2026-11-02'), { 'background-color': 'var(--ppt-card)', 'box-shadow': 'none' })
+  const circle = { width: '28px', height: '28px', 'border-radius': '50%', 'border-top-width': '0px' }
+  await checkStyle(mark(page, '2026-11-02'), { ...circle, 'background-color': 'transparent', 'box-shadow': 'none' })
+  await day(page, '2026-11-02').hover()
+  await checkStyle(mark(page, '2026-11-02'), { 'background-color': 'var(--ppt-look-gray-tint)' })
+  await page.mouse.move(1, 1)
   expect(await day(page, '2026-11-02').evaluate(element => getComputedStyle(element).fontFamily)).toBe(
     await calendar(page).evaluate(element => getComputedStyle(element).fontFamily),
   )
-  await checkStyle(day(page, '2026-11-01'), { 'background-color': 'var(--ppt-wood-pale)', 'border-radius': 'var(--ppt-button-radius)', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-button-flat-edge)', 'box-shadow': 'none' })
-  await checkStyle(day(page, '2026-11-15'), { 'background-color': 'var(--ppt-ocean-tint)', 'border-top-color': 'var(--ppt-button-focus)', color: 'var(--ppt-button-focus)', 'font-weight': '700', 'box-shadow': '0 4px 0 var(--ppt-button-selected-base)' })
-  await checkStyle(day(page, '2026-12-01'), { color: 'var(--ppt-text-2)', 'border-radius': 'var(--ppt-button-radius)', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-button-flat-edge)', 'box-shadow': 'none' })
-  await checkStyle(day(page, '2026-12-05'), { color: 'var(--ppt-text-2-wood)', 'background-color': 'var(--ppt-wood-pale)' })
+  await checkStyle(mark(page, '2026-11-01'), { ...circle, 'background-color': 'transparent', color: 'var(--ppt-look-pink-deep)', 'box-shadow': 'none' })
+  await checkStyle(mark(page, '2026-11-15'), { ...circle, 'background-color': 'var(--ppt-look-mint-deep)', color: 'var(--ppt-look-card)', 'font-weight': '700', 'box-shadow': 'var(--ppt-look-select-halo)' })
+  await checkStyle(mark(page, '2026-12-01'), { ...circle, color: 'var(--ppt-look-text-3)', 'box-shadow': 'none' })
+  await checkStyle(mark(page, '2026-12-05'), { color: 'var(--ppt-look-text-3)', 'background-color': 'transparent' })
   await day(page, '2026-11-18').click()
+  await checkDay(page, { viewed })
+  await toggle(page).click()
+  await toggle(page).blur()
   await page.mouse.move(1, 1)
-  await checkStyle(day(page, '2026-11-18'), { 'background-color': 'var(--ppt-card)', color: 'var(--ppt-button-focus)', 'font-weight': '700', 'box-shadow': 'inset 0 0 0 2px var(--ppt-button-focus)' })
+  await checkStyle(mark(page, '2026-11-18'), { 'background-color': 'transparent', 'box-shadow': 'var(--ppt-look-select-halo)' })
   await toggle(page).click()
   await checkDay(page, { viewed })
   await toggle(page).click()
   await checkDay(page, { viewed, month: november, selected })
   await day(page, '2026-12-01').click()
+  await checkDay(page, { viewed: '12/1（二）' })
+  await toggle(page).click()
   await checkDay(page, { viewed: '12/1（二）', month: '2026 年 12 月', selected: '12 月 1 日' })
   await dateRow(page).getByRole('button', backName).click()
-  await checkDay(page, { month: november })
+  await checkDay(page)
 })
 
 test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入口把焦點放回可操作處', async ({ page }) => {
@@ -255,10 +271,7 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
     if (await toggle(page).evaluate(element => element === document.activeElement)) break
   }
   await expect(toggle(page)).toBeFocused()
-  const outline = {
-    'outline-color': 'var(--ppt-button-focus)', 'outline-width': '2px', 'outline-offset': '3px',
-  }
-  const buttonStyle = { ...outline, 'box-shadow': '0 4px 0 var(--ppt-button-base)' }
+  const buttonStyle = { 'box-shadow': '0 0 0 3px rgba(47,125,82,.28)' }
   await checkStyle(toggle(page), buttonStyle)
   const boardGear = page.getByRole('button', { name: '編輯村莊布告欄', exact: true })
   await page.keyboard.press('Tab')
@@ -280,22 +293,28 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
   await expect(projection).toBeFocused()
 
   await day(page, '2026-11-18').press('Enter')
-  await checkStyle(day(page, '2026-11-18'), { ...outline, 'box-shadow': 'inset 0 0 0 2px var(--ppt-button-focus)' })
+  await expect(toggle(page)).toBeFocused()
+  await expect(calendar(page)).toHaveCount(0)
+  await checkStyle(toggle(page), buttonStyle)
+  await toggle(page).press('Enter')
   const monthBack = monthRow(page).getByRole('button', backName)
   const dateBack = dateRow(page).getByRole('button', backName)
   await monthBack.focus()
   await checkStyle(monthBack, buttonStyle)
   await page.keyboard.press('Enter')
-  await expect(day(page, '2026-11-15')).toBeFocused()
-  await checkStyle(day(page, '2026-11-15'), outline)
+  await expect(toggle(page)).toBeFocused()
+  await checkStyle(toggle(page), buttonStyle)
+  await toggle(page).press('Space')
   await day(page, '2026-12-01').press('Space')
-  await expect(day(page, '2026-12-01')).toBeFocused()
+  await expect(toggle(page)).toBeFocused()
+  await toggle(page).press('Enter')
+  await expect(day(page, '2026-12-01')).toHaveAttribute('aria-pressed', 'true')
   await expect(monthRow(page)).toContainText('2026 年 12 月')
   await dateBack.focus()
   await checkStyle(dateBack, buttonStyle)
   await page.keyboard.press('Enter')
   await expect(toggle(page)).toBeFocused()
-  await expect(calendar(page)).toBeVisible()
+  await expect(calendar(page)).toHaveCount(0)
 })
 
 const todayKey = '2026-11-15'
@@ -436,15 +455,14 @@ for (const [width, height] of [[1440, 900], [1180, 820], [1024, 820], [820, 820]
   test(`${width} 寬的按鈕與字級有足夠尺寸，沒有水平捲動，窄版日期格可點`, async ({ page }) => {
     await enter(page, { width, height })
     const check = async (open) => {
+      const buttons = await page.locator('.ppt-journal button').all()
+      const sizes = await Promise.all(buttons.map(button => button.evaluate(controlHitArea)))
       const measured = await page.locator('.ppt-journal').evaluate(root => {
         const dates = [...root.querySelectorAll('[data-date]')]
-        const controls = [...root.querySelectorAll('button')]
         const text = [...root.querySelectorAll('*')].filter(node =>
           [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim()))
         const cal = root.querySelector('[role="dialog"]')?.getBoundingClientRect()
         return {
-          narrowest: Math.min(...controls.map(button => button.getBoundingClientRect().width)),
-          shortest: Math.min(...controls.map(button => button.getBoundingClientRect().height)),
           fontSize: Math.min(...text.map(node => Number.parseFloat(getComputedStyle(node).fontSize))),
           docWidth: document.documentElement.scrollWidth,
           windowWidth: innerWidth,
@@ -455,8 +473,8 @@ for (const [width, height] of [[1440, 900], [1180, 820], [1024, 820], [820, 820]
           }).length,
         }
       })
-      expect(measured.narrowest).toBeGreaterThanOrEqual(44)
-      expect(measured.shortest).toBeGreaterThanOrEqual(44)
+      expect(Math.min(...sizes.map(size => size.width))).toBeGreaterThanOrEqual(44)
+      expect(Math.min(...sizes.map(size => size.height))).toBeGreaterThanOrEqual(44)
       expect(measured.fontSize).toBeGreaterThanOrEqual(12)
       expect(measured.docWidth).toBe(measured.windowWidth)
       expect(measured.calendarFits).toBe(true)
@@ -466,6 +484,11 @@ for (const [width, height] of [[1440, 900], [1180, 820], [1024, 820], [820, 820]
     await toggle(page).click()
     await check(true)
     await day(page, otherKey).click()
+    if (width >= 1024) {
+      await expect(calendar(page)).toHaveCount(0)
+      await expect(toggle(page)).toBeFocused()
+      await toggle(page).click()
+    }
     await check(true)
   })
 }

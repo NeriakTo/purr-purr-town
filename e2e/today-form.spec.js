@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { controlHitArea } from './appearance-hit-area.js'
 import process from 'node:process'
 import { join } from 'node:path'
 import { DEFAULT_TASK_TYPES, nextDay } from '../src/revamp/today/today-model.js'
@@ -110,17 +111,18 @@ for (const width of [1180, 1440, 390]) {
     const syncBefore = await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent]))
     const publish = page.locator(PUBLISH)
 
-    // 鈕：整欄寬、外觀
+    // 基準 40 行、共用.css 118～122 行。
     const inner = await columnInner(page)
     const button = await rectOf(page, PUBLISH)
     expect(button.left).toBeCloseTo(inner.left, 1)
-    expect(button.right).toBeCloseTo(inner.right, 1)
-    expect(button.height).toBeGreaterThanOrEqual(44)
+    expect(button.right).toBeLessThan(inner.right)
+    const hit = await publish.evaluate(controlHitArea)
+    expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(44)
     await expect(publish).toHaveText('發布新任務')
-    expect(await publish.locator('.ppt-line-icon').evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 16, height: 16 })
+    expect(await publish.locator('svg').evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 18, height: 18 })
     await expectStyle(page, PUBLISH, {
-      'margin-top': '8px', 'min-height': '44px', 'font-weight': '700', 'font-size': '14px', color: 'var(--ppt-on-ocean)', 'border-top-color': 'var(--ppt-button-primary-edge)',
-      'border-top-width': '1px', 'background-color': 'var(--ppt-ocean)', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-primary-edge)',
+      height: '40px', 'font-weight': '700', 'font-size': '15px', color: '#fff', 'border-top-color': 'var(--ppt-look-mint-deep)',
+      'border-top-width': '1px', 'background-color': 'var(--ppt-look-mint-deep)', 'border-top-left-radius': '12px', 'box-shadow': 'var(--ppt-look-shadow-1)',
     }, '發布新任務')
     await expect(publish).toHaveAttribute('aria-expanded', 'false')
 
@@ -146,7 +148,7 @@ for (const width of [1180, 1440, 390]) {
     await publish.click()
     const form = await rectOf(page, FORM)
     const buttonOpen = await rectOf(page, PUBLISH)
-    expect(form.top - buttonOpen.bottom).toBeCloseTo(8, 1)
+    expect(form.top - buttonOpen.bottom).toBeCloseTo(8 + parseFloat(await publish.evaluate(element => getComputedStyle(element).marginBottom)), 1)
     expect(form.left).toBeCloseTo(inner.left, 1)
     expect(form.right).toBeCloseTo(inner.right, 1)
     await expect(publish).toHaveAttribute('aria-controls', await page.locator(FORM).getAttribute('id'))
@@ -257,10 +259,11 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     await page.evaluate(() => window.__pptTest.workPage.seedTodayTasks(Array.from({ length: 12 }, () => ({}))))
     await expect(page.locator(CARD)).toHaveCount(12)
     await page.locator(PUBLISH).click()
-    const children = await page.locator(COL).evaluate(column => [...column.children].map(child => child.className))
-    expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-today-form', 'ppt-work-scroll ppt-today__list'])
+    const children = await page.locator(COL).evaluate(column => [...column.children].map(child => ['ppt-today__title', 'ppt-today__publish', 'ppt-today-form', 'ppt-today__list'].find(name => child.classList.contains(name))))
+    expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-today-form', 'ppt-today__list'])
+    const top = (await rectOf(page, COL)).y
     await page.evaluate(() => window.scrollTo(0, 300))
-    await expect.poll(async () => Math.round((await rectOf(page, COL)).y)).toBe(16)
+    expect((await rectOf(page, COL)).y).toBe(top)
     const column = await rectOf(page, COL)
     expect(column.bottom).toBeLessThanOrEqual(height)
     for (const selector of ['.ppt-today__title', PUBLISH, FORM]) {

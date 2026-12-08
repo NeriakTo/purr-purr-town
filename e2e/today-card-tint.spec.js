@@ -48,9 +48,12 @@ async function colors(card) {
     const css = selector => getComputedStyle(element.querySelector(selector))
     const background = rgba(getComputedStyle(element).backgroundColor)
     const face = rgba(css('.ppt-today-card__body').backgroundColor)
+    const label = css('.ppt-today-card__type')
     const queued = element.querySelector('.ppt-today-card__queued')
     return {
       card: background.slice(0, 3),
+      label: rgba(label.backgroundColor).slice(0, 3),
+      labelInk: rgba(label.color).slice(0, 3),
       body: (face[3] === 0 ? background : face).slice(0, 3),
       more: element.querySelector('.ppt-today-card__more') && rgba(css('.ppt-today-card__more').backgroundColor).slice(0, 3),
       name: rgba(css('.ppt-today-card__name').color).slice(0, 3),
@@ -104,21 +107,22 @@ function contrast(a, b) {
 test('今日任務卡依類型上淡底，保留白色更多鈕、窄條與可讀文字', async ({ page }, testInfo) => {
   await enter(page, 1180, palette.map(([type]) => type))
   const measurements = []
-  for (const [index, [type, tone]] of palette.entries()) {
+  for (const [index, [type]] of palette.entries()) {
     const task = card(page, index)
     const value = await colors(task)
-    const fromWhite = cie76(value.card, white)
-    const light = luminance(value.card)
+    const fromWhite = cie76(value.label, white)
+    const light = luminance(value.label)
     expect.soft(fromWhite, `${type} 與白色的 CIE76 色差`).toBeGreaterThanOrEqual(8)
     expect.soft(light, `${type} 相對亮度`).toBeGreaterThanOrEqual(0.72)
     expect(value.body, type).toEqual(value.card)
     expect(value.more, type).toEqual(white)
-    await expect(task).toHaveCSS('box-shadow', new RegExp(`^rgb\\(${tone.join(', ')}\\) 4px 0px 0px 0px inset,`))
+    expect(value.card, type).toEqual(white)
+    expect(contrast(value.labelInk, value.label), type).toBeGreaterThanOrEqual(4.5)
     const name = contrast(value.name, value.body)
     const detail = contrast(value.detail, value.body)
     expect(name, `${type} 作業名`).toBeGreaterThanOrEqual(4.5)
     expect(detail, `${type} 第二行`).toBeGreaterThanOrEqual(4.5)
-    measurements.push({ type, rgb: value.card, fromWhite, light, name, detail })
+    measurements.push({ type, rgb: value.label, fromWhite, light, name, detail })
   }
   const pairs = []
   for (const [index, first] of measurements.entries()) {
@@ -141,7 +145,7 @@ test('八種淡底卡的已點收綠字與待送標記皆可讀', async ({ page,
     const [type] = palette[index]
     const task = page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`)
     const taskBody = task.locator('.ppt-today-card__body')
-    const { card: background } = await colors(task)
+    const { body: background } = await colors(task)
     await taskBody.click()
     await page.getByRole('button', { name: '完成點收', exact: true }).click()
     await expect(taskBody).toContainText('已點收')
@@ -185,7 +189,7 @@ test('已點收與待送仍可讀，作廢卡保留白底', async ({ page, conte
   await page.getByRole('button', { name: '完成點收', exact: true }).click()
   await expect(body(page, 1)).toContainText('已點收')
   const checked = await colors(card(page, 1))
-  expect(checked.card).not.toEqual(white)
+  expect(checked.card).toEqual(white)
   expect(contrast(checked.detail, checked.body)).toBeGreaterThanOrEqual(4.5)
 
   await page.evaluate(taskId => window.__pptTest.today.pendTaskUpdate({
@@ -202,18 +206,17 @@ test('淡底主體保有滑過、按下、鍵盤聚焦及忙碌的視覺回饋',
   await enter(page, 1180, ['作業'])
   const button = body(page, 0)
   const background = await button.evaluate(element => getComputedStyle(element).backgroundColor)
-  const border = await button.evaluate(element => getComputedStyle(element).borderTopColor)
+  const border = await card(page, 0).evaluate(element => getComputedStyle(element).borderTopColor)
   await button.hover()
-  await expect(button).not.toHaveCSS('border-top-color', border)
+  await expect(card(page, 0)).not.toHaveCSS('border-top-color', border)
   await page.mouse.down()
-  await expect(button).toHaveCSS('translate', '0px 4px')
+  await expect(button).toHaveCSS('translate', 'none')
   await page.mouse.move(0, 0)
   await page.mouse.up()
   await page.getByRole('button', { name: '發布新任務' }).focus()
   await page.keyboard.press('Tab')
   await expect(button).toBeFocused()
-  await expect(button).toHaveCSS('outline-style', 'solid')
-  await expect(button).toHaveCSS('outline-width', '2px')
+  await expect(button).toHaveCSS('box-shadow', 'rgba(47, 125, 82, 0.28) 0px 0px 0px 3px')
   await expect(button).toHaveCSS('background-color', background)
 
   // 忙碌屬性由點收的非同步讀取切換，直接設在真正按鈕上以穩定檢查樣式。
@@ -234,7 +237,7 @@ for (const width of [1180, 390]) {
     const backgrounds = []
     for (let index = 0; index < 3; index++) {
       await expect(body(page, index)).toBeInViewport()
-      backgrounds.push((await colors(card(page, index))).card.join(','))
+      backgrounds.push((await colors(card(page, index))).label.join(','))
     }
     expect(new Set(backgrounds).size).toBe(3)
     const directory = process.env.PPT_TODAY_TINT_SHOT_DIR

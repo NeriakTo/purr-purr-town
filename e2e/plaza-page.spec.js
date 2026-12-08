@@ -1,5 +1,6 @@
 import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 
 // 村民廣場放進工作畫面之後的整頁檢查：首屏位置、頭像請求、可點範圍與字、立體小圖與動態、畫面文字。
 // 都等村民卡出現後才量。狀態一律經測試入口（window.__pptTest）帶入。
@@ -135,11 +136,8 @@ test('動態：減少動態時村民廣場所有元件的轉場與動畫時間�
 })
 
 async function smallClickables(page) {
-  return page.locator(PLAZA).evaluate(root => [...root.querySelectorAll('button, a[href], input, label, [tabindex]:not([tabindex="-1"])')]
-    .filter(element => element.getClientRects().length > 0)
-    .map(element => ({ text: element.textContent.trim().slice(0, 8), rect: element.getBoundingClientRect() }))
-    .filter(({ rect }) => rect.width < 44 || rect.height < 44)
-    .map(({ text, rect }) => `${text}：${rect.width}×${rect.height}`))
+  return page.locator(PLAZA).locator('button, a[href], input, label, [tabindex]:not([tabindex="-1"])')
+    .evaluateAll(undersizedControls)
 }
 
 async function smallTexts(page) {

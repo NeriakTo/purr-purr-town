@@ -36,12 +36,13 @@ function resolveVars(page, pairs) {
 }
 
 const TILES = [
-  ['allDone', '都完成', 'ok', 'solid'], ['hasLate', '有遲交', 'late', 'solid'], ['incomplete', '未完成', 'miss', 'solid'],
-  ['allLeave', '整天請假', 'leave', 'solid'], ['pending', '待收', 'pend', 'dashed'],
+  ['allDone', '都完成', 'mint'], ['hasLate', '有遲交', 'apricot'], ['incomplete', '未完成', 'pink'],
+  ['allLeave', '整天請假', 'gray'], ['pending', '待收', 'sky'],
 ]
-const tileColors = tone => tone === 'pend'
-  ? { 'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-pend-line)', color: 'var(--ppt-pend-fg)' }
-  : { 'background-color': `var(--ppt-${tone}-bg)`, 'border-top-color': `var(--ppt-${tone}-fg)`, color: `var(--ppt-${tone}-fg)` }
+const tileColors = tone => ({
+  'background-color': `var(--ppt-look-\${tone}-tint)`,
+  color: tone === 'gray' ? 'var(--ppt-look-text-2)' : `var(--ppt-look-\${tone}-deep)`,
+})
 
 for (const width of [1440, 1180, 1024, 820, 390]) {
   test(`標題列（寬度 ${width}）：左邊 20×20 立體小圖加「村民廣場」，右邊五格依序；顏色是指定變數；五格均為資訊`, async ({ page }) => {
@@ -58,11 +59,11 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
       }
     }))
     expect(tiles.map(tile => [tile.key, tile.label])).toEqual(TILES.map(([key, label]) => [key, label]))
-    for (const [index, [, , tone, borderStyle]] of TILES.entries()) {
+    for (const [index, [, , tone]] of TILES.entries()) {
       const want = tileColors(tone)
       const resolved = await resolveVars(page, Object.entries(want))
       for (const [property, value] of Object.entries(want)) expect(tiles[index].style[property], `${tone} 的 ${property}`).toBe(resolved[`${property}|${value}`])
-      expect(tiles[index].style['border-top-style']).toBe(borderStyle)
+      expect(tiles[index].style['border-top-style']).toBe('none')
     }
     for (const tile of tiles.slice(0, 5)) {
       expect(tile.tag).toBe('SPAN')
@@ -71,8 +72,7 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await expect(page.locator('.ppt-plaza-counts button')).toHaveCount(0)
 
     const title = await page.locator('.ppt-plaza__title').evaluate(element => element.getBoundingClientRect().toJSON())
-    if (width >= 1180) {
-      expect(title.height).toBeCloseTo(44, 1)
+    if (width >= 1440) {
       const headingBox = await heading.evaluate(element => element.getBoundingClientRect().toJSON())
       for (const tile of tiles) {
         expect(tile.rect.y, '五格和名稱同一列').toBeGreaterThanOrEqual(title.y)
@@ -147,8 +147,7 @@ test('焦點：卡片、收合列、「新增村民」用 Tab 拿到焦點時是
   await openWorkPage(page)
   const want = await resolveVars(page, [
     ['outline-color', 'var(--ppt-focus-outer)'], ['outline-width', 'var(--ppt-focus-width)'],
-    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-a), var(--ppt-v4-sh-card)'],
-    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn)'],
+    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-look-shadow-1)'],
     ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'],
   ])
   const ring = { outlineColor: want['outline-color|var(--ppt-focus-outer)'], outlineStyle: 'solid', outlineWidth: want['outline-width|var(--ppt-focus-width)'], visible: true }
@@ -157,11 +156,11 @@ test('焦點：卡片、收合列、「新增村民」用 Tab 拿到焦點時是
   await tabTo(page, '.ppt-plaza-card')
   const card = page.locator('.ppt-plaza-card').first()
   await expect(card).toBeFocused()
-  expect(await focusStyle(card)).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-a), var(--ppt-v4-sh-card)'] })
+  expect(await focusStyle(card)).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-look-shadow-1)'] })
   await tabTo(page, '.ppt-plaza-add')
   expect(await focusStyle(page.locator('.ppt-plaza-add'))).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'] })
   await page.keyboard.press('Tab')
   const fold = page.locator('.ppt-plaza-fold').first()
   await expect(fold).toBeFocused()
-  expect(await focusStyle(fold)).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn)'] })
+  expect(await focusStyle(fold)).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'] })
 })

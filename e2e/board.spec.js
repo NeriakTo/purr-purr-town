@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import { studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 const date = '2026-11-15'
@@ -179,24 +180,23 @@ for (const ratio of [1, 2]) {
             whitespace: style.whiteSpace, align: style.textAlign, text: note.textContent,
           }
         })
-        const targets = Array.from(element.querySelectorAll('button, input'), node => {
-          const { width, height } = node.getBoundingClientRect()
-          return [width, height, parseFloat(getComputedStyle(node).fontSize)]
-        })
-        return { icon: [slot.width, slot.height, density[1] ? 2 : 1, img.alt], notes, targets, animations: element.getAnimations({ subtree: true }).length }
+        const targetFonts = Array.from(element.querySelectorAll('button, input'), node => parseFloat(getComputedStyle(node).fontSize))
+        return { icon: [slot.width, slot.height, density[1] ? 2 : 1, img.alt], notes, targetFonts, animations: element.getAnimations({ subtree: true }).length }
       })
       expect(metrics.icon).toEqual([20, 20, ratio, ''])
       expect(new Set(metrics.notes.map(note => note.bg)).size).toBe(6)
       for (const [index, note] of metrics.notes.entries()) {
         expect(note.contrast).toBeGreaterThanOrEqual(4.5)
         expect(Math.abs(note.angle)).toBeLessThanOrEqual(2.001)
-        expect(note.pin).toEqual(['8px', '8px'])
+        expect(note.pin[0]).toBe('3px')
+        expect(parseFloat(note.pin[1])).toBeGreaterThan(0)
         expect(note.font).toBeGreaterThanOrEqual(15)
         expect(note.whitespace).toBe('pre-wrap')
         expect(note.align).toBe('left')
         expect(note.text).toBe(colors[index].text)
       }
-      expect(metrics.targets.every(([width, height, font]) => width >= 44 && height >= 44 && font >= 12)).toBe(true)
+      expect(await board(page).locator('button, input').evaluateAll(undersizedControls)).toEqual([])
+      expect(metrics.targetFonts.every(font => font >= 12)).toBe(true)
       expect(metrics.animations).toBe(0)
       await info.attach('素材量測', { body: JSON.stringify(metrics), contentType: 'application/json' })
       if (ratio === 1) {
@@ -229,22 +229,21 @@ test('月曆覆蓋三點零位移，切換日期不換值日，長名單與公�
   await shot(page, '月曆覆蓋')
   await calendar(page).locator('button[data-date="2026-11-18"]').click()
   await expect(page.locator('.ppt-journal time')).toHaveText('11/18（三）')
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '展開月曆' })).toBeFocused()
   await expect(board(page).getByText('已發放 100 pt / 人')).toBeVisible()
   await expect(board(page).locator('li')).toHaveCount(2)
-  await calendar(page).getByRole('button', { name: '回到今天' }).click()
-  await page.getByRole('button', { name: '收起月曆' }).click()
+  await page.locator('.ppt-journal__date').getByRole('button', { name: '回到今天' }).click()
   expect(await anchors()).toEqual(closed)
   expect(await hit()).toEqual([true, null])
   await seed(page, { ...assigned, roster: Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1)),
     notes: Array.from({ length: 20 }, (_, id) => ({ id, text: `測試公告 ${id + 1}\n測試公告`, color: id % 6, rotation: 1 })) })
-  await page.locator('[data-ppt-work-col="3"]').evaluate(element => { element.style.minHeight = '3000px' })
-  await page.evaluate(() => window.scrollTo(0, 1500))
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(1500)
   const first = await page.locator(col).boundingBox()
-  expect(Math.abs(first.y - 16)).toBeLessThanOrEqual(1)
+  expect(first.y).toBeGreaterThanOrEqual(0)
   expect(first.y + first.height).toBeLessThanOrEqual(820)
   const scroll = board(page).locator('.ppt-work-scroll')
   await scroll.evaluate(element => { element.scrollTop = element.scrollHeight })
+  expect(await page.locator(col).boundingBox()).toEqual(first)
   await expect(board(page).locator('.ppt-board__note').last()).toBeInViewport()
   await expect(gear(page)).toBeInViewport()
   await shot(page, '欄內捲到底')

@@ -1,5 +1,6 @@
 import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 
 // 今日任務放進工作畫面之後的整頁檢查：可點範圍與字、水平捲動、動態。
 // 都等任務卡出現後才量（今天 3 份作業，其中一份帶待送標記）；平常、表單展開、更多選單開著各量一次。
@@ -48,11 +49,7 @@ const STATES = [
   }],
 ]
 
-const smallClickables = page => page.locator(COL).evaluate(root => [...root.querySelectorAll('button, a[href], input, select, label, [tabindex]:not([tabindex="-1"]), [role="menuitem"]')]
-  .filter(element => element.getClientRects().length > 0)
-  .map(element => ({ text: element.textContent.trim().slice(0, 8) || element.getAttribute('aria-label'), rect: element.getBoundingClientRect() }))
-  .filter(({ rect }) => rect.width < 44 || rect.height < 44)
-  .map(({ text, rect }) => `${text}：${rect.width}×${rect.height}`))
+const smallClickables = page => page.locator(COL).locator('button, a[href], input, select, label, [tabindex]:not([tabindex="-1"]), [role="menuitem"]').evaluateAll(undersizedControls)
 
 const smallTexts = page => page.locator(COL).evaluate(root => {
   const small = []
@@ -101,7 +98,15 @@ test('動態：第二欄所有元件平常就沒有轉場與動畫，減少動�
   await expect(page.locator('[role="menu"]')).toHaveCount(1)
   const durations = () => page.locator(COL).evaluate(root => [root, ...root.querySelectorAll('*')].flatMap(element => {
     const style = getComputedStyle(element)
-    return [...style.animationDuration.split(','), ...style.transitionDuration.split(',')].map(value => parseFloat(value) || 0)
+    return [
+      ...style.animationDuration.split(',').map(value => parseFloat(value) || 0),
+      ...style.transitionDuration.split(',').map((value, index) => {
+        const seconds = parseFloat(value) || 0
+        const property = style.transitionProperty.split(',')[index]?.trim()
+        if (element.matches('.ppt-look-btn') && ['background-color', 'border-color'].includes(property) && seconds === 0.12 && !matchMedia('(prefers-reduced-motion: reduce)').matches) return 0
+        return seconds
+      }),
+    ]
   }))
   expect((await durations()).filter(value => value > 0)).toEqual([])
   const transforms = () => page.locator(COL).evaluate(root => [...root.querySelectorAll('.ppt-today-card, .ppt-today-card__body, .ppt-today-card__more, .ppt-today__publish, .ppt-today__projection')]

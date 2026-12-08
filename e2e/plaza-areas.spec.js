@@ -244,7 +244,7 @@ test('讀的是預估結果：建一筆改繳交狀態的待送後，那一位�
 })
 
 const areaOrder = page => page.locator('.ppt-plaza__title, .ppt-plaza-squad, .ppt-plaza-unassigned, .ppt-plaza-fold').evaluateAll(elements => elements.map(element => ({
-  name: element.matches('.ppt-plaza-squad') ? element.dataset.pptSquad : element.matches('.ppt-plaza-fold') ? element.textContent : element.className,
+  name: element.matches('.ppt-plaza-squad') ? element.dataset.pptSquad : element.matches('.ppt-plaza-fold') ? element.textContent : element.classList[0],
   y: element.getBoundingClientRect().y,
 })))
 const seatsIn = area => area.locator('.ppt-plaza-card').evaluateAll(cards => cards.map(card => Number(card.querySelector('.ppt-plaza-card__seat').textContent)))
