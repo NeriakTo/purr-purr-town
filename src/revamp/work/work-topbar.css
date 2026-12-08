@@ -13,9 +13,10 @@
 .ppt-work-topbar__map:hover { background: var(--ppt-look-map-hover); }
 .ppt-work-topbar .ppt-class-name { font: 800 22px/30px var(--ppt-look-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ppt-work-topbar time { font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); white-space: nowrap; }
-.ppt-work-topbar__status { justify-self: center; display: flex; align-items: center; gap: 14px; }
-.ppt-work-topbar__rate { display: flex; align-items: center; gap: 10px; }
-.ppt-work-topbar__rate-label { font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-work-topbar__status { justify-self: center; display: flex; align-items: center; gap: 14px; max-width: 100%; }
+.ppt-work-topbar__rate { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ppt-work-topbar__rate-label { font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); white-space: nowrap; }
+.ppt-work-topbar__status > button { flex-shrink: 0; }
 .ppt-work-topbar__bar { display: block; height: 8px; border-radius: 4px; background: var(--ppt-look-track); overflow: hidden; }
 .ppt-work-topbar__bar > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ppt-look-mint), var(--ppt-look-bar-end)); }
 .ppt-work-topbar__rate .ppt-work-topbar__bar { width: 180px; }
