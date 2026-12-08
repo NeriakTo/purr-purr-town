@@ -89,9 +89,9 @@
 .ppt-plaza-add svg { width: 22px; height: 22px; }
 .ppt-plaza-add:hover { background: var(--ppt-look-card); color: var(--ppt-look-mint-deep); border-color: var(--ppt-look-mint); }
 .ppt-plaza-add:disabled { opacity: .45; }
-.ppt-plaza__folds { display: grid; align-content: start; gap: 8px; }
+.ppt-plaza__folds { display: grid; align-content: start; gap: 8px; padding-block: 2px; }
 .ppt-plaza-fold {
-  display: flex; align-items: center; justify-content: space-between; width: 100%; height: 40px;
+  position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; height: 40px;
   padding: 0 12px 0 14px; border: 0; border-radius: 12px; background: var(--ppt-look-squad-bg);
   font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); cursor: pointer;
 }
