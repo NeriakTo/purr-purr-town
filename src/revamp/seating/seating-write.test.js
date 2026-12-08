@@ -45,9 +45,9 @@ test('舊座位表入列前移除格線內外同格物件，保留學生與原�
     const { base } = await readSeating(db, scope)
     expect(await saveSeating(db, scope, base, base.value, () => true, () => undefined))
       .toMatchObject({ kind: 'created' })
-    expect(await listOperations(db, scope)).toMatchObject([{
-      type: 'seating.save', expect: { rev: 3 }, payload: { ...original, objects: { '0_1': 'chair' } },
-    }])
+    const operations = await listOperations(db, scope)
+    expect(operations).toMatchObject([{ type: 'seating.save', expect: { rev: 3 } }])
+    expect(operations[0].payload).toEqual({ ...original, objects: { '0_1': 'chair' } })
     expect(base.value).toEqual(original)
   } finally {
     db.close()
