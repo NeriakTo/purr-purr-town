@@ -26,6 +26,10 @@ export function normalizeSeating(value = {}) {
 export const seatingPayload = normalizeSeating
 export const studentLabel = ({ seat, name }) => `${seat}號 ${name}`
 export const objectLabel = object => object?.label ?? object?.name ?? ''
+export const overlappingObjectNames = (objects, catalog) =>
+  Object.values(objects ?? {}).map(id => objectLabel(catalog.get(id)) || '物件')
+export const overlappingObjectNotice = names =>
+  `${names.length} 個物件沒有放在座位表上，原位置已有人：${names.join('、')}`
 
 export function displayPositions({ rows, cols, view }) {
   const keys = Array.from({ length: rows * cols }, (_, index) => `${Math.floor(index / cols)}_${index % cols}`)

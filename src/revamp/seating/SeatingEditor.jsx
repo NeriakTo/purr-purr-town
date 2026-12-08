@@ -8,7 +8,8 @@ import { SeatingGrid } from './SeatingGrid.jsx'
 import { SeatingPanel } from './SeatingPanel.jsx'
 import { SeatingToolbar } from './SeatingToolbar.jsx'
 import {
-  clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
+  clearSeats, objectCatalog, objectLabel, overlappingObjectNames, overlappingObjectNotice, placeItem,
+  removeCustomObject, resizeSeating, studentLabel,
 } from './seating-model.js'
 import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
 
@@ -51,7 +52,7 @@ export function SeatingEditor({ first, students, reservedStudents, notCreated, w
     setValue(restored)
     setBlockedRestore({
       students: blocked,
-      objectNames: Object.values(blockedObjects ?? {}).map(id => objectLabel(restoredCatalog.get(id)) || '物件'),
+      objectNames: overlappingObjectNames(blockedObjects, restoredCatalog),
     })
     setSelected(null)
     setReleasedSeat('')
@@ -179,7 +180,7 @@ export function SeatingEditor({ first, students, reservedStudents, notCreated, w
       {blockedStudents.length > 0 &&
         <p role="status">{blockedStudents.length} 位村民沒排回，原位置已有人或物件：{blockedStudents.map(studentLabel).join('、')}</p>}
       {blockedObjectNames.length > 0 &&
-        <p role="status">{blockedObjectNames.length} 個物件沒放回，原位置已有人：{blockedObjectNames.join('、')}</p>}
+        <p role="status">{overlappingObjectNotice(blockedObjectNames)}</p>}
       {releasedSeat && <p role="status">{releasedSeat}</p>}
     </div>}
     <div className="ppt-seating__body" ref={body}>
