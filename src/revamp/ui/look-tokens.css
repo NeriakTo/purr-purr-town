@@ -32,8 +32,12 @@
   --ppt-look-squad-bg: #F7F3EC;           /* 小隊區底 */
   --ppt-look-purple-tint: #F2EDFA;
   --ppt-look-purple-deep: #6B4FA0;
-  --ppt-look-teal-tint: #E5F4F1;
-  --ppt-look-teal-deep: #2C7A6E;
+  --ppt-look-teal-tint: #D9F2F2;         /* 12/9 調青：與 mint 淡底拉開 */
+  --ppt-look-teal-deep: #256B61;
+  --ppt-look-orange-tint: #FFE5D0;       /* 自訂任務類型（一） */
+  --ppt-look-orange-deep: #9A4F10;
+  --ppt-look-olive-tint: #F0F3DA;        /* 自訂任務類型（二） */
+  --ppt-look-olive-deep: #55612A;
   --ppt-look-shadow-3: 0 2px 6px rgba(62, 50, 35, .06), 0 18px 48px rgba(62, 50, 35, .16);
   --ppt-look-select-halo: 0 0 0 4px rgba(47, 125, 82, .16);
   --ppt-look-focus: 0 0 0 3px rgba(47, 125, 82, .28);
