@@ -103,9 +103,11 @@
   .ppt-plaza__title { flex-wrap: wrap; row-gap: 10px; }
   .ppt-plaza-counts { order: 3; width: 100%; margin-left: 0; }
 }
-@media (max-width: 760px) {
+@container ppt-shell (width < 1024px) {
   .ppt-plaza { height: auto; }
   .ppt-plaza__scroll { overflow: visible; }
+}
+@media (max-width: 760px) {
   .ppt-plaza-squad .ppt-plaza-grid { grid-template-columns: repeat(3, minmax(112px, 1fr)); }
   .ppt-plaza-bar { width: min(120px, 12vw); }
 }

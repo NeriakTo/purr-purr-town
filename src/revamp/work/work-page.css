@@ -14,7 +14,7 @@
   .ppt-work-page .ppt-look-panel { padding: 16px; }
   .ppt-work-page .ppt-look-panel__title { font-size: 17px; }
 }
-@media (max-width: 760px) {
+@container ppt-shell (width < 1024px) {
   .ppt-work-page { display: flex; flex-direction: column; height: auto; padding: 12px 8px; }
   .ppt-work-col--journal { display: flex; flex-direction: column; }
 }

@@ -6,7 +6,7 @@
   min-height: var(--checkin-result-space, 88px);
 }
 
-@media (min-width: 1024px) {
+@container ppt-shell (min-width: 1024px) {
   .ppt-checkin-result-space { min-height: 0; }
   .ppt-work-col--plaza .ppt-plaza__scroll {
     padding-block-end: var(--checkin-result-space, 0px);
