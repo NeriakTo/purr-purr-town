@@ -25,7 +25,7 @@ export function seatingBasis(row, confirmedMissing) {
   }
 }
 
-function comparable(value) {
+export function comparable(value) {
   return JSON.stringify(value, (_, entry) => entry && typeof entry === 'object' && !Array.isArray(entry)
     ? Object.fromEntries(Object.keys(entry).sort().map(key => [key, entry[key]])) : entry)
 }
