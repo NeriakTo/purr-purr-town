@@ -7,6 +7,7 @@ import { openTeacherRelogin } from './teacher-entry/open-relogin.js'
 import TeacherRoot from './teacher-entry/TeacherRoot.jsx'
 import './ui/tokens.css'
 import './ui/task-type-tokens.css'
+import './ui/look-tokens.css'
 import './ui/appearance.css'
 
 setReloginAction(openTeacherRelogin)

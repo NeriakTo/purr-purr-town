@@ -84,9 +84,13 @@ describe('src/revamp/ 的原始碼規則', () => {
     expect(checked.length).toBeGreaterThan(0)
     const violations = []
     for (const file of checked) {
-      const lines = (await readFile(file, 'utf8')).split('\n')
+      const source = await readFile(file, 'utf8')
+      const declarations = source.replace(/\/\*[\s\S]*?\*\//g, '').trim()
+      const isTokenSheet = dirname(file) === dirname(tokensFile) && file.endsWith('-tokens.css') &&
+        /^:root\s*\{(?:\s*--ppt-[\w-]+:\s*[^{};]+;)+\s*\}$/.test(declarations)
+      const lines = source.split('\n')
       lines.forEach((line, index) => {
-        if (COLOR_LITERAL.test(line)) violations.push(`${relative(root, file)}:${index + 1} ${line.trim()}`)
+        if (!isTokenSheet && COLOR_LITERAL.test(line)) violations.push(`${relative(root, file)}:${index + 1} ${line.trim()}`)
       })
     }
     expect(violations).toEqual([])

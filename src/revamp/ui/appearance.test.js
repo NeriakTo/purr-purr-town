@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
 
 test('新版外觀的色票、字級階梯與陰影採用 12/8 核定值', async () => {
-  const css = await readFile(new URL('./tokens.css', import.meta.url), 'utf8')
+  const css = await readFile(new URL('./look-tokens.css', import.meta.url), 'utf8')
   const values = Object.fromEntries([...css.matchAll(/(--ppt-look-[\w-]+):\s*([^;]+);/g)]
     .map(([, name, value]) => [name.slice('--ppt-look-'.length), value.trim()]))
   expect(values).toMatchObject({

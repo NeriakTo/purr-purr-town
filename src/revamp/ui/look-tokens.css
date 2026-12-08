@@ -1,0 +1,79 @@
+
+/* 12/8 核定外觀。既有共用變數仍由 tokens.css 提供。 */
+:root {
+  --ppt-look-bg: #FBF8F3;
+  --ppt-look-card: #FFFFFF;
+  --ppt-look-line: #ECE5D9;
+  --ppt-look-line-strong: #DCD3C4;
+  --ppt-look-text: #3E4A52;
+  --ppt-look-text-2: #6B747B;
+  --ppt-look-text-3: #9AA1A7;
+  --ppt-look-mint: #7BC496;
+  --ppt-look-mint-tint: #EAF6EE;
+  --ppt-look-mint-deep: #2F7D52;
+  --ppt-look-apricot: #FFD6A5;
+  --ppt-look-apricot-tint: #FFF4E6;
+  --ppt-look-apricot-deep: #A65F12;
+  --ppt-look-pink: #FFADAD;
+  --ppt-look-pink-tint: #FFEFEF;
+  --ppt-look-pink-deep: #B9383A;
+  --ppt-look-sky-tint: #EAF3FA;
+  --ppt-look-sky-deep: #2B6E9E;
+  --ppt-look-shadow-1: 0 1px 2px rgba(62, 50, 35, .06);
+  --ppt-look-shadow-2: 0 1px 2px rgba(62, 50, 35, .05), 0 6px 18px rgba(62, 50, 35, .07);
+
+  /* 補充值 */
+  --ppt-look-gray-tint: #F1EEE8;          /* 灰膠囊底、分段外框、圖示鈕滑過 */
+  --ppt-look-hover: #F6F2EA;              /* 一般按鈕滑過 */
+  --ppt-look-mint-press: #276B46;         /* 主要按鈕滑過 */
+  --ppt-look-danger-line: #F0C9C7;        /* 危險按鈕邊 */
+  --ppt-look-apricot-line: #EBB06B;       /* 變動標記的實線框 */
+  --ppt-look-track: #EFE9DF;              /* 進度條底 */
+  --ppt-look-squad-bg: #F7F3EC;           /* 小隊區底 */
+  --ppt-look-purple-tint: #F2EDFA;
+  --ppt-look-purple-deep: #6B4FA0;
+  --ppt-look-teal-tint: #E5F4F1;
+  --ppt-look-teal-deep: #2C7A6E;
+  --ppt-look-shadow-3: 0 2px 6px rgba(62, 50, 35, .06), 0 18px 48px rgba(62, 50, 35, .16);
+  --ppt-look-select-halo: 0 0 0 4px rgba(47, 125, 82, .16);
+  --ppt-look-focus: 0 0 0 3px rgba(47, 125, 82, .28);
+
+  /* 小隊旗色 */
+  --ppt-look-flag-a: #4C93C6;
+  --ppt-look-flag-b: #E3897A;
+  --ppt-look-flag-c: #3F9C96;
+  --ppt-look-flag-d: #E89A4C;
+  --ppt-look-flag-e: #C7799A;
+  --ppt-look-flag-f: #7D8CC4;
+
+  /* 座位表物件分類色 */
+  --ppt-look-obj-computer: #8FA9C7;
+  --ppt-look-obj-door: #C9956B;
+  --ppt-look-obj-window: #8CC7DE;
+  --ppt-look-obj-trash: #B79AD8;
+  --ppt-look-obj-broom: #F0A35E;
+  --ppt-look-obj-shelf: #5FC2A8;
+  --ppt-look-obj-cabinet: #E28C8C;
+  --ppt-look-obj-box: #9DBA7A;
+  --ppt-look-obj-chair: #7E8FB3;
+  --ppt-look-obj-desk: #E6B26A;
+  --ppt-look-obj-custom: #B4A891;
+
+  --ppt-look-font: -apple-system, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --ppt-look-caption: 500 12px/16px var(--ppt-look-font);
+  --ppt-look-label: 600 13px/18px var(--ppt-look-font);
+  --ppt-look-body: 400 14px/22px var(--ppt-look-font);
+  --ppt-look-strong: 700 15px/22px var(--ppt-look-font);
+  --ppt-look-title: 700 18px/26px var(--ppt-look-font);
+  --ppt-look-page: 800 22px/30px var(--ppt-look-font);
+  --ppt-look-stat: 800 26px/30px var(--ppt-look-font);
+  --ppt-look-scrim: rgba(62, 50, 35, .30);
+  --ppt-look-white: #FFFFFF;
+  --ppt-look-map-hover: #DDF0E3;
+  --ppt-look-bar-end: #5DB07D;
+  --ppt-look-set-danger: #FFFCFC;
+  --ppt-look-restore-border: #F6E3C8;
+  --ppt-look-was-border: #F3DDBF;
+  --ppt-look-was-bg: rgba(255, 244, 230, .6);
+  --ppt-look-object-remove-bg: rgba(255, 255, 255, .85);
+}
