@@ -82,7 +82,7 @@
 
 .ppt-pin-actions button,
 .ppt-pin-keypad button,
-.ppt-pin-form button {
+.ppt-pin-form button:where(:not(.ppt-look-btn)) {
   min-height: 44px;
   min-width: 44px;
   padding: 6px 12px;

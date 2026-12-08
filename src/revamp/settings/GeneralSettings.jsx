@@ -167,8 +167,12 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
     </>}
     <section className="ppt-settings__section ppt-settings__entry">
       <h3>選班後先到</h3>
-      <label className="ppt-settings__check"><input type="checkbox" checked={entryPage === 'work'} disabled={!entryPage}
+      <label className={entryPage === 'work' ? 'ppt-look-check ppt-look-check--on' : 'ppt-look-check'}>
+        <input type="checkbox" className="ppt-look-check__input" checked={entryPage === 'work'} disabled={!entryPage}
         onChange={event => onEntry(event.target.checked ? 'work' : 'map')} />
+        <span className="ppt-look-check__box" aria-hidden="true">
+          <AppearanceIcon><path d="M5 12.5l4.5 4.5L19 7.5"/></AppearanceIcon>
+        </span>
         下次直接進工作畫面
       </label>
       {entryFailed && <p role="alert">無法儲存進班開關</p>}

@@ -76,7 +76,9 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 .ppt-look-input-wrap--lead .ppt-look-ico { left: 12px; right: auto; }
 .ppt-look-mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
 
-.ppt-look-check { display: inline-flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; font: 400 14px/22px var(--ppt-look-font); }
+.ppt-look-check { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; font: 400 14px/22px var(--ppt-look-font); }
+.ppt-look-check__input { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; clip-path: inset(50%); }
+.ppt-look-check__input:focus-visible + .ppt-look-check__box { box-shadow: var(--ppt-look-focus); }
 .ppt-look-check__box {
   display: grid; place-items: center; width: 20px; height: 20px; flex: none;
   border: 1.5px solid var(--ppt-look-line-strong); border-radius: 6px; background: var(--ppt-look-card);
@@ -181,7 +183,7 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 
 /* 教室白板可能被瀏覽器辨識為滑鼠，延伸區一律生效。 */
 :where(button:is(.ppt-look-btn, .ppt-look-pill, .ppt-look-icon-btn, .ppt-look-tab,
-  .ppt-look-seg__item, .ppt-dialog__close, .ppt-work-topbar__item), .ppt-settings__chip > button)::after {
+  .ppt-look-seg__item, .ppt-dialog__close, .ppt-work-topbar__item), .ppt-settings__chip > button, .ppt-look-check)::after {
   content: ""; position: absolute; inset: 50% auto auto 50%;
   width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
 }

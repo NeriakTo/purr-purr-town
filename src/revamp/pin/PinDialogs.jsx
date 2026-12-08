@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { PIN_PATTERN } from '../../../server/v2/auth/pin-format.js'
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import { readAttempts, readPinAccess, storeTeacherPin, tryPin, verifyPinResetPassword } from './pin-gate.js'
 import { usePinState } from './use-pin-state.js'
 import './pin.css'
@@ -174,7 +175,10 @@ export function PinSettings({ db, scope, parent, reset = false, passcode, onSave
     <div className="ppt-pin-form">
       <h3>{reset ? '重新設定 PIN' : isSet ? '四位數 PIN' : '設定四位數 PIN'}</h3>
       {isSet ? <div className="ppt-settings__pin-row">
-        <p role="status" className="ppt-look-tag ppt-look-tag--mint">{saved ? 'PIN 已儲存' : '已設定'}</p>
+        <p role="status" className="ppt-look-tag ppt-look-tag--mint">
+          <AppearanceIcon><path d="M5 12.5l4.5 4.5L19 7.5"/></AppearanceIcon>
+          {saved ? 'PIN 已儲存' : '已設定'}
+        </p>
         <button type="button" className="ppt-look-btn" onClick={event => openReset({
           db, scope, returnFocus: event.currentTarget, parent: parent(), onSaved: () => setSaved(true),
         })}>重設 PIN</button>

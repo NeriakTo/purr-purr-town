@@ -324,9 +324,8 @@
 }
 .ppt-settings__chip > button { display: grid; place-items: center; align-self: center; flex: 0 0 20px; min-height: 20px; }
 .ppt-settings__chip > button .ppt-look-ico { width: 12px; height: 12px; }
-.ppt-settings__general .ppt-settings__check { min-height: 28px; gap: 10px; font: var(--ppt-look-body); }
-.ppt-settings__general .ppt-settings__check input { margin: 0; accent-color: var(--ppt-look-mint-deep); }
 .ppt-settings__backup-row, .ppt-settings__pin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ppt-settings__pin-row .ppt-look-tag .ppt-look-ico { width: 14px; height: 14px; }
 .ppt-settings__backup-row p { font: var(--ppt-look-caption); color: var(--ppt-look-text-2); }
 .ppt-settings__general .ppt-pin-form { padding: 0; border: 0; background: transparent; }
 .ppt-settings__general .ppt-pin-form button.ppt-look-btn { min-height: 36px; }
