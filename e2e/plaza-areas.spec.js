@@ -296,22 +296,13 @@ test('分區與收合：由上到下是標題列、A 到 F、待分配、在家�
   }
 
   // 展開後的卡用淡底、虛線外框與無陰影。在家自學有標記，沒有完成數與欠交。
-  const resolved = await page.evaluate(() => {
-    const probe = document.createElement('div')
-    document.body.append(probe)
-    probe.style.cssText = 'box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); border: 1px dashed var(--ppt-v4-unassigned-line)'
-    const style = getComputedStyle(probe)
-    const out = { shadow: style.boxShadow, line: style.borderTopColor }
-    probe.remove()
-    return out
-  })
+  await page.mouse.move(0, 0)
   const folded = await page.locator('.ppt-plaza-folded .ppt-plaza-card').evaluateAll(cards => cards.map(card => {
     const style = getComputedStyle(card)
     return { border: style.borderTopStyle, width: style.borderTopWidth, line: style.borderTopColor,
       background: style.backgroundColor, shadow: style.boxShadow,
       marks: [...card.querySelectorAll('.ppt-plaza-mark')].map(mark => mark.title), done: card.querySelectorAll('.ppt-plaza-card__done').length }
   }))
-  await page.mouse.move(0, 0)
   for (const card of folded) expect(card).toMatchObject({
     border: 'dashed', width: '1px', line: 'rgb(220, 211, 196)', background: 'rgb(247, 243, 236)', shadow: 'none', done: 0,
   })
@@ -319,9 +310,9 @@ test('分區與收合：由上到下是標題列、A 到 F、待分配、在家�
   const homeIcon = await page.locator('.ppt-plaza-folded .ppt-plaza-mark--home .ppt-icon').evaluate(element => element.getBoundingClientRect().toJSON())
   expect(homeIcon).toMatchObject({ width: 16, height: 16 })
   expect(await page.locator('.ppt-plaza-folded').first().evaluate(element => [getComputedStyle(element).borderTopStyle, getComputedStyle(element).borderTopColor]))
-    .toEqual(['dashed', resolved.line])
-  // 待分配的卡也用不屬於任何小隊的那一色
-  expect(await page.locator('.ppt-plaza-unassigned .ppt-plaza-card').evaluate(card => getComputedStyle(card).boxShadow)).toBe(resolved.shadow)
+    .toEqual(['dashed', 'rgb(220, 211, 196)'])
+  // 待分配的在班村民仍用學生卡陰影。
+  await expect(page.locator('.ppt-plaza-unassigned .ppt-plaza-card')).toHaveCSS('box-shadow', 'rgba(62, 50, 35, 0.06) 0px 1px 2px 0px')
   expect(pageErrors).toEqual([])
 })
 
