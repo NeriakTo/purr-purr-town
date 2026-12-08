@@ -362,7 +362,7 @@ test('鎖上可更正訂正與繳交，兩個操作各自保留另一筆狀態',
   const current = await choose(page, 'confirmed')
   const checkin = passport(page).locator('[data-task-id="task-1"]')
   await button(current, '儲存狀態').click()
-  await expect(current.getByRole('status')).toContainText('已記訂正完成。')
+  await expect(current.getByRole('status')).toContainText('已標記訂正完成。')
   await expect(checkin).toContainText('準時')
   await button(checkin, '補交').click()
   await expect(checkin.locator('[aria-pressed="true"]')).toHaveText('補交')

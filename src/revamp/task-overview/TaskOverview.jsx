@@ -101,7 +101,7 @@ function TaskCard({ card, expand, expanded, data, actions, batch, restricted }) 
           ? <OverviewButton disabled={disabled} data-task-overview-restore
             onClick={event => actions?.restore(card, event.currentTarget)}>恢復</OverviewButton>
           : <>
-            <OverviewButton disabled={disabled} onClick={event => actions?.record(card, event.currentTarget)}>記訂正</OverviewButton>
+            <OverviewButton disabled={disabled} onClick={event => actions?.record(card, event.currentTarget)}>要訂正</OverviewButton>
             <OverviewButton disabled={disabled} data-task-overview-void
               onClick={event => actions?.void(card, event.currentTarget)}>作廢</OverviewButton>
           </>}

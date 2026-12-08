@@ -412,8 +412,8 @@ test('復原尚未送出的狀態，保留原編號走放棄流程', async ({ pa
 test('記訂正沿現行表單，空期限、無備註提示且原輪不可重開', async ({ page }) => {
   await enter(page)
   const root = await open(page)
-  await button(taskCard(root), '記訂正').click()
-  const form = page.getByRole('dialog', { name: '記訂正' })
+  await button(taskCard(root), '要訂正').click()
+  const form = page.getByRole('dialog', { name: '標記要訂正' })
   await expect(form.getByLabel('期限（選填）')).toHaveValue('')
   expect(await form.getByLabel('備註（選填）').getAttribute('placeholder')).toBeNull()
   await expect(button(form, /測試01/)).toBeDisabled()
@@ -664,7 +664,7 @@ test('版本不全任務有標題與期限仍可查閱，停用寫入和匯出�
   await expect(card).toBeVisible()
   await expect(card.getByText('截止 11/30', { exact: true })).toBeVisible()
   await button(card, '展開').click()
-  for (const action of [/測試01/, '批次操作', '作廢', '記訂正', '匯出']) {
+  for (const action of [/測試01/, '批次操作', '作廢', '要訂正', '匯出']) {
     await expect(button(card, action)).toBeDisabled()
   }
   await expect(root.locator('[data-task-overview-card="overview-old-untitled"]')).toHaveCount(0)

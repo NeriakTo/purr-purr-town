@@ -8,7 +8,7 @@ const COL = '.ppt-work-page > [data-ppt-work-col="2"]'
 const CARD = '.ppt-today-card'
 const MORE = '.ppt-today-card__more'
 const MENU = '[role="menu"]'
-const ITEMS = ['記訂正', '編輯', '作廢']
+const ITEMS = ['標記要訂正', '編輯', '作廢']
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 
 async function openWorkPage(page, { width = 1180, height = 820 } = {}) {
@@ -197,7 +197,7 @@ test('捲動卡片清單時選單關閉（1180×820，12 份作業，欄固定�
 const ENTRIES = [
   { name: '投影模式鈕', opener: page => page.locator('.ppt-today__projection'), title: '投影模式', size: 'fullscreen' },
   { name: '任務卡主體', opener: page => page.locator('.ppt-today-card__body').first(), title: '數學習作 p.12', size: 'm' },
-  ...ITEMS.map((item, index) => ({ name: `更多的${item}`, item, index, title: item, size: item === '記訂正' || item === '作廢' ? 's' : 'm' })),
+  ...ITEMS.map((item, index) => ({ name: `更多的${item}`, item, index, title: item, size: item === '標記要訂正' || item === '作廢' ? 's' : 'm' })),
 ]
 
 async function openEntry(page, entry, how) {
@@ -254,7 +254,7 @@ test('無點收紀錄的五個入口可用滑鼠、Enter、空白鍵開啟，離
       if (entry.name === '投影模式鈕') {
         await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
         await expect(dialog.getByText('今日無作業，放學囉！')).toBeVisible()
-      } else if (entry.item === '記訂正') {
+      } else if (entry.item === '標記要訂正') {
         await expect(dialog.locator('.ppt-dialog__body')).toHaveCount(1)
         await expect(dialog.getByLabel('期限（選填）')).toBeVisible()
         await expect(dialog.getByLabel('備註（選填）')).toBeVisible()
@@ -344,7 +344,7 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
 // 畫面文字的封閉清單：看得到的字、提示文字、按鈕名稱與替身視窗標題只能是這些，加上資料本身（作業名、任務類型、數字）。
 const FIXED = [
   '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '指派對象', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
-  '選部分', '改回全班', '取消', '發布', '更多', '記訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
+  '選部分', '改回全班', '取消', '發布', '更多', '標記要訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
 ]
 const TITLES = ['投影模式', '待送', '改成只指派部分學生']
 const DETAIL = /^截止今天｜待收 \d+｜完成 \d+\/\d+$/

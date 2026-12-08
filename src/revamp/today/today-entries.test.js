@@ -32,7 +32,7 @@ describe('今日任務的六個入口', () => {
 
   it('「更多」的記訂正、作廢是 S 級，編輯是預設寬度；三項焦點都還給「更多」', () => {
     const opener = { id: 'more' }
-    for (const [open, title, size] of [[openRecordCorrection, '記訂正', 'S'], [openEditTask, '編輯', 'M'], [openVoidTask, '作廢', 'S']]) {
+    for (const [open, title, size] of [[openRecordCorrection, '標記要訂正', 'S'], [openEditTask, '編輯', 'M'], [openVoidTask, '作廢', 'S']]) {
       open(card, opener)
       expect(top()).toMatchObject({ title, size, key: null, returnFocus: opener,
         content: open === openRecordCorrection ? { type: RecordCorrection, props: { card } }
@@ -53,7 +53,7 @@ describe('今日任務的六個入口', () => {
       })))
       return items.map(({ key, label }) => [key, label])
     }
-    const base = [['correction', '記訂正'], ['edit', '編輯'], ['void', '作廢']]
+    const base = [['correction', '標記要訂正'], ['edit', '編輯'], ['void', '作廢']]
     expect(read(null)).toEqual(base)
     expect(items.map(({ open }) => open)).toEqual([openRecordCorrection, openEditTask, openVoidTask])
     expect(read(reopen)).toEqual([...base, ['last-result', '上次點收結果']])

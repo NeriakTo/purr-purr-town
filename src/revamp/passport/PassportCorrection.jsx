@@ -8,7 +8,7 @@ const statusLabel = {
   confirmed: '訂正完成', required: '要訂正', returned: '待看', redo: '已退回', cancelled: '已取消這一輪。',
 }
 const savedLabel = {
-  [CONFIRM]: '已記訂正完成。', [CANCEL]: '已取消這一輪。', [UNDO]: '已改為要訂正。',
+  [CONFIRM]: '已標記訂正完成。', [CANCEL]: '已取消這一輪。', [UNDO]: '已改為要訂正。',
 }
 
 function CorrectionRow({ round, entry, destination, originalText, feedback, failed, disabled, onSave, onCancel, onConflict, onEditDue }) {

@@ -1,3 +1,4 @@
+import { displayEmoji } from '../ui/appearance-icon-text.js'
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
@@ -19,7 +20,7 @@ const iconLibrary = [
   { label: '學藝', icons: { '📖': '學藝', '✍️': '寫作', '🎨': '美工', '🎵': '音樂', '📐': '數學', '🔬': '科學', '🎒': '書包', '💯': '滿分', '📝': '筆記', '✂️': '剪貼' } },
   { label: '生活', icons: { '🦷': '潔牙', '💊': '保健', '🛌': '午休', '👕': '服裝', '💧': '飲水', '👟': '球鞋', '☂️': '雨傘', '🧢': '帽子', '🍱': '便當', '🕰️': '時間' } },
   { label: '獎懲', icons: { '🏆': '獎盃', '🥇': '冠軍', '🌟': '優良', '🎁': '獎品', '🎉': '慶祝', '⚠️': '警告', '🐢': '遲到', '🚫': '禁止', '🤐': '安靜', '❌': '錯誤', '🛑': '停止', '💣': '嚴重' } },
-  { label: '教室', icons: { '🖥️': '電腦', '📖': '講桌', '🚪': '門', '🔲': '窗戶', '🗑️': '垃圾桶', '🧹': '掃具', '📚': '書櫃', '🗄️': '櫃子', '📦': '收納箱', '🪑': '椅子','👨‍🏫': '男老師','👩‍🏫': '女老師','📝':'老師桌' } },
+  { label: '教室', icons: { '🖥️': '電腦', '📖': '講桌', '🚪': '門', '🪟': '窗戶', '🗑️': '垃圾桶', '🧹': '掃具', '📚': '書櫃', '🗄️': '櫃子', '📦': '收納箱', '🪑': '椅子','👨‍🏫': '男老師','👩‍🏫': '女老師','📝':'老師桌' } },
 ]
 
 export function SettingIconPicker({ value, onSelect, close }) {
@@ -37,7 +38,7 @@ export function SettingIconPicker({ value, onSelect, close }) {
       <h3>{label}</h3>
       <div className="ppt-settings__actions">
         {Object.entries(icons).map(([icon, name]) => <button type="button" className="ppt-button" key={icon}
-          disabled={Boolean(reason)} aria-label={name} aria-pressed={value === icon} onClick={() => choose(icon)}>{icon}</button>)}
+          disabled={Boolean(reason)} aria-label={name} aria-pressed={displayEmoji(value) === icon} onClick={() => choose(icon)}>{icon}</button>)}
       </div>
     </section>)}
     <label>自訂 Emoji

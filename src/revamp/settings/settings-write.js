@@ -126,7 +126,7 @@ function settingChange(key, raw) {
   if (key === 'correctionOverdueGraceDays') value = numberValue(raw)
   if (key === 'currentSemester') value = raw?.trim() || null
   if (!validNewSetting(key, value)) {
-    const limitError = '匯率與小野的上限須為 1 到 100000 的整數'
+    const limitError = '匯率與語音助手（小野）自動操作上限須為 1 到 100000 的整數'
     return {
       currency: limitError, agentLimits: limitError, correctionOverdueGraceDays: '逾期寬限天數須為 0 到 365 的整數',
       currentSemester: '學期請輸入學年-學期，學期為 1 或 2',

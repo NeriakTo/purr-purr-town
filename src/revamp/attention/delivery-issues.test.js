@@ -48,7 +48,7 @@ it.each([
   ['rule.save', {}, '規則名稱'], ['rule.retire', {}, '停用規則'],
   ['setting.set', { key: 'ruleCategories' }, '類別管理'], ['setting.set', { key: 'shopMeta' }, '商店資訊'],
   ['setting.set', { key: 'currency' }, '貨幣設定'], ['setting.set', { key: 'currentSemester' }, '當前學期'],
-  ['setting.set', { key: 'agentLimits' }, '小野的上限'], ['setting.set', { key: 'correctionOverdueGraceDays' }, '逾期寬限天數'],
+  ['setting.set', { key: 'agentLimits' }, '語音助手（小野）自動操作上限'], ['setting.set', { key: 'correctionOverdueGraceDays' }, '逾期寬限天數'],
 ])('第二批村莊設定 %s %j 的過期原因及名稱', async (type, payload, operation) => {
   const db = await openQueueDatabase({ factory: new IDBFactory() })
   try {

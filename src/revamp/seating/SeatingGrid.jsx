@@ -1,3 +1,4 @@
+import { displayEmoji } from '../ui/appearance-icon-text.js'
 import { useId, useState } from 'react'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { SeatingAvatar } from './SeatingAvatar.jsx'
@@ -34,7 +35,7 @@ function SeatingCell({ position, content, disabled, tabIndex, selected, onChoose
         <span className={moved ? 'ppt-seating__student-label ppt-seating__current-move' : 'ppt-seating__student-label'}>
           <b>{student.seat}號</b>{' '}<span>{student.name}</span>
         </span>
-      </> : <span data-object-icon={object?.icon}>{text}</span>}
+      </> : <span data-object-icon={displayEmoji(object?.icon)}>{text}</span>}
     </button>
     {prior && <OriginalSeat student={prior} id={originalId} filled={Boolean(student || object)} />}
   </div>
@@ -64,7 +65,7 @@ export function SeatingGrid({ value, students, objects, selected, disabled, notC
     {problem && <p className="ppt-seating__notice" role="alert">{problem}</p>}
     <div className="ppt-seating__scroll" data-seating-scroll="">
       {activeObject && <div className="ppt-seating__object-toolbar" role="toolbar" aria-label="已選物件">
-        <span><span aria-hidden="true">{activeObject.icon}</span> {objectLabel(activeObject)}<i>・</i>
+        <span><span aria-hidden="true">{displayEmoji(activeObject.icon)}</span> {objectLabel(activeObject)}<i>・</i>
           <span>第 {activeRow + 1} 行第 {activeCol + 1} 列</span></span>
         <button type="button" className="ppt-look-pill ppt-look-pill--pink"
           aria-label={'移除座位格物件 ' + objectLabel(activeObject)} onClick={() => onRemove(selected.from)}>移除</button>

@@ -186,8 +186,8 @@ async function start(page, server, existingSeat, otherTasks = []) {
 
 async function record(page) {
   await button(task(page), '更多').click()
-  await page.getByRole('menuitem', { name: '記訂正' }).click()
-  const dialog = page.getByRole('dialog', { name: '記訂正', exact: true })
+  await page.getByRole('menuitem', { name: '標記要訂正' }).click()
+  const dialog = page.getByRole('dialog', { name: '標記要訂正', exact: true })
   await expect(dialog).toBeVisible()
   return dialog
 }
@@ -381,7 +381,7 @@ test.describe('訂正受控接線', () => {
     await screenshot(page, '01-記訂正座號格')
     await button(dialog, '送出 4 人').click()
     await expect(result(page).getByText('已成立 4 筆')).toBeVisible()
-    await expect(result(page).getByText('已記訂正')).toBeVisible()
+    await expect(result(page).getByText('已標記要訂正')).toBeVisible()
     await screenshot(page, '04-已記訂正結果列')
     await button(result(page), '關掉').click()
     await expect(result(page)).toHaveCount(0)
@@ -476,7 +476,7 @@ test('示範站用既有待送入口走記訂正和收訂正，顯示本機結�
   await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
   await expect(task(page)).toBeVisible()
   await add(page, [2])
-  await expect(result(page).getByText('已記訂正')).toBeVisible()
+  await expect(result(page).getByText('已標記要訂正')).toBeVisible()
   await toggle(page, 2).click()
   await button(tracking(page), '送出 1 人').click()
   await expect(result(page).getByText('訂正完成')).toBeVisible()

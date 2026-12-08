@@ -62,7 +62,7 @@ const villageSettings = {
 }
 const villageSettingKeys = {
   taskTypes: '任務類型', semesterPeriods: '學期區間', ruleCategories: '類別管理',
-  shopMeta: '商店資訊', currency: '貨幣設定', agentLimits: '小野的上限',
+  shopMeta: '商店資訊', currency: '貨幣設定', agentLimits: '語音助手（小野）自動操作上限',
   correctionOverdueGraceDays: '逾期寬限天數', currentSemester: '當前學期',
 }
 

@@ -175,7 +175,7 @@ test('未建成班的值日與訂正拒寫並保留既有提示', async ({ page 
   expect(await queue(page)).toEqual([])
 
   await button(page.locator(`.ppt-today-card[data-ppt-task="${taskId}"]`), '更多').click()
-  await expect(page.getByRole('menuitem', { name: '記訂正', exact: true })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: '標記要訂正', exact: true })).toBeDisabled()
   await expect(page.locator('.ppt-checkin-task-message')).toHaveText('這個班沒有建成，不能再記')
   expect(await queue(page)).toEqual([])
 })

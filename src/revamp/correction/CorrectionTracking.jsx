@@ -212,7 +212,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
   const writing = useRef(false)
   const resultRef = useRef(null)
   const roundAction = correctionRoundActions[batch.type]
-  const heading = roundAction ?? (batch.type === 'correction.require' ? '已記訂正' :
+  const heading = roundAction ?? (batch.type === 'correction.require' ? '已標記要訂正' :
     batch.type === 'correction.cancel' ? '已取消這一輪。' : '訂正完成')
   const headingId = useId()
   useEffect(() => {

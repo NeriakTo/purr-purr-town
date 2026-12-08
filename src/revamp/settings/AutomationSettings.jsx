@@ -6,7 +6,7 @@ const limits = {
   max_students_per_10min: '10 分鐘人數上限',
   max_points_per_tx: '單筆點數上限',
   max_points_per_student_per_day: '每人每日上限',
-  max_pending_held: '暫緩批數上限',
+  max_pending_held: '等待老師確認的批次上限',
 }
 
 function EventRule({ eventKey, label, rules, disabled, affected, missingAmount, setMissingAmount, setRule }) {
@@ -56,7 +56,7 @@ export function AutomationSettings({ rules, disabled, affected, grace, agent, gr
       </div>
     </section>
     <section className="ppt-settings__section" data-affected={affected.has('agentLimits') || undefined}>
-      <h3>小野的上限</h3>
+      <h3>語音助手（小野）自動操作上限</h3>
       <div className="ppt-settings__fields">
         {Object.entries(limits).map(([key, label]) => <label key={key}>{label}
           <input type="number" value={agent[key]} disabled={disabled || agentLocked}

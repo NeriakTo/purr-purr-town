@@ -1,3 +1,4 @@
+import { displayEmoji } from '../ui/appearance-icon-text.js'
 import { useId, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { openNestedDialog } from '../nested/nested-dialog.js'
@@ -43,7 +44,7 @@ function ObjectForm({ disabled, onAdd, onCancel, onProblem }) {
   return <form className="ppt-seating__object-form" onSubmit={submit}>
     <label>物件名稱 <input value={name} onChange={event => setName(event.target.value)} maxLength={100} disabled={disabled} /></label>
     <button type="button" className="ppt-button" onClick={pickIcon} disabled={disabled}>
-      <span aria-hidden="true">{icon} </span>選圖示
+      <span aria-hidden="true">{displayEmoji(icon)} </span>選圖示
     </button>
     <div className="ppt-seating__object-actions">
       <button type="button" className="ppt-button" onClick={onCancel}>取消</button>
@@ -70,7 +71,7 @@ export function SeatingPanel({ value, students, disabled, selected, onChoose, on
     event.currentTarget.parentElement.querySelector(`[data-seating-tab="${next}"]`)?.focus()
   }
 
-  const source = object => <Source source={{ object: object.id }} label={objectLabel(object)} icon={object.icon}
+  const source = object => <Source source={{ object: object.id }} label={objectLabel(object)} icon={displayEmoji(object.icon)}
     {...{ disabled, selected, onChoose }} />
 
   return <aside className="ppt-seating__panel" data-expanded={expanded}>
