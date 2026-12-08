@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { controlHitArea } from './appearance-hit-area.js'
 import { buildPlaza } from '../src/revamp/plaza/plaza-model.js'
@@ -149,9 +150,10 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     expect(blank).not.toBeNull()
     await page.mouse.click(blank.x, blank.y)
     await check({ viewed })
-    await expect(toggle(page)).toBeFocused()
+    // 主控 R2-5 裁定：點浮層外的空白會保留瀏覽器的離焦結果。
+    await expect(page.locator('body')).toBeFocused()
     await toggle(page).click()
-    await page.keyboard.press('Escape')
+    await day(page, '2026-11-18').press('Escape')
     await check({ viewed })
     await expect(toggle(page)).toBeFocused()
     await toggle(page).click()
@@ -310,6 +312,34 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
   await page.keyboard.press('Enter')
   await expect(toggle(page)).toBeFocused()
   await expect(calendar(page)).toBeVisible()
+})
+
+test('1440 浮層月曆外點更多功能保留焦點與選單的 Escape 操作', async ({ page }) => {
+  await enter(page, { width: 1440, height: 900 })
+  const more = page.getByRole('button', { name: '更多功能', exact: true })
+  await toggle(page).click()
+  await expect(calendar(page)).toHaveCSS('position', 'absolute')
+  await more.click()
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await expect(more).toBeFocused()
+  if (process.env.PPT_P4_SCREENSHOTS) {
+    await page.screenshot({ path: process.env.PPT_P4_SCREENSHOTS + '/班級總覽-1440-更多功能.png' })
+  }
+  await page.keyboard.press('Escape')
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await expect(more).toBeFocused()
+})
+
+test('1920 欄內月曆在發布新任務上按 Escape 時關閉且保留焦點', async ({ page }) => {
+  await enter(page, { width: 1920, height: 1080 })
+  const publish = page.getByRole('button', { name: '發布新任務', exact: true })
+  await toggle(page).click()
+  await expect(calendar(page)).toBeVisible()
+  await publish.focus()
+  await page.keyboard.press('Escape')
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(publish).toBeFocused()
 })
 
 const todayKey = '2026-11-15'

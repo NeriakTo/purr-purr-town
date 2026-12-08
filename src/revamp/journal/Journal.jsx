@@ -63,7 +63,7 @@ export default function Journal() {
       // 回到今天會移除被點的按鈕，事件路徑仍保留原本的月曆節點。
       const path = event.composedPath()
       if (!isFloating(calendar) || path.includes(calendar) || path.includes(toggleRef.current)) return
-      if (!document.querySelector('[data-ppt-dialog]')) closeCalendar()
+      if (!document.querySelector('[data-ppt-dialog]')) closeCalendar({ restoreFocus: false })
     }
 
     const observer = new ResizeObserver(place)
@@ -83,10 +83,14 @@ export default function Journal() {
     }
   }, [open])
 
-  function closeCalendar() {
+  function closeCalendar({ restoreFocus = true } = {}) {
+    const toggle = toggleRef.current
+    const focused = document.activeElement
+    if (restoreFocus && (focused === toggle || calendarRef.current?.contains(focused))) {
+      toggle?.focus({ preventScroll: true })
+    }
     setBrowsedMonth(null)
     setOpen(false)
-    toggleRef.current.focus({ preventScroll: true })
   }
 
   function toggleCalendar() {
