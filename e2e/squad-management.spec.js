@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { expect, test } from '@playwright/test'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 async function enter(page) {
   await page.goto('./?demo=1')
@@ -11,6 +12,7 @@ async function enter(page) {
 test('正式入口打開 W10，從列表進編輯再返回並還焦', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await enter(page)
+  await revealWorkFunctions(page)
   const entry = page.getByRole('button', { name: '小隊管理', exact: true })
   await entry.focus()
   await page.keyboard.press('Enter')
@@ -29,7 +31,7 @@ test('正式入口打開 W10，從列表進編輯再返回並還焦', async ({ p
   await dialog.getByRole('button', { name: '返回列表' }).click()
   await expect(card).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(entry).toBeFocused()
+  await expect(page.getByRole('button', { name: '更多功能', exact: true })).toBeFocused()
 })
 
 const button = (root, name) => root.getByRole('button', { name, exact: true })
@@ -123,6 +125,7 @@ async function enterConnected(page) {
 }
 
 async function openConnected(page) {
+  await revealWorkFunctions(page)
   await button(page, '小隊管理').click()
   await expect(mainDialog(page).getByRole('button', { name: /A 小隊/ })).toBeVisible()
   return mainDialog(page)

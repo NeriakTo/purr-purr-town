@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { DEMO_DAY, LOCAL_ERROR, READY, SITE_ERROR, boot, installReadGate, snapshot, trackWrites, unchanged } from './v33-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 test('明確標記的區域拒絕保留局部提示與還焦，相同文字的渲染例外交給最外層', async ({ page }) => {
   await page.clock.setFixedTime(DEMO_DAY)
@@ -7,14 +8,15 @@ test('明確標記的區域拒絕保留局部提示與還焦，相同文字的�
   const writes = await trackWrites(page)
   const before = await snapshot(page)
   await page.evaluate(installReadGate, { kind: 'students', reject: true })
-  const entry = page.locator('.ppt-work-topbar').getByRole('button', { name: '課堂法寶' })
-  await entry.click()
+  const more = page.locator('.ppt-work-topbar').getByRole('button', { name: '更多功能' })
+  await revealWorkFunctions(page)
+  await page.locator('.ppt-work-topbar').getByRole('button', { name: '課堂法寶' }).click()
   const gadget = page.getByRole('dialog', { name: '課堂法寶' })
   await expect(gadget.getByRole('alert')).toHaveText(LOCAL_ERROR)
   await expect(page.locator(READY)).toBeVisible()
   await expect(page.locator(SITE_ERROR)).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(entry).toBeFocused()
+  await expect(more).toBeFocused()
   await page.evaluate(() => { window.__v33ReadGate.reject = false })
   await page.evaluate(message => window.__pptTest.v33.renderFault(message), LOCAL_ERROR)
   await expect(page.locator(SITE_ERROR)).toBeVisible()

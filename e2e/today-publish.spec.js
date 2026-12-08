@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { expectCheckinReturn } from './checkin-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { Buffer } from 'node:buffer'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
@@ -110,7 +111,7 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   await expect(result(page)).toContainText('發布待送：測試習作 p.14')
   await expect(form(page)).toHaveCount(0)
   await expect(opener(page)).toBeFocused()
-  await expect(task(page, '測試習作')).toContainText('待收 23｜完成 0/23')
+  await expect(task(page, '測試習作')).toContainText('待收 23 完成 0/23')
   const { queue: [operation] } = await inspect(page)
   expect((await inspect(page)).queue).toHaveLength(1)
   expect(operation).toMatchObject({ type: 'task.create', payload: {
@@ -450,7 +451,7 @@ test('全班一次發布，部分清空由表單與送出入口共同擋下', as
   await expect(audience(page)).toContainText('全班 25 人')
   await expect(field(page, '頁碼')).toHaveValue('p.1')
   await submit(page).click()
-  await expect(task(page, '測試全班')).toContainText('待收 25｜完成 0/25')
+  await expect(task(page, '測試全班')).toContainText('待收 25 完成 0/25')
   const { queue } = await inspect(page)
   expect(queue).toHaveLength(1)
   expect(queue[0].payload.assignee_ids).toEqual(Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1)))
@@ -516,7 +517,7 @@ for (const [width, height] of [[1180, 820], [820, 820], [390, 844]]) {
     await first.click()
     await submit(page).press('Enter')
     await expect(opener(page)).toBeFocused()
-    await expect(task(page, '測試送出')).toContainText('待收 2｜完成 0/2')
+    await expect(task(page, '測試送出')).toContainText('待收 2 完成 0/2')
     expect((await inspect(page)).queue[0].payload.assignee_ids).toEqual([studentIdOf(1), studentIdOf(2)])
     await result(page).scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('發布-' + width + '.png'), animations: 'disabled' })
@@ -539,7 +540,7 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
     await fillForm(page, '測試指定', '2026-11-28', 'p.1')
     await chooseSeats(page, [1, 3, 7])
     await submit(page).click()
-    await expect(task(page, '測試指定 p.1')).toContainText('待收 2｜完成 0/2')
+    await expect(task(page, '測試指定 p.1')).toContainText('待收 2 完成 0/2')
     await expect.poll(() => backend.operations.length).toBe(1)
     const publish = backend.operations[0]
     expect(publish.payload.assignee_ids).toEqual([1, 3, 7].map(studentIdOf))
@@ -562,7 +563,7 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
     expect(backend.operations[1]).toMatchObject({ type: 'submission.set_status', expect: { rev: 1 },
       payload: { student_id: studentIdOf(1), task_id: publish.payload.task_id, status: 'on_time' } })
     await page.evaluate(() => window.__pptTest.studentMode.leave())
-    await expect(task(page, '測試指定 p.1')).toContainText('待收 1｜完成 1/2')
+    await expect(task(page, '測試指定 p.1')).toContainText('待收 1 完成 1/2')
     const rows = (await inspect(page)).rows
     expect(rows.filter(row => row.entity === 'submission' && row.key.task_id === publish.payload.task_id)
       .map(row => row.key.student_id).sort()).toEqual([1, 3, 7].map(studentIdOf))
@@ -606,7 +607,7 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
     await expect(task(page, '測試指定 p.1')).toContainText('完成 2/2')
 
     await page.evaluate(row => window.__pptTest.studentMode.writeRows([{ ...row, rev: row.rev + 2 }]), pending)
-    await expect(task(page, '測試指定 p.1')).toContainText('待收 1｜完成 1/2')
+    await expect(task(page, '測試指定 p.1')).toContainText('待收 1 完成 1/2')
     const squad = page.locator('.ppt-plaza-squad').first()
     const squadName = await squad.getByRole('heading').innerText()
     const squadRate = squad.locator('.ppt-plaza-squad__pct')
@@ -641,7 +642,7 @@ test('離線部分發布重整原筆，失效名冊保持原輸入且整筆拒�
     await submit(page).click()
     await expect(result(page)).toContainText('發布待送：測試重送 p.3')
     await button(result(page), '跳到 11/29').click()
-    await expect(task(page, '測試重送 p.3')).toContainText('待收 2｜完成 0/2')
+    await expect(task(page, '測試重送 p.3')).toContainText('待收 2 完成 0/2')
     const [original] = (await inspect(page)).queue
     await context.setOffline(false)
     await expect.poll(() => backend.operations.length).toBe(1)
@@ -703,7 +704,8 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
       await page.locator('[data-ppt-function="tasks"]').click()
       await expect(page.getByRole('dialog', { name: '任務總覽' })).not.toContainText('測試部分拒收')
       await page.keyboard.press('Escape')
-      await page.locator('[data-ppt-function="history"]').click()
+      await revealWorkFunctions(page)
+      await page.locator('[data-ppt-function="history"]:visible').click()
       await page.getByRole('button', { name: '過期任務', exact: true }).click()
       await expect(page.getByRole('dialog', { name: '村莊歷史' })).not.toContainText('測試部分拒收')
       await page.keyboard.press('Escape')
@@ -736,7 +738,7 @@ test('示範班冷開選部分發布，連線面板重整保留原操作，零�
   await chooseSeats(page, [1, 3])
   await submit(page).click()
   await expect(result(page)).toContainText('發布待送：測試部分示範')
-  await expect(task(page, '測試部分示範')).toContainText('待收 2｜完成 0/2')
+  await expect(task(page, '測試部分示範')).toContainText('待收 2 完成 0/2')
   await expect(page.locator('[data-ppt-student="' + studentIdOf(2) + '"]').first()).toHaveAccessibleName(/作業完成數 0\/2/)
   const [original] = (await inspect(page)).queue
   await button(page, '待送 1').click()
@@ -744,7 +746,7 @@ test('示範班冷開選部分發布，連線面板重整保留原操作，零�
   await page.screenshot({ path: info.outputPath('示範待送.png'), animations: 'disabled' })
   await page.reload()
   await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
-  await expect(task(page, '測試部分示範')).toContainText('待收 2｜完成 0/2')
+  await expect(task(page, '測試部分示範')).toContainText('待收 2 完成 0/2')
   await button(page, '待送 1').click()
   await expect(connection(page)).toContainText('選了 2 人')
   const snapshot = await inspect(page)
@@ -835,7 +837,8 @@ test('冷開未讀齊不猜缺列，補齊操作流後兩處匯出維持全班�
   expect(expected[0]).toEqual([1, '測試01', '待收', ''])
   expect(expected).toHaveLength(25)
   await page.keyboard.press('Escape')
-  await page.locator('[data-ppt-function="history"]').click()
+  await revealWorkFunctions(page)
+  await page.locator('[data-ppt-function="history"]:visible').click()
   const history = page.getByRole('dialog', { name: '村莊歷史' })
   await history.getByRole('button', { name: '過期任務', exact: true }).click()
   const historyCard = history.locator('[data-history-card]').filter({ hasText: title })

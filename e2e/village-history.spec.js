@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { skipDefaultDemoTasks } from './demo-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
 
@@ -77,7 +78,8 @@ async function enter(page, { width = 1180, section = 'work', demo, connected = f
 }
 
 async function open(page, selector = entry, { archive = true } = {}) {
-  if (selector.startsWith('[')) await page.locator(selector).click()
+  if (selector === entry && await page.locator('[data-page="work"]').isVisible()) await revealWorkFunctions(page)
+  if (selector.startsWith('[')) await page.locator(`${selector}:visible`).click()
   else await button(page, selector).click()
   const root = rootOf(page)
   if (archive) {
@@ -206,7 +208,8 @@ for (const [name, width, section, selector] of [
     await expect(button(root, '關閉')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(root).toHaveCount(0)
-    await expect(page.locator(selector)).toBeFocused()
+    const opener = section === 'work' ? button(page, '更多功能') : page.locator(selector)
+    await expect(opener).toBeFocused()
   })
 }
 
