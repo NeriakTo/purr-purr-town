@@ -133,9 +133,9 @@
 .ppt-seating__custom-row .ppt-seating__object-delete {
   position: absolute; inset: 4px 4px auto auto; width: 22px; height: 22px;
   border-radius: 50%; background: var(--ppt-look-object-remove-bg);
-  --ppt-hit-start: 4px; --ppt-hit-end: 4px;
+  /* 下方是物件名稱：刪除鈕沒有確認框，延伸區不往下蓋到名稱（30×32，高於 28 下限）。 */
+  --ppt-hit-start: 4px; --ppt-hit-end: 4px; --ppt-hit-top: 4px; --ppt-hit-bottom: 6px;
 }
-.ppt-seating__custom-row .ppt-seating__object-delete::after { inset-block: -4px -18px; }
 .ppt-seating__object-delete > .ppt-look-ico { width: 12px; height: 12px; }
 .ppt-seating__custom { grid-column: 1 / -1; margin-top: 10px; color: var(--ppt-look-text-2); font: var(--ppt-look-label); }
 .ppt-seating__object-form, .ppt-seating__object-form label { display: grid; gap: 4px; }

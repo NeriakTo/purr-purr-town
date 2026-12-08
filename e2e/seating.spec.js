@@ -296,6 +296,29 @@ for (const [width, height] of [[1920, 1080], [1180, 820]]) {
   })
 }
 
+for (const [width, height] of [[1920, 1080], [1180, 820]]) {
+  test(`${width} 長名稱自訂物件點名稱右上不會移除物件`, async ({ page }) => {
+    const value = { ...baseValue, custom_objects: [{ id: 'obj_long', label: '自訂長名稱物件測試', icon: '📚' }] }
+    await enter(page, { width, height, value })
+    const root = await openEditor(page)
+    await root.getByRole('tab', { name: '物件', exact: true }).click()
+    const remove = root.getByRole('button', { name: '移除自訂物件 自訂長名稱物件測試' })
+    await remove.scrollIntoViewIfNeeded()
+    const card = await remove.locator('..').boundingBox()
+    const name = await remove.locator('..').locator('.ppt-seating__source > span:last-child').boundingBox()
+    const box = await remove.boundingBox()
+    const x = Math.min(name.x + name.width - 2, box.x + box.width / 2)
+    // 先確認這一點真的落在名稱文字上、也在刪除鈕本體下方，避免測試空過。
+    expect(x).toBeGreaterThan(name.x)
+    expect(name.y + 1).toBeGreaterThan(box.y + box.height)
+    expect(name.y + 1).toBeLessThan(card.y + card.height)
+    await page.mouse.click(x, name.y + 1)
+    await expect(remove).toBeVisible()
+    await clickCenter(page, remove)
+    await expect(remove).toHaveCount(0)
+  })
+}
+
 test('已知版本更動只有取消與重新載入，重新載入後使用新版落盤', async ({ page, context }) => {
   await enter(page)
   const root = await openEditor(page)
