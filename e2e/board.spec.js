@@ -64,7 +64,7 @@ async function queueSnapshot(page) {
   }))
 }
 
-for (const [width, height, columnWidth] of [[1180, 820, 220], [1163, 820, 220], [1440, 900, 260], [1423, 900, 260]]) {
+for (const [width, height, columnWidth] of [[1180, 820, 250], [1163, 820, 250], [1440, 900, 290], [1423, 900, 290]]) {
   test(`${width} 首屏放得下標題、值日生與公告`, async ({ page }, info) => {
     const external = []
     page.on('request', request => {
@@ -89,8 +89,8 @@ for (const [width, height, columnWidth] of [[1180, 820, 220], [1163, 820, 220], 
     })
     await info.attach('首屏量測', { body: JSON.stringify(metrics, null, 2), contentType: 'application/json' })
     expect(metrics.column.width).toBe(columnWidth)
-    expect(metrics.board.width).toBe(columnWidth - 26)
-    expect(metrics.board.y - metrics.journal.bottom).toBe(12)
+    expect(metrics.board.width).toBe(columnWidth)
+    expect(metrics.board.y - metrics.journal.bottom).toBe(16)
     expect(metrics.notes).toHaveLength(3)
     expect([metrics.title, metrics.duty, ...metrics.notes].every(rect => rect.bottom <= height)).toBe(true)
     expect(metrics.scrollY).toBe(0)

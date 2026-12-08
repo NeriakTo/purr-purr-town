@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { enter, openCard, passport, task, DAY } from './passport-fixture.js'
+import { controlHitArea } from './appearance-hit-area.js'
 
 const title = '測試作業'
 const screenshots = process.env.PPT_BUTTON_SCREENSHOTS
@@ -168,13 +169,29 @@ for (const width of [1180, 390]) {
     test('今日任務的更多、發布及停用', async ({ page }, info) => {
       await prepare(page)
       const more = page.locator('.ppt-today-card__more').first()
-      await verify(more, '一般', info)
+      await expect(more).toBeVisible()
+      await expect(more).toBeEnabled()
+      const moreLook = await look(more)
+      expect(moreLook).toMatchObject({ width: 32, height: 32, radius: '8px', border: 'none', shadow: 'none' })
+      expect(moreLook.font).toBeGreaterThanOrEqual(12)
+      expect(contrast(moreLook.color, 'rgb(255, 255, 255)')).toBeGreaterThanOrEqual(4.5)
+      const moreArea = await more.evaluate(controlHitArea)
+      expect(moreArea.width).toBeGreaterThanOrEqual(44)
+      expect(moreArea.height).toBeGreaterThanOrEqual(44)
       await more.click()
       await expect(page.getByRole('menuitem', { name: '作廢' })).toBeVisible()
       await snapshot(page, '今日任務更多')
       await page.keyboard.press('Escape')
       const publish = button(page, '發布新任務')
-      await verify(publish, '主要', info)
+      await expect(publish).toBeVisible()
+      await expect(publish).toBeEnabled()
+      const publishLook = await look(publish)
+      expect(publishLook).toMatchObject({ height: 40, radius: '12px', shadow: 'none', color: 'rgb(255, 255, 255)' })
+      expect(publishLook.font).toBeGreaterThanOrEqual(15)
+      expect(contrast(publishLook.color, publishLook.face)).toBeGreaterThanOrEqual(4.5)
+      const publishArea = await publish.evaluate(controlHitArea)
+      expect(publishArea.width).toBeGreaterThanOrEqual(44)
+      expect(publishArea.height).toBeGreaterThanOrEqual(44)
       await publish.click()
       const form = page.locator('.ppt-today-form')
       const submit = button(form, '發布')

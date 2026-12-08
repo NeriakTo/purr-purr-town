@@ -126,7 +126,10 @@
   display: grid; gap: 4px; justify-content: stretch; min-width: 0; min-height: 0; padding: 0;
   border: 0; background: transparent; color: var(--ppt-look-text); box-shadow: none; text-align: left;
 }
-.ppt-today-card .ppt-today-card__body:focus-visible { box-shadow: var(--ppt-look-focus); }
+.ppt-today-card .ppt-today-card__body:focus-visible {
+  outline: 0 none;
+  box-shadow: var(--ppt-look-focus);
+}
 .ppt-today-card__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ppt-today-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ppt-look-strong); }
 .ppt-today-card .ppt-today-card__type { background: var(--task-type-soft-tone, var(--ppt-look-gray-tint)); color: var(--task-type-tone, var(--ppt-look-text-2)); max-width: 50%; overflow: hidden; display: inline-block; text-overflow: ellipsis; line-height: 22px; }
