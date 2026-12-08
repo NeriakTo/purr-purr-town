@@ -621,7 +621,7 @@ button.pill:hover { filter: brightness(.97); }
   .seat-body { grid-template-columns: 260px minmax(0, 1fr); }
 }
 
-/* 桌機實際可用高度（Kevin 桌機瀏覽器 1830×974，12/8 實測）：座位格縮到 100，6 列教室不用捲 */
+/* 桌機實際可用高度（主要桌機瀏覽器 1830×974，12/8 實測）：座位格縮到 100，6 列教室不用捲 */
 @media (min-width: 1600px) and (max-height: 1000px) {
   :root { --seat: 100px; }
   .cell--student .avatar--48 { width: 40px; height: 40px; }
