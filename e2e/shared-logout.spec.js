@@ -23,7 +23,7 @@ async function work(page, item = active) {
 }
 
 async function openSettings(page) {
-  const menu = headerButton(page, '功能選單')
+  const menu = headerButton(page, '更多功能')
   if (await menu.isVisible()) await menu.click()
   await headerButton(page, '村莊設定').click()
 }
@@ -63,7 +63,7 @@ for (const width of [1180, 390]) {
       const oldPermission = await storage(page, 'deviceSettings', 'get', PIN_PERMISSION)
       expect(oldPermission).toMatchObject({ accountId: teacher.id, salt: verifier.salt, workspaceId: oldLogin.workspaceId })
       if (width === 390) {
-        await headerButton(page, '功能選單').click()
+        await headerButton(page, '更多功能').click()
         await expect(page.locator('.ppt-work-topbar__menu').getByRole('button', { name: '已解鎖' })).toHaveCount(0)
         await page.keyboard.press('Escape')
       }
@@ -77,7 +77,7 @@ for (const width of [1180, 390]) {
       await button(pinPrompt(page), '取消').click()
       await expect(locked).toBeFocused()
       if (width === 390) {
-        const menu = headerButton(page, '功能選單')
+        const menu = headerButton(page, '更多功能')
         await openSettings(page)
         await expect(pinPrompt(page)).toBeVisible()
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
@@ -105,7 +105,7 @@ for (const width of [1180, 390]) {
       await expect(settings(page)).toBeVisible()
       await photo(page, `包5-設定入口-${width}`)
       if (width === 390) {
-        const menu = headerButton(page, '功能選單')
+        const menu = headerButton(page, '更多功能')
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await page.keyboard.press('Escape')
         await expect(menu).toBeFocused()
@@ -294,9 +294,9 @@ test('離線登出交易回滾，原分頁可重試並回登入', async ({ page,
 })
 
 async function startDemoStudent(page) {
-  const menu = headerButton(page, '功能選單')
-  if (await menu.isVisible()) await menu.click()
-  await headerButton(page, '學生點收').click()
+  const entry = headerButton(page, '學生點收')
+  if (!await entry.isVisible()) await headerButton(page, '更多功能').click()
+  await entry.click()
   const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼', exact: true })
   await setup.getByLabel('老師密碼', { exact: true }).fill('2468')
   await setup.getByLabel('再輸入一次', { exact: true }).fill('2468')
@@ -417,7 +417,7 @@ for (const width of [390, 1180]) {
     await boot(page)
     await signIn(page)
     await work(page)
-    const menu = headerButton(page, '功能選單')
+    const menu = headerButton(page, '更多功能')
     const student = headerButton(page, '學生點收')
     if (width === 390) await menu.click()
     await student.click()

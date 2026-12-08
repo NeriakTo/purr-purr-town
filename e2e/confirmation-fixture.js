@@ -142,9 +142,9 @@ export async function work(page, { demo = false, initial = true } = {}) {
 }
 
 export async function startStudent(page, initial = true) {
-  const menu = button(page, '功能選單')
-  if (await menu.isVisible()) await menu.click()
-  await button(page, '學生點收').click()
+  const entry = button(page, '學生點收')
+  if (!await entry.isVisible()) await button(page, '更多功能').click()
+  await entry.click()
   if (initial) {
     const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼' })
     await setup.getByLabel('老師密碼', { exact: true }).fill('2468')

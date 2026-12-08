@@ -4,6 +4,7 @@ import { readE2eSettings } from '../scripts/e2e/settings.js'
 import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { pinPrompt, typeTestPin } from './pin-fixture.js'
+import { undersizedControls } from './appearance-hit-area.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const { apiOrigin } = readE2eSettings(process.env)
@@ -1042,7 +1043,6 @@ async function inspectSchoolworkScreen(page, root, stage, width, { shot = true }
     await Promise.all(document.getAnimations().filter(animation =>
       animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
     const visible = element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible'
-    const buttons = [...node.querySelectorAll('button, select')].filter(visible)
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
     const fonts = []
     while (walker.nextNode()) {
@@ -1057,14 +1057,14 @@ async function inspectSchoolworkScreen(page, root, stage, width, { shot = true }
     const containers = [node, ...node.querySelectorAll(
       '.ppt-dialog__body, .ppt-agent-history, .ppt-task-overview__scroll, .ppt-passport-main, article, .ppt-passport-correction')]
     return {
-      text, height: Math.min(...buttons.map(element => element.getBoundingClientRect().height)), font: Math.min(...fonts),
+      text, font: Math.min(...fonts),
       overflow: containers.filter(visible).some(element => element.scrollWidth > element.clientWidth),
     }
   })
   const name = stage + ' ' + width
   expect.soft(metrics.text, name).not.toMatch(technicalText)
   expect.soft(metrics.font, name + ' 字級').toBeGreaterThanOrEqual(13)
-  expect.soft(metrics.height, name + ' 操作高度').toBeGreaterThanOrEqual(44)
+  expect.soft(await root.locator('button, select').evaluateAll(undersizedControls), name + ' 可點範圍').toEqual([])
   expect.soft(metrics.overflow, name + ' 橫向捲動').toBe(false)
   if (shot && process.env.PPT_SCHOOLWORK_HISTORY_SHOTS) {
     await page.screenshot({
@@ -1153,15 +1153,13 @@ async function inspectLedgerShopScreen(page, dialog, stage, width) {
       texts: [node.innerText, ...controls.map(control => control.selectedOptions?.[0]?.textContent ??
         (control.type === 'text' ? control.value : ''))].join('\n'),
       font: Math.min(...controls.map(control => parseFloat(getComputedStyle(control).fontSize))),
-      height: Math.min(...controls.filter(control => control.matches('button, select, summary'))
-        .map(control => control.getBoundingClientRect().height)),
       overflow: containers.filter(visible).some(element => element.scrollWidth > element.clientWidth),
     }
   })
   const name = stage + ' ' + width
   expect.soft(metrics.texts, name).not.toMatch(ledgerTechnicalText)
   expect.soft(metrics.font, name + ' 控制項字級').toBeGreaterThanOrEqual(13)
-  expect.soft(metrics.height, name + ' 控制項高度').toBeGreaterThanOrEqual(44)
+  expect.soft(await dialog.locator('button, select, summary').evaluateAll(undersizedControls), name + ' 控制項可點範圍').toEqual([])
   expect.soft(metrics.overflow, name + ' 落點橫向捲動').toBe(false)
   if (process.env.PPT_LEDGER_SHOP_HISTORY_SHOTS) {
     await page.screenshot({
