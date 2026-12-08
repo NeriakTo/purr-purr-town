@@ -464,6 +464,26 @@ test('1920×1080 點擊放物件到保留座位，顯示讓出提示並存檔', 
   expect(rows.find(row => row.entity === 'seating')).toMatchObject({ rev: 2, value: payload })
 })
 
+test('舊座位表存檔前顯示同格提示，送出時保留學生', async ({ page, context }) => {
+  const value = { ...baseValue, objects: { ...baseValue.objects, '0_0': 'chair', '0_1': 'window' } }
+  const server = await controlledServer(context, { value })
+  await enter(page, { connected: true, value })
+  await expect.poll(server.reads).toBeGreaterThan(0)
+  const root = await openEditor(page)
+  await expect(root.getByRole('status').filter({ hasText: '存檔時會移除' }))
+    .toHaveText('存檔時會移除與學生同格的物件：椅子、窗戶')
+  expect(server.requests).toHaveLength(0)
+  await close(root).click()
+  await expect(root).toHaveCount(0)
+  await expect.poll(() => server.requests.length).toBe(1)
+  expect(server.requests[0].payload).toEqual(baseValue)
+  server.resume()
+  await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
+  const { attention, rows } = await inspect(page)
+  expect(attention).toEqual([])
+  expect(rows.find(row => row.entity === 'seating')).toMatchObject({ rev: 2, value: baseValue })
+})
+
 for (const [name, options] of [
   ['已存未編輯送確認版，無異動收據結案', {}],
   ['確定缺列送零版，成立後建立確認列', { missing: true }],

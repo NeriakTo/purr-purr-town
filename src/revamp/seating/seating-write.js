@@ -7,7 +7,7 @@ import {
   getClassStateInTransaction, getLocalLoginInTransaction, listOperationsInTransaction,
   runStorageTransaction, StorageError,
 } from '../storage/queue-storage.js'
-import { normalizeSeating } from './seating-model.js'
+import { normalizeSeating, removeOverlappingObjects } from './seating-model.js'
 
 const type = 'seating.save'
 const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState']
@@ -82,7 +82,8 @@ export async function saveSeating(db, scope, base, value, isActive, getReceipt) 
   const receipt = () => getReceipt(base.expect.after_op)
   if (!sameSeatingBasis(base, current.base, receipt())) return { code: 'SEATING_STALE' }
 
-  return createOperationBatch(db, scope, [{ type, input: { ...value, expect: current.base.expect } }], {
+  const { value: payload } = removeOverlappingObjects(value)
+  return createOperationBatch(db, scope, [{ type, input: { ...payload, expect: current.base.expect } }], {
     now: Date.now,
     randomUUID: () => globalThis.crypto.randomUUID(),
     async afterCreateInTransaction(tx, batchScope, [operation]) {

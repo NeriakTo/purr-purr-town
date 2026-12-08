@@ -1,5 +1,9 @@
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
 import { test, expect } from 'vitest'
-import { seatingBasis, sameSeatingBasis } from './seating-write.js'
+import { applyReadRowsInTransaction, RECEIPT_APPLY_STORES } from '../data/confirmed-data.js'
+import { listOperations, openQueueDatabase, runStorageTransaction, saveLocalLogin } from '../storage/queue-storage.js'
+import { readSeating, saveSeating, seatingBasis, sameSeatingBasis } from './seating-write.js'
 
 const value = { rows: 6, cols: 8, view: 'teacher', seats: {}, objects: {}, custom_objects: [] }
 const previous = { rev: 3, value, pendingOperations: [] }
@@ -25,4 +29,27 @@ test('舊草稿只接受同一前置操作或可驗證的成立和無異動收�
   expect(sameSeatingBasis(before, unchanged, { status: 'rejected', op_id: 'first' })).toBe(false)
   expect(sameSeatingBasis(before, seatingBasis({ ...previous, rev: 5, last_op_id: 'another' }, true),
     { status: 'committed', code: 'NOOP', op_id: 'first' })).toBe(false)
+})
+
+test('舊座位表入列前移除格線內外同格物件，保留學生與原版本', async () => {
+  const db = await openQueueDatabase({ factory: new IDBFactory() })
+  const scope = { accountId: '測試帳號', classId: '測試班級' }
+  const seats = { '0_0': '學生甲', '6_8': '學生乙' }
+  const original = { ...value, seats, objects: { '0_0': 'door', '6_8': 'window', '0_1': 'chair' } }
+  try {
+    await saveLocalLogin(db, { accountId: scope.accountId, expiresAt: new Date(Date.now() + 60_000).toISOString() })
+    await runStorageTransaction(db, RECEIPT_APPLY_STORES, 'readwrite', tx => applyReadRowsInTransaction(tx, scope, [
+      { entity: 'class', key: { class_id: scope.classId }, rev: 1, value: { status: 'active' } },
+      { entity: 'seating', key: { class_id: scope.classId }, rev: 3, value: original },
+    ]))
+    const { base } = await readSeating(db, scope)
+    expect(await saveSeating(db, scope, base, base.value, () => true, () => undefined))
+      .toMatchObject({ kind: 'created' })
+    expect(await listOperations(db, scope)).toMatchObject([{
+      type: 'seating.save', expect: { rev: 3 }, payload: { ...original, objects: { '0_1': 'chair' } },
+    }])
+    expect(base.value).toEqual(original)
+  } finally {
+    db.close()
+  }
 })
