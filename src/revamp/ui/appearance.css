@@ -178,7 +178,7 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 }
 
 @media (pointer: coarse) {
-  :is(button.btn, button.pill, button.icon-btn)::after, .ppt-look-seg__item::after {
+  :is(button.ppt-look-btn, button.ppt-look-pill, button.ppt-look-icon-btn)::after, .ppt-look-seg__item::after {
     content: ""; position: absolute; inset: 50% auto auto 50%;
     width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
   }

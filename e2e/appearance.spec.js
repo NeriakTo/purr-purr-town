@@ -53,13 +53,21 @@ for (const [width, height] of [[1830, 974], [1920, 1080]]) {
     expect(scroll).toEqual({ x: 0, y: 0 })
     const students = dialog.locator('[data-kind="student"] [data-seating-position]')
     await expect(students).toHaveCount(18)
+    await expect(students.locator('img')).toHaveCount(18)
+    const seatSize = await students.first().locator('..').boundingBox()
+    expect(seatSize.width).toBeGreaterThanOrEqual(width === 1830 ? 98 : 108)
+    expect(seatSize.width).toBeLessThanOrEqual(width === 1830 ? 102 : 116)
+    expect(await students.first().locator('img').evaluate(img => img.getBoundingClientRect().height)).toBe(width === 1830 ? 36 : 44)
     const clipped = await students.evaluateAll(cells => cells.flatMap(cell => {
       const bounds = cell.getBoundingClientRect()
       return [cell, ...cell.querySelectorAll('img, b, .ppt-seating__student-label, .ppt-seating__student-label > span')]
         .filter(node => {
           const part = node.getBoundingClientRect()
           return node.scrollHeight > node.clientHeight || part.top < bounds.top || part.bottom > bounds.bottom
-        }).map(node => node.textContent)
+        }).map(node => ({
+          text: node.textContent, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight,
+          top: node.getBoundingClientRect().top - bounds.top, bottom: bounds.bottom - node.getBoundingClientRect().bottom,
+        }))
     }))
     expect(clipped).toEqual([])
   })

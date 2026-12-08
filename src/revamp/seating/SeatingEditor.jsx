@@ -67,13 +67,15 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   function chooseCell(key, item) {
     if (disabled) return
     if (!selected) setSelected(item ?? null)
-    else if (selected.from === key || place(selected, key)) setSelected(null)
+    else if (selected.from === key) setSelected(null)
+    else if (selected.object && selected.from) setSelected(item ?? null)
+    else if (place(selected, key)) setSelected(null)
   }
 
   function chooseSource(item) {
     if (disabled) return
     const again = (item.student && item.student === selected?.student && !selected.from)
-      || (item.object && item.object === selected?.object)
+      || (item.object && item.object === selected?.object && !selected.from)
     setSelected(again ? null : item)
   }
 
@@ -159,8 +161,8 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
     </div>
     {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0) && <div className="ppt-seating__original">
       {originalSummary && <>
-        <p>{originalSummary}</p>
-        <button type="button" className="ppt-button ppt-button--primary" disabled={disabled} onClick={applyOriginal}>
+        <p><b>小野修改前：</b>{originalSummary.slice('小野修改前：'.length)}</p>
+        <button type="button" className="ppt-look-btn ppt-look-btn--primary" disabled={disabled} onClick={applyOriginal}>
           排回小野修改前
         </button>
       </>}
@@ -189,9 +191,11 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
             if (selected?.object === id) setSelected(null)
           }} />
         <SeatingGrid value={value} students={students} objects={objects} selected={selected} disabled={disabled} marks={marks}
-          notCreated={notCreated} writeReason={writeReason} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onRemove={key => {
+          notCreated={notCreated} writeReason={writeReason} problem={problem || (readFailed ? '座位表讀取失敗，請再開一次' : '')} onChoose={chooseCell} onCancel={() => { setSelected(null); focusGrid() }} onRemove={key => {
             const { [key]: removed, ...remaining } = value.objects
             if (removed !== undefined) setValue({ ...value, objects: remaining })
+            setSelected(null)
+            focusGrid()
           }} />
         <DragOverlay dropAnimation={null}>
           {drag && <span aria-hidden="true" className="ppt-seating__drag">

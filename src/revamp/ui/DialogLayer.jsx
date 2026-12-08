@@ -94,7 +94,7 @@ function DialogFrame({ entry, isTop, depth }) {
           </h2>
           <button type="button" className={settings ? "ppt-dialog__close ppt-look-icon-btn" : "ppt-dialog__close"} aria-label={entry.closeLabel ?? '關閉'} onClick={() => dialogStack.requestClose(entry.id)}>
             <span aria-hidden="true">×</span>
-            {fullscreen && '關閉'}
+            {fullscreen && <span className="ppt-dialog__close-label">關閉</span>}
           </button>
           {entry.backLabel && <button type="button" className="ppt-button ppt-dialog__back"
             onClick={() => dialogStack.requestClose(entry.id)}>{entry.backLabel}</button>}

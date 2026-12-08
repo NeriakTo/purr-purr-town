@@ -3,6 +3,7 @@ import process from 'node:process'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
 
 const key = { class_id: DEMO_SCOPE.classId }
@@ -36,7 +37,7 @@ const item = (root, name) => root.getByRole('button', { name, exact: true })
 const viewDirection = root => root.getByRole('button', { name: /切換為.*視角/ })
 
 async function openEditor(page, selector = '[data-ppt-function="seating"]') {
-  if (page.viewportSize()?.width === 390 && selector === '[data-ppt-function="seating"]') {
+  if (selector === '[data-ppt-function="seating"]' && await page.locator('[data-page="work"]').count()) {
     await revealWorkFunctions(page)
     await page.locator(selector + ':visible').click()
   } else await page.locator(selector).click()
@@ -61,7 +62,8 @@ for (const [title, width, section, selector] of [
     await page.keyboard.press('Tab')
     await expect(root.locator(':focus')).toBeAttached()
     await close(root).click()
-    await expect(page.locator(selector)).toBeFocused()
+    const opener = section === 'work' ? page.getByRole('button', { name: '更多功能' }) : page.locator(selector)
+    await expect(opener).toBeFocused()
   })
 }
 
@@ -179,8 +181,13 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
     await position(root, 2, col).click()
     await expect(position(root, 2, col)).toHaveText('測試物件一')
   }
-  const remove = root.getByRole('button', { name: '移除座位格物件 測試物件一' }).first()
-  expect(await remove.boundingBox()).toMatchObject({ width: 44, height: 44 })
+  await position(root, 2, 0).click()
+  const remove = root.getByRole('toolbar', { name: '已選物件' }).getByRole('button', { name: '移除座位格物件 測試物件一' })
+  expect(await remove.boundingBox()).toMatchObject({ height: 28 })
+  await expect(position(root, 2, 0).locator('..').getByRole('button', { name: '移除座位格物件 測試物件一' })).toHaveCount(0)
+  await remove.click()
+  await expect(position(root, 2, 0)).toHaveText('空位')
+  await expect(position(root, 2, 1)).toHaveText('測試物件一')
   await button(root, '清空').click()
   await expect(custom).toBeVisible()
   for (const col of [0, 1]) {
@@ -534,4 +541,3 @@ test('只有讀取有缺口時出現讀取失敗，沒有未確認的零版存�
   await expect(root).toHaveCount(0)
   expect((await inspect(page)).queue).toEqual([])
 })
-import { revealWorkFunctions } from './work-menu-fixture.js'

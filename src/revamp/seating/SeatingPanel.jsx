@@ -1,20 +1,21 @@
 import { useId, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { openNestedDialog } from '../nested/nested-dialog.js'
+import { AppearanceIcon as LineIcon } from '../ui/AppearanceIcon.jsx'
 import { SettingIconPicker } from '../settings/SettingIconPicker.jsx'
 import { SeatingAvatar } from './SeatingAvatar.jsx'
 import { objectLabel, presetObjects, studentLabel, waitingStudents } from './seating-model.js'
 
-function Source({ source, label, avatar, icon, disabled, selected, onChoose }) {
+function Source({ source, label, avatar, icon, student, disabled, selected, onChoose }) {
   const { setNodeRef, listeners } = useDraggable({ id: source.student ? 'waiting:' + source.student : 'object:' + source.object,
     data: { item: source }, disabled })
-  return <button type="button" ref={setNodeRef} {...listeners} className="ppt-seating__source"
+  return <button type="button" ref={setNodeRef} {...listeners} className="ppt-seating__source" data-object={source.object}
     aria-label={label} aria-pressed={Boolean(selected && (source.student
-      ? selected.student === source.student && !selected.from : selected.object === source.object))}
+      ? selected.student === source.student && !selected.from : selected.object === source.object && !selected.from))}
     disabled={disabled} onClick={() => onChoose(source)}>
     {avatar !== undefined && <SeatingAvatar value={avatar} />}
-    {icon && <span aria-hidden="true">{icon}</span>}
-    <span>{label}</span>
+    {icon && <span className="ppt-seating__source-icon" aria-hidden="true">{icon}</span>}
+    {student && <b>{student.seat}號</b>}<span>{student?.name ?? label}</span>
   </button>
 }
 
@@ -84,24 +85,23 @@ export function SeatingPanel({ value, students, disabled, selected, onChoose, on
           focusGrid()
         }
       }}>
-      <div className="ppt-seating__tabs" role="tablist">
-        <button type="button" role="tab" id={id + '-students'} data-seating-tab="students"
+      <div className="ppt-seating__tabs ppt-look-seg ppt-look-seg--block" role="tablist">
+        <button type="button" className="ppt-look-seg__item" role="tab" id={id + '-students'} data-seating-tab="students"
           aria-controls={id + '-body'} aria-selected={tab === 'students'} tabIndex={tab === 'students' ? 0 : -1}
-          onClick={() => setTab('students')} onKeyDown={event => switchTab(event, 'students')}>學生</button>
-        <button type="button" role="tab" id={id + '-objects'} data-seating-tab="objects"
+          onClick={() => setTab('students')} onKeyDown={event => switchTab(event, 'students')}>學生<span className="ppt-look-count ppt-look-count--apricot" aria-hidden="true" title="還沒入座">{waiting.length}</span></button>
+        <button type="button" className="ppt-look-seg__item" role="tab" id={id + '-objects'} data-seating-tab="objects"
           aria-controls={id + '-body'} aria-selected={tab === 'objects'} tabIndex={tab === 'objects' ? 0 : -1}
           onClick={() => setTab('objects')} onKeyDown={event => switchTab(event, 'objects')}>物件</button>
       </div>
-      <div className="ppt-seating__tab-body" id={id + '-body'} role="tabpanel" aria-labelledby={id + '-' + tab}>
+      <div className="ppt-seating__tab-body" data-tab={tab} id={id + '-body'} role="tabpanel" aria-labelledby={id + '-' + tab}>
         {tab === 'students' ? <>
           <div className="ppt-seating__student-tools">
-            <span>還沒入座 {waiting.length} 人</span>
-            <label>搜尋<input value={search} onChange={event => setSearch(event.target.value)}
+            <label className="ppt-look-input-wrap ppt-look-input-wrap--lead"><LineIcon><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></LineIcon><input className="ppt-look-input" placeholder="搜尋" value={search} onChange={event => setSearch(event.target.value)}
               aria-label="搜尋還沒入座的學生" /></label>
           </div>
           <div className="ppt-seating__list">
             {visible.map(student => <Source key={student.id} source={{ student: student.id }} label={studentLabel(student)}
-              avatar={student.avatar ?? null} {...{ disabled, selected, onChoose }} />)}
+              student={student} avatar={student.avatar ?? null} {...{ disabled, selected, onChoose }} />)}
             {visible.length === 0 && <p className="ppt-seating__empty">
               {!students.size ? '沒有學生' : !waiting.length ? '全部已入座' : '無符合結果'}
             </p>}
@@ -112,16 +112,16 @@ export function SeatingPanel({ value, students, disabled, selected, onChoose, on
             <div className="ppt-seating__custom">自訂</div>
             {value.custom_objects.map(object => <div key={object.id} className="ppt-seating__custom-row">
               {source(object)}
-              <button type="button" className="ppt-button" aria-label={'移除自訂物件 ' + objectLabel(object)}
-                onClick={() => onRemove(object.id)} disabled={disabled}>移除</button>
+              <button type="button" className="ppt-look-icon-btn ppt-seating__object-delete" aria-label={'移除自訂物件 ' + objectLabel(object)}
+                onClick={() => onRemove(object.id)} disabled={disabled}><LineIcon><path d="M6 6l12 12M18 6L6 18"/></LineIcon></button>
             </div>)}
           </div>
           <div className="ppt-seating__new">
             {adding ? <ObjectForm disabled={disabled}
               onAdd={object => { onAdd(object); onProblem(''); setAdding(false) }}
               onCancel={() => { onProblem(''); setAdding(false) }} onProblem={onProblem} /> :
-              <button type="button" className="ppt-button ppt-seating__add"
-                onClick={() => setAdding(true)} disabled={disabled}><span aria-hidden="true">＋ </span>新增物件</button>}
+              <button type="button" className="ppt-seating__add"
+                onClick={() => setAdding(true)} disabled={disabled}><LineIcon><path d="M12 5v14M5 12h14"/></LineIcon>新增物件</button>}
           </div>
         </>}
       </div>
