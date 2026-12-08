@@ -119,7 +119,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -313,8 +313,9 @@ function withinResponseLimit(result, id) {
   return Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id, result })) <= maxResponseBytes
 }
 
-function boundedResult(data, id) {
+function boundedResult(data, id, messages = []) {
   const result = toolResult(data)
+  for (const text of messages) result.content.push({ type: 'text', text })
   return withinResponseLimit(result, id) ? result : toolError('資料超過回應大小上限')
 }
 
@@ -432,9 +433,19 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
       [hash, class_id, call_id, note, JSON.stringify(ops)])
     return rows[0].receipt
   })
-  return boundedResult(receipt.receipts
-    ? { call_id: receipt.call_id, receipts: receipt.receipts.map((item, index) => projectReceipt(item, ops[index], class_id)) }
-    : receipt, id)
+  if (!receipt.receipts) return boundedResult(receipt, id)
+  const messages = []
+  const receipts = receipt.receipts.map((item, index) => {
+    const operation = ops[index]
+    if (item.code === 'INVALID_PAYLOAD' && operation.type === 'seating.save') {
+      const { seats, objects } = operation.payload
+      if (Object.keys(seats).some(position => Object.hasOwn(objects, position))) {
+        messages.push(`操作 ${operation.op_id}：同一格不能同時放學生和物件。`)
+      }
+    }
+    return projectReceipt(item, operation, class_id)
+  })
+  return boundedResult({ call_id: receipt.call_id, receipts }, id, messages)
 }
 
 function cursorCodec(key, scope, marker) {

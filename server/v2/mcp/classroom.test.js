@@ -102,6 +102,23 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     expect(response.structuredContent.receipts.map(({ code }) => code)).toEqual(ops.map(() => 'OK'))
   })
 
+  test('MCP 拒絕同格座位表並回傳可讀原因', async () => {
+    const f = await fixture()
+    const [studentId] = f.studentIds
+    const op = operation('seating.save', {
+      rows: 2, cols: 2, view: 'teacher', seats: { '0_0': studentId },
+      objects: { '0_0': 'door' }, custom_objects: [],
+    }, 0)
+    const response = await f.call('submit_operations', { call_id: randomUUID(), ops: [op] })
+    expect(response.structuredContent.receipts).toMatchObject([
+      { op_id: op.op_id, status: 'rejected', code: 'INVALID_PAYLOAD' },
+    ])
+    expect(response.content).toContainEqual({
+      type: 'text', text: `操作 ${op.op_id}：同一格不能同時放學生和物件。`,
+    })
+    expect(await f.read('get_seating')).toEqual({ seating: [], next_cursor: null })
+  })
+
   test('新增村民帶版本在工具層不落庫，在 SQL 層留下拒絕收據', async () => {
     const f = await fixture()
     const op = operation('student.add', { student_id: randomUUID(), name: '測試03', seat_number: 3 }, 0)
