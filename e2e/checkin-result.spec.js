@@ -287,14 +287,14 @@ for (const size of dimensions) {
     const initial = await measureResult(page)
     expectGeometry(initial, width)
     await snapshot(page, width, '結果列')
-    const lastCardBottom = await cards.last().evaluate(node => {
-      const scroller = document.scrollingElement
+    const lastCardBottom = await cards.last().evaluate((node, inPanel) => {
+      const scroller = inPanel ? node.closest('.ppt-plaza__scroll') : document.scrollingElement
       const previous = scroller.scrollTop
       scroller.scrollTop = scroller.scrollHeight
       const clearance = document.querySelector('.ppt-checkin-result').getBoundingClientRect().top - node.getBoundingClientRect().bottom
       scroller.scrollTop = previous
       return clearance
-    })
+    }, width >= 1180)
     expect(lastCardBottom).toBeGreaterThanOrEqual(0)
 
     const more = button(task(page, title), '更多')

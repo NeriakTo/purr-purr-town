@@ -150,7 +150,7 @@ for (const [width, height] of SIZE.slice(0, 3)) {
     await expect(cards(page).last()).toBeInViewport()
     expect(await dialog.locator('.ppt-shop__catalog').evaluate(node => node.scrollTop)).toBeGreaterThan(0)
     await page.keyboard.press('Escape')
-    const menu = button(page, '功能選單')
+    const menu = button(page.locator('.ppt-work-topbar'), '更多功能')
     await expect(width === 390 ? menu : workEntry(page)).toBeFocused()
     if (width === 390) await expect(menu).toHaveAttribute('aria-expanded', 'false')
     await page.evaluate(() => window.__pptTest.shell.navigate('map'))
