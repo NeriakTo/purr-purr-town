@@ -9,7 +9,7 @@ import { SeatingPanel } from './SeatingPanel.jsx'
 import { SeatingToolbar } from './SeatingToolbar.jsx'
 import {
   clearSeats, objectCatalog, objectLabel, overlappingObjectNames, overlappingObjectNotice, placeItem,
-  removeCustomObject, removeOverlappingObjects, resizeSeating, studentLabel,
+  releasedSeatNotice, removeCustomObject, removeOverlappingObjects, resizeSeating, studentLabel,
 } from './seating-model.js'
 import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
 
@@ -72,7 +72,7 @@ export function SeatingEditor({ first, students, reservedStudents, notCreated, w
     if (next === value) return false
     const former = item.object && Object.hasOwn(value.seats, key) && !Object.hasOwn(next.seats, key)
     const student = former && reservedStudents.get(value.seats[key])
-    setReleasedSeat(former ? (student?.name?.trim() ? `${studentLabel(student)}的保留座位已讓出` : '1 個保留座位已讓出') : '')
+    setReleasedSeat(former ? releasedSeatNotice(student) : '')
     setValue(next)
     setProblem('')
     return true

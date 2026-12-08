@@ -25,6 +25,11 @@ export function normalizeSeating(value = {}) {
 
 export const seatingPayload = normalizeSeating
 export const studentLabel = ({ seat, name }) => `${seat}號 ${name}`
+export const releasedSeatNotice = student => {
+  const name = student?.name?.trim()
+  if (!name) return '1 個保留座位已讓出'
+  return `${student.seat == null || student.seat === '' ? name : studentLabel(student)}的保留座位已讓出`
+}
 export const objectLabel = object => object?.label ?? object?.name ?? ''
 export const overlappingObjectNames = (objects, catalog) =>
   Object.values(objects ?? {}).map(id => objectLabel(catalog.get(id)) || '物件')
