@@ -60,10 +60,13 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 .ppt-look-icon-btn:hover { background: var(--ppt-look-gray-tint); color: var(--ppt-look-text); }
 
 /* ---------- 4. 欄位 ---------- */
+.ppt-app :where(select, input:not([type]), input:is([type=text], [type=number], [type=date], [type=search], [type=password], [type=email], [type=tel], [type=url])) {
+  min-height: 44px;
+}
 .ppt-look-field { display: grid; gap: 6px; min-width: 0; }
 .ppt-look-field__label { font: 600 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
 .ppt-look-input {
-  display: block; width: 100%; min-width: 0; height: 36px; padding: 0 12px;
+  display: block; width: 100%; min-width: 0; height: 44px; padding: 0 12px;
   border: 1px solid var(--ppt-look-line-strong); border-radius: 10px;
   background: var(--ppt-look-card); color: var(--ppt-look-text); font: 400 14px/22px var(--ppt-look-font);
 }
@@ -72,7 +75,7 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 .ppt-look-input-wrap { position: relative; }
 .ppt-look-input-wrap .ppt-look-input { padding-right: 38px; }
 .ppt-look-input-wrap--lead .ppt-look-input { padding: 0 12px 0 36px; }
-.ppt-look-input-wrap .ppt-look-ico { position: absolute; top: 10px; right: 12px; color: var(--ppt-look-text-3); pointer-events: none; }
+.ppt-look-input-wrap .ppt-look-ico { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); color: var(--ppt-look-text-3); pointer-events: none; }
 .ppt-look-input-wrap--lead .ppt-look-ico { left: 12px; right: auto; }
 .ppt-look-mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
 

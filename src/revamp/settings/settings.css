@@ -278,7 +278,7 @@
   background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
 }
 .ppt-settings :is(input:not([type=checkbox]), select) {
-  min-height: 36px; padding: 0 12px; border-color: var(--ppt-look-line-strong); border-radius: 10px;
+  min-height: 44px; padding: 0 12px; border-color: var(--ppt-look-line-strong); border-radius: 10px;
   background: var(--ppt-look-card); color: var(--ppt-look-text); font: var(--ppt-look-body);
 }
 .ppt-settings :is(input, select):focus-visible { outline: none; border-color: var(--ppt-look-mint-deep); box-shadow: var(--ppt-look-focus); }

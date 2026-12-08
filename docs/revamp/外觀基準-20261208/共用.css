@@ -157,7 +157,7 @@ button.pill:hover { filter: brightness(.97); }
 .field { display: grid; gap: 6px; min-width: 0; }
 .field__label { font: 600 13px/18px var(--font); color: var(--text-2); }
 .input {
-  display: block; width: 100%; min-width: 0; height: 36px; padding: 0 12px;
+  display: block; width: 100%; min-width: 0; height: 44px; padding: 0 12px;
   border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--card); color: var(--text); font: 400 14px/22px var(--font);
 }
