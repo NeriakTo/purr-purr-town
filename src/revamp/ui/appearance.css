@@ -184,7 +184,9 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 
 /* 教室白板可能被瀏覽器辨識為滑鼠，延伸區一律生效。 */
 :where(button:is(.ppt-look-btn, .ppt-look-pill, .ppt-look-icon-btn, .ppt-look-tab,
-  .ppt-look-seg__item, .ppt-dialog__close, .ppt-work-topbar__map, .ppt-work-topbar__item),
+  .ppt-look-seg__item, .ppt-work-topbar__map, .ppt-work-topbar__item):not(.ppt-dialog__close),
+  .ppt-look-dialog-frame .ppt-dialog__close,
+  .ppt-dialog--fullscreen:not(:has(> .ppt-dialog__body > .ppt-projection)) .ppt-dialog__close,
   .ppt-work-topbar .ppt-waiting-connection, .ppt-settings__chip > button, .ppt-look-check)::after {
   content: ""; position: absolute; inset: 50% auto auto 50%;
   width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);

@@ -602,13 +602,11 @@ button.pill:hover { filter: brightness(.97); }
 }
 
 /* ---------- 11. 觸控：可點範圍透明延伸到 44，外觀不變 ---------- */
-@media (pointer: coarse) {
-  .btn::after, .pill::after, .icon-btn::after, .seg__item::after, .chip__x::after, .obj__x::after {
-    content: ""; position: absolute; inset: 50% auto auto 50%;
-    width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
-  }
-  .seg__item, .chip__x, .obj__x { position: relative; }
+.btn::after, .pill::after, .icon-btn::after, .seg__item::after, .chip__x::after, .obj__x::after {
+  content: ""; position: absolute; inset: 50% auto auto 50%;
+  width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
 }
+.seg__item, .chip__x, .obj__x { position: relative; }
 
 /* ---------- 12. 縮放：1200～1599 ---------- */
 @media (max-width: 1599px) {
