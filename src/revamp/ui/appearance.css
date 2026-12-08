@@ -1,0 +1,186 @@
+/* 12/8 核定的共用元件。 */
+.ppt-look-t-caption { font: var(--ppt-look-caption); }
+.ppt-look-t-label { font: var(--ppt-look-label); }
+.ppt-look-t-body { font: var(--ppt-look-body); }
+.ppt-look-t-strong { font: var(--ppt-look-strong); }
+.ppt-look-t-title { font: var(--ppt-look-title); }
+.ppt-look-t-page { font: var(--ppt-look-page); }
+.ppt-look-t-stat { font: var(--ppt-look-stat); }
+.ppt-look-ico { width: 16px; height: 16px; flex: none; }
+
+/* ---------- 3. 按鈕 ---------- */
+.ppt-look-btn {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; min-width: 0; min-height: 0; padding: 0 14px;
+  border: 1px solid var(--ppt-look-line-strong); border-radius: 10px;
+  background: var(--ppt-look-card); color: var(--ppt-look-text);
+  font: 600 14px/20px var(--ppt-look-font); white-space: nowrap;
+  box-shadow: var(--ppt-look-shadow-1);
+  transition: background-color .12s, border-color .12s;
+}
+.ppt-look-btn:hover { background: var(--ppt-look-hover); }
+.ppt-look-btn .ppt-look-ico { width: 16px; height: 16px; color: var(--ppt-look-text-2); }
+.ppt-look-btn--primary { background: var(--ppt-look-mint-deep); border-color: var(--ppt-look-mint-deep); color: var(--ppt-look-white); }
+.ppt-look-btn--primary:hover { background: var(--ppt-look-mint-press); border-color: var(--ppt-look-mint-press); }
+.ppt-look-btn--primary .ppt-look-ico { color: var(--ppt-look-white); }
+.ppt-look-btn--lg { height: 40px; padding: 0 18px 0 14px; border-radius: 12px; font: 700 15px/20px var(--ppt-look-font); }
+.ppt-look-btn--lg .ppt-look-ico { width: 18px; height: 18px; }
+.ppt-look-btn--danger { color: var(--ppt-look-pink-deep); border-color: var(--ppt-look-danger-line); }
+.ppt-look-btn--danger .ppt-look-ico { color: var(--ppt-look-pink-deep); }
+.ppt-look-btn--danger:hover { background: var(--ppt-look-pink-tint); }
+.ppt-look-btn--danger-solid { background: var(--ppt-look-pink-deep); border-color: var(--ppt-look-pink-deep); color: var(--ppt-look-white); }
+:is(.ppt-look-btn, .ppt-look-pill, .ppt-look-icon-btn, .ppt-look-tab, .ppt-look-seg__item):disabled,
+:is(.ppt-look-btn, .ppt-look-pill, .ppt-look-icon-btn, .ppt-look-tab, .ppt-look-seg__item)[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+
+/* 小膠囊 */
+.ppt-look-pill {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 28px; padding: 0 10px; border: 0; border-radius: 999px;
+  font: 600 13px/18px var(--ppt-look-font); white-space: nowrap;
+  background: var(--ppt-look-gray-tint); color: var(--ppt-look-text-2);
+}
+.ppt-look-pill .ppt-look-ico { width: 14px; height: 14px; }
+.ppt-look-pill--mint    { background: var(--ppt-look-mint-tint);    color: var(--ppt-look-mint-deep); }
+.ppt-look-pill--apricot { background: var(--ppt-look-apricot-tint); color: var(--ppt-look-apricot-deep); }
+.ppt-look-pill--pink    { background: var(--ppt-look-pink-tint);    color: var(--ppt-look-pink-deep); }
+.ppt-look-pill--gray    { background: var(--ppt-look-gray-tint);    color: var(--ppt-look-text-2); }
+.ppt-look-pill--sky     { background: var(--ppt-look-sky-tint);     color: var(--ppt-look-sky-deep); }
+button.pill:hover { filter: brightness(.97); }
+
+/* 圖示鈕 */
+.ppt-look-icon-btn {
+  position: relative;
+  display: inline-grid; place-items: center; flex: none;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ppt-look-text-2);
+}
+.ppt-look-icon-btn .ppt-look-ico { width: 18px; height: 18px; }
+.ppt-look-icon-btn:hover { background: var(--ppt-look-gray-tint); color: var(--ppt-look-text); }
+
+/* ---------- 4. 欄位 ---------- */
+.ppt-look-field { display: grid; gap: 6px; min-width: 0; }
+.ppt-look-field__label { font: 600 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-look-input {
+  display: block; width: 100%; min-width: 0; height: 36px; padding: 0 12px;
+  border: 1px solid var(--ppt-look-line-strong); border-radius: 10px;
+  background: var(--ppt-look-card); color: var(--ppt-look-text); font: 400 14px/22px var(--ppt-look-font);
+}
+.ppt-look-input:focus { outline: none; border-color: var(--ppt-look-mint-deep); box-shadow: var(--ppt-look-focus); }
+.ppt-look-input--center { text-align: center; padding: 0 6px; font-weight: 700; }
+.ppt-look-input-wrap { position: relative; }
+.ppt-look-input-wrap .ppt-look-input { padding-right: 38px; }
+.ppt-look-input-wrap--lead .ppt-look-input { padding: 0 12px 0 36px; }
+.ppt-look-input-wrap .ppt-look-ico { position: absolute; top: 10px; right: 12px; color: var(--ppt-look-text-3); pointer-events: none; }
+.ppt-look-input-wrap--lead .ppt-look-ico { left: 12px; right: auto; }
+.ppt-look-mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+
+.ppt-look-check { display: inline-flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; font: 400 14px/22px var(--ppt-look-font); }
+.ppt-look-check__box {
+  display: grid; place-items: center; width: 20px; height: 20px; flex: none;
+  border: 1.5px solid var(--ppt-look-line-strong); border-radius: 6px; background: var(--ppt-look-card);
+}
+.ppt-look-check__box .ppt-look-ico { width: 14px; height: 14px; color: var(--ppt-look-white); opacity: 0; }
+.ppt-look-check--on .ppt-look-check__box { background: var(--ppt-look-mint-deep); border-color: var(--ppt-look-mint-deep); }
+.ppt-look-check--on .ppt-look-check__box .ppt-look-ico { opacity: 1; }
+
+/* ---------- 5. 分頁、分段、徽章、標籤 ---------- */
+.ppt-look-tabs { flex: none; display: flex; gap: 28px; padding: 0 24px; border-bottom: 1px solid var(--ppt-look-line); overflow-x: auto; scrollbar-width: none; }
+.ppt-look-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none;
+  height: 42px; padding: 0 2px; border: 0; background: none;
+  color: var(--ppt-look-text-2); font: 600 15px/22px var(--ppt-look-font); white-space: nowrap;
+}
+.ppt-look-tab .ppt-look-ico { width: 16px; height: 16px; }
+.ppt-look-tab:hover { color: var(--ppt-look-text); }
+.ppt-look-tab[aria-selected="true"] { color: var(--ppt-look-mint-deep); }
+.ppt-look-tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 3px; border-radius: 3px 3px 0 0; background: var(--ppt-look-mint-deep);
+}
+
+.ppt-look-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--ppt-look-gray-tint); }
+.ppt-look-seg__item {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 30px; padding: 0 14px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ppt-look-text-2); font: 600 14px/20px var(--ppt-look-font); white-space: nowrap; cursor: pointer;
+}
+.ppt-look-seg__item[aria-pressed="true"], .ppt-look-seg__item[aria-selected="true"] { background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1); }
+.ppt-look-seg--block { display: flex; }
+.ppt-look-seg--block .ppt-look-seg__item { flex: 1; }
+
+.ppt-look-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 20px; min-width: 20px; padding: 0 6px; border-radius: 999px;
+  font: 700 12px/16px var(--ppt-look-font); background: var(--ppt-look-mint-tint); color: var(--ppt-look-mint-deep);
+}
+.ppt-look-count--apricot { background: var(--ppt-look-apricot-tint); color: var(--ppt-look-apricot-deep); }
+
+.ppt-look-tag {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  height: 22px; padding: 0 8px; border-radius: 6px;
+  font: 600 12px/16px var(--ppt-look-font); white-space: nowrap;
+  background: var(--ppt-look-gray-tint); color: var(--ppt-look-text-2);
+}
+.ppt-look-tag--mint    { background: var(--ppt-look-mint-tint);    color: var(--ppt-look-mint-deep); }
+.ppt-look-tag--apricot { background: var(--ppt-look-apricot-tint); color: var(--ppt-look-apricot-deep); }
+.ppt-look-tag--sky     { background: var(--ppt-look-sky-tint);     color: var(--ppt-look-sky-deep); }
+.ppt-look-tag--pink    { background: var(--ppt-look-pink-tint);    color: var(--ppt-look-pink-deep); }
+.ppt-look-tag--purple  { background: var(--ppt-look-purple-tint);  color: var(--ppt-look-purple-deep); }
+.ppt-look-tag--teal    { background: var(--ppt-look-teal-tint);    color: var(--ppt-look-teal-deep); }
+
+/* 選取：淡綠底＋2px 深綠框＋右上 16px 實心勾＋淡光暈；遠看靠框色、光暈與勾分辨 */
+.ppt-look-is-selected {
+  position: relative;
+  background-color: var(--ppt-look-mint-tint) ;
+  border: 2px solid var(--ppt-look-mint-deep) ;
+  box-shadow: var(--ppt-look-select-halo), var(--ppt-look-shadow-1) ;
+  font-weight: 700;
+}
+.ppt-look-sel-check {
+  position: absolute; top: -6px; right: -6px; z-index: 2;
+  display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--ppt-look-mint-deep); color: var(--ppt-look-white); box-shadow: 0 0 0 2px var(--ppt-look-white);
+}
+.ppt-look-sel-check .ppt-look-ico { width: 11px; height: 11px; }
+
+/* ---------- 6. 面板 ---------- */
+.ppt-look-panel {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  padding: 20px; border-radius: 16px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-2);
+}
+.ppt-look-panel__head { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 14px; }
+.ppt-look-panel__title { display: flex; align-items: center; gap: 8px; font: 700 18px/26px var(--ppt-look-font); white-space: nowrap; }
+.ppt-look-panel__title img { width: 20px; height: 20px; }
+.ppt-look-panel__tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.ppt-look-panel > * { flex: none; }
+.ppt-look-scroll { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ppt-look-line-strong) transparent; }
+.ppt-look-panel > .ppt-look-scroll { flex: 1 1 auto; }
+
+
+.ppt-look-btn--top { height: 40px; padding: 0 14px 0 10px; }
+.ppt-look-btn--top .ppt-look-fn-icon { width: 30px; height: 22px; }
+.ppt-look-btn--top .ppt-look-fn-text { line-height: 20px; }
+
+.ppt-look-dialog-scrim { background: var(--ppt-look-scrim); backdrop-filter: blur(3px); }
+.ppt-look-dialog-frame {
+  width: min(1120px, calc(100vw - 32px)); max-width: none; border: 0; border-radius: 20px;
+  background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-3);
+}
+.ppt-look-dialog-frame .ppt-dialog__title { font: var(--ppt-look-page); }
+.ppt-look-dialog-frame .ppt-dialog__body { background: var(--ppt-look-bg); }
+
+@media (max-width: 760px) {
+  .ppt-look-dialog-scrim { padding: 0; }
+  .ppt-look-dialog-frame { width: 100%; height: 100dvh; max-height: none; border-radius: 0; }
+  .ppt-look-tabs { padding: 0 12px; gap: 20px; }
+}
+
+@media (pointer: coarse) {
+  :is(button.btn, button.pill, button.icon-btn)::after, .ppt-look-seg__item::after {
+    content: ""; position: absolute; inset: 50% auto auto 50%;
+    width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+  }
+  .ppt-look-seg__item { position: relative; }
+}
