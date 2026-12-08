@@ -196,24 +196,23 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
   await page.mouse.click(x + width / 2, y - 4)
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('測試物件一')
-  const students = root.getByRole('tab', { name: /^學生/ })
-  const objects = root.getByRole('tab', { name: '物件', exact: true })
-  const first = await students.boundingBox()
-  const second = await objects.boundingBox()
-  const gap = second.x - first.x - first.width
-  expect(gap).toBe(2)
-  // 基準可點範圍（12/8 晚修訂）：用兩個分頁實際驗證各自只取一半。
-  await page.mouse.click(first.x + first.width + 0.25, first.y + first.height / 2)
-  await expect(students).toHaveAttribute('aria-selected', 'true')
-  await page.mouse.click(second.x - 0.25, second.y + second.height / 2)
-  await expect(objects).toHaveAttribute('aria-selected', 'true')
   await button(root, '清空').click()
   await expect(custom).toBeVisible()
   for (const col of [0, 1]) {
     await custom.click()
     await position(root, 2, col).click()
   }
-  await root.getByRole('button', { name: '移除自訂物件 測試物件一' }).click()
+  const removeCustom = root.getByRole('button', { name: '移除自訂物件 測試物件一' })
+  const customBox = await custom.boundingBox()
+  const removeBox = await removeCustom.boundingBox()
+  const gap = removeBox.x - customBox.x - customBox.width
+  expect(gap).toBe(8)
+  // 基準可點範圍（12/8 晚修訂）：移除鈕只取相鄰間距靠自己的一半。
+  const sharedY = removeBox.y + removeBox.height / 2
+  await page.mouse.click(removeBox.x - gap / 2 - 1, sharedY)
+  await expect(custom).toBeVisible()
+  await page.mouse.click(removeBox.x - gap / 2 + 1, sharedY)
+  await expect(custom).toHaveCount(0)
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('空位')
 })

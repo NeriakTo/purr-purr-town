@@ -148,10 +148,16 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
       return element.contains(document.elementFromPoint(point.x, point.y)) && !document.elementFromPoint(point.x, point.y).closest('button') ? point : null
     })
     expect(blank).not.toBeNull()
+    await page.evaluate(() => {
+      document.addEventListener('click', () => {
+        window.focusAtCalendarOutsideClick = document.activeElement
+      }, { capture: true, once: true })
+    })
     await page.mouse.click(blank.x, blank.y)
     await check({ viewed })
     // 主控 R2-5 裁定：點浮層外的空白會保留瀏覽器的離焦結果。
-    await expect(page.locator('body')).toBeFocused()
+    await expect(toggle(page)).not.toBeFocused()
+    expect(await page.evaluate(() => document.activeElement === window.focusAtCalendarOutsideClick)).toBe(true)
     await toggle(page).click()
     await day(page, '2026-11-18').press('Escape')
     await check({ viewed })
