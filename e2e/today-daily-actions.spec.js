@@ -80,6 +80,7 @@ test('從月曆看過新截止日後，回原日期不再顯示改期限結果',
   await dueDay.click()
   await expect(card(page, title)).toBeVisible()
   await expect(result).toHaveCount(0)
+  await expect(calendar).toBeVisible()
   await calendar.locator('button[data-date="2026-12-02"]').click()
   await expect(card(page, title)).toHaveCount(0)
   await expect(result).toHaveCount(0)

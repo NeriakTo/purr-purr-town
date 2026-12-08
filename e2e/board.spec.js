@@ -233,6 +233,8 @@ test('月曆覆蓋三點零位移，切換日期不換值日，長名單與公�
   await expect(board(page).locator('li')).toHaveCount(2)
   await calendar(page).getByRole('button', { name: '回到今天' }).click()
   await page.getByRole('button', { name: '收起月曆' }).click()
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '展開月曆' })).toBeFocused()
   expect(await anchors()).toEqual(closed)
   expect(await hit()).toEqual([true, null])
   await seed(page, { ...assigned, roster: Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1)),

@@ -150,6 +150,8 @@ test('名單僅由裝置日期建立，快速重按與重整只留同一筆，�
   await page.getByRole('button', { name: '展開月曆' }).click()
   await page.getByRole('dialog', { name: '月曆' }).locator('button[data-date="2026-11-18"]').click()
   await page.getByRole('button', { name: '收起月曆' }).click()
+  await expect(page.getByRole('dialog', { name: '月曆' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '展開月曆' })).toBeFocused()
   await field.fill('3 99')
   await field.press('Enter')
   await expect(board(page).getByText('座號範圍 1~25，空格或逗號分隔')).toBeVisible()

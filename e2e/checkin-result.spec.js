@@ -567,6 +567,7 @@ test('關掉後作業卡重開同一輪，重載、換日、換班與切任務�
   await expect(body).toHaveCount(0)
   await page.locator('[data-date="2026-11-28"]').click()
   await calendar.click()
+  await expect(calendar).toBeFocused()
   await reopen()
   await close()
   await page.evaluate(scope => window.__pptTest.board.enterScope(scope), { ...DEMO_SCOPE, classId: 'other-scope' })

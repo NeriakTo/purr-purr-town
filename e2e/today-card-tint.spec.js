@@ -123,6 +123,7 @@ test('今日任務卡依類型上淡底，保留白色更多鈕、窄條與可�
     expect(value.body, type).toEqual(value.card)
     expect(value.more, type).toEqual(white)
     expect(value.card, type).toEqual(white)
+    expect(labelContrast, type).toBeGreaterThanOrEqual(4.5)
     const name = contrast(value.name, value.body)
     const detail = contrast(value.detail, value.body)
     expect(name, `${type} 作業名`).toBeGreaterThanOrEqual(4.5)
