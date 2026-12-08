@@ -8,52 +8,12 @@
 }
 
 /* ---------- 標題列：左邊立體小圖加「今日任務」，右邊投影模式鈕 ---------- */
-.ppt-today__title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-}
 
-.ppt-today__heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  color: var(--ppt-text);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.25;
-  white-space: nowrap;
-}
+.ppt-today__heading { margin: 0; }
+.ppt-today__projection { margin-left: auto; }
+.ppt-today__publish { align-self: flex-start; margin-bottom: 16px; }
+.ppt-today__publish > svg { width: 18px; height: 18px; }
 
-.ppt-today__projection {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-
-.ppt-today__publish {
-  display: flex;
-  flex: none;
-  gap: 4px;
-  width: 100%;
-  margin: 8px 0 0;
-  font-size: 14px;
-  line-height: 1.2;
-}
-
-.ppt-today__publish > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-/* ---------- 發布表單：白底、淺海框、卡片的硬底陰影；標籤在上、輸入框整欄寬 ---------- */
 .ppt-today-form {
   flex: none;
   margin-top: 8px;
@@ -149,135 +109,29 @@
 }
 
 /* ---------- 任務卡清單：欄內捲動區（類別 ppt-work-scroll 由欄框決定伸縮）；下內距 2 留給最後一張卡的硬底陰影 ---------- */
-.ppt-today__list {
-  margin: 0;
-  padding: 0 0 2px;
-  list-style: none;
-}
 
-/* 任務卡：左側 4 像素類型色窄條畫在框線裡面（主體從卡內 7 像素開始，碰不到），後面接卡片的硬底陰影。
- * 窄條在卡片本身，裡面的鈕拿到焦點時照留。 */
+.ppt-today__list { display: grid; gap: 10px; align-content: start; margin: 0; padding: 0; list-style: none; }
 .ppt-today-card {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 6px;
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: inset 4px 0 0 var(--task-type-tone), var(--ppt-v4-sh-card);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px;
+  padding: 12px 8px 12px 14px; border: 1px solid var(--ppt-look-line); border-radius: 12px;
+  background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
 }
-
-.ppt-today-card:where(:not([data-voided])) {
-  --today-task-face: var(--task-type-soft-tone);
-  --today-task-detail-ink: var(--ppt-text-2-wood);
-  background: var(--today-task-face);
+.ppt-today-card:hover { border-color: var(--ppt-look-line-strong); }
+.ppt-today-card .ppt-today-card__body {
+  display: grid; gap: 4px; justify-content: stretch; min-width: 0; min-height: 0; padding: 0;
+  border: 0; background: transparent; color: var(--ppt-look-text); box-shadow: none; text-align: left;
 }
-
-/* 主體：佔滿剩下寬度，兩行直排靠左，行距 2 */
-.ppt-today-card__body {
-  --button-face: var(--today-task-face, var(--ppt-card));
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-  padding: 4px 8px;
-  text-align: left;
-}
-
-.ppt-today-card:where(:not([data-voided])) .ppt-today-card__body {
-  --button-hover: var(--ppt-card);
-  --button-pressed: var(--today-task-face);
-}
-
-.ppt-today-card:where(:not([data-voided])) .ppt-today-card__body:enabled:hover {
-  --button-edge: var(--ppt-button-focus);
-}
-
-.ppt-today-card__body[aria-busy="true"] {
-  --button-edge: var(--ppt-button-focus);
-  border-style: dashed;
-  cursor: progress;
-}
-
-.ppt-today-card__head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-}
-
-.ppt-today-card__name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ppt-text);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ppt-today-card__detail {
-  max-width: 100%;
-  color: var(--today-task-detail-ink, var(--ppt-text-2));
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.ppt-today-card__detail[data-checked-in] {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--ppt-ok-fg);
-  font-weight: 650;
-}
-
-.ppt-today-card__detail[data-checked-in] svg { width: 14px; height: 14px; }
-
-/* 待送標記：16×16 方角，白底、主文字色的框與箭頭（同村民卡的待送標記） */
-.ppt-today-card__queued {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--ppt-text);
-  border-radius: 4px;
-  background: var(--ppt-card);
-  color: var(--ppt-text);
-}
-
-.ppt-today-card__queued > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-
-.ppt-today-card__more {
-  flex: none;
-  padding: 0 8px;
-}
-
-/* ---------- 「更多」選單：寬 220，白底、淺海框、和共用視窗同一個陰影；每項整列寬、靠左、只有字 ----------
- * 對著欄框絕對定位（top、right 由元件算），層級只比欄內的東西高，不提高第二欄本身的層級。 */
+.ppt-today-card__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ppt-today-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ppt-look-strong); }
+.ppt-today-card__type { background: var(--task-type-soft-tone, var(--ppt-look-gray-tint)); color: var(--task-type-tone, var(--ppt-look-text-2)); max-width: 50%; overflow: hidden; display: inline-block; text-overflow: ellipsis; line-height: 22px; }
+.ppt-today-card__detail { font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-today-card__detail[data-checked-in] { color: var(--ppt-look-mint-deep); }
+.ppt-today-card__queued { color: var(--ppt-look-sky-deep); }
+.ppt-today-card__more svg { width: 18px; height: 18px; }
 .ppt-today-menu {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  width: 220px;
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-sh-3);
+  position: absolute; z-index: 34; display: grid; width: 220px; padding: 6px;
+  border: 1px solid var(--ppt-look-line); border-radius: 14px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-3);
 }
-
 .ppt-today-menu__item {
   justify-content: flex-start;
   width: 100%;

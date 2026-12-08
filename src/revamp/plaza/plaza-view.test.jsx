@@ -49,7 +49,7 @@ describe('村民廣場的畫面', () => {
   it('讀到之前：標題列照留（立體小圖加「村民廣場」），沒有卡片、沒有小隊', () => {
     const html = render(undefined)
     expect(html).toContain('村民廣場')
-    expect(html).toMatch(/<h2 class="ppt-plaza__heading"><span class="ppt-icon"[^>]*aria-hidden="true"><img src="[^"]+" srcSet="[^"]+ 1x, [^"]+ 2x" alt="" width="20" height="20"\/><\/span>村民廣場<\/h2>/)
+    expect(html).toMatch(/<h2 class="ppt-plaza__heading ppt-look-panel__title"><span class="ppt-icon"[^>]*aria-hidden="true"><img src="[^"]+" srcSet="[^"]+ 1x, [^"]+ 2x" alt="" width="20" height="20"\/><\/span>村民廣場<\/h2>/)
     expect(html).not.toContain('ppt-plaza-card')
     expect(html).not.toContain('ppt-plaza-squad')
   })
@@ -67,7 +67,7 @@ describe('村民廣場的畫面', () => {
     expect(html).toContain('<h3 class="ppt-plaza-squad__name">A 小隊</h3><span class="ppt-plaza-squad__leader">組長 測試01</span>')
     expect(html).toContain('<span class="ppt-plaza-bar" aria-hidden="true"><i class="ppt-plaza-bar__fill" style="width:50%"></i></span><span class="ppt-plaza-squad__pct">50%</span>')
     expect(html).toContain('<h3 class="ppt-plaza-squad__name">B 小隊</h3></div>')
-    expect(html).toMatch(/<span class="ppt-plaza-allok"><svg [^>]*>.*?<\/svg>全員達成<\/span><span class="ppt-plaza-squad__pct">100%<\/span>/)
+    expect(html).toMatch(/<span class="ppt-plaza-allok ppt-look-tag ppt-look-tag--mint"><svg [^>]*>.*?<\/svg>全員達成<\/span><span class="ppt-plaza-squad__pct">100%<\/span>/)
     expect(count(html, /class="ppt-plaza-bar"/g)).toBe(1)
     expect(html).toMatch(/<svg class="ppt-plaza-flag"[^>]*aria-hidden="true"[^>]*>.*fill="var\(--ppt-flag-a\)"/)
   })
@@ -97,11 +97,11 @@ describe('村民廣場的畫面', () => {
   it('標題列五格：讀到之後才有，依序顯示都完成、有遲交、未完成、整天請假和待收', () => {
     expect(render(undefined)).not.toContain('ppt-plaza-tile')
     const html = render({ rows: ROWS, unprojectedOperations: [] })
-    const tiles = [...html.matchAll(/<(span|button)[^>]*class="ppt-plaza-tile ppt-plaza-tile--(\w+)"[^>]*><span class="ppt-plaza-tile__number"><svg [^>]*>.*?<\/svg>(\d+)<\/span><span class="ppt-plaza-tile__label">([^<]+)<\/span><\/\1>/g)]
+    const tiles = [...html.matchAll(/<(span|button)[^>]*class="ppt-plaza-tile ppt-look-pill ppt-look-pill--(\w+)"[^>]*><span class="ppt-plaza-tile__number"><svg [^>]*>.*?<\/svg>(\d+)<\/span><span class="ppt-plaza-tile__label">([^<]+)<\/span><\/\1>/g)]
       .map(match => [match[1], match[2], Number(match[3]), match[4]])
     expect(tiles).toEqual([
-      ['span', 'ok', 2, '都完成'], ['span', 'late', 0, '有遲交'], ['span', 'miss', 1, '未完成'],
-      ['span', 'leave', 0, '整天請假'], ['span', 'pend', 0, '待收'],
+      ['span', 'mint', 2, '都完成'], ['span', 'apricot', 0, '有遲交'], ['span', 'pink', 1, '未完成'],
+      ['span', 'gray', 0, '整天請假'], ['span', 'sky', 0, '待收'],
     ])
     expect(html).not.toContain("待確認")
     expect(count(html, /title="/g)).toBe(count(html, /title="(開村民護照|新增村民|欠交|在家自學|待送|今天的作業完成數|餘額)"/g))

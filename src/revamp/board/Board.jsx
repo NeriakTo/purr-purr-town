@@ -42,10 +42,10 @@ export default function Board() {
   }
 
   return (
-    <section className="ppt-board">
-      <header className="ppt-board__head">
-        <h2><Icon src={boardIcon} src2x={boardIcon2x} size={20} />村莊布告欄</h2>
-        {board && <button className="ppt-button ppt-board-btn ppt-board__gear" type="button" title="編輯村莊布告欄"
+    <section className="ppt-board ppt-look-panel">
+      <header className="ppt-board__head ppt-look-panel__head">
+        <h2 className="ppt-look-panel__title"><Icon src={boardIcon} src2x={boardIcon2x} size={20} />村莊布告欄</h2>
+        {board && <button className="ppt-look-icon-btn ppt-board__gear" type="button" title="編輯村莊布告欄"
           aria-label="編輯村莊布告欄" aria-haspopup="dialog" onClick={edit}><LineIcon name="gear" /></button>}
       </header>
       {!longRoster && duty}

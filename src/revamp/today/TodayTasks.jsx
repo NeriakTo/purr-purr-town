@@ -112,13 +112,13 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
 
   return (
     <>
-      <div className="ppt-today__title">
-        <h2 className="ppt-today__heading" ref={headingRef} tabIndex={reason ? -1 : undefined}>
+      <div className="ppt-today__title ppt-look-panel__head">
+        <h2 className="ppt-today__heading ppt-look-panel__title" ref={headingRef} tabIndex={reason ? -1 : undefined}>
           <Icon src={TODAY_ICON.src} src2x={TODAY_ICON.src2x} size={TODAY_ICON.size} />今日任務
         </h2>
         <button
           type="button"
-          className="ppt-today-btn ppt-today__projection"
+          className="ppt-look-icon-btn ppt-today__projection"
           title="投影模式"
           aria-label="投影模式"
           onClick={event => openProjection(event.currentTarget)}
@@ -129,7 +129,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
       <button
         ref={publishRef}
         type="button"
-        className="ppt-today__publish"
+        className="ppt-look-btn ppt-look-btn--primary ppt-look-btn--lg ppt-today__publish"
         aria-expanded={formOpen}
         aria-controls={formOpen ? formId : undefined}
         disabled={!loaded || Boolean(reason)}

@@ -8,7 +8,7 @@ import { backToToday, showDay, useViewedDay } from './viewed-day.js'
 import './journal.css'
 
 function BackButton({ onClick }) {
-  return <button type="button" className="ppt-button ppt-journal__button" title="回到今天" onClick={onClick}>回到今天</button>
+  return <button type="button" className="ppt-look-btn" title="回到今天" onClick={onClick}>回到今天</button>
 }
 
 export default function Journal() {
@@ -51,13 +51,13 @@ export default function Journal() {
   }
 
   return (
-    <div className="ppt-journal">
-      <div className="ppt-journal__title">
-        <h2><Icon src={journalIcon} src2x={journalIcon2x} size={20} />村莊日誌</h2>
+    <div className="ppt-journal ppt-look-panel">
+      <div className="ppt-journal__title ppt-look-panel__head">
+        <h2 className="ppt-look-panel__title"><Icon src={journalIcon} src2x={journalIcon2x} size={20} />村莊日誌</h2>
         <button
           type="button"
           ref={toggleRef}
-          className="ppt-button ppt-journal__button ppt-journal__toggle"
+          className="ppt-look-icon-btn ppt-journal__toggle"
           aria-label={toggleLabel}
           title={toggleLabel}
           aria-expanded={open}
@@ -69,16 +69,16 @@ export default function Journal() {
       </div>
       <div className="ppt-journal__date">
         <time dateTime={date}>{formatJournalDate(date)}</time>
-        {isToday ? <span className="ppt-journal__today">今天</span> : <BackButton onClick={() => returnToToday(false)} />}
+        {isToday ? <span className="ppt-journal__today ppt-look-tag ppt-look-tag--mint">今天</span> : <BackButton onClick={() => returnToToday(false)} />}
       </div>
       {open && (
         <div ref={calendarRef} id={calendarId} className="ppt-journal__calendar" role="dialog" aria-label="月曆">
           <div className="ppt-journal__month">
-            <button type="button" className="ppt-button ppt-journal__button" aria-label="上個月" title="上個月" onClick={() => setBrowsedMonth(shiftMonth(month, -1))}>
+            <button type="button" className="ppt-look-icon-btn ppt-journal__button" aria-label="上個月" title="上個月" onClick={() => setBrowsedMonth(shiftMonth(month, -1))}>
               <LineIcon name="chevL" />
             </button>
             <span>{`${year} 年 ${monthNumber} 月`}</span>
-            <button type="button" className="ppt-button ppt-journal__button" aria-label="下個月" title="下個月" onClick={() => setBrowsedMonth(shiftMonth(month, 1))}>
+            <button type="button" className="ppt-look-icon-btn ppt-journal__button" aria-label="下個月" title="下個月" onClick={() => setBrowsedMonth(shiftMonth(month, 1))}>
               <LineIcon name="chevR" />
             </button>
             {!isToday && <BackButton onClick={() => returnToToday(true)} />}

@@ -21,10 +21,14 @@ export function taskTypeTone(name) {
   return `var(--ppt-task-type-${toneName(name)})`
 }
 
+const tagTones = {
+  blue: 'sky', green: 'mint', yellow: 'apricot', purple: 'purple', pink: 'pink', teal: 'teal',
+}
+
 export function taskTypeCardTones(name) {
-  const tone = toneName(name)
-  return {
-    '--task-type-tone': `var(--ppt-task-type-${tone})`,
-    '--task-type-soft-tone': `var(--ppt-task-type-${tone}-soft)`,
-  }
+  const tone = tagTones[toneName(name)]
+  return tone ? {
+    '--task-type-tone': `var(--ppt-look-${tone}-deep)`,
+    '--task-type-soft-tone': `var(--ppt-look-${tone}-tint)`,
+  } : undefined
 }

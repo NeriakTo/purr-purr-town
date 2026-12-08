@@ -1,96 +1,20 @@
-/* 工作畫面頁首以下的骨架：三欄欄框、欄頂切面細帶、欄內捲動區、左兩欄固定，以及工作畫面時的冰藍外圍。
- * 版面切換看 .ppt-shell 容器的寬度，不看視窗寬度。值一律經 tokens.css 的變數；切面圖只經變數引用。 */
-
-/* ---------- 外圍：工作畫面時整個外殼（含橫幅區與頁首區）換成冰藍切面；地圖頁的島和海不動 ---------- */
-.ppt-shell:has(.ppt-page[data-page="work"]) {
-  background: var(--ppt-v4-ice) var(--ppt-v4-page-image) 0 0 / var(--ppt-v4-page-image-size) repeat;
-}
-
-/* ---------- 三欄：1024 以下由上到下排成一欄（第一、二、三欄） ---------- */
+.ppt-shell:has(.ppt-page[data-page="work"]) { background: var(--ppt-look-bg); color: var(--ppt-look-text); font: var(--ppt-look-body); }
+.ppt-header:has(.ppt-work-topbar), .ppt-pages:has(> [data-page="work"]) { padding: 0; }
 .ppt-work-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid; grid-template-columns: 340px 400px minmax(0, 1fr); gap: 16px;
+  height: calc(100dvh - 88px); padding: 16px 20px;
 }
-
-/* 欄框：白底、淺海框、硬底陰影。欄框本身不設 overflow，比欄寬的浮層（例如月曆）不會被裁掉 */
-.ppt-work-col {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: var(--ppt-v4-r-col);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-col);
+.ppt-work-col { min-width: 0; min-height: 0; }
+.ppt-work-col--journal { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; }
+.ppt-work-col--today { position: relative; display: flex; flex-direction: column; }
+.ppt-work-scroll { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ppt-look-line-strong) transparent; }
+@media (max-width: 1599px) { .ppt-work-page { grid-template-columns: 290px 330px minmax(0, 1fr); } }
+@media (max-width: 1279px) {
+  .ppt-work-page { grid-template-columns: 250px 290px minmax(0, 1fr); gap: 12px; padding: 12px 16px; height: calc(100dvh - 76px); }
+  .ppt-work-page .ppt-look-panel { padding: 16px; }
+  .ppt-work-page .ppt-look-panel__title { font-size: 17px; }
 }
-
-/* 欄頂 6 像素的切面細帶：畫在欄框裡面，不能點、沒有字；上兩角比欄的圓角小 1（扣掉框線） */
-.ppt-work-col::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 6px;
-  border-radius: calc(var(--ppt-v4-r-col) - 1px) calc(var(--ppt-v4-r-col) - 1px) 0 0;
-  background: var(--ppt-v4-col-strip-image) 0 0 / var(--ppt-v4-col-strip-size) repeat-x;
-  pointer-events: none;
-}
-
-/* 欄內捲動區：之後各欄的包把會變長的那一段放進這個類別，那一段在欄內捲（左兩欄固定時欄高有上限） */
-.ppt-work-scroll {
-  min-height: 0;
-  overflow-y: auto;
-}
-
-@container ppt-shell (min-width: 1024px) {
-  .ppt-work-page {
-    flex-direction: row;
-    align-items: flex-start;
-  }
-
-  .ppt-work-col--journal {
-    flex: none;
-    width: 220px;
-  }
-
-  .ppt-work-col--today {
-    flex: none;
-    width: 240px;
-  }
-
-  .ppt-work-col--plaza {
-    flex: 1 1 0;
-  }
-
-  /* 左兩欄固定在畫面上，只有村民廣場跟著捲；欄高最多到視窗高扣掉上下各 16，超過的部分在欄內捲動區裡捲。
-   * 固定的欄自成一個圖層，第一欄疊在第二欄上面，第一欄裡比欄寬的浮層才不會被第二欄蓋住。 */
-  .ppt-work-col--journal,
-  .ppt-work-col--today {
-    position: sticky;
-    top: 16px;
-    max-height: calc(100vh - 32px);
-    max-height: calc(100dvh - 32px);
-  }
-
-  .ppt-work-col--journal {
-    z-index: 1;
-  }
-
-  .ppt-work-col--journal .ppt-work-scroll,
-  .ppt-work-col--today .ppt-work-scroll {
-    flex: 1 1 auto;
-  }
-}
-
-@container ppt-shell (min-width: 1400px) {
-  .ppt-work-col--journal {
-    width: 260px;
-  }
-
-  .ppt-work-col--today {
-    width: 280px;
-  }
+@media (max-width: 760px) {
+  .ppt-work-page { display: flex; flex-direction: column; height: auto; padding: 12px 8px; }
+  .ppt-work-col--journal { display: flex; flex-direction: column; }
 }

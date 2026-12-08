@@ -6,6 +6,7 @@ import { FUNCTIONS } from '../app/functions.js'
 import { ConnectionIndicator } from '../attention/SyncNotices.jsx'
 import { FUNCTION_ICONS } from '../map/map-icons.js'
 import { machineDate, useDeviceDate } from '../map/today.js'
+import LineIcon from '../plaza/LineIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import { NO_TASKS, ratePercent } from './completion-rate.js'
 import { useCompletionRate } from './use-completion-rate.js'
@@ -14,37 +15,39 @@ import { usePinState } from '../pin/use-pin-state.js'
 import { pinGate } from '../pin/pin-gate.js'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
 import { openStudentEntry } from '../student-mode/open-student-mode.js'
-import '../map/band.css'
 import './work-topbar.css'
 
-// 工作畫面的頁首：第 4 版深色切面（外觀類別和地圖頁頂列共用 map/band.css）。
-// 左邊白卡由左到右是地圖鈕、班名欄（上：班名；下：進度條）、達成率、同步指示、鈴鐺的位置；
-// 中間留一段小島的空位；右邊是九個功能、PIN 鎖、學生點收與返回列表。
-// 九個功能與返回列表都呼叫 openFunction(代號, { returnFocus })，不自己開視窗、不自己切頁。
-// 達成率讀到之前不畫百分比與填色（格子照留），不先閃 0%。
 const DIALOG_FUNCTIONS = FUNCTIONS.filter(item => item.kind === 'dialog')
+const TOP_CODES = ['tasks', 'shop', 'comments']
+const TOP_FUNCTIONS = TOP_CODES.map(code => DIALOG_FUNCTIONS.find(item => item.code === code))
+const MENU_FUNCTIONS = DIALOG_FUNCTIONS.filter(item => !TOP_CODES.includes(item.code))
 
 function openFrom(code) {
   return event => openFunction(code, { returnFocus: event.currentTarget })
 }
 
 function FunctionButton({ item: { code, name }, desktop, onOpen = openFrom }) {
-  return <button type="button" className={'ppt-band-button ppt-work-topbar__fn' + (desktop ? ' ppt-work-topbar__desktop' : '')}
-    data-ppt-function={code} onClick={onOpen(code)}>
-    <Icon {...FUNCTION_ICONS[code]} />
-    {name}
+  return <button type="button" className={desktop ? 'ppt-look-btn ppt-look-btn--top ppt-work-topbar__desktop' : 'ppt-work-topbar__item' }
+    title={name} aria-label={name} data-ppt-function={code} onClick={onOpen(code)}>
+    <Icon {...FUNCTION_ICONS[code]} width={30} height={22} /><span className="ppt-look-fn-text">{name}</span>
   </button>
 }
 
 function StudentButton({ desktop, available, returnFocus }) {
-  return <button type="button" className={'ppt-band-button ppt-work-topbar__fn' + (desktop ? ' ppt-work-topbar__desktop' : '')}
-    title="進入學生點收模式" disabled={!available} onClick={event => void openStudentEntry(returnFocus?.current ?? event.currentTarget)}>
-    <Icon {...STUDENT_CHECKIN_ICON} />
-    學生點收
+  return <button type="button" className={desktop ? 'ppt-look-btn ppt-look-btn--top ppt-work-topbar__desktop' : 'ppt-work-topbar__item' }
+    title="進入學生點收模式" aria-label="學生點收" disabled={!available} onClick={event => void openStudentEntry(returnFocus?.current ?? event.currentTarget)}>
+    <Icon {...STUDENT_CHECKIN_ICON} width={30} height={22} /><span className="ppt-look-fn-text">學生點收</span>
   </button>
 }
 
-function MobileFunctions({ available }) {
+function BackButton({ desktop, onOpen = openFrom }) {
+  return <button type="button" className={desktop ? 'ppt-look-btn ppt-look-btn--top ppt-work-topbar__desktop' : 'ppt-work-topbar__item'}
+    data-ppt-function="back-to-list" title="返回村莊列表" aria-label="返回列表" onClick={onOpen('back-to-list')}>
+    <Icon {...BACK_TO_LIST_LARGE_ICON} width={30} height={22} /><span className="ppt-look-fn-text">返回列表</span>
+  </button>
+}
+
+function MoreFunctions({ available }) {
   const [open, setOpen] = useState(false)
   const holder = useRef(null)
   const trigger = useRef(null)
@@ -72,14 +75,18 @@ function MobileFunctions({ available }) {
     setOpen(false)
     trigger.current?.focus()
   }}>
-    <button ref={trigger} className="ppt-band-button ppt-work-topbar__fn ppt-work-topbar__menu-toggle" type="button"
+    <button ref={trigger} className="ppt-look-btn ppt-look-btn--top ppt-work-topbar__menu-toggle" type="button"
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}>
-      <span aria-hidden="true">☰</span>
-      功能選單
+      更多功能
+      <LineIcon name="chevD" />
     </button>
     {open && <div id={id} className="ppt-work-topbar__menu">
-      {DIALOG_FUNCTIONS.map(item => <FunctionButton key={item.code} item={item} onOpen={openFromMenu} />)}
-      <StudentButton available={available} returnFocus={trigger} />
+      <div className="ppt-work-topbar__narrow">
+        {TOP_FUNCTIONS.map(item => <FunctionButton key={item.code} item={item} onOpen={openFromMenu} />)}
+        <StudentButton available={available} returnFocus={trigger} />
+        <BackButton onOpen={openFromMenu} />
+      </div>
+      {MENU_FUNCTIONS.map(item => <FunctionButton key={item.code} item={item} onOpen={openFromMenu} />)}
     </div>}
   </div>
 }
@@ -102,50 +109,39 @@ export default function WorkTopBar({ classroomName, summary, onOpenConnection, s
     })
   }
   return (
-    <div className="ppt-band ppt-work-topbar">
-      <div className="ppt-band-card ppt-work-topbar__card">
-        <button type="button" className="ppt-work-topbar__map" title="回到小鎮地圖" onClick={() => navigateTo(PAGES.map)}>
+    <div className="ppt-work-topbar">
+      <div className="ppt-work-topbar__card">
+        <button type="button" className="ppt-work-topbar__map" aria-label="回到小鎮地圖" title="回到小鎮地圖" onClick={() => navigateTo(PAGES.map)}>
           <Icon {...MAP_BUTTON_ICON} />
-          地圖
         </button>
-        <div className="ppt-work-topbar__mid">
-          <div className="ppt-work-topbar__name-col">
-            <div className="ppt-class-name" title={classroomName || undefined}>{classroomName}</div>
-            <div className="ppt-work-topbar__bar" aria-hidden="true">
-              {loaded && <i className="ppt-work-topbar__fill" style={{ width: `${rate === NO_TASKS ? 0 : rate * 100}%` }} />}
-            </div>
-          </div>
-          <div className="ppt-work-topbar__rate">
-            <span className="ppt-work-topbar__rate-label">達成率</span>
-            <span className="ppt-work-topbar__rate-value">{loaded ? `${ratePercent(rate)}%` : ''}</span>
-          </div>
-        </div>
-        <div className="ppt-work-topbar__status">
-          {summary && <div className="ppt-work-topbar__waiting">
-            {summary.offline && summary.q > 0 && <time dateTime={machineDate(today)}>{today}</time>}
-            <ConnectionIndicator summary={summary} onOpenConnection={onOpenConnection} />
-          </div>}
+        <div className="ppt-work-topbar__name-col">
+          <div className="ppt-class-name" title={classroomName || undefined}>{classroomName}</div>
+          <time dateTime={machineDate(today)}>{today}（{'日一二三四五六'[new Date(machineDate(today) + 'T00:00:00').getDay()]}）</time>
         </div>
       </div>
-      <div className="ppt-work-topbar__island" aria-hidden="true" />
-      <div className="ppt-work-topbar__nav">
-        {DIALOG_FUNCTIONS.map(item => <FunctionButton key={item.code} item={item} desktop />)}
-        <MobileFunctions available={studentEntryAvailable} />
-        {(unlocked || pin === 'locked') && <button type="button" className="ppt-band-button ppt-work-topbar__fn ppt-work-topbar__fn--lock" title={pinLabel} onClick={togglePin}>
-          <span className="ppt-icon ppt-work-topbar__lock-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <rect x="5" y="10" width="14" height="11" rx="2" />
-              <path d={unlocked ? 'M8 10V7a4 4 0 0 1 8 0m-4 7v3' : 'M8 10V7a4 4 0 0 1 8 0v3m-4 4v3'} />
-            </svg>
+      <div className="ppt-work-topbar__status">
+        <div className="ppt-work-topbar__rate">
+          <span className="ppt-work-topbar__rate-label">達成率</span>
+          <span className="ppt-work-topbar__bar" aria-hidden="true">
+            {loaded && <i className="ppt-work-topbar__fill" style={{ width: `${rate === NO_TASKS ? 0 : rate * 100}%` }} />}
           </span>
-          {pinLabel}
+          <span className="ppt-work-topbar__rate-value">{loaded ? `${ratePercent(rate)}%` : ''}</span>
+        </div>
+        {summary && <ConnectionIndicator summary={summary} onOpenConnection={onOpenConnection} />}
+        {(unlocked || pin === 'locked') && <button type="button" className="ppt-look-icon-btn ppt-work-topbar__fn--lock"
+          aria-label={pinLabel} title={pinLabel} onClick={togglePin}>
+          <svg className="ppt-look-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <rect x="5" y="10" width="14" height="11" rx="2" />
+            <path d={unlocked ? 'M8 10V7a4 4 0 0 1 8 0m-4 7v3' : 'M8 10V7a4 4 0 0 1 8 0v3m-4 4v3'} />
+          </svg>
         </button>}
-        <StudentButton desktop available={studentEntryAvailable} />
-        <button type="button" className="ppt-band-button ppt-work-topbar__fn" data-ppt-function="back-to-list" title="返回村莊列表" onClick={openFrom('back-to-list')}>
-          <Icon {...BACK_TO_LIST_LARGE_ICON} />
-          返回列表
-        </button>
       </div>
+      <nav className="ppt-work-topbar__nav" aria-label="功能">
+        {TOP_FUNCTIONS.map(item => <FunctionButton key={item.code} item={item} desktop />)}
+        <StudentButton desktop available={studentEntryAvailable} />
+        <BackButton desktop />
+        <MoreFunctions available={studentEntryAvailable} />
+      </nav>
     </div>
   )
 }

@@ -1,165 +1,22 @@
-/* 浮層用欄框當定位容器，在日誌條的正常排版位置往下開。 */
-.ppt-journal {
-  flex: none;
-}
-
-.ppt-journal__title,
-.ppt-journal__date,
-.ppt-journal__month {
-  display: flex;
-  align-items: center;
-}
-
-.ppt-journal__title {
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-}
-
-.ppt-journal__title h2 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--ppt-text);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.ppt-journal__button {
-  padding: 0 10px;
-  font-size: 14px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.ppt-journal__toggle {
-  width: 44px;
-  padding: 0;
-}
-
-.ppt-journal__toggle[aria-expanded="true"] {
-  --button-edge: var(--ppt-button-focus);
-  --button-face: var(--ppt-ocean-tint);
-  border-width: 2px;
-}
-
-.ppt-journal__toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-
-.ppt-journal__date {
-  height: 44px;
-  margin-top: 6px;
-  padding: 0 2px;
-  gap: 8px;
-}
-
-.ppt-journal__date time {
-  color: var(--ppt-text);
-  font-size: 16px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.ppt-journal__today {
-  padding: 0 4px;
-  border: 1px solid var(--ppt-ocean);
-  border-radius: var(--ppt-r-1);
-  background: var(--ppt-ocean-tint);
-  color: var(--ppt-ocean-press);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 17px;
-}
-
-.ppt-journal__date .ppt-journal__button {
-  margin-left: auto;
-  padding: 0 8px;
-  font-size: 13px;
-}
-
-.ppt-journal__calendar {
-  position: absolute;
-  left: -1px;
-  z-index: 35;
-  width: 340px;
-  margin-top: 4px;
-  padding: 6px 12px 10px;
-  border: 2px solid var(--ppt-ocean-press);
-  border-radius: var(--ppt-r-3);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-sh-3);
-}
-
-.ppt-journal__month {
-  justify-content: space-between;
-  gap: 4px;
-  margin-bottom: 4px;
-  color: var(--ppt-text);
-  font-size: 14px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.ppt-journal__month .ppt-journal__button {
-  font-weight: 400;
-}
-
-.ppt-journal__grid {
-  display: grid;
-  grid-template-columns: repeat(7, 44px);
-  justify-content: center;
-  gap: 1px;
-}
-
-.ppt-journal__grid > span {
-  height: 20px;
-  color: var(--ppt-text-2);
-  font-size: 12px;
-  line-height: 20px;
-  text-align: center;
-}
-
+.ppt-journal :is(h2, p) { margin: 0; }
+.ppt-journal__toggle { margin-left: auto; }
+.ppt-journal__toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ppt-journal__date { display: flex; align-items: center; gap: 8px; }
+.ppt-journal__date time { font: 700 16px/24px var(--ppt-look-font); }
+.ppt-journal__calendar { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--ppt-look-line); }
+.ppt-journal__month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.ppt-journal__month span { font: 700 14px/20px var(--ppt-look-font); }
+.ppt-journal__grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; text-align: center; }
+.ppt-journal__grid > span { font: 600 12px/24px var(--ppt-look-font); color: var(--ppt-look-text-3); }
 .ppt-journal__grid button {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  font-size: 13px;
-  --button-edge: var(--ppt-button-flat-edge);
+  justify-self: center; width: 34px; height: 34px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: none; box-shadow: none; font: 500 14px/34px var(--ppt-look-font); color: var(--ppt-look-text);
 }
-
-.ppt-journal__grid button[data-weekend] {
-  --button-face: var(--ppt-wood-pale);
-}
-
-.ppt-journal__grid button[data-adjacent] {
-  --button-ink: var(--ppt-text-2);
-}
-
-.ppt-journal__grid button[data-weekend][data-adjacent] {
-  --button-ink: var(--ppt-text-2-wood);
-}
-
-.ppt-journal__grid button[aria-pressed="true"]:not([data-today]) {
-  --button-face: var(--ppt-card);
-  --button-edge: var(--ppt-button-flat-edge);
-  --button-ink: var(--ppt-button-focus);
-  --button-floor: inset 0 0 0 2px var(--ppt-button-focus);
-  font-weight: 700;
-}
-
-.ppt-journal__grid button[data-today] {
-  /* 月曆列距只有 1 px，把實底畫在下一列上方。 */
-  z-index: 1;
-  --button-face: var(--ppt-ocean-tint);
-  --button-edge: var(--ppt-button-focus);
-  --button-ink: var(--ppt-button-focus);
-  font-weight: 700;
-}
-
-.ppt-journal__grid button:focus-visible {
-  z-index: 2;
+.ppt-journal__grid button:hover { background: var(--ppt-look-gray-tint); }
+.ppt-journal__grid button[data-weekend] { color: var(--ppt-look-pink-deep); }
+.ppt-journal__grid button[data-adjacent] { color: var(--ppt-look-text-3); }
+.ppt-journal__grid button[aria-pressed="true"] { box-shadow: var(--ppt-look-select-halo); }
+.ppt-journal__grid button[data-today] { background: var(--ppt-look-mint-deep); color: var(--ppt-look-card); font-weight: 700; }
+@media (max-width: 1279px) {
+  .ppt-journal__grid button { width: 28px; height: 28px; line-height: 28px; font-size: 13px; }
 }

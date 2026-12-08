@@ -22,7 +22,7 @@ export default function WorkPage() {
         <JournalSlot />
         <BoardSlot />
       </div>
-      <div className="ppt-work-col ppt-work-col--today" data-ppt-work-col="2">
+      <div className="ppt-work-col ppt-work-col--today ppt-look-panel" data-ppt-work-col="2">
         <TodayTasksSlot checkin={checkin} taskCheckin={taskCheckin} />
       </div>
       <div className="ppt-work-col ppt-work-col--plaza" data-ppt-work-col="3">

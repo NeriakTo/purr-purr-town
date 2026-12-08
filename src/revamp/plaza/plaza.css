@@ -12,542 +12,99 @@
   flex-shrink: 0;
 }
 
-.ppt-plaza {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+
+.ppt-plaza { height: 100%; }
+.ppt-plaza__scroll { display: grid; align-content: start; gap: 8px; }
+.ppt-look-panel > .ppt-plaza__scroll { flex: 1 1 auto; }
+.ppt-plaza__areas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ppt-plaza :is(h2, h3, p) { margin: 0; }
+.ppt-plaza-squad, .ppt-plaza-unassigned, .ppt-plaza-folded {
+  min-width: 0; padding: 12px; border-radius: 14px; background: var(--ppt-look-squad-bg); container-type: inline-size;
 }
-
-/* ---------- 標題列：左邊立體小圖加「村民廣場」，右邊六格；放不下才換行 ---------- */
-.ppt-plaza__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-  min-height: 44px;
+.ppt-plaza-unassigned, .ppt-plaza-folded {
+  grid-column: 1 / -1; background: transparent; border: 1.5px dashed var(--ppt-look-line-strong); padding: 10.5px;
 }
-
-.ppt-plaza__heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--ppt-text);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
+.ppt-plaza-unassigned__head, .ppt-plaza-squad__head {
+  display: flex; align-items: center; gap: 8px; height: 24px; margin-bottom: 10px;
 }
-
-/* ---------- 各區：小隊、待分配，間距 10，離標題列 6 ---------- */
-.ppt-plaza__areas {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 6px;
+.ppt-plaza-squad__title, .ppt-plaza-squad__rate { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ppt-plaza-squad__rate { margin-left: auto; }
+.ppt-plaza-squad__name, .ppt-plaza-unassigned__name { font: var(--ppt-look-strong); white-space: nowrap; }
+.ppt-plaza-squad__leader, .ppt-plaza-unassigned__count { font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); white-space: nowrap; }
+.ppt-plaza-squad__leader { overflow: hidden; text-overflow: ellipsis; }
+.ppt-plaza-squad__pct { min-width: 38px; text-align: right; font: var(--ppt-look-label); color: var(--ppt-look-text-2); }
+.ppt-plaza-flag { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--flag); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flag) 22%, transparent); }
+.ppt-plaza-flag > * { display: none; }
+.ppt-plaza-bar { display: block; width: 120px; height: 6px; border-radius: 4px; background: var(--ppt-look-track); overflow: hidden; }
+.ppt-plaza-bar__fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ppt-look-mint), var(--ppt-look-bar-end)); }
+.ppt-plaza-allok { font: var(--ppt-look-label); color: var(--ppt-look-mint-deep); white-space: nowrap; }
+.ppt-plaza-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; justify-items: center; }
+.ppt-plaza-unassigned .ppt-plaza-grid, .ppt-plaza-folded .ppt-plaza-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 112px)); justify-content: start;
 }
-
-/* ---------- 小隊外框與標題列 ---------- */
-.ppt-plaza-squad {
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: var(--ppt-v4-r-col);
-  background: var(--ppt-card);
+@container (width < 440px) {
+  .ppt-plaza-squad .ppt-plaza-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-
-.ppt-plaza-squad__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  height: 44px;
-  padding-left: 10px;
-  border-radius: calc(var(--ppt-v4-r-col) - 1px) calc(var(--ppt-v4-r-col) - 1px) 0 0;
-  background: var(--ppt-v4-tint);
-  box-shadow: inset 0 -2px 0 var(--ppt-v4-divider);
-  white-space: nowrap;
+.ppt-plaza-card, .ppt-plaza-add {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  width: min(112px, 100%); height: 148px; padding: 12px 10px 10px; cursor: pointer;
+  border: 1px solid var(--ppt-look-line); border-radius: 14px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
+  color: var(--ppt-look-text); text-align: center;
 }
-
-.ppt-plaza-squad__title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.ppt-plaza-flag {
-  display: block;
-  flex: none;
-  overflow: visible;
-}
-
-.ppt-plaza-squad__name {
-  margin: 0;
-  overflow: hidden;
-  color: var(--ppt-text);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-}
-
-.ppt-plaza-squad__leader {
-  overflow: hidden;
-  color: var(--ppt-text-2-wood);
-  font-size: 12px;
-  text-overflow: ellipsis;
-}
-
-.ppt-plaza-squad__rate {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  padding-right: 10px;
-}
-
-/* 達成率條：寬 80、高 10；框色先用次要按鈕框色（第 4 版樣式第二輪加變數後換這一行） */
-.ppt-plaza-bar {
-  display: block;
-  flex: none;
-  width: 80px;
-  height: 10px;
-  overflow: hidden;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-1);
-  background: var(--ppt-track);
-}
-
-.ppt-plaza-bar__fill {
-  display: block;
-  height: 100%;
-  background: var(--ppt-bar);
-}
-
-.ppt-plaza-allok {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 6px;
-  border: 1px solid var(--ppt-ok-fg);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-ok-bg);
-  color: var(--ppt-ok-fg);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 16px;
-}
-
-.ppt-plaza-allok > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-.ppt-plaza-squad__pct {
-  min-width: 30px;
-  color: var(--ppt-text);
-  font-size: 12px;
-  font-weight: 700;
-  text-align: right;
-}
-
-/* ---------- 村民卡格線：容器 1024 以上自動排滿、每格不小於 137、平分剩下的寬度；以下一列 3 張 ----------
- * 張數只看所在區塊的寬度。點收那一包的點收卡放進同一個類別，就和平常同張數。 */
-.ppt-plaza-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px;
-}
-
-@container ppt-shell (min-width: 1024px) {
-  .ppt-plaza-grid {
-    grid-template-columns: repeat(auto-fill, minmax(137px, 1fr));
-  }
-}
-
-/* ---------- 村民卡 ---------- */
-.ppt-plaza-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 2px;
-  min-width: 0;
-  height: 93px;
-  margin: 0;
-  padding: 6px;
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: var(--ppt-v4-r-card);
-  background: var(--ppt-card);
-  box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card);
-  color: var(--ppt-text);
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-}
-
-.ppt-plaza-card:hover {
-  background: var(--ppt-ocean-tint);
-}
-
-/* 在家自學、轉出與封存的卡：外框虛線、底色變淡（底色先用「沒有這份作業」的淡灰，第 4 版樣式第二輪加變數後換這一行） */
-.ppt-plaza-card.ppt-plaza-card--inactive {
-  border-style: dashed;
-  background: var(--ppt-na-bg);
-}
-
-/* 左側 4 像素小隊旗色窄條，畫在框線裡面（頭像格從卡內 7 像素開始，碰不到）；後面接硬底陰影。
- * 拿到焦點時全站焦點框會換掉整個陰影，所以焦點時把內圈接在最前面、窄條與硬底陰影照留。 */
-.ppt-plaza-card[data-ppt-flag="a"] { box-shadow: inset 4px 0 0 var(--ppt-flag-a), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="b"] { box-shadow: inset 4px 0 0 var(--ppt-flag-b), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="c"] { box-shadow: inset 4px 0 0 var(--ppt-flag-c), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="d"] { box-shadow: inset 4px 0 0 var(--ppt-flag-d), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="e"] { box-shadow: inset 4px 0 0 var(--ppt-flag-e), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="f"] { box-shadow: inset 4px 0 0 var(--ppt-flag-f), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="none"] { box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); }
-
-.ppt-plaza-card[data-ppt-flag="a"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-a), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="b"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-b), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="c"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-c), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="d"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-d), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="e"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-e), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="f"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-f), var(--ppt-v4-sh-card); }
-.ppt-plaza-card[data-ppt-flag="none"]:focus-visible { box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); }
-
-/* 頭像格：高 59、淺海色底；頭像 40 見方貼底、水平置中，圖不裁角 */
-.ppt-plaza-card__cell {
-  position: relative;
-  display: block;
-  flex: none;
-  height: 59px;
-  border-radius: var(--ppt-r-1);
-  background: var(--ppt-sea);
-}
-
-.ppt-plaza-card__pic {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 40px;
-  height: 40px;
-  margin-left: -20px;
-  line-height: 0;
-}
-
-.ppt-plaza-card__pic > .ppt-avatar {
-  display: block;
-}
-
-/* 座號角標：左上（底色先用淺冰藍，第 4 版樣式第二輪加變數後換這一行） */
+.ppt-plaza-card:hover { border-color: var(--ppt-look-line-strong); box-shadow: var(--ppt-look-shadow-2); }
+.ppt-plaza-card--inactive { opacity: .55; filter: grayscale(.4); }
+.ppt-plaza-card[data-ppt-flag="a"] { --sq: var(--ppt-look-flag-a); }
+.ppt-plaza-card[data-ppt-flag="b"] { --sq: var(--ppt-look-flag-b); }
+.ppt-plaza-card[data-ppt-flag="c"] { --sq: var(--ppt-look-flag-c); }
+.ppt-plaza-card[data-ppt-flag="d"] { --sq: var(--ppt-look-flag-d); }
+.ppt-plaza-card[data-ppt-flag="e"] { --sq: var(--ppt-look-flag-e); }
+.ppt-plaza-card[data-ppt-flag="f"] { --sq: var(--ppt-look-flag-f); }
+.ppt-plaza-card__pic { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: color-mix(in srgb, var(--sq, var(--ppt-look-mint)) 18%, var(--ppt-look-card)); }
+.ppt-plaza-card__pic img { border-radius: 50%; }
+.ppt-plaza-card__seat, .ppt-plaza-mark { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
 .ppt-plaza-card__seat {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 3px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-1);
-  background: var(--ppt-v4-tint);
-  color: var(--ppt-text);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
+  position: absolute; top: 8px; left: 8px; background: var(--ppt-look-mint-tint); color: var(--ppt-look-mint-deep);
+  font: 700 12px/16px var(--ppt-look-font);
 }
-
-/* 標記：右上一排 16×16 */
-.ppt-plaza-card__marks {
-  position: absolute;
-  top: 1px;
-  right: 2px;
-  z-index: 2;
-  display: flex;
-  gap: 2px;
-}
-
-.ppt-plaza-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--ppt-text);
-  border-radius: 50%;
-  background: var(--ppt-card);
-  color: var(--ppt-text);
-}
-
-.ppt-plaza-mark > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-
-.ppt-plaza-mark--overdue {
-  border-color: var(--ppt-miss-fg);
-  background: var(--ppt-miss-bg);
-  color: var(--ppt-miss-fg);
-}
-
-.ppt-plaza-mark--pending {
-  border-radius: 4px;
-}
-
-.ppt-plaza-mark--home {
-  width: auto;
-  padding: 0;
-  border-color: var(--ppt-leave-fg);
-  border-radius: 4px;
-  background: var(--ppt-leave-bg);
-  color: var(--ppt-leave-fg);
-}
-
-/* 餘額徽章：左下，不截字、不加省略號（顏色先用木色三階，第 4 版樣式第二輪加變數後換這幾行） */
+.ppt-plaza-card__marks { position: absolute; top: 8px; right: 8px; display: grid; gap: 4px; }
+.ppt-plaza-mark svg { width: 12px; height: 12px; }
+.ppt-plaza-mark--overdue { background: var(--ppt-look-pink-deep); color: var(--ppt-look-card); }
+.ppt-plaza-mark--pending { background: var(--ppt-look-sky-tint); color: var(--ppt-look-sky-deep); }
+.ppt-plaza-mark--home { background: var(--ppt-look-gray-tint); }
+.ppt-plaza-card__name { margin-top: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ppt-look-strong); }
+.ppt-plaza-card__foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; margin-top: auto; }
+.ppt-plaza-card__foot:not([data-balance]) { justify-content: flex-end; }
 .ppt-plaza-card__balance {
-  position: absolute;
-  bottom: 2px;
-  left: 2px;
-  z-index: 2;
-  padding: 0 4px;
-  border: 1px solid var(--ppt-wood);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-wood-pale);
-  color: var(--ppt-wood-dark);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 15px;
-  white-space: nowrap;
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: var(--ppt-look-apricot-tint); color: var(--ppt-look-apricot-deep); font: var(--ppt-look-caption); white-space: nowrap;
 }
-
-/* 完成數：右下；全部完成時換成 22×17 的打勾 */
-.ppt-plaza-card__done {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  z-index: 2;
-  padding: 0 3px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-1);
-  background: var(--ppt-card);
-  color: var(--ppt-text);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 15px;
-  white-space: nowrap;
-}
-
-.ppt-plaza-card__done--all {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 17px;
-  padding: 0;
-  border-color: var(--ppt-ok-fg);
-  background: var(--ppt-ok-bg);
-  color: var(--ppt-ok-fg);
-}
-
-.ppt-plaza-card__done--all > .ppt-line-icon {
-  display: block;
-  width: 12px;
-  height: 12px;
-}
-
-/* 姓名：頭像格下方，13 粗體置中，超過用省略號 */
-.ppt-plaza-card__name {
-  display: block;
-  height: 18px;
-  overflow: hidden;
-  color: var(--ppt-text);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ---------- 標題列五格：兩行小方塊，上行線條圖示加數字（13 粗體）、下行名稱（12）；高 40 ---------- */
-.ppt-plaza-counts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.ppt-plaza-tile {
-  display: inline-flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 40px;
-  margin: 0;
-  padding: 0 4px;
-  border: 1px solid;
-  border-radius: var(--ppt-r-2);
-  font: inherit;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
-.ppt-plaza-tile__number {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-/* 圖示 16×16，佔 13 寬（照稿：圖示格 13、圖示本身 16） */
-.ppt-plaza-tile__number > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-right: -3px;
-}
-
-.ppt-plaza-tile__label {
-  font-size: 12px;
-}
-
-.ppt-plaza-tile--ok { border-color: var(--ppt-ok-fg); background: var(--ppt-ok-bg); color: var(--ppt-ok-fg); }
-.ppt-plaza-tile--late { border-color: var(--ppt-late-fg); background: var(--ppt-late-bg); color: var(--ppt-late-fg); }
-.ppt-plaza-tile--miss { border-color: var(--ppt-miss-fg); background: var(--ppt-miss-bg); color: var(--ppt-miss-fg); }
-.ppt-plaza-tile--leave { border-color: var(--ppt-leave-fg); background: var(--ppt-leave-bg); color: var(--ppt-leave-fg); }
-.ppt-plaza-tile--pend { border-style: dashed; border-color: var(--ppt-pend-line); background: var(--ppt-card); color: var(--ppt-pend-fg); }
-/* ---------- 待分配：虛線外框，標題列「待分配」加「N 人」，末端「新增村民」 ---------- */
-.ppt-plaza-unassigned {
-  border: 1px dashed var(--ppt-v4-unassigned-line);
-  border-radius: var(--ppt-v4-r-col);
-  background: var(--ppt-card);
-}
-
-.ppt-plaza-unassigned__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  padding: 0 10px;
-  border-radius: calc(var(--ppt-v4-r-col) - 1px) calc(var(--ppt-v4-r-col) - 1px) 0 0;
-  background: var(--ppt-v4-tint);
-  color: var(--ppt-text);
-}
-
-.ppt-plaza-unassigned__name {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.ppt-plaza-unassigned__count {
-  font-size: 12px;
-}
-
-.ppt-plaza-add {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 44px;
-  min-height: 84px;
-  margin: 0;
-  padding: 0 10px;
-  border: 1px dashed var(--ppt-ocean);
-  border-radius: var(--ppt-v4-r-card);
-  background: var(--ppt-card);
-  color: var(--ppt-ocean);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-.ppt-plaza-add:where(:not(:disabled)):hover {
-  background: var(--ppt-ocean-tint);
-}
-
-.ppt-plaza-add:disabled {
-  border-color: var(--ppt-button-disabled-edge);
-  background: var(--ppt-button-disabled-face);
-  color: var(--ppt-button-disabled-ink);
-  cursor: not-allowed;
-}
-
-.ppt-plaza-add > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-/* ---------- 收合列：整列寬、字 13、高至少 44；左邊名稱與人數，右邊箭頭 ---------- */
+.ppt-plaza-card__done { display: inline-flex; align-items: center; gap: 2px; font: 700 13px/18px var(--ppt-look-font); color: var(--ppt-look-pink-deep); white-space: nowrap; }
+.ppt-plaza-card__done--all { color: var(--ppt-look-mint-deep); }
+.ppt-plaza-counts { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.ppt-plaza-tile.ppt-look-pill { gap: 5px; padding: 0 10px 0 8px; }
+.ppt-plaza-tile__number { display: inline-flex; align-items: center; gap: 5px; font: 800 14px/18px var(--ppt-look-font); }
+.ppt-plaza-tile__number > svg { width: 14px; height: 14px; }
+.ppt-plaza-add { justify-content: center; gap: 8px; border: 1.5px dashed var(--ppt-look-line-strong); background: transparent; box-shadow: none; color: var(--ppt-look-text-2); font: var(--ppt-look-label); }
+.ppt-plaza-add svg { width: 22px; height: 22px; }
+.ppt-plaza-add:hover { background: var(--ppt-look-card); color: var(--ppt-look-mint-deep); border-color: var(--ppt-look-mint); }
+.ppt-plaza-add:disabled { opacity: .45; }
 .ppt-plaza-fold {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  width: 100%;
-  min-height: 44px;
-  margin: 10px 0 0;
-  padding: 0 10px;
-  border: 1px solid var(--ppt-btn-line);
-  border-radius: var(--ppt-r-2);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-btn);
-  color: var(--ppt-text);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.2;
-  text-align: left;
-  cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; width: 100%; height: 40px;
+  padding: 0 12px 0 14px; border: 0; border-radius: 12px; background: var(--ppt-look-squad-bg);
+  font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); cursor: pointer;
 }
-
-.ppt-plaza-fold:hover {
-  background: var(--ppt-ocean-tint);
+.ppt-plaza-fold:hover { background: var(--ppt-look-gray-tint); }
+@media (max-width: 1599px) {
+  .ppt-plaza__areas { grid-template-columns: minmax(0, 1fr); }
 }
-
-.ppt-plaza-fold:focus-visible {
-  box-shadow: 0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-v4-sh-btn);
+@media (max-width: 1279px) {
+  .ppt-plaza__title { flex-wrap: wrap; row-gap: 10px; }
+  .ppt-plaza-counts { order: 3; width: 100%; margin-left: 0; }
 }
-
-.ppt-plaza-fold > .ppt-line-icon {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-/* 展開後：卡片放在虛線外框裡（同待分配外框） */
-.ppt-plaza-folded {
-  margin-top: 6px;
-  border: 1px dashed var(--ppt-v4-unassigned-line);
-  border-radius: var(--ppt-v4-r-col);
-  background: var(--ppt-card);
-}
-
-.ppt-plaza[data-checkin-round] .ppt-plaza__title {
-  justify-content: flex-start;
-  gap: 10px;
-}
-
-@container ppt-shell (1024px <= width < 1400px) {
-  .ppt-plaza:is([data-checkin-round], [data-task-overview]) .ppt-plaza-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+@media (max-width: 760px) {
+  .ppt-plaza { height: auto; }
+  .ppt-plaza__scroll { overflow: visible; }
+  .ppt-plaza-bar { width: min(120px, 12vw); }
 }
 
 .ppt-plaza__result-task {

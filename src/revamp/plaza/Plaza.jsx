@@ -70,9 +70,9 @@ export default function Plaza({ resultRound, overview } = {}) {
     { taskId: hasAssignedStatus(card.taskStatus) ? task.taskId : undefined }) : openPassport
   const missing = overview && !overview.hasRows
   return (
-    <div ref={root} className="ppt-plaza" data-checkin-round={resultRound?.roundId} data-task-overview={overview?.taskId}>
-      <div className="ppt-plaza__title">
-        <h2 className="ppt-plaza__heading"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
+    <div ref={root} className="ppt-plaza ppt-look-panel" data-checkin-round={resultRound?.roundId} data-task-overview={overview?.taskId}>
+      <div className="ppt-plaza__title ppt-look-panel__head">
+        <h2 className="ppt-plaza__heading ppt-look-panel__title"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
         {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{currentTask ? taskName(currentTask.value) : task.title}</strong>
           {date && <span>{overview ? [`截止 ${date}`, plaza?.assignment].filter(Boolean).join('｜') : `${date}｜全班`}</span>}</div> :
           plaza !== undefined && <PlazaCounts counts={plaza.counts} />}
@@ -84,13 +84,15 @@ export default function Plaza({ resultRound, overview } = {}) {
       </div>}
       {!missing && plaza !== undefined && (
         <>
-          <div className="ppt-plaza__areas">
-            {plaza.squads.map(squad => <Squad key={squad.code} squad={task ? resultSquad(squad) : squad} onOpenCard={onOpenCard} />)}
-            <Unassigned writePolicy={writePolicy} addGroups={plaza.addGroups} cards={task ? plaza.unassigned.map(resultCard) : plaza.unassigned}
-              onOpenCard={onOpenCard} showAdd={!overview} />
+          <div className="ppt-work-scroll ppt-plaza__scroll">
+            <div className="ppt-plaza__areas">
+              {plaza.squads.map(squad => <Squad key={squad.code} squad={task ? resultSquad(squad) : squad} onOpenCard={onOpenCard} />)}
+              <Unassigned writePolicy={writePolicy} addGroups={plaza.addGroups} cards={task ? plaza.unassigned.map(resultCard) : plaza.unassigned}
+                onOpenCard={onOpenCard} showAdd={!overview} />
+            </div>
+            <Fold label="在家自學" cards={task ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />
+            <Fold label="轉出與封存" cards={task ? plaza.departed.map(resultCard) : plaza.departed} onOpenCard={onOpenCard} />
           </div>
-          <Fold label="在家自學" cards={task ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />
-          <Fold label="轉出與封存" cards={task ? plaza.departed.map(resultCard) : plaza.departed} onOpenCard={onOpenCard} />
         </>
       )}
     </div>
