@@ -1,3 +1,5 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
+import { undersizedControls } from './appearance-hit-area.js'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { DEMO_ROWS, DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
@@ -43,6 +45,7 @@ test('有人坐的格子不放回物件，關閉只存一次且選單沒有提�
     .toEqual([{ ...seating.value, custom_objects: customObjects }])
 
   await button(root, '關閉').click()
+  await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="seating"]:visible').click()
   await expect(cell).toHaveAccessibleName(/2號 測試02/)
   await expect(statuses(dialog)).toHaveCount(0)
@@ -75,9 +78,7 @@ for (const [width, height] of [[1440, 900], [1180, 820], [390, 844]]) {
     expect(above.y + above.height).toBeLessThanOrEqual(below.y)
 
     const metrics = await dialog.evaluate(node => {
-      const visible = element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible'
       const fontSize = element => Number.parseFloat(getComputedStyle(element).fontSize)
-      const buttons = [...node.querySelectorAll('button')].filter(visible)
       const notices = [...node.querySelectorAll('.ppt-seating__original [role="status"]')]
       const containers = [document.documentElement, node, ...node.querySelectorAll(
         '.ppt-seating__original, .ppt-seating__body, .ppt-seating__room',
@@ -85,15 +86,13 @@ for (const [width, height] of [[1440, 900], [1180, 820], [390, 844]]) {
       return {
         text: node.innerText,
         small: notices.filter(notice => fontSize(notice) < 13).map(notice => notice.textContent),
-        short: buttons.filter(control => control.getBoundingClientRect().height < 44)
-          .map(control => control.innerText || control.getAttribute('aria-label')),
         overflow: containers.filter(element => element.scrollWidth > element.clientWidth)
           .map(element => element.className || element.tagName),
       }
     })
     expect(metrics.text).not.toMatch(forbiddenText)
     expect(metrics.small).toEqual([])
-    expect(metrics.short).toEqual([])
+    expect(await dialog.locator('button').evaluateAll(undersizedControls)).toEqual([])
     expect(metrics.overflow).toEqual([])
     if (process.env.PPT_CLASSROOM_HISTORY_SHOTS) {
       await page.screenshot({

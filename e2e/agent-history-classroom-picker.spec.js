@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { expect, test } from '@playwright/test'
 import {
   actionRow, button, enterClassroomPicker, enterPickedClass, expand, openClassroomHistory, pickedClass,
@@ -58,6 +59,7 @@ test('學年度顯示目前值，空白不能送出並能更新選班卡片', as
   await button(settings, '回到小野摘要').click()
   await expect(correction).toBeFocused()
   await button(root, '關閉').click()
+  await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="settings"]:visible').click()
   await expect(year).toHaveValue('115')
   await expect(settings.getByRole('tab', { name: '一般設定' })).toHaveAttribute('aria-selected', 'true')

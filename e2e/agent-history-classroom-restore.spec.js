@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { expect, test } from '@playwright/test'
 import { button } from './agent-history-classroom-fixture.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
@@ -10,10 +11,16 @@ test('原座位與換位名牌跟著格子翻轉，延伸格不可排位', async
   await expect(moved(dialog)).toHaveCount(4)
   await expect(original(dialog)).toHaveCount(4)
   const shared = position(dialog, '0_1')
-  const prior = shared.locator('..').getByText('原：2號 測試02')
+  const prior = shared.locator('..').locator('.ppt-seating__original-tag')
+  await expect(prior).toHaveText('原：2號')
   await expect(shared).toHaveAccessibleName('第 1 行第 2 列、1號 測試01')
   await expect(shared).toHaveAccessibleDescription('原：2號 測試02')
-  expect((await shared.boundingBox()).y).toBeLessThan((await prior.boundingBox()).y)
+  const [cellBox, tagBox, currentLabelBox] = await Promise.all([
+    shared.boundingBox(), prior.boundingBox(), shared.locator('.ppt-seating__current-move').boundingBox(),
+  ])
+  expect(tagBox.y).toBeGreaterThan(cellBox.y)
+  expect(tagBox.x).toBeGreaterThan(cellBox.x)
+  expect(tagBox.y + tagBox.height).toBeLessThanOrEqual(currentLabelBox.y)
   const extension = dialog.locator('.ppt-seating__cell--outside').filter({ hasText: '原：5號 測試05' })
   await expect(extension).toBeVisible()
   await expect(extension.locator('button, [data-seating-position]')).toHaveCount(0)
@@ -90,6 +97,7 @@ for (const exit of ['回到小野摘要', '關閉']) {
       rows: 4, cols: 4, view: 'student', seats: originalSeats, objects: originalObjects, custom_objects: originalCustomObjects,
     }])
     await button(state.root, '關閉').click()
+    await revealWorkFunctions(page)
     await page.locator('[data-ppt-function="seating"]:visible').click()
     await expect(position(dialog, '3_3')).toBeVisible()
     await expect(dialog.getByText(/^小野修改前/)).toHaveCount(0)
