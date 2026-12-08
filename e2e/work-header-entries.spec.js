@@ -230,8 +230,8 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   await expect(pinPrompt(page)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(pinPrompt(page)).toHaveCount(0)
-  // 座位表內容沒改就關閉，不排存檔，佇列維持空的。
-  await expect.poll(queue).toEqual([])
+  // 座位表內容沒改就關閉，不排存檔，佇列維持空的。否定條件用單次斷言，不用輪詢。
+  expect(await queue()).toEqual([])
   await expect(page.locator('.ppt-work-topbar [data-sync-kind]')).toHaveAccessibleName('已同步')
   await seedDeliveryIssue(page)
   await deliveryDetails(page).click()
