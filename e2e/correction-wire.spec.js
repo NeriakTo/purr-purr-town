@@ -371,7 +371,7 @@ test.describe('訂正受控接線', () => {
     await start(page, server, 16)
     await saveTestPin(page)
     await pinButton(pinHeader(page), '已解鎖').click()
-    await expect(pinHeader(page).getByText('已鎖上', { exact: true })).toBeVisible()
+    await expect(pinHeader(page).getByRole('button', { name: '已鎖上', exact: true })).toBeVisible()
 
     const dialog = await record(page)
     await expect(seatButton(dialog, 16)).toBeDisabled()

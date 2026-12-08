@@ -10,6 +10,7 @@ import { backend } from './confirmation-fixture.js'
 import { button, FIRST, NOW, passport, queue } from './passport-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
 import { active, cardButton, now, origins, signIn } from './teacher-entry-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 test.use({ viewport: { width: 1180, height: 820 }, timezoneId: 'Asia/Taipei' })
 
@@ -114,12 +115,13 @@ for (const [name, chunk, entry] of [
     expect(originalQueue.pending).toHaveLength(1)
     const indicator = page.locator('[data-sync-kind]')
     const syncKind = await indicator.getAttribute('data-sync-kind')
+    if (name === '財富榜') await revealWorkFunctions(page)
     const opener = entry(page)
     await opener.click()
     await expect(body(page).getByText(failure, { exact: true })).toBeVisible()
     expect(requests.length).toBeGreaterThan(0)
     await button(body(page), '關閉').click()
-    await expect(opener).toBeFocused()
+    await expect(name === '財富榜' ? workEntry(page, '更多功能') : opener).toBeFocused()
     expect(await queue(page)).toEqual(originalQueue)
     await expect(indicator).toHaveAttribute('data-sync-kind', syncKind)
     await expectWorkUsable(page)
@@ -130,12 +132,13 @@ test('小隊管理首次 JS 載入失敗留在正式版視窗，關閉後工作�
   await openProductionWork(page, testInfo)
   const { requests } = await failAsset(page, 'SquadManagement')
   await setOnline(page, false)
+  await revealWorkFunctions(page)
   const opener = workEntry(page, '小隊管理')
   await opener.click()
   await expect(body(page).getByText(failure, { exact: true })).toBeVisible()
   expect(requests.length).toBeGreaterThan(0)
   await button(body(page), '關閉').click()
-  await expect(opener).toBeFocused()
+  await expect(workEntry(page, '更多功能')).toBeFocused()
   await expectWorkUsable(page)
 })
 
@@ -207,6 +210,7 @@ test('首次載入 Excel 失敗沿用匯出位置的提示，工作頁仍可操�
   const blocked = await failAsset(page, 'exceljs(?:\\.min)?')
   await openWork(page)
   await page.evaluate(() => window.__pptTest.passport.load({ rows: [] }))
+  await revealWorkFunctions(page)
   await workEntry(page, '財富榜').click()
   const dialog = page.getByRole('dialog', { name: '財富榜' })
   await setOnline(page, false)
@@ -228,6 +232,7 @@ test('Excel 收到不含網址的 JS 錯誤後，以同一雜湊檔的新查詢�
   const blocked = await failAsset(page, 'exceljs(?:\\.min)?')
   await openWork(page)
   await page.evaluate(() => window.__pptTest.passport.load({ rows: [] }))
+  await revealWorkFunctions(page)
   await workEntry(page, '財富榜').click()
   const dialog = page.getByRole('dialog', { name: '財富榜' })
   await button(dialog, '匯出').click()

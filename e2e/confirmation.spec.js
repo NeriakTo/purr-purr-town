@@ -49,7 +49,7 @@ test('正式學生改點及收回直接記錄，工作與地圖可讀，開護�
   expect(submission(saved, taskId(1), 2).value.status).toBe('pending')
   expect(balance(saved, 2)).toBe(balance(before, 2))
   for (const pageName of ['work', 'map']) {
-    if (pageName === 'map') await button(page, '地圖').click()
+    if (pageName === 'map') await button(page, '回到小鎮地圖').click()
     await expect(retiredEntries(page)).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^通知，/ })).toHaveCount(0)
   }

@@ -17,6 +17,7 @@ const SCREEN_TEXT = new Set([
 ])
 const classTwo = { ...DEMO_SCOPE, classId: '00000000-0000-4000-8000-00000000c002' }
 const workEntry = page => page.locator('.ppt-work-topbar').getByRole('button', { name: '課堂法寶' })
+const moreFunctions = page => pinHeader(page).getByRole('button', { name: '更多功能', exact: true })
 const dialogOf = page => page.getByRole('dialog', { name: '課堂法寶' })
 const time = page => page.locator('.ppt-gadgets__time')
 const alert = page => page.getByRole('alertdialog', { name: '時間到！' })
@@ -151,6 +152,7 @@ for (const { width, view, label, opener } of entryCases) {
     const dialog = dialogOf(page)
     const url = page.url()
     for (const how of ['滑鼠', 'Enter', 'Space']) {
+      if (view === 'work') await revealWorkFunctions(page)
       if (how === '滑鼠') await entry.click()
       else await entry.press(how)
       await expect(dialog).toBeFocused()
@@ -164,7 +166,7 @@ for (const { width, view, label, opener } of entryCases) {
       if (how === '滑鼠') await button(page, '關閉').click()
       else await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
-      await expect(entry).toBeFocused()
+      await expect(view === 'work' ? moreFunctions(page) : entry).toBeFocused()
     }
     expect(errors).toEqual([])
   })
@@ -187,7 +189,7 @@ test('開啟者卸載時還焦到目前頁面，PIN 關閉後回到受保護入�
   await expect(pinPrompt(page)).toBeVisible()
   await expect(dialogOf(page)).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(settings).toBeFocused()
+  await expect(moreFunctions(page)).toBeFocused()
 })
 
 test('1180 六態：實際操作取得平常、倒數中、時間到、等待、抽到與空名單', async ({ page }, testInfo) => {
@@ -442,7 +444,7 @@ test('鍵盤循環、方向鍵分頁、Esc 逐層、空白確認及音訊封鎖�
   await expect(button(page, '開始')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(workEntry(page)).toBeFocused()
+  await expect(moreFunctions(page)).toBeFocused()
 })
 
 function candidate(index, status, name = roster[index].value.name) {
@@ -552,11 +554,12 @@ test('讀取中與已確認空班分開，村民讀取失敗只影響視窗並�
   await expect(reel(page).locator('svg')).toHaveCount(1)
   await button(page, '關閉').click()
   await page.evaluate(() => { window.__gadgetsRead.fail = true })
+  await revealWorkFunctions(page)
   await workEntry(page).click()
   await expect(dialogOf(page).getByRole('alert')).toHaveText('讀不到這台裝置上的資料，請重新整理頁面')
   await expect(page.locator('.ppt-page .ppt-read-error')).toHaveCount(0)
   await button(page, '關閉').click()
-  await expect(workEntry(page)).toBeFocused()
+  await expect(moreFunctions(page)).toBeFocused()
 })
 
 test('關窗、切班、離班會清空計時、音訊與抽籤，另一班只顯示自己的候選', async ({ page }) => {
