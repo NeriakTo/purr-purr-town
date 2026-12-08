@@ -68,14 +68,14 @@ describe('今日任務的畫面', () => {
     expect(count(html, /<li class="ppt-today-card"/g)).toBe(2)
     expect(html.indexOf('數學習作 p.12')).toBeLessThan(html.indexOf('國語習作 第 3 課'))
     expect(html).not.toContain('作廢的作業')
-    expect(html).toContain('<span class="ppt-today-card__detail">截止今天｜待收 1｜完成 1/2</span>')
-    expect(html).toContain('aria-label="數學習作 p.12，截止今天｜待收 1｜完成 1/2"')
+    expect(html).toContain('<span class="ppt-today-card__detail"><span>截止今天</span> <i class="ppt-today-card__dot" aria-hidden="true"></i><span>待收 <b>1</b></span> <i class="ppt-today-card__dot" aria-hidden="true"></i><span>完成 <b>1/2</b></span></span>')
+    expect(html).toContain('aria-label="數學習作 p.12，截止今天，待收 1，完成 1/2"')
   })
 
   it('只有作業列有待送的那張卡帶待送標記（16×16 方框裡的向上箭頭，名稱「待送」），按鈕名稱接「，待送」', () => {
     const html = render({ rows: ROWS, unprojectedOperations: [] })
     expect(count(html, /class="ppt-today-card__queued"/g)).toBe(1)
-    expect(html).toMatch(/aria-label="國語習作 第 3 課，截止今天｜待收 2｜完成 0\/2，待送"><span class="ppt-today-card__head"><span class="ppt-look-tag ppt-today-card__type">作業<\/span><span class="ppt-today-card__name">國語習作 第 3 課<\/span><span class="ppt-today-card__queued" title="待送"><svg class="ppt-line-icon"/)
+    expect(html).toMatch(/aria-label="國語習作 第 3 課，截止今天，待收 2，完成 0\/2，待送"><span class="ppt-today-card__head"><span class="ppt-look-tag ppt-today-card__type">作業<\/span><span class="ppt-today-card__name">國語習作 第 3 課<\/span><span class="ppt-today-card__queued" title="待送"><svg class="ppt-line-icon"/)
   })
 
   it('「更多」帶 aria-haspopup="menu" 與 aria-expanded；關著時沒有選單、也沒有表單', () => {

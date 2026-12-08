@@ -5,7 +5,7 @@ import { closeDialog } from '../app/dialog-stack.js'
 import { machineDate, useDeviceDate } from '../map/today.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
-import LineIcon from '../plaza/LineIcon.jsx'
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import Icon from '../ui/Icon.jsx'
 import { openBoardEditor } from './board-editor.js'
 import DutyCard from './DutyCard.jsx'
@@ -45,8 +45,10 @@ export default function Board() {
     <section className="ppt-board ppt-look-panel">
       <header className="ppt-board__head ppt-look-panel__head">
         <h2 className="ppt-look-panel__title"><Icon src={boardIcon} src2x={boardIcon2x} size={20} />村莊布告欄</h2>
-        {board && <button className="ppt-look-icon-btn ppt-board__gear" type="button" title="編輯村莊布告欄"
-          aria-label="編輯村莊布告欄" aria-haspopup="dialog" onClick={edit}><LineIcon name="gear" /></button>}
+        {board && <button className="ppt-look-icon-btn ppt-board__edit" type="button" title="編輯村莊布告欄"
+          aria-label="編輯村莊布告欄" aria-haspopup="dialog" onClick={edit}>
+          <AppearanceIcon><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10z"/><path d="M13.5 8l2.5 2.5"/></AppearanceIcon>
+        </button>}
       </header>
       {!longRoster && duty}
       {board && (

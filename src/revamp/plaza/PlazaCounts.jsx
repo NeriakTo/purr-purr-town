@@ -12,8 +12,9 @@ const TILES = Object.freeze([
 function TileFace({ tone, value, label }) {
   return (
     <>
-      <span className="ppt-plaza-tile__number"><LineIcon name={tone} />{value}</span>
+      <LineIcon name={tone} />
       <span className="ppt-plaza-tile__label">{label}</span>
+      <b className="ppt-plaza-tile__number">{value}</b>
     </>
   )
 }

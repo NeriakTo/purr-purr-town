@@ -97,8 +97,8 @@ describe('村民廣場的畫面', () => {
   it('標題列五格：讀到之後才有，依序顯示都完成、有遲交、未完成、整天請假和待收', () => {
     expect(render(undefined)).not.toContain('ppt-plaza-tile')
     const html = render({ rows: ROWS, unprojectedOperations: [] })
-    const tiles = [...html.matchAll(/<(span|button)[^>]*class="ppt-plaza-tile ppt-look-pill ppt-look-pill--(\w+)"[^>]*><span class="ppt-plaza-tile__number"><svg [^>]*>.*?<\/svg>(\d+)<\/span><span class="ppt-plaza-tile__label">([^<]+)<\/span><\/\1>/g)]
-      .map(match => [match[1], match[2], Number(match[3]), match[4]])
+    const tiles = [...html.matchAll(/<(span|button)[^>]*class="ppt-plaza-tile ppt-look-pill ppt-look-pill--(\w+)"[^>]*><svg [^>]*>.*?<\/svg><span class="ppt-plaza-tile__label">([^<]+)<\/span><b class="ppt-plaza-tile__number">(\d+)<\/b><\/\1>/g)]
+      .map(match => [match[1], match[2], Number(match[4]), match[3]])
     expect(tiles).toEqual([
       ['span', 'mint', 2, '都完成'], ['span', 'apricot', 0, '有遲交'], ['span', 'pink', 1, '未完成'],
       ['span', 'gray', 0, '整天請假'], ['span', 'sky', 0, '待收'],

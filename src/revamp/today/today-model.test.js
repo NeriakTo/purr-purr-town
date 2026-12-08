@@ -60,7 +60,7 @@ describe('今日任務：卡上的字', () => {
   it('第二行寫「截止今天｜待收 N｜完成 c/t」，按鈕名稱是作業名接第二行', () => {
     const card = only([...STUDENTS, task('t1', { page_text: 'p.12' }), sub('t1', 's1', 'on_time'), sub('t1', 's2', 'pending'), sub('t1', 's3', 'missing'), sub('t1', 's4', 'late')])
     expect(card.detail).toBe('截止今天｜待收 1｜完成 2/4')
-    expect(card.label).toBe('數學習作 p.12，截止今天｜待收 1｜完成 2/4')
+    expect(card.label).toBe('數學習作 p.12，截止今天，待收 1，完成 2/4')
   })
 })
 
@@ -96,7 +96,7 @@ describe('今日任務：待送標記', () => {
   it('作業列有還沒送到的變更時帶待送，按鈕名稱後面接「，待送」', () => {
     const { cards } = build([task('t1', {}, QUEUED), task('t2', { title: '國語習作' })])
     expect(cards.map(card => [card.taskId, card.queued])).toEqual([['t2', false], ['t1', true]])
-    expect(cards[1].label).toBe('數學習作，截止今天｜待收 0｜完成 0/0，待送')
+    expect(cards[1].label).toBe('數學習作，截止今天，待收 0，完成 0/0，待送')
   })
 
   it('只有繳交列有待送時，任務卡不帶待送', () => {

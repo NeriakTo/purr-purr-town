@@ -75,8 +75,8 @@ test('卡上的值：明天截止與作廢的不出現、照發布日排、作�
   // 數學習作：在學 23 人（座號 23 在家自學、24 轉出不算）；待收 = 座號 10（待收）+ 17 到 19（沒有繳交列）+ 20、21、22、25 = 8；
   // 完成 = 準時 5 + 遲交 2 + 補交 2 = 9；分母 = 23 − 請假 1 − 免交 1 − 不參與 2 = 19。
   expect(shown.map(card => card.title)).toEqual(['國語習作', '數學習作 p.12'])
-  expect(shown[1].detail).toBe('截止今天｜待收 8｜完成 9/19')
-  expect(shown[0].detail).toBe('截止今天｜待收 13｜完成 10/23')
+  expect(shown[1].detail).toBe('截止今天 待收 8 完成 9/19')
+  expect(shown[0].detail).toBe('截止今天 待收 13 完成 10/23')
   await expect(page.locator(`${CARD} .ppt-today-card__name`, { hasText: /明天的作業|作廢的作業/ })).toHaveCount(0)
   expect(pageErrors).toEqual([])
 })
@@ -126,9 +126,9 @@ test('讀的是預估結果：改作業名的待送讓那張卡換名字並帶�
   await expect(page.locator(`${CARD}[data-ppt-task="${third}"]`)).toHaveCount(0)
 
   const target = seeded.submissions.find(row => row.key.task_id === first && row.value.status === 'pending')
-  await expect(page.locator(`${CARD}[data-ppt-task="${first}"] .ppt-today-card__detail`)).toHaveText('截止今天｜待收 5｜完成 20/25')
+  await expect(page.locator(`${CARD}[data-ppt-task="${first}"] .ppt-today-card__detail`)).toHaveText('截止今天 待收 5 完成 20/25')
   await page.evaluate(input => window.__pptTest.workPage.setSubmissionStatus(input), { taskId: first, studentId: target.key.student_id, status: 'on_time' })
-  await expect(page.locator(`${CARD}[data-ppt-task="${first}"] .ppt-today-card__detail`)).toHaveText('截止今天｜待收 4｜完成 21/25')
+  await expect(page.locator(`${CARD}[data-ppt-task="${first}"] .ppt-today-card__detail`)).toHaveText('截止今天 待收 4 完成 21/25')
   expect(await queuedOf()).toEqual({ [first]: ['數學習作', false], [second]: ['改過的作業', true] })
 
   expect(await page.evaluate(() => window.__notReloaded)).toBe(true)

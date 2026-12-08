@@ -1,6 +1,6 @@
 .ppt-board { min-height: 0; }
 .ppt-board__head h2 { margin: 0; }
-.ppt-board__head .ppt-board__gear { margin-left: auto; }
+.ppt-board__head .ppt-board__edit { margin-left: auto; }
 .ppt-board__duty-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ppt-board__duty-head button { margin-left: auto; }
 .ppt-board__duty { margin: 0; padding: 14px; border-radius: 12px; background: var(--ppt-look-apricot-tint); }
@@ -67,7 +67,7 @@
   border-radius: 6px;
   background: var(--ppt-board-note-color, var(--ppt-look-apricot-tint));
   color: var(--ppt-look-text);
-  box-shadow: 0 1px 0 var(--ppt-look-line);
+  box-shadow: var(--ppt-look-shadow-1);
   transform: rotate(var(--ppt-board-note-turn));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -76,18 +76,18 @@
   line-height: 1.5;
 }
 
-[data-board-color="0"] { --ppt-board-note-color: var(--ppt-look-apricot-tint); }
-[data-board-color="1"] { --ppt-board-note-color: var(--ppt-sea); }
-[data-board-color="2"] { --ppt-board-note-color: var(--ppt-sand); }
-[data-board-color="3"] { --ppt-board-note-color: var(--ppt-grass); }
-[data-board-color="4"] { --ppt-board-note-color: var(--ppt-wood-pale); }
-[data-board-color="5"] { --ppt-board-note-color: var(--ppt-sea-2); }
+[data-board-color="0"] { --ppt-board-note-color: var(--ppt-look-apricot-tint); --ppt-board-note-ink: var(--ppt-look-apricot-deep); }
+[data-board-color="1"] { --ppt-board-note-color: var(--ppt-look-sky-tint); --ppt-board-note-ink: var(--ppt-look-sky-deep); }
+[data-board-color="2"] { --ppt-board-note-color: var(--ppt-look-squad-bg); --ppt-board-note-ink: var(--ppt-look-text-2); }
+[data-board-color="3"] { --ppt-board-note-color: var(--ppt-look-mint-tint); --ppt-board-note-ink: var(--ppt-look-mint-deep); }
+[data-board-color="4"] { --ppt-board-note-color: var(--ppt-look-gray-tint); --ppt-board-note-ink: var(--ppt-look-text-2); }
+[data-board-color="5"] { --ppt-board-note-color: var(--ppt-look-teal-tint); --ppt-board-note-ink: var(--ppt-look-teal-deep); }
 
 .ppt-board__note::before {
   content: "";
   position: absolute;
   top: 9px; bottom: 9px; left: 7px; width: 3px; border-radius: 2px;
-  background: color-mix(in srgb, var(--ppt-look-apricot-deep) 35%, transparent);
+  background: color-mix(in srgb, var(--ppt-board-note-ink, var(--ppt-look-apricot-deep)) 35%, transparent);
 }
 
 .ppt-board__empty {

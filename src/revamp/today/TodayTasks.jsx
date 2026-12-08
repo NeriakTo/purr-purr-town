@@ -107,7 +107,7 @@ export default function TodayTasks({ checkin, taskCheckin } = {}) {
     if (!active && !meaningful && !canReopen(card)) return card
     const detail = active ? `點收中｜已標 ${draft.marks.size} 人` :
       meaningful ? `點收到一半，已標 ${draft.marks.size} 人` : '已點收'
-    return { ...card, detail, checkedIn: detail === '已點收', label: `${card.title}，${detail}${card.queued ? '，待送' : ''}` }
+    return { ...card, due: null, detail, checkedIn: detail === '已點收', label: `${card.title}，${detail}${card.queued ? '，待送' : ''}` }
   }
 
   return (

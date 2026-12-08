@@ -17,7 +17,7 @@ const rows = [
 it('看別天的第二行與主體名稱使用截止月日', () => {
   const [card] = buildTodayTasks({ rows, date, today }).cards
   expect(card.detail).toBe('截止 11/18｜待收 2｜完成 0/2')
-  expect(card.label).toBe('測試作業三，截止 11/18｜待收 2｜完成 0/2')
+  expect(card.label).toBe('測試作業三，截止 11/18，待收 2，完成 0/2')
 })
 
 it('看別天時預設截止日仍是這台裝置的明天', () => {

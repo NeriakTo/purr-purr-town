@@ -87,9 +87,10 @@ function cardOf(task, enrolled, submissions, date, today) {
     pending,
     done,
     total,
+    due,
     detail,
     queued,
-    label: queued ? `${title}，${detail}，待送` : `${title}，${detail}`,
+    label: `${title}，${due}，待收 ${pending}，完成 ${done}/${total}${queued ? '，待送' : ''}`,
   }
 }
 

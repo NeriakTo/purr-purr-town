@@ -124,7 +124,12 @@
 .ppt-today-card__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ppt-today-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ppt-look-strong); }
 .ppt-today-card .ppt-today-card__type { background: var(--task-type-soft-tone, var(--ppt-look-gray-tint)); color: var(--task-type-tone, var(--ppt-look-text-2)); max-width: 50%; overflow: hidden; display: inline-block; text-overflow: ellipsis; line-height: 22px; }
-.ppt-today-card__detail { font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-today-card__detail { display: flex; align-items: center; gap: 6px; white-space: nowrap; font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-today-card__detail b { font-weight: 700; color: var(--ppt-look-text); }
+.ppt-today-card__dot { width: 3px; height: 3px; flex: none; border-radius: 50%; background: var(--ppt-look-text-3); }
+@media (max-width: 1279px) {
+  .ppt-today-card__detail { flex-wrap: wrap; white-space: normal; }
+}
 .ppt-today-card__detail[data-checked-in] { color: var(--ppt-look-mint-deep); }
 .ppt-today-card__queued { color: var(--ppt-look-sky-deep); }
 .ppt-today-card__more svg { width: 18px; height: 18px; }

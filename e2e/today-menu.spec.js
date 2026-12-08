@@ -347,7 +347,7 @@ const FIXED = [
   '選部分', '改回全班', '取消', '發布', '更多', '標記要訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
 ]
 const TITLES = ['投影模式', '待送', '改成只指派部分學生']
-const DETAIL = /^截止今天｜待收 \d+｜完成 \d+\/\d+$/
+const DETAIL = /^(截止今天|待收|完成|\d+\/\d+)$/
 
 test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與替身視窗標題都在封閉清單裡（加上作業名、任務類型、數字），沒有說明句、預留字樣、圖例、版本名稱、規劃用語', async ({ page }) => {
   await openWorkPage(page)
@@ -385,8 +385,8 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   expect(collected.texts.filter(text => !allowed(text))).toEqual([])
   expect(collected.titles.filter(title => !TITLES.includes(title) && !/^測試\d+$/.test(title))).toEqual([])
   for (const label of collected.labels) {
-    if (label === '投影模式' || /^\d+ 號 測試\d+$/.test(label)) continue
-    const match = /^(.+)，(截止今天｜待收 \d+｜完成 \d+\/\d+)(，待送)?$/.exec(label)
+    if (label === '投影模式' || label === '更多' || /^\d+ 號 測試\d+$/.test(label)) continue
+    const match = /^(.+)，(截止今天，待收 \d+，完成 \d+\/\d+)(，待送)?$/.exec(label)
     expect(match, label).not.toBeNull()
     expect(names.has(match[1]), label).toBe(true)
   }

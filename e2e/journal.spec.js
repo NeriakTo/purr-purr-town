@@ -334,7 +334,7 @@ test('所看日期切換今日任務卡與第二行，發布表單仍用裝置�
     const { cards } = buildTodayTasks(args)
     await expect(page.getByRole('heading', { name: '今日任務', exact: true })).toBeVisible()
     await expect(page.locator('.ppt-today-card__name')).toHaveText(cards.map(card => card.title))
-    await expect(page.locator('.ppt-today-card__detail')).toHaveText(cards.map(card => card.detail))
+    await expect(page.locator('.ppt-today-card__detail')).toHaveText(cards.map(card => card.detail.replaceAll('｜', ' ')))
     const buttons = await page.locator('.ppt-today-card__body').all()
     for (const [index, button] of buttons.entries()) await expect(button).toHaveAccessibleName(cards[index].label)
     if (args.date === otherKey) {
