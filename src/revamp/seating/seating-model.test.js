@@ -89,3 +89,10 @@ test('從舊同格座位交換學生後保留學生並移除原格物件', () =>
     ...value, seats: { '0_0': 's2', '0_1': 's1' }, objects: { '0_2': 'chair' },
   })
 })
+
+test('學生放到舊物件值為空的格子會清除物件鍵', () => {
+  const value = normalizeSeating({ objects: { '0_0': null, '0_1': 'door' } })
+  expect(placeItem(value, { student: 's1' }, '0_0', students)).toEqual({
+    ...value, seats: { '0_0': 's1' }, objects: { '0_1': 'door' },
+  })
+})

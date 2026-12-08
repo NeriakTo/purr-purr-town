@@ -60,9 +60,11 @@ export function placeItem(value, item, key, students) {
     if (occupant) seats[from] = occupant.id
     else delete seats[from]
   }
-  if (from && occupant && Object.hasOwn(value.objects, from)) {
+  const swappedOntoObject = from && occupant && Object.hasOwn(value.objects, from)
+  if (swappedOntoObject || Object.hasOwn(value.objects, key)) {
     const objects = { ...value.objects }
-    delete objects[from]
+    if (swappedOntoObject) delete objects[from]
+    delete objects[key]
     return { ...value, seats, objects }
   }
   return { ...value, seats }
