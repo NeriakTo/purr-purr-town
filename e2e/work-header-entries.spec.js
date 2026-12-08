@@ -1,6 +1,8 @@
 import { deliveryDetails, seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import { pinPrompt, saveTestPin, typeTestPin } from './pin-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 
 // 工作畫面頁首的入口與小圖：九顆功能鈕與返回列表經功能代號接到同一個目的地、地圖鈕切回地圖頁、PIN 已解鎖時可以鎖上；
 // 立體小圖的 1 倍與 2 倍、圖載不到時的樣子；對外請求 0；減少動態；可點範圍與字的大小。
@@ -9,9 +11,17 @@ const READY = '.ppt-app[data-app-status="ready"]'
 const HEADER = '.ppt-work-topbar'
 const MAP_BUTTON = '.ppt-work-topbar__map'
 const BUTTONS = '.ppt-work-topbar__nav > button'
+const MENU_BUTTONS = '.ppt-work-topbar__menu button:visible'
 const FUNCTION_CODES = ['tasks', 'history', 'shop', 'wealth', 'tools', 'seating', 'squads', 'comments', 'settings']
 const FUNCTION_NAMES = ['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定']
-const BUTTON_NAMES = [...FUNCTION_NAMES, '已解鎖', '學生點收', '返回列表']
+const BUTTON_NAMES = ['任務總覽', '橘喵商店', '評語助手', '學生點收', '返回列表']
+const MENU_NAMES = ['村莊歷史', '財富榜', '課堂法寶', '座位表', '小隊管理', '村莊設定']
+const more = page => page.getByRole('button', { name: '更多功能', exact: true })
+async function revealFunction(page, name) {
+  const target = page.locator(HEADER).getByRole('button', { name, exact: true })
+  if (!await target.isVisible()) await revealWorkFunctions(page)
+  return target
+}
 const PRESSES = ['滑鼠', 'Enter', '空白鍵']
 
 async function openEntry(page, { width = 1180, height = 900, path = './?demo=1' } = {}) {
@@ -50,9 +60,9 @@ test('九顆功能鈕：滑鼠、Enter、空白鍵各按一次，開出標題等
   const pageErrors = await openWorkPage(page)
   const dialogs = page.locator('[role="dialog"]')
   for (const [index, name] of FUNCTION_NAMES.entries()) {
-    const button = page.locator(BUTTONS).nth(index)
-    await expect(button).toHaveText(name)
     for (const how of PRESSES) {
+      const button = await revealFunction(page, name)
+      await expect(button).toHaveAccessibleName(name)
       await press(page, button, how)
       await expect(dialogs, `${name}（${how}）`).toHaveCount(1)
       await expect(dialogs.locator('h2')).toHaveText(name)
@@ -61,7 +71,7 @@ test('九顆功能鈕：滑鼠、Enter、空白鍵各按一次，開出標題等
       if (how === '空白鍵') await dialogs.getByRole('button', { name: '關閉' }).click()
       else await page.keyboard.press('Escape')
       await expect(dialogs).toHaveCount(0)
-      await expect(button, `${name}（${how}）關閉後的焦點`).toBeFocused()
+      await expect(BUTTON_NAMES.includes(name) ? button : more(page), `${name}（${how}）關閉後的焦點`).toBeFocused()
     }
   }
   expect(pageErrors).toEqual([])
@@ -88,7 +98,7 @@ test('地圖鈕：滑鼠、Enter、空白鍵都切到小鎮地圖頁；提示文
   const pageErrors = await openWorkPage(page)
   for (const how of PRESSES) {
     const mapButton = page.locator(MAP_BUTTON)
-    await expect(mapButton).toHaveText('地圖')
+    await expect(mapButton).toHaveAccessibleName('回到小鎮地圖')
     await expect(mapButton).toHaveAttribute('title', '回到小鎮地圖')
     await press(page, mapButton, how)
     await expect(page.locator('[data-page]'), how).toHaveAttribute('data-page', 'map')
@@ -104,8 +114,7 @@ test('鎖上：三種按法都顯示已鎖上，留在工作畫面，由受保�
   const lock = page.getByRole('button', { name: '已解鎖', exact: true })
   const locked = page.getByRole('button', { name: '已鎖上', exact: true })
   const initialIcon = await lock.locator('svg').innerHTML()
-  const settings = page.locator(HEADER).getByRole('button', { name: '村莊設定', exact: true })
-  await expect(lock).toHaveText('已解鎖')
+  await expect(lock).toHaveAccessibleName('已解鎖')
   await expect(lock).toHaveAttribute('title', '已解鎖')
   for (const how of PRESSES) {
     await press(page, lock, how)
@@ -118,12 +127,12 @@ test('鎖上：三種按法都顯示已鎖上，留在工作畫面，由受保�
     await expect(locked).toBeFocused()
     expect(await dialogKeys(page)).toEqual([])
     await expect(page.locator('[data-page]')).toHaveAttribute('data-page', 'work')
-    await settings.click()
+    await (await revealFunction(page, '村莊設定')).click()
     await expect(pinPrompt(page)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(pinPrompt(page)).toHaveCount(0)
-    await expect(settings, `${how} 關閉後的焦點`).toBeFocused()
-    await settings.click()
+    await expect(more(page), `${how} 關閉後的焦點`).toBeFocused()
+    await (await revealFunction(page, '村莊設定')).click()
     await typeTestPin(page)
     await expect(page.getByRole('dialog', { name: '村莊設定' })).toBeVisible()
     await page.keyboard.press('Escape')
@@ -133,13 +142,14 @@ test('鎖上：三種按法都顯示已鎖上，留在工作畫面，由受保�
 
 // 建置後的檔名是「名稱（@2x）-雜湊.png」，雜湊固定 8 個字元。
 const parseFile = file => file.match(/^([a-z-]+?)(@2x)?-[\w-]{8}\.png$/)?.slice(1, 3) ?? [file, undefined]
-const HEADER_ICONS = `${MAP_BUTTON} .ppt-icon, ${BUTTONS} .ppt-icon`
-const EXPECTED_FILES = ['map', ...FUNCTION_CODES, 'student-checkin', 'back-to-list-wide']
-const EXPECTED_SIZES = [[30, 24], ...Array(12).fill([36, 26])]
-const IMAGE_SIZES = [[30, 24], ...Array(11).fill([36, 26])]
+const HEADER_ICONS = `${MAP_BUTTON} .ppt-icon, ${BUTTONS} .ppt-icon, ${MENU_BUTTONS} .ppt-icon`
+const EXPECTED_FILES = ['map', 'tasks', 'shop', 'comments', 'student-checkin', 'back-to-list-wide',
+  'history', 'wealth', 'tools', 'seating', 'squads', 'settings']
+const IMAGE_SIZES = [[30, 24], ...Array(11).fill([30, 22])]
 
 async function loadedIcons(page) {
-  const images = page.locator(`${MAP_BUTTON} .ppt-icon img, ${BUTTONS} .ppt-icon img`)
+  await revealWorkFunctions(page)
+  const images = page.locator(HEADER_ICONS).locator('img')
   await expect(images).toHaveCount(12)
   const read = list => list.map(image => ({
     complete: image.complete && image.naturalWidth > 0,
@@ -150,7 +160,7 @@ async function loadedIcons(page) {
   return images.evaluateAll(read)
 }
 
-test('立體小圖（像素比 1）：地圖鈕與十個圖片鈕載 1 倍的檔，顯示 30×24 與 36×26', async ({ page }) => {
+test('立體小圖（像素比 1）：地圖鈕與直列和下拉的功能鈕載 1 倍檔，顯示 30×24 與 30×22', async ({ page }) => {
   await openWorkPage(page)
   const loaded = await loadedIcons(page)
   expect(loaded.map(item => parseFile(item.file))).toEqual(EXPECTED_FILES.map(name => [name, undefined]))
@@ -170,18 +180,22 @@ test('立體小圖（像素比 2）：載 2 倍的檔，顯示尺寸不變', asy
 test('立體小圖：圖片請求被攔下時格子寬高不變、沒有破圖、鈕上的字還在', async ({ page }) => {
   await page.route(/\.png(?:\?|$)/, route => route.abort())
   await openWorkPage(page)
+  await revealWorkFunctions(page)
+  await expect(page.locator(MAP_BUTTON).locator('.ppt-icon img')).toHaveCount(0)
   const cells = page.locator(HEADER_ICONS)
-  await expect(cells).toHaveCount(13)
+  await expect(cells).toHaveCount(12)
   await expect(cells.locator('img')).toHaveCount(0)
   const sizes = await cells.evaluateAll(list => list.map(cell => [cell.getBoundingClientRect().width, cell.getBoundingClientRect().height]))
-  expect(sizes).toEqual(EXPECTED_SIZES)
+  expect(sizes).toEqual(IMAGE_SIZES)
   await expect(page.locator(BUTTONS)).toHaveText(BUTTON_NAMES)
-  await expect(page.locator(MAP_BUTTON)).toHaveText('地圖')
+  await expect(page.locator(MENU_BUTTONS)).toHaveText(MENU_NAMES)
+  await expect(page.locator(MAP_BUTTON)).toHaveAccessibleName('回到小鎮地圖')
+  await expect(page.getByRole('button', { name: '已解鎖' })).toBeVisible()
   const brokenImages = await page.evaluate(() => [...document.images]
     .filter(image => image.complete && image.naturalWidth === 0 && image.getClientRects().length > 0).length)
   expect(brokenImages).toBe(0)
-  for (const button of await page.locator(BUTTONS).all()) expect((await button.boundingBox()).height).toBe(60)
-  expect((await page.locator(MAP_BUTTON).boundingBox()).height).toBe(50)
+  for (const button of await page.locator(BUTTONS).all()) expect((await button.boundingBox()).height).toBe(40)
+  expect((await page.locator(MAP_BUTTON).boundingBox()).height).toBe(40)
 })
 
 function recordRequests(page) {
@@ -203,7 +217,7 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
   const dialogs = page.locator('[role="dialog"]')
   const queue = async () => (await page.evaluate(() => window.__pptTest.connection.inspect())).queue
   for (let index = 0; index < 9; index++) {
-    await page.locator(BUTTONS).nth(index).click()
+    await (await revealFunction(page, FUNCTION_NAMES[index])).click()
     await expect(dialogs).toHaveCount(1)
     if (FUNCTION_CODES[index] === 'seating') {
       await expect(dialogs.locator('[data-seating-position="0_0"]')).toBeVisible()
@@ -212,7 +226,7 @@ test('對外請求 0：開頁、進班、到工作畫面、逐一按頁首各鈕
     await expect(dialogs).toHaveCount(0)
   }
   await page.getByRole('button', { name: '已解鎖', exact: true }).click()
-  await page.getByRole('button', { name: '村莊設定', exact: true }).first().click()
+  await (await revealFunction(page, '村莊設定')).click()
   await expect(pinPrompt(page)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(pinPrompt(page)).toHaveCount(0)
@@ -271,11 +285,7 @@ test('減少動態：開了減少動態時，頁首與工作畫面的轉場與�
 })
 
 async function smallClickables(page, scope) {
-  return page.locator(scope).evaluateAll(roots => roots.flatMap(root => [...root.querySelectorAll('button, a[href], input, label, [tabindex]:not([tabindex="-1"])')])
-    .filter(element => element.getClientRects().length > 0)
-    .map(element => ({ text: element.textContent.trim(), rect: element.getBoundingClientRect() }))
-    .filter(({ rect }) => rect.width < 44 || rect.height < 44)
-    .map(({ text, rect }) => `${text}：${rect.width}×${rect.height}`))
+  return page.locator(scope).locator('button, a[href], input, label, [tabindex]:not([tabindex="-1"])').evaluateAll(undersizedControls)
 }
 
 async function textBelow12(page, scope) {
@@ -301,18 +311,17 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await openWorkPage(page, { width })
     expect(await smallClickables(page, HEADER)).toEqual([])
     const controls = page.locator(BUTTONS).filter({ visible: true })
-    await expect(controls).toHaveCount(width === 390 ? 2 : 12)
-    if (width === 390) {
-      await expect(controls).toHaveText(['已解鎖', '返回列表'])
-      await page.getByRole('button', { name: '功能選單' }).click()
-      await expect(page.locator('.ppt-work-topbar__menu button')).toHaveText([...FUNCTION_NAMES, '學生點收'])
-      expect(await smallClickables(page, HEADER)).toEqual([])
-    }
+    await expect(controls).toHaveCount(width === 390 ? 0 : 5)
+    if (width !== 390) await expect(controls).toHaveText(BUTTON_NAMES)
+    await expect(page.getByRole('button', { name: '已解鎖' })).toBeVisible()
+    await more(page).click()
+    await expect(page.locator(MENU_BUTTONS)).toHaveText(width === 390 ? [...BUTTON_NAMES, ...MENU_NAMES] : MENU_NAMES)
+    expect(await smallClickables(page, HEADER)).toEqual([])
     const text = await textBelow12(page, HEADER)
     expect(text.checked).toBeGreaterThan(12)
     expect(text.small).toEqual([])
-    const targets = width === 390 ? page.locator('.ppt-work-topbar__menu button') : controls
-    for (const locator of [page.locator(MAP_BUTTON), ...await controls.all(), ...await targets.all()]) {
+    const targets = await page.locator(MENU_BUTTONS).all()
+    for (const locator of [page.locator(MAP_BUTTON), more(page), ...await controls.all(), ...targets]) {
       await expect(locator).toBeVisible()
       await locator.click({ trial: true })
     }
