@@ -14,7 +14,7 @@ function Source({ source, label, avatar, icon, student, disabled, selected, onCh
     aria-label={label} aria-pressed={Boolean(selected && (source.student
       ? selected.student === source.student && !selected.from : selected.object === source.object && !selected.from))}
     disabled={disabled} onClick={() => onChoose(source)}>
-    {avatar !== undefined && <SeatingAvatar value={avatar} />}
+    {avatar !== undefined && <SeatingAvatar value={avatar} displaySize={26} />}
     {icon && <span className="ppt-seating__source-icon" aria-hidden="true">{icon}</span>}
     {student && <b>{student.seat}號</b>}<span>{student?.name ?? label}</span>
   </button>

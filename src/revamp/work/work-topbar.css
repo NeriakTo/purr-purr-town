@@ -44,6 +44,7 @@
   border-radius: 999px; background: var(--ppt-look-mint-tint); color: var(--ppt-look-mint-deep);
   font: var(--ppt-look-label);
 }
+.ppt-work-topbar .ppt-waiting-connection > span { color: inherit; }
 .ppt-work-topbar .ppt-waiting-connection:is([data-sync-kind="offline"], [data-sync-kind="login"], [data-sync-kind="pause"], [data-sync-kind="stuck"], [data-sync-kind="issue"]) {
   background: var(--ppt-look-apricot-tint); color: var(--ppt-look-apricot-deep);
 }

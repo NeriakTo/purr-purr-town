@@ -33,7 +33,7 @@
   font-weight: 700;
 }
 
-.ppt-board__reset {
+.ppt-board__duty .ppt-board__reset {
   display: flex;
   margin: 10px 0 0 auto;
 }

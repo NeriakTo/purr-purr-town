@@ -553,7 +553,8 @@ test('只有讀取有缺口時出現讀取失敗，沒有未確認的零版存�
       return original.call(this, stores, ...args)
     }
   })
-  await page.locator('[data-ppt-function="seating"]').click()
+  await revealWorkFunctions(page)
+  await page.locator('[data-ppt-function="seating"]:visible').click()
   const root = editor(page)
   await expect(root.getByRole('alert')).toHaveText('座位表讀取失敗，請再開一次')
   await close(root).click()

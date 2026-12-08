@@ -31,7 +31,7 @@
   grid-row: 2; grid-column: 1 / -1; justify-self: end; z-index: 1;
   margin-right: var(--ppt-seating-back-offset, 16px);
 }
-.ppt-dialog--fullscreen:has(.ppt-seating__original button) { --ppt-seating-back-offset: 202px; }
+.ppt-dialog--fullscreen:has(.ppt-seating__original button) { --ppt-seating-back-offset: 174px; }
 .ppt-seating__original {
   grid-area: original; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   min-width: 0; min-height: 56px; padding: 8px 16px 8px 20px; border-top: 1px solid var(--ppt-look-line);
@@ -160,7 +160,14 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 0; width: 100%;
   padding: 6px; border: 0; border-radius: inherit; background: none; color: var(--ppt-look-text); text-align: center;
 }
-.ppt-seating__cell .ppt-avatar { box-sizing: content-box; border: 2px solid var(--ppt-look-mint); border-radius: 50%; overflow: hidden; }
+.ppt-seating__cell .ppt-avatar,
+.ppt-seating__list .ppt-avatar {
+  box-sizing: content-box; border-radius: 50%;
+  background: color-mix(in srgb, var(--ppt-look-mint) 18%, var(--ppt-look-white));
+}
+.ppt-seating__cell .ppt-avatar { padding: 2px; }
+.ppt-seating__list .ppt-avatar { padding: 1px; }
+.ppt-seating__body .ppt-avatar img { border-radius: 50%; }
 .ppt-seating__cell[data-kind=empty] > button { font: 400 12px/16px var(--ppt-look-font); color: var(--ppt-look-text-3); }
 .ppt-seating__cell[data-kind=empty][data-original] > button { font: var(--ppt-look-label); color: var(--ppt-look-apricot-deep); }
 .ppt-seating__cell[data-kind=empty][data-original] > button span { visibility: hidden; }
