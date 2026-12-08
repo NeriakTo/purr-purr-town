@@ -87,8 +87,10 @@ for (const width of [1180, 390]) {
     }
     const remove = button(chips.first(), '刪除任務類型：作業')
     await dialog.getByLabel('村長姓名').focus()
-    await page.keyboard.press('Tab')
-    await expect(remove).toBeFocused()
+    for (const name of ['顯示', '刪除任務類型：作業']) {
+      await page.keyboard.press('Tab')
+      await expect(button(dialog, name)).toBeFocused()
+    }
     await expect(remove).toHaveCSS('outline-style', 'solid')
     expect(await remove.evaluate(element => parseFloat(getComputedStyle(element).outlineWidth))).toBeGreaterThanOrEqual(2)
     await page.keyboard.press('Enter')

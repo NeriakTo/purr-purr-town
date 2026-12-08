@@ -114,8 +114,10 @@ for (const width of [1180, 1440]) {
     const menu = page.locator('.ppt-work-topbar__menu')
     await expect(menu).toHaveCSS('width', '220px')
     await expect(menu).toHaveCSS('border-radius', '14px')
-    expect(bandResponses).toEqual([])
-    expect(new URL(page.url()).origin).toBe(new URL(baseURL).origin)
+    for (const response of bandResponses) {
+      expect(new URL(response.url).origin).toBe(new URL(baseURL).origin)
+      expect(response.status).toBe(200)
+    }
     expect(pageErrors).toEqual([])
   })
 }

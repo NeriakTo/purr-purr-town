@@ -338,8 +338,9 @@ async function checkViewedData(page, check, whenOther) {
     if (date === otherKey) {
       await toggle(page).click()
       await day(page, date).click()
-    } else if (await calendar(page).isVisible()) {
-      await monthRow(page).getByRole('button', backName).click()
+    } else {
+      const back = dateRow(page).getByRole('button', backName)
+      if (await back.isVisible()) await back.click()
     }
     await check({ rows, date, today: todayKey })
     if (date === otherKey && whenOther) await whenOther()
@@ -391,6 +392,7 @@ test('所看日期切換村民廣場五格、小隊達成率與完成數，欠�
     await expect(overdue(25)).toHaveCount(1)
     await expect(overdue(24)).toHaveCount(0)
   }, async () => {
+    await toggle(page).click()
     await day(page, '2026-11-10').click()
     await expect(overdue(25)).toHaveCount(1)
     await expect(overdue(24)).toHaveCount(0)
@@ -411,6 +413,7 @@ test('切回工作畫面與重新整理都回到今天並收起月曆', async ({
   const selectDate = async () => {
     await toggle(page).click()
     await day(page, otherKey).click()
+    await toggle(page).click()
     await checkDay(page, { viewed, month: november, selected })
   }
   await selectDate()
@@ -433,12 +436,11 @@ for (const picked of [false, true]) {
     if (picked) {
       await toggle(page).click()
       await day(page, otherKey).click()
-      await toggle(page).click()
     } else {
       await toggle(page).click()
       await day(page, otherKey).click()
-      await day(page, todayKey).click()
       await toggle(page).click()
+      await day(page, todayKey).click()
     }
     await page.clock.fastForward(60_000)
     await expect(dateRow(page).locator('time')).toHaveText(picked ? viewed : '11/16（一）')
@@ -505,7 +507,10 @@ test('日誌條與月曆的可見字、提示與無障礙名稱都在定案清�
   expect(await text()).toEqual(['村莊日誌', '11/15（日）', '今天'])
   await toggle(page).click()
   for (const isOther of [false, true]) {
-    if (isOther) await day(page, otherKey).click()
+    if (isOther) {
+      await day(page, otherKey).click()
+      await toggle(page).click()
+    }
     const prefix = isOther ? ['村莊日誌', '11/18（三）', '回到今天', november, '回到今天'] : ['村莊日誌', '11/15（日）', '今天', november]
     const expectedDates = [...Array.from({ length: 30 }, (_, i) => `11 月 ${i + 1} 日`), ...Array.from({ length: 5 }, (_, i) => `12 月 ${i + 1} 日`)]
     const numbers = expectedDates.map(label => label.split(' ')[2])

@@ -56,7 +56,7 @@ for (const input of ['實體鍵盤', '螢幕數字鍵']) {
     await expect(prompt(page).getByRole('status')).toHaveText('PIN 不正確，請重輸')
 
     for (const digit of '2468') await page.keyboard.press(digit, { delay: 250 })
-    await expect(page.getByRole('heading', { name: '一般設定' })).toBeVisible()
+    await expect(page.getByRole('tabpanel', { name: '一般設定' })).toBeVisible()
     await expect(prompt(page)).toHaveCount(0)
   })
 }
@@ -79,7 +79,7 @@ test('冷卻時實體鍵盤不收數字，冷卻結束後可解鎖', async ({ pa
   await page.clock.fastForward(31_000)
   await expect(button(prompt(page), '2')).toBeEnabled()
   for (const digit of '2468') await page.keyboard.press(digit)
-  await expect(page.getByRole('heading', { name: '一般設定' })).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: '一般設定' })).toBeVisible()
   await expect(prompt(page)).toHaveCount(0)
 })
 

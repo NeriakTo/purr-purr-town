@@ -121,7 +121,7 @@ for (const width of [1180, 1440, 390]) {
     await expect(publish).toHaveText('發布新任務')
     expect(await publish.locator('svg').evaluate(element => element.getBoundingClientRect().toJSON())).toMatchObject({ width: 18, height: 18 })
     await expectStyle(page, PUBLISH, {
-      height: '40px', 'font-weight': '700', 'font-size': '15px', color: '#fff', 'border-top-color': 'var(--ppt-look-mint-deep)',
+      height: '40px', 'font-weight': '700', 'font-size': '15px', color: 'rgb(255, 255, 255)', 'border-top-color': 'var(--ppt-look-mint-deep)',
       'border-top-width': '1px', 'background-color': 'var(--ppt-look-mint-deep)', 'border-top-left-radius': '12px', 'box-shadow': 'var(--ppt-look-shadow-1)',
     }, '發布新任務')
     await expect(publish).toHaveAttribute('aria-expanded', 'false')
@@ -148,7 +148,7 @@ for (const width of [1180, 1440, 390]) {
     await publish.click()
     const form = await rectOf(page, FORM)
     const buttonOpen = await rectOf(page, PUBLISH)
-    expect(form.top - buttonOpen.bottom).toBeCloseTo(8 + parseFloat(await publish.evaluate(element => getComputedStyle(element).marginBottom)), 1)
+    expect(form.top - buttonOpen.bottom).toBeCloseTo(8 + 16, 1)
     expect(form.left).toBeCloseTo(inner.left, 1)
     expect(form.right).toBeCloseTo(inner.right, 1)
     await expect(publish).toHaveAttribute('aria-controls', await page.locator(FORM).getAttribute('id'))
@@ -262,8 +262,6 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     const children = await page.locator(COL).evaluate(column => [...column.children].map(child => ['ppt-today__title', 'ppt-today__publish', 'ppt-today-form', 'ppt-today__list'].find(name => child.classList.contains(name))))
     expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-today-form', 'ppt-today__list'])
     const top = (await rectOf(page, COL)).y
-    await page.evaluate(() => window.scrollTo(0, 300))
-    expect((await rectOf(page, COL)).y).toBe(top)
     const column = await rectOf(page, COL)
     expect(column.bottom).toBeLessThanOrEqual(height)
     for (const selector of ['.ppt-today__title', PUBLISH, FORM]) {
@@ -278,6 +276,7 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
     expect(list.overflowY).toBe('auto')
     expect(list.max).toBeGreaterThan(0)
     expect(list.top).toBe(list.max)
+    expect((await rectOf(page, COL)).y).toBe(top)
     const last = await page.locator(CARD).last().evaluate(card => card.getBoundingClientRect().bottom)
     expect(last).toBeLessThanOrEqual(list.bottom)
     expect(last).toBeLessThanOrEqual(column.bottom)

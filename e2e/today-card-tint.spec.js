@@ -7,7 +7,7 @@ const palette = [
   ['測試01', [185, 200, 210]], ['測試02', [232, 154, 76]],
 ]
 const title = index => `測試${String(index + 1).padStart(2, '0')}`
-const card = (page, index) => page.locator('.ppt-today-card').filter({ has: page.getByText(title(index), { exact: true }) })
+const card = (page, index) => page.locator('.ppt-today-card').filter({ has: page.getByText(title(index), { exact: true }).and(page.locator('.ppt-today-card__name')) })
 const body = (page, index) => card(page, index).locator('.ppt-today-card__body')
 const white = [255, 255, 255]
 
@@ -48,19 +48,22 @@ async function colors(card) {
     const css = selector => getComputedStyle(element.querySelector(selector))
     const background = rgba(getComputedStyle(element).backgroundColor)
     const face = rgba(css('.ppt-today-card__body').backgroundColor)
-    const label = css('.ppt-today-card__type')
+    const type = element.querySelector('.ppt-today-card__type')
+    const label = type && getComputedStyle(type)
     const queued = element.querySelector('.ppt-today-card__queued')
     return {
       card: background.slice(0, 3),
-      label: rgba(label.backgroundColor).slice(0, 3),
-      labelInk: rgba(label.color).slice(0, 3),
+      label: label && rgba(label.backgroundColor).slice(0, 3),
+      labelInk: label && rgba(label.color).slice(0, 3),
       body: (face[3] === 0 ? background : face).slice(0, 3),
       more: element.querySelector('.ppt-today-card__more') && rgba(css('.ppt-today-card__more').backgroundColor).slice(0, 3),
       name: rgba(css('.ppt-today-card__name').color).slice(0, 3),
       detail: rgba(css('.ppt-today-card__detail').color).slice(0, 3),
       queued: queued && {
         ink: rgba(getComputedStyle(queued).color).slice(0, 3),
-        face: rgba(getComputedStyle(queued).backgroundColor).slice(0, 3),
+        face: rgba(getComputedStyle(queued).backgroundColor)[3] === 0
+          ? (face[3] === 0 ? background : face).slice(0, 3)
+          : rgba(getComputedStyle(queued).backgroundColor).slice(0, 3),
       },
     }
   })
@@ -210,7 +213,7 @@ test('淡底主體保有滑過、按下、鍵盤聚焦及忙碌的視覺回饋',
   await button.hover()
   await expect(card(page, 0)).not.toHaveCSS('border-top-color', border)
   await page.mouse.down()
-  await expect(button).toHaveCSS('translate', 'none')
+  await expect(button).toHaveCSS('translate', '0px 4px')
   await page.mouse.move(0, 0)
   await page.mouse.up()
   await page.getByRole('button', { name: '發布新任務' }).focus()

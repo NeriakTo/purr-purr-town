@@ -40,8 +40,8 @@ const TILES = [
   ['allLeave', '整天請假', 'gray'], ['pending', '待收', 'sky'],
 ]
 const tileColors = tone => ({
-  'background-color': `var(--ppt-look-\${tone}-tint)`,
-  color: tone === 'gray' ? 'var(--ppt-look-text-2)' : `var(--ppt-look-\${tone}-deep)`,
+  'background-color': `var(--ppt-look-${tone}-tint)`,
+  color: tone === 'gray' ? 'var(--ppt-look-text-2)' : `var(--ppt-look-${tone}-deep)`,
 })
 
 for (const width of [1440, 1180, 1024, 820, 390]) {
@@ -147,7 +147,6 @@ test('焦點：卡片、收合列、「新增村民」用 Tab 拿到焦點時是
   await openWorkPage(page)
   const want = await resolveVars(page, [
     ['outline-color', 'var(--ppt-focus-outer)'], ['outline-width', 'var(--ppt-focus-width)'],
-    ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-look-shadow-1)'],
     ['box-shadow', '0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'],
   ])
   const ring = { outlineColor: want['outline-color|var(--ppt-focus-outer)'], outlineStyle: 'solid', outlineWidth: want['outline-width|var(--ppt-focus-width)'], visible: true }
@@ -156,7 +155,7 @@ test('焦點：卡片、收合列、「新增村民」用 Tab 拿到焦點時是
   await tabTo(page, '.ppt-plaza-card')
   const card = page.locator('.ppt-plaza-card').first()
   await expect(card).toBeFocused()
-  expect(await focusStyle(card)).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner), var(--ppt-look-shadow-1)'] })
+  expect(await focusStyle(card)).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'] })
   await tabTo(page, '.ppt-plaza-add')
   expect(await focusStyle(page.locator('.ppt-plaza-add'))).toEqual({ ...ring, shadow: want['box-shadow|0 0 0 var(--ppt-focus-offset) var(--ppt-focus-inner)'] })
   await page.keyboard.press('Tab')

@@ -15,10 +15,10 @@ test('新增村民只在可寫班反白，只能看的班套用共用停用色',
       return getComputedStyle(probe).color
     }
     const values = {
-      hover: resolve('--ppt-ocean-tint'),
-      edge: resolve('--ppt-button-disabled-edge'),
-      face: resolve('--ppt-button-disabled-face'),
-      ink: resolve('--ppt-button-disabled-ink'),
+      hover: resolve('--ppt-look-card'),
+      edge: resolve('--ppt-look-line-strong'),
+      ink: resolve('--ppt-look-text-2'),
+      hoverEdge: resolve('--ppt-look-mint'),
     }
     probe.remove()
     return values
@@ -30,6 +30,7 @@ test('新增村民只在可寫班反白，只能看的班套用共用停用色',
   expect(await background()).not.toBe(colors.hover)
   await add.hover()
   await expect(add).toHaveCSS('background-color', colors.hover)
+  await expect(add).toHaveCSS('border-top-color', colors.hoverEdge)
 
   await page.mouse.move(0, 0)
   await page.evaluate(scope => window.__pptTest.studentMode.setClassState(
@@ -50,7 +51,8 @@ test('新增村民只在可寫班反白，只能看的班套用共用停用色',
     color: colors.ink,
     iconStroke: colors.ink,
   })
-  expect.soft(beforeHover, '停用按鈕的底色').toBe(colors.face)
+  await expect(add).toHaveCSS('opacity', '0.45')
+  expect.soft(beforeHover, '停用按鈕的底色').toBe('rgba(0, 0, 0, 0)')
   await add.hover()
   expect(await add.evaluate(element => element.matches(':hover'))).toBe(true)
   expect(await background(), '停用按鈕滑鼠移上後的底色').toBe(beforeHover)

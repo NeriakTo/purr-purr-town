@@ -150,7 +150,7 @@ async function seedWork(page) {
   await expect(page.locator('.ppt-plaza-card')).toHaveCount(25)
 }
 
-for (const [width, height, columns, scrollbar = 0] of [[1180, 820, 3], [1180, 820, 3, 17], [1440, 900, 3]]) {
+for (const [width, height, columns, scrollbar = 0] of [[1180, 820, 3], [1180, 820, 3, 17], [1440, 900, 4]]) {
   test(`工作頁 ${width} 捲軸 ${scrollbar}：25 人、3 作業 3 公告，月曆開關不移動三個定位點`, async ({ page }, info) => {
     await page.clock.setFixedTime(fixedTime)
     await skipDefaultDemoTasks(page)

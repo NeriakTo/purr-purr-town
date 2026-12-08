@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { enter, openCard, passport, task, DAY } from './passport-fixture.js'
 import { controlHitArea } from './appearance-hit-area.js'
 
@@ -229,7 +230,7 @@ for (const width of [1180, 390]) {
       expect(await look(date.locator('.ppt-journal__day-mark'))).toMatchObject({ width: 28, height: 28, radius: '50%', shadow: 'none' })
       await snapshot(page, '村莊日誌')
       await button(page, '收起月曆').click()
-      if (width === 390) await button(page, '更多功能').click()
+      await revealWorkFunctions(page)
       await button(page, '課堂法寶').click()
       const gadgets = page.getByRole('dialog', { name: '課堂法寶' })
       await expect(button(gadgets, '開始')).toBeVisible()
