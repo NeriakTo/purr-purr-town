@@ -44,7 +44,9 @@ export function placeItem(value, item, key, students) {
   const occupant = students.get(value.seats[key])
   if (item.object) {
     if (occupant) return value
-    return { ...value, objects: { ...value.objects, [key]: item.object } }
+    const seats = { ...value.seats }
+    delete seats[key]
+    return { ...value, seats, objects: { ...value.objects, [key]: item.object } }
   }
   if (!students.has(item.student) || value.objects[key] || item.from === key) return value
   const from = item.from
@@ -54,25 +56,39 @@ export function placeItem(value, item, key, students) {
     if (occupant) seats[from] = occupant.id
     else delete seats[from]
   }
+  if (from && occupant && Object.hasOwn(value.objects, from)) {
+    const objects = { ...value.objects }
+    delete objects[from]
+    return { ...value, seats, objects }
+  }
   return { ...value, seats }
+}
+
+export function removeOverlappingObjects(value) {
+  const conflicts = Object.entries(value.objects).filter(([position]) => Object.hasOwn(value.seats, position))
+  if (!conflicts.length) return { value }
+
+  const objects = { ...value.objects }
+  for (const [position] of conflicts) delete objects[position]
+  return { value: { ...value, objects }, blockedObjects: Object.fromEntries(conflicts) }
 }
 
 export function resizeSeating(value, dimension, size, students) {
   const next = { ...value, [dimension]: size }
   const keep = (key, hidden = false) => hidden || !isInside(value, key) || isInside(next, key)
-  return {
+  return removeOverlappingObjects({
     ...next,
     seats: Object.fromEntries(Object.entries(value.seats).filter(([key, id]) => keep(key, students && !students.has(id)))),
     objects: Object.fromEntries(Object.entries(value.objects).filter(([key]) => keep(key))),
-  }
+  }).value
 }
 
 export function clearSeats(value, students) {
-  return {
+  return removeOverlappingObjects({
     ...value,
     seats: Object.fromEntries(Object.entries(value.seats).filter(([key, id]) => !isInside(value, key) || (students && !students.has(id)))),
     objects: Object.fromEntries(Object.entries(value.objects).filter(([key]) => !isInside(value, key))),
-  }
+  }).value
 }
 
 export function removeCustomObject(value, id) {

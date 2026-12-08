@@ -1,4 +1,4 @@
-import { isInside, resizeSeating, studentLabel } from './seating-model.js'
+import { isInside, removeOverlappingObjects, resizeSeating, studentLabel } from './seating-model.js'
 
 // 座位表存檔最多 50 行、50 列。更大的歷史位置鍵不可能對應可用格子。
 const largestSavedGrid = { rows: 50, cols: 50 }
@@ -47,12 +47,7 @@ export function originalSeatingMarks(value, changes, students, only) {
 }
 
 function restoreResult(value, blocked) {
-  const conflicts = Object.entries(value.objects).filter(([position]) => Object.hasOwn(value.seats, position))
-  if (!conflicts.length) return { value, blocked }
-
-  const objects = { ...value.objects }
-  for (const [position] of conflicts) delete objects[position]
-  return { value: { ...value, objects }, blocked, blockedObjects: Object.fromEntries(conflicts) }
+  return { ...removeOverlappingObjects(value), blocked }
 }
 
 export function restoreOriginalSeating(value, changes, students) {

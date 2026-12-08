@@ -20,7 +20,7 @@ const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect
 const close = root => button(root, '關閉')
 
 async function enter(page, { demo = false, value = baseValue, section = 'work', width = 1180,
-  height = width === 390 ? 844 : 820, connected = false } = {}) {
+  height = width === 390 ? 844 : 820, connected = false, students = [] } = {}) {
   await page.setViewportSize({ width, height })
   await page.goto(demo ? './?demo=1' : './')
   await page.waitForFunction(() => Boolean(window.__pptTest?.board))
@@ -28,7 +28,7 @@ async function enter(page, { demo = false, value = baseValue, section = 'work', 
     await page.evaluate(async () => { await window.__pptTest.demoClass.enter() })
     await page.evaluate(({ rows, connected }) => window.__pptTest.board.loadConfirmed({
       rows, ...(connected ? { token: 'a'.repeat(64) } : {}),
-    }), { rows: value === null ? [] : [seatingRow(value)], connected })
+    }), { rows: [...students, ...(value === null ? [] : [seatingRow(value)])], connected })
   }
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(section => window.__pptTest.shell.navigate(section), section)
@@ -381,12 +381,12 @@ test('PIN 已鎖可排座，離班關閉編輯器及巢狀小框而不送出', a
   expect((await inspect(page)).queue).toEqual([])
 })
 
-async function controlledServer(context, { reject = false, missing = false } = {}) {
+async function controlledServer(context, { reject = false, missing = false, value = baseValue, students = [] } = {}) {
   const origin = new URL(process.env.PPT_BACKEND_ORIGIN)
   expect(origin.hostname).toBe('127.0.0.1')
   const requests = []
   const time = new Date().toISOString()
-  let row = missing ? null : seatingRow()
+  let row = missing ? null : seatingRow(value)
   let classSeq = 1
   let reads = 0
   let resume
@@ -400,7 +400,7 @@ async function controlledServer(context, { reject = false, missing = false } = {
       reads++
       const full = pathname.endsWith('/state')
       return send({
-        class_id: key.class_id, class_seq: classSeq, rows: [...DEMO_ROWS, ...(row ? [row] : [])],
+        class_id: key.class_id, class_seq: classSeq, rows: [...DEMO_ROWS, ...students, ...(row ? [row] : [])],
         legacy_effects: [], payroll: [], agent_batches: [],
         ...(full ? { operations: { items: [], next: null }, transactions: { items: [], next: null } }
           : { full: false, since_seq: body.since_seq, operations: [], transactions: [] }),
@@ -411,20 +411,23 @@ async function controlledServer(context, { reject = false, missing = false } = {
     await blocked
     const receipts = body.ops.map(op => {
       const prev = row
-      const noop = !reject && JSON.stringify(prev?.value) === JSON.stringify(op.payload)
+      const overlap = Object.keys(op.payload.seats).some(position => Object.hasOwn(op.payload.objects, position))
+      const rejected = reject || overlap
+      const noop = !rejected && JSON.stringify(prev?.value) === JSON.stringify(op.payload)
       const changes = []
       if (reject) {
         row = seatingRow({ ...baseValue, view: 'student' }, 2)
         classSeq++
-      } else if (!noop) {
+      } else if (!noop && !rejected) {
         row = seatingRow(op.payload, (prev?.rev ?? 0) + 1)
         changes.push({ ...row, prev_rev: prev?.rev ?? 0, prev_value: prev?.value ?? null, last_op_id: op.op_id })
         classSeq++
       }
       return {
-        op_id: op.op_id, status: reject ? 'rejected' : 'committed', replayed: false,
-        code: reject ? 'STALE_STATE' : noop ? 'NOOP' : 'OK', changes, class_seq: reject ? null : classSeq,
-        warning: null, warnings: [], committed_at: reject ? null : time,
+        op_id: op.op_id, status: rejected ? 'rejected' : 'committed', replayed: false,
+        code: reject ? 'STALE_STATE' : overlap ? 'INVALID_PAYLOAD' : noop ? 'NOOP' : 'OK',
+        changes, class_seq: rejected ? null : classSeq,
+        warning: null, warnings: [], committed_at: rejected ? null : time,
         result: { noop, transactions: [], effects_added: [], effects_reversed: [] },
       }
     })
@@ -432,6 +435,34 @@ async function controlledServer(context, { reject = false, missing = false } = {
   })
   return { requests, reads: () => reads, resume }
 }
+
+test('1920×1080 點擊放物件到保留座位，顯示讓出提示並存檔', async ({ page, context }) => {
+  const id = studentIdOf(3)
+  const row = DEMO_ROWS.find(row => row.entity === 'student' && row.key.student_id === id)
+  const students = [{ ...row, rev: row.rev + 1, value: { ...row.value, enrollment_status: 'home_study' } }]
+  const value = { ...baseValue, seats: { ...baseValue.seats, '1_0': id } }
+  const server = await controlledServer(context, { value, students })
+  await enter(page, { width: 1920, height: 1080, connected: true, value, students })
+  await expect.poll(server.reads).toBeGreaterThan(0)
+  const root = await openEditor(page)
+  const target = position(root, 1, 0)
+  await expect(target).toHaveText('空位')
+  await clickCenter(page, root.getByRole('tab', { name: '物件', exact: true }))
+  await clickCenter(page, item(root, '門'))
+  await clickCenter(page, target)
+  await expect(target).toHaveText('門')
+  await expect(root.getByRole('status').filter({ hasText: '保留座位' })).toHaveText('3號 測試03的保留座位已讓出')
+  await clickCenter(page, close(root))
+  await expect(root).toHaveCount(0)
+  await expect.poll(() => server.requests.length).toBe(1)
+  const payload = { ...value, seats: baseValue.seats, objects: { ...value.objects, '1_0': 'door' } }
+  expect(server.requests[0].payload).toEqual(payload)
+  server.resume()
+  await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
+  const { attention, rows } = await inspect(page)
+  expect(attention).toEqual([])
+  expect(rows.find(row => row.entity === 'seating')).toMatchObject({ rev: 2, value: payload })
+})
 
 for (const [name, options] of [
   ['已存未編輯送確認版，無異動收據結案', {}],

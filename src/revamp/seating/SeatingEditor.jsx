@@ -22,7 +22,7 @@ const accessibility = {
   },
 }
 
-export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive,
+export function SeatingEditor({ first, students, reservedStudents, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive,
   readFailed, originalChanges }) {
   const [base, setBase] = useState(first)
   const [value, setValue] = useState(first.value)
@@ -32,6 +32,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   const [drag, setDrag] = useState(null)
   const [busy, setBusy] = useState(false)
   const [blockedRestore, setBlockedRestore] = useState(null)
+  const [releasedSeat, setReleasedSeat] = useState('')
   const saving = useRef(false)
   const cancelDrag = useRef(false)
   const body = useRef(null)
@@ -53,6 +54,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
       objectNames: Object.values(blockedObjects ?? {}).map(id => objectLabel(restoredCatalog.get(id)) || '物件'),
     })
     setSelected(null)
+    setReleasedSeat('')
     setProblem('')
     setReset(version => version + 1)
     body.current?.closest('[data-ppt-dialog]')?.querySelector('.ppt-dialog__close')?.focus()
@@ -62,6 +64,9 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
     if (disabled) return false
     const next = placeItem(value, item, key, students)
     if (next === value) return false
+    const former = item.object && Object.hasOwn(value.seats, key) && !Object.hasOwn(next.seats, key)
+    const student = former && reservedStudents.get(value.seats[key])
+    setReleasedSeat(former ? (student?.name?.trim() ? `${studentLabel(student)}的保留座位已讓出` : '1 個保留座位已讓出') : '')
     setValue(next)
     setProblem('')
     return true
@@ -98,6 +103,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
               setBase(latest)
               setValue(latest.value)
               setBlockedRestore(null)
+              setReleasedSeat('')
               setSelected(null)
               setProblem('')
               setReset(version => version + 1)
@@ -162,7 +168,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
           catch { setProblem('無法開啟列印視窗') }
         }} />
     </div>
-    {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0) && <div className="ppt-seating__original">
+    {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0 || releasedSeat) && <div className="ppt-seating__original">
       {originalSummary && <>
         <span className="ppt-seating__restore-icon"><RestoreIcon /></span>
         <p><b>小野修改前：</b>{originalSummary.slice('小野修改前：'.length)}</p>
@@ -174,6 +180,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
         <p role="status">{blockedStudents.length} 位村民沒排回，原位置已有人或物件：{blockedStudents.map(studentLabel).join('、')}</p>}
       {blockedObjectNames.length > 0 &&
         <p role="status">{blockedObjectNames.length} 個物件沒放回，原位置已有人：{blockedObjectNames.join('、')}</p>}
+      {releasedSeat && <p role="status">{releasedSeat}</p>}
     </div>}
     <div className="ppt-seating__body" ref={body}>
       <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={accessibility}
