@@ -25,7 +25,7 @@ async function inspect(page, dialog, stage, width) {
     }
     const contains = (outer, inner) => inner.left >= outer.left && inner.right <= outer.right &&
       inner.top >= outer.top && inner.bottom <= outer.bottom
-    const marks = [...node.querySelectorAll('.ppt-seating__current-move, .ppt-seating__original-seat')]
+    const marks = [...node.querySelectorAll('.ppt-seating__current-move, .ppt-seating__original-tag')]
     const outside = marks.filter(mark => {
       const number = mark.querySelector('b')
       const range = document.createRange()
@@ -35,8 +35,11 @@ async function inspect(page, dialog, stage, width) {
         !contains((mark.closest('button') ?? cell).getBoundingClientRect(), mark.getBoundingClientRect())
     }).map(mark => mark.textContent)
     const overlapping = [...node.querySelectorAll('.ppt-seating__cell[data-original]')].filter(cell => {
-      const [current, prior] = [cell.querySelector('.ppt-seating__current-move'), cell.querySelector('.ppt-seating__original-seat')]
-      return current && current.getBoundingClientRect().bottom > prior.getBoundingClientRect().top
+      const [current, prior] = [cell.querySelector('.ppt-seating__current-move b'), cell.querySelector('.ppt-seating__original-tag')]
+      if (!current || !prior) return false
+      const a = current.getBoundingClientRect()
+      const b = prior.getBoundingClientRect()
+      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
     }).map(cell => cell.innerText)
     const scroll = node.querySelector('.ppt-seating__scroll')?.getBoundingClientRect()
     const dialog = node.getBoundingClientRect()

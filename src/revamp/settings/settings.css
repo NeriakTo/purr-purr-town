@@ -282,6 +282,15 @@
   background: var(--ppt-look-card); color: var(--ppt-look-text); font: var(--ppt-look-body);
 }
 .ppt-settings :is(input, select):focus-visible { outline: none; border-color: var(--ppt-look-mint-deep); box-shadow: var(--ppt-look-focus); }
+.ppt-settings [role=tabpanel]:not(.ppt-settings__general) .ppt-button {
+  border: 1px solid var(--ppt-look-line-strong); border-radius: 10px;
+  background: var(--ppt-look-card); color: var(--ppt-look-text);
+  font: 600 14px/20px var(--ppt-look-font); box-shadow: var(--ppt-look-shadow-1);
+}
+.ppt-settings [role=tabpanel]:not(.ppt-settings__general) .ppt-button:hover { background: var(--ppt-look-hover); }
+.ppt-settings [role=tabpanel]:not(.ppt-settings__general) :is(.ppt-settings__primary, .ppt-button[aria-pressed=true]):not(:disabled) {
+  background: var(--ppt-look-mint-tint); border-color: var(--ppt-look-mint); color: var(--ppt-look-mint-deep);
+}
 .ppt-settings__footer { gap: 10px; padding: 14px 24px; border-color: var(--ppt-look-line); background: var(--ppt-look-card); }
 .ppt-settings__messages { font: var(--ppt-look-caption); color: var(--ppt-look-text-2); }
 .ppt-settings__general:not([hidden]) { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-content: start; }

@@ -185,7 +185,24 @@ test('尺寸驗證、選圖示，清空保留目錄且移除自訂物件清掉�
   const remove = root.getByRole('toolbar', { name: '已選物件' }).getByRole('button', { name: '移除座位格物件 測試物件一' })
   expect(await remove.boundingBox()).toMatchObject({ height: 28 })
   await expect(position(root, 2, 0).locator('..').getByRole('button', { name: '移除座位格物件 測試物件一' })).toHaveCount(0)
-  await remove.click()
+  const touch = await page.context().newCDPSession(page)
+  try {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+    await expect.poll(() => page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+    const hitArea = await remove.evaluate(button => {
+      const target = getComputedStyle(button, '::after')
+      return { width: parseFloat(target.width), height: parseFloat(target.height) }
+    })
+    expect(hitArea.width).toBeGreaterThanOrEqual(44)
+    expect(hitArea.height).toBeGreaterThanOrEqual(44)
+    const { x, y, width } = await remove.boundingBox()
+    const pressedAt = { x: x + width / 2, y: y - 4 }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pressedAt] })
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    await touch.detach()
+  }
   await expect(position(root, 2, 0)).toHaveText('空位')
   await expect(position(root, 2, 1)).toHaveText('測試物件一')
   await button(root, '清空').click()
@@ -429,7 +446,9 @@ test('開窗受阻只顯示列印異常，保留可操作草稿', async ({ page 
 test('一般示範班進場可排座，關閉後重開保留本機待送預估', async ({ page }) => {
   await enter(page, { demo: true })
   const root = await openEditor(page)
-  await expect(root.getByRole('tabpanel', { name: '學生' }).getByText('還沒入座 7 人', { exact: true })).toBeVisible()
+  const waiting = root.getByRole('tab', { name: '學生' }).getByTitle('還沒入座', { exact: true })
+  await expect(waiting).toBeVisible()
+  await expect(waiting).toHaveText('7')
   await expect(root.locator('[data-seating-position]').filter({ hasText: '測試01' })).toHaveCount(1)
   await button(root, '清空').click()
   await item(root, '1號 測試01').click()
