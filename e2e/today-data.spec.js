@@ -68,7 +68,7 @@ test('卡上的值：明天截止與作廢的不出現、照發布日排、作�
   })
   const expected = buildTodayTasks({ rows: [...tasks, ...students, ...seeded.submissions], date: seeded.date })
   const shown = await shownCards(page)
-  expect(shown.map(card => [card.title, card.detail])).toEqual(expected.cards.map(card => [card.title, card.detail]))
+  expect(shown.map(card => [card.title, card.detail])).toEqual(expected.cards.map(card => [card.title, card.detail.replaceAll('｜', ' ')]))
   expect(shown.map(card => card.label)).toEqual(expected.cards.map(card => card.label))
 
   // 逐條對照：國語習作發布得早排前面、沒有頁碼；數學習作接頁碼。

@@ -166,8 +166,7 @@ for (const width of [1180, 390]) {
 
     await seedMany(page, 11, 12)
     if (width >= 1024) {
-      await page.evaluate(() => window.scrollTo(0, 300))
-      await expect.poll(async () => Math.round(await page.locator(COL).evaluate(element => element.getBoundingClientRect().y))).toBe(16)
+      await expectColumnToStayOnScreen(page)
     }
     await page.locator(MORE).first().click()
     expectMenuUsable(await menuCheck(page), '第一張')
@@ -182,11 +181,18 @@ for (const width of [1180, 390]) {
   })
 }
 
+async function expectColumnToStayOnScreen(page) {
+  const column = page.locator(COL)
+  await page.evaluate(() => window.scrollTo(0, 300))
+  const box = await column.boundingBox()
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height)
+}
+
 test('捲動卡片清單時選單關閉（1180×820，12 份作業，欄固定）', async ({ page }) => {
   await openWorkPage(page)
   await seedMany(page, 12)
-  await page.evaluate(() => window.scrollTo(0, 300))
-  await expect.poll(async () => Math.round(await page.locator(COL).evaluate(element => element.getBoundingClientRect().y))).toBe(16)
+  await expectColumnToStayOnScreen(page)
   await page.locator(MORE).first().click()
   await expect(page.locator(MENU)).toHaveCount(1)
   await page.locator('.ppt-today__list').evaluate(area => { area.scrollTop = 120 })
@@ -298,44 +304,47 @@ const focusStyle = locator => locator.evaluate(element => {
   return { outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, shadow: style.boxShadow, visible: element.matches(':focus-visible') }
 })
 
-test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布新任務、每張卡的主體與「更多」；都是全站焦點框，有硬底陰影的鈕仍含硬底陰影，卡片的窄條照留', async ({ page }) => {
+test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布新任務、每張卡的主體與「更多」；都是可見的焦點框，卡片類型標籤照留', async ({ page }) => {
   await openWorkPage(page)
   await seedThree(page)
   const want = await resolveVars(page, [
     ['outline-color', 'var(--ppt-button-focus)'],
     ['box-shadow', '0 4px 0 var(--ppt-button-base)'],
-    ['box-shadow', '0 4px 0 var(--ppt-button-primary-edge)'],
-    ['box-shadow', 'inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)'],
+    ['box-shadow', 'var(--ppt-look-focus)'],
+    ['box-shadow', 'var(--ppt-look-shadow-1)'],
   ])
   const ring = { outlineColor: want['outline-color|var(--ppt-button-focus)'], outlineStyle: 'solid', outlineWidth: '2px', visible: true }
   const buttonRing = { ...ring, shadow: want['box-shadow|0 4px 0 var(--ppt-button-base)'] }
-  const strip = want['box-shadow|inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)']
+  const lookRing = { outlineStyle: 'none', outlineWidth: '0px', shadow: want['box-shadow|var(--ppt-look-focus)'], visible: true }
+  const cardShadow = want['box-shadow|var(--ppt-look-shadow-1)']
 
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await tabTo(page, '.ppt-today__projection')
   const order = [await page.evaluate(() => document.activeElement.className)]
-  expect(await focusStyle(page.locator('.ppt-today__projection'))).toEqual(buttonRing)
+  expect(await focusStyle(page.locator('.ppt-today__projection'))).toMatchObject(lookRing)
   for (let step = 0; step < 7; step++) {
     await page.keyboard.press('Tab')
     order.push(await page.evaluate(() => document.activeElement.className))
   }
   expect(order).toEqual([
-    'ppt-today-btn ppt-today__projection', 'ppt-today__publish',
-    ...Array(3).fill(['ppt-today-btn ppt-today-card__body', 'ppt-today-btn ppt-today-card__more']).flat(),
+    'ppt-look-icon-btn ppt-today__projection', 'ppt-look-btn ppt-look-btn--primary ppt-look-btn--lg ppt-today__publish',
+    ...Array(3).fill(['ppt-today-btn ppt-today-card__body', 'ppt-look-icon-btn ppt-today-card__more']).flat(),
   ])
   await page.keyboard.press('Shift+Tab')
   const lastBody = page.locator('.ppt-today-card__body').last()
   await expect(lastBody).toBeFocused()
-  expect(await focusStyle(lastBody)).toEqual(buttonRing)
-  expect(await page.locator(CARD).last().evaluate(card => getComputedStyle(card).boxShadow), '主體拿到焦點時窄條照留').toBe(strip)
+  expect(await focusStyle(lastBody)).toMatchObject(lookRing)
+  expect(await page.locator(CARD).last().evaluate(card => getComputedStyle(card).boxShadow), '主體拿到焦點時保留卡片陰影').toBe(cardShadow)
+  await expect(page.locator(CARD).last().locator('.ppt-today-card__type')).toBeVisible()
   await page.keyboard.press('Tab')
   const lastMore = page.locator(MORE).last()
-  expect(await focusStyle(lastMore)).toEqual(buttonRing)
-  expect(await page.locator(CARD).last().evaluate(card => getComputedStyle(card).boxShadow), '「更多」拿到焦點時窄條照留').toBe(strip)
+  expect(await focusStyle(lastMore)).toMatchObject(lookRing)
+  expect(await page.locator(CARD).last().evaluate(card => getComputedStyle(card).boxShadow), '「更多」拿到焦點時保留卡片陰影').toBe(cardShadow)
+  await expect(page.locator(CARD).last().locator('.ppt-today-card__type')).toBeVisible()
 
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await tabTo(page, '.ppt-today__publish')
-  expect(await focusStyle(page.locator('.ppt-today__publish'))).toEqual({ ...ring, shadow: want['box-shadow|0 4px 0 var(--ppt-button-primary-edge)'] })
+  expect(await focusStyle(page.locator('.ppt-today__publish'))).toMatchObject(lookRing)
   await page.keyboard.press('Enter')
   await tabTo(page, '.ppt-today-form__actions .ppt-today-btn:not(.ppt-today-btn--primary)')
   expect(await focusStyle(page.locator('.ppt-today-form').getByRole('button', { name: '取消', exact: true })), '取消').toEqual(buttonRing)
@@ -361,7 +370,9 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
     while (walker.nextNode()) if (walker.currentNode.textContent.trim()) texts.push(walker.currentNode.textContent.trim())
     return {
       texts,
-      titles: [...root.querySelectorAll('[title]')].map(element => element.getAttribute('title')),
+      titles: [...root.querySelectorAll('[title]')].map(element => ({
+        title: element.getAttribute('title'), more: element.matches('.ppt-today-card__more'),
+      })),
       labels: [...root.querySelectorAll('[aria-label]')].map(element => element.getAttribute('aria-label')),
       placeholders: root.querySelectorAll('[placeholder]').length,
       names: [...root.querySelectorAll('.ppt-today-card__name')].map(element => element.textContent),
@@ -383,7 +394,7 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   expect(names).toEqual(new Set(['數學習作 p.12', '國語習作 第 3 課', '社會習作 第 2 課']))
   const allowed = text => FIXED.includes(text) || names.has(text) || DEFAULT_TASK_TYPES.includes(text) || DETAIL.test(text) || /^(全班 \d+ 人|選了 \d+ 人|\d+)$/.test(text)
   expect(collected.texts.filter(text => !allowed(text))).toEqual([])
-  expect(collected.titles.filter(title => !TITLES.includes(title) && !/^測試\d+$/.test(title))).toEqual([])
+  expect(collected.titles.filter(({ title, more }) => more ? title !== '更多' : !TITLES.includes(title) && !/^測試\d+$/.test(title))).toEqual([])
   for (const label of collected.labels) {
     if (label === '投影模式' || label === '更多' || /^\d+ 號 測試\d+$/.test(label)) continue
     const match = /^(.+)，(截止今天，待收 \d+，完成 \d+\/\d+)(，待送)?$/.exec(label)

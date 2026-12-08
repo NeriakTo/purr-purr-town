@@ -26,7 +26,7 @@ export default function TaskCard({ card, menuOpen, busy, disabled, onOpen, onTog
             <i className="ppt-today-card__dot" aria-hidden="true" />
             <span>待收 <b>{card.pending}</b></span>{' '}
             <i className="ppt-today-card__dot" aria-hidden="true" />
-            <span>完成 <b>{card.done}/{card.total}</b></span>
+            <span>完成 <b>{`${card.done}/${card.total}`}</b></span>
           </> : card.detail}
         </span>
       </button>

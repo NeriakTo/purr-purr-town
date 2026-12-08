@@ -152,7 +152,7 @@ for (const width of [1180, 1163, 1440]) {
     }, '卡片')
     await expectStyle(page, '.ppt-today__list', { 'row-gap': '10px' }, '卡片間距')
     await expectStyle(page, CARD + ' .ppt-today-card__body', {
-      'background-color': 'transparent', 'border-top-width': '0px', 'box-shadow': 'none', 'row-gap': '4px',
+      'background-color': 'rgba(0, 0, 0, 0)', 'border-top-width': '0px', 'box-shadow': 'none', 'row-gap': '4px',
     }, '主體')
     await expectStyle(page, CARD + ' .ppt-today-card__type', {
       height: '22px', 'border-top-left-radius': '6px', 'font-size': '12px', 'font-weight': '600',
@@ -218,7 +218,7 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await expectStyle(page, '.ppt-today__title', { 'min-height': '32px', 'column-gap': '8px' }, '標題列')
     await expectStyle(page, '.ppt-today__heading', { 'font-size': width < 1280 ? '17px' : '18px', 'font-weight': '700', color: 'var(--ppt-look-text)', 'column-gap': '8px' }, '今日任務')
     await expectStyle(page, '.ppt-today__projection', {
-      'background-color': 'transparent', 'border-top-width': '0px',
+      'background-color': 'rgba(0, 0, 0, 0)', 'border-top-width': '0px',
       'border-top-left-radius': '8px', 'box-shadow': 'none',
     }, '投影模式鈕')
     await projection.hover()
