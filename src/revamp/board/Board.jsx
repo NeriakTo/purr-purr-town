@@ -52,7 +52,7 @@ export default function Board() {
       </header>
       {!longRoster && duty}
       {board && (
-        <div className="ppt-work-scroll ppt-board__scroll">
+        <div className="ppt-work-scroll ppt-look-scroll ppt-board__scroll">
           {longRoster && duty}
           {board.notes.length ? board.notes.map(note => (
             <div key={note.id} className="ppt-board__note" data-board-color={note.color}
