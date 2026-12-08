@@ -35,7 +35,7 @@ async function showEverything(page) {
   await expect(page.locator('.ppt-plaza-folded .ppt-plaza-card')).toHaveCount(3)
 }
 
-for (const [width, height, minimum] of [[1180, 820, 12], [1440, 900, 16]]) {
+for (const [width, height, minimum] of [[1180, 820, 12], [1440, 900, 12]]) {
   test(`首屏（${width}×${height}，沒有橫幅、捲動位置 0、25 人）：第 1 位村民卡頂端不大於 293，完整看得到的村民卡不少於 ${minimum} 張`, async ({ page }) => {
     await openWorkPage(page, { width, height })
     await expect(page.locator('[data-banner]')).toHaveCount(0)

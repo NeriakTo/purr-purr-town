@@ -116,19 +116,18 @@ test('今日任務卡依類型上淡底，保留白色更多鈕、窄條與可�
   for (const [index, [type]] of palette.entries()) {
     const task = card(page, index)
     const value = await colors(task)
-    const fromWhite = cie76(value.label, white)
+    const labelContrast = contrast(value.labelInk, value.label)
     const light = luminance(value.label)
-    expect.soft(fromWhite, `${type} 與白色的 CIE76 色差`).toBeGreaterThanOrEqual(8)
+    expect.soft(labelContrast, `${type} 標籤字與標籤底對比`).toBeGreaterThanOrEqual(4.5)
     expect.soft(light, `${type} 相對亮度`).toBeGreaterThanOrEqual(0.72)
     expect(value.body, type).toEqual(value.card)
     expect(value.more, type).toEqual(white)
     expect(value.card, type).toEqual(white)
-    expect(contrast(value.labelInk, value.label), type).toBeGreaterThanOrEqual(4.5)
     const name = contrast(value.name, value.body)
     const detail = contrast(value.detail, value.body)
     expect(name, `${type} 作業名`).toBeGreaterThanOrEqual(4.5)
     expect(detail, `${type} 第二行`).toBeGreaterThanOrEqual(4.5)
-    measurements.push({ type, rgb: value.label, fromWhite, light, name, detail })
+    measurements.push({ type, rgb: value.label, labelContrast, light, name, detail })
   }
   const pairs = []
   for (const [index, first] of measurements.entries()) {

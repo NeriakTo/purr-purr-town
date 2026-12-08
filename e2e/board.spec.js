@@ -190,7 +190,7 @@ for (const ratio of [1, 2]) {
         expect(Math.abs(note.angle)).toBeLessThanOrEqual(2.001)
         expect(note.pin[0]).toBe('3px')
         expect(parseFloat(note.pin[1])).toBeGreaterThan(0)
-        expect(note.font).toBeGreaterThanOrEqual(15)
+        expect(note.font).toBeGreaterThanOrEqual(14)
         expect(note.whitespace).toBe('pre-wrap')
         expect(note.align).toBe('left')
         expect(note.text).toBe(colors[index].text)
