@@ -170,12 +170,11 @@ function ClassStatusConflict({ record }) {
 }
 
 function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
-  const { group, line } = item
+  const { group, line, programmerError } = item
   const { latest: record, members, actions } = group
   const writeReason = useClassWritePolicy(scope)?.reason
   const reapply = actions.includes('reapply')
   const retryCancellation = actions.includes('retry_cancellation')
-  const programmerError = record.programmerError === true && !item.seatRejection
   const undo = record.code === 'UNDO_CONFLICT' && connectionUndoEvidence(connection, record)
   const className = connection.entities.class?.find(row => row.value?.name)?.value.name
   const disabled = members.some(member => busy.has(member.op_id))

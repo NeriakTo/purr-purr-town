@@ -1,6 +1,6 @@
 import { STATUSES } from '../checkin/checkin-model.js'
 import { taskName } from '../today/today-model.js'
-import { deliveryIssue } from './delivery-issues.js'
+import { deliveryIssue, isSeatingOverlapRejection } from './delivery-issues.js'
 import { correctionRoundActions } from '../ops/correction.definitions.js'
 import { occupiesSeat } from '../ops/roster.definitions.js'
 
@@ -105,7 +105,10 @@ export function attentionSections(connection) {
       ? original.actions.filter(action => action !== 'reapply') : original.actions
     const group = { ...original, actions }
     const line = lineOf(connection, latest.operation, latest.code)
-    const item = { group, line, seatRejection: addVillagerRejection(connection, latest) }
+    const seatRejection = addVillagerRejection(connection, latest)
+    const programmerError = latest.programmerError === true && !seatRejection &&
+      !isSeatingOverlapRejection(latest.operation, latest.code)
+    const item = { group, line, seatRejection, programmerError }
     if (actions.includes('retry_cancellation') || actions.includes('reapply') || latest.code === 'UNDO_CONFLICT') {
       standalone.push(item)
       continue
