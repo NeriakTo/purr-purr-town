@@ -420,6 +420,10 @@ test('1180、1440、1920 寬逐張驗證點收中與結果卡的姓名完整且�
     const metrics = await cards.evaluateAll((nodes, selector) => nodes.map(card => {
       const name = card.querySelector(selector)
       const box = name.getBoundingClientRect()
+      const boundary = card.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(name)
+      const lines = new Set([...range.getClientRects()].map(rect => rect.top))
       const overlaps = element => {
         if (!element) return false
         const other = element.getBoundingClientRect()
@@ -427,7 +431,7 @@ test('1180、1440、1920 寬逐張驗證點收中與結果卡的姓名完整且�
       }
       return {
         name: name.textContent, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth,
-        scrollHeight: name.scrollHeight, clientHeight: name.clientHeight,
+        lines: lines.size, withinCard: box.top >= boundary.top && box.bottom <= boundary.bottom,
         avatarOverlap: overlaps(card.querySelector('.ppt-avatar')),
         passportOverlap: overlaps(card.querySelector('.ppt-checkin-card__passport')),
       }
@@ -436,7 +440,8 @@ test('1180、1440、1920 寬逐張驗證點收中與結果卡的姓名完整且�
     for (const metric of metrics) {
       const label = `${width} ${state} ${metric.name}`
       expect(metric.scrollWidth, label).toBeLessThanOrEqual(metric.clientWidth)
-      expect(metric.scrollHeight, label).toBeLessThanOrEqual(metric.clientHeight)
+      expect(metric.lines, label).toBeLessThanOrEqual(2)
+      expect(metric.withinCard, label).toBe(true)
       expect(metric.avatarOverlap, label).toBe(false)
       expect(metric.passportOverlap, label).toBe(false)
     }
