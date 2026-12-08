@@ -6,8 +6,7 @@ const now = '2026-12-01T00:00:00Z'
 export const semester = '114-2'
 export const button = (root, name) => root.getByRole('button', { name, exact: typeof name === 'string' })
 export const dialogOf = page => page.getByRole('dialog', { name: '評語助手', exact: true })
-export const entryOf = page => page.locator('.ppt-work-topbar [data-ppt-function="comments"]' +
-  (page.viewportSize()?.width === 390 ? ':visible' : ''))
+export const entryOf = page => page.locator('.ppt-work-topbar [data-ppt-function="comments"]:visible')
 export const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
 export const commentRow = (seat, value, term = semester, rev = 1) => ({
   entity: 'comment', key: { student_id: studentIdOf(seat), semester: term }, rev,
@@ -106,7 +105,7 @@ export async function enter(page, { width = 1180, demo = false, connected = fals
 }
 
 export async function clickCommentEntry(page) {
-  await revealWorkFunctions(page)
+  if (!await entryOf(page).isVisible()) await revealWorkFunctions(page)
   await entryOf(page).click()
 }
 

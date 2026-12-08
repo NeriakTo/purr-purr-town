@@ -589,7 +589,7 @@ test.describe('評語操作的窄版及鍵盤', () => {
     }
     await button(root, '關閉').tap()
     await expect(root).toHaveCount(0)
-    await expect(button(page, '功能選單')).toBeFocused()
+    await expect(button(page, '更多功能')).toBeFocused()
   })
 })
 

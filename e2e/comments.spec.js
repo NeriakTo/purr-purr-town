@@ -47,7 +47,7 @@ for (const width of [1180, 390, 1440]) {
     await expect(observation).toHaveValue('測試舊學期')
     await page.keyboard.press('Escape')
     await expect(root).toHaveCount(0)
-    await expect(width === 390 ? button(page, '功能選單') : entryOf(page)).toBeFocused()
+    await expect(width === 390 ? button(page, '更多功能') : entryOf(page)).toBeFocused()
   })
 }
 

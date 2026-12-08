@@ -112,7 +112,8 @@
 
 .ppt-today__list { display: grid; gap: 10px; align-content: start; margin: 0; padding: 0; list-style: none; }
 .ppt-look-panel > .ppt-today__list { flex: 1 1 auto; }
-:is(.ppt-today__projection, .ppt-today__publish, .ppt-today-card__body, .ppt-today-card__more):focus-visible {
+.ppt-look-panel .ppt-today__publish:focus-visible,
+:is(.ppt-today__projection, .ppt-today-card__more):focus-visible {
   outline: 0 none;
   box-shadow: var(--ppt-look-focus);
 }
