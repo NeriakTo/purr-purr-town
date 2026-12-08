@@ -1,3 +1,4 @@
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { expect, test } from '@playwright/test'
 import { typeTestPin, pinPrompt } from './pin-fixture.js'
 import {
@@ -172,6 +173,7 @@ test('座位表回摘要走既有存檔，平常入口沒有摘要按鈕', async
   await returnAndCheck(root, card, seating, state)
   await expect.poll(() => sent.filter(op => op.type === 'seating.save')).toHaveLength(1)
   await button(history(page), '關閉').click()
+  await revealWorkFunctions(page)
   await page.locator('[data-ppt-function="seating"]:visible').click()
   await expect(seating).toBeVisible()
   await expect(returnButton(seating)).toHaveCount(0)

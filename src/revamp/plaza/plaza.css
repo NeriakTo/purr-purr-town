@@ -43,7 +43,7 @@
   grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 112px)); justify-content: start;
 }
 @container (width < 440px) {
-  .ppt-plaza-squad .ppt-plaza-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ppt-plaza-squad .ppt-plaza-grid { grid-template-columns: repeat(3, minmax(104px, 1fr)); overflow-x: auto; }
 }
 .ppt-plaza-card, .ppt-plaza-add {
   position: relative; display: flex; flex-direction: column; align-items: center;
@@ -67,6 +67,7 @@
   font: 700 12px/16px var(--ppt-look-font);
 }
 .ppt-plaza-card__marks { position: absolute; top: 8px; right: 8px; display: grid; gap: 4px; }
+.ppt-plaza-card__marks:has(.ppt-plaza-mark + .ppt-plaza-mark) { height: calc(64px + 8px); align-content: space-between; }
 .ppt-plaza-mark svg { width: 12px; height: 12px; }
 .ppt-plaza-mark--overdue { background: var(--ppt-look-pink-deep); color: var(--ppt-look-card); }
 .ppt-plaza-mark--pending { background: var(--ppt-look-sky-tint); color: var(--ppt-look-sky-deep); }
@@ -105,6 +106,7 @@
 @media (max-width: 760px) {
   .ppt-plaza { height: auto; }
   .ppt-plaza__scroll { overflow: visible; }
+  .ppt-plaza-squad .ppt-plaza-grid { grid-template-columns: repeat(3, minmax(112px, 1fr)); }
   .ppt-plaza-bar { width: min(120px, 12vw); }
 }
 

@@ -76,14 +76,14 @@ async function expectStyle(page, selector, want, label) {
 }
 
 for (const [width, height] of [[1180, 820], [1440, 900]]) {
-  test(`欄位結構與欄內捲動（${width}×${height}）：子元素依序是標題列、發布新任務、任務卡清單（欄內捲動區）；12 份作業捲到欄固定後欄不超出視窗、清單捲得到最後一張`, async ({ page }) => {
+  test(`欄位結構與欄內捲動（${width}×${height}）：子元素依序是標題列、發布新任務、任務卡清單（欄內捲動區）；12 份作業時欄固定在視窗內、清單捲得到最後一張`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height })
     await seedTasks(page, 12)
     const children = await page.locator(COL).evaluate(column => [...column.children].map(child => child.className))
-    expect(children).toEqual(['ppt-today__title', 'ppt-today__publish', 'ppt-work-scroll ppt-today__list'])
+    expect(children).toEqual(['ppt-today__title ppt-look-panel__head', 'ppt-look-btn ppt-look-btn--primary ppt-look-btn--lg ppt-today__publish', 'ppt-work-scroll ppt-today__list'])
     await page.evaluate(() => window.scrollTo(0, 300))
-    await expect.poll(async () => Math.round((await rectOf(page, COL)).y)).toBe(16)
     const column = await rectOf(page, COL)
+    expect(column.top, '第二欄上緣').toBeGreaterThanOrEqual(0)
     expect(column.bottom, '第二欄下緣').toBeLessThanOrEqual(height)
     for (const selector of ['.ppt-today__title', '.ppt-today__publish']) {
       const rect = await rectOf(page, selector)
@@ -121,47 +121,61 @@ for (const [width, height] of [[1180, 820], [1440, 900]]) {
   })
 }
 
-const taskFace = 'var(--ppt-task-type-blue-soft)'
-for (const [width, cardHeight, lines] of [[1180, 72, 2], [1163, 72, 2], [1440, 58, 1]]) {
-  test(`任務卡（寬度 ${width}）：卡高 ${cardHeight}、第二行 ${lines} 行；外觀是指定變數的值；窄條和主體不重疊；待送標記不改變卡高`, async ({ page }) => {
+for (const width of [1180, 1163, 1440]) {
+  test(`任務卡（寬度 ${width}）：類型標籤和任務名同列、下一列顯示進度，更多圖示鈕；待送標記不改變卡高`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height: 900 })
     const seeded = await seedThree(page)
-    const cards = await page.locator(CARD).evaluateAll(list => list.map(card => {
-      const detail = card.querySelector('.ppt-today-card__detail')
-      return {
-        height: card.getBoundingClientRect().height,
-        lines: Math.round(detail.getBoundingClientRect().height / parseFloat(getComputedStyle(detail).lineHeight)),
-        detail: detail.textContent,
-      }
-    }))
-    for (const card of cards) {
-      expect(Math.abs(card.height - cardHeight), `卡高 ${card.height}`).toBeLessThanOrEqual(1)
-      expect(card.lines).toBe(lines)
-      expect(card.detail).toBe('截止今天｜待收 3｜完成 20/23')
+    const cards = page.locator(CARD)
+    for (const card of await cards.all()) {
+      const head = card.locator('.ppt-today-card__head')
+      const detail = card.locator('.ppt-today-card__detail')
+      await expect(head.locator('.ppt-today-card__type')).toHaveText('作業')
+      await expect(detail.locator('b')).toHaveText(['3', '20/23'])
+      await expect(detail.locator('.ppt-today-card__dot')).toHaveCount(2)
+      await expect(card.locator('.ppt-today-card__body')).toHaveAccessibleName(/，截止今天，待收 3，完成 20\/23$/)
+      const [type, name, meta, outer] = await Promise.all([
+        head.locator('.ppt-today-card__type').boundingBox(), head.locator('.ppt-today-card__name').boundingBox(),
+        detail.boundingBox(), card.boundingBox(),
+      ])
+      expect(name.x).toBeGreaterThanOrEqual(type.x + type.width)
+      expect(name.y).toBeCloseTo(type.y, 1)
+      expect(meta.y).toBeGreaterThan(type.y + type.height)
+      expect(meta.height % 18).toBe(0)
+      expect(meta.height).toBe(18)
+      expect(outer.height).toBe(22 + 4 + 18 + 24 + 2)
     }
 
     await expectStyle(page, CARD, {
-      'background-color': taskFace, 'border-top-color': 'var(--ppt-v4-line)', 'border-top-width': '1px', 'border-top-style': 'solid',
-      'border-top-left-radius': 'var(--ppt-r-2)', 'box-shadow': 'inset 4px 0 0 var(--ppt-task-type-blue), var(--ppt-v4-sh-card)',
-      'padding-top': '6px', 'padding-left': '6px', 'margin-top': '8px', 'column-gap': '6px',
+      'background-color': 'var(--ppt-look-card)', 'border-top-color': 'var(--ppt-look-line)', 'border-top-width': '1px',
+      'border-top-style': 'solid', 'border-top-left-radius': '12px', 'box-shadow': 'var(--ppt-look-shadow-1)',
+      'padding-top': '12px', 'padding-left': '14px', 'column-gap': '4px',
     }, '卡片')
-    const button = { 'border-top-color': 'var(--ppt-button-edge)', 'border-top-width': '1px', 'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-base)', 'background-color': 'var(--ppt-card)' }
-    await expectStyle(page, `${CARD} .ppt-today-card__body`, { ...button, 'background-color': taskFace, 'padding-top': '4px', 'padding-left': '8px', 'row-gap': '2px', 'line-height': '16.8px' }, '主體')
-    await expectStyle(page, `${CARD} .ppt-today-card__more`, { ...button, 'padding-left': '8px', 'padding-right': '8px' }, '更多')
-    await expectStyle(page, `${CARD} .ppt-today-card__name`, { 'font-size': '14px', 'font-weight': '700', color: 'var(--ppt-text)' }, '作業名')
-    await expectStyle(page, `${CARD} .ppt-today-card__detail`, { 'font-size': '12px', 'font-weight': '400', color: 'var(--ppt-text-2-wood)' }, '第二行')
+    await expectStyle(page, '.ppt-today__list', { 'row-gap': '10px' }, '卡片間距')
+    await expectStyle(page, CARD + ' .ppt-today-card__body', {
+      'background-color': 'transparent', 'border-top-width': '0px', 'box-shadow': 'none', 'row-gap': '4px',
+    }, '主體')
+    await expectStyle(page, CARD + ' .ppt-today-card__type', {
+      height: '22px', 'border-top-left-radius': '6px', 'font-size': '12px', 'font-weight': '600',
+    }, '類型標籤')
+    await expectStyle(page, CARD + ' .ppt-today-card__name', { 'font-size': '15px', 'font-weight': '700', color: 'var(--ppt-look-text)' }, '作業名')
+    await expectStyle(page, CARD + ' .ppt-today-card__detail', { 'font-size': '13px', 'font-weight': '400', color: 'var(--ppt-look-text-2)' }, '第二行')
+    await expectStyle(page, CARD + ' .ppt-today-card__detail b', { 'font-weight': '700' }, '進度數字')
+    await expectStyle(page, CARD + ' .ppt-today-card__dot', { width: '3px', height: '3px', 'border-top-left-radius': '50%' }, '分隔點')
 
-    const geometry = await page.locator(CARD).first().evaluate(card => {
+    const geometry = await cards.first().evaluate(card => {
       const outer = card.getBoundingClientRect()
       const body = card.querySelector('.ppt-today-card__body').getBoundingClientRect()
       const more = card.querySelector('.ppt-today-card__more').getBoundingClientRect()
       return { bodyOffset: body.left - outer.left, gap: more.left - body.right, moreWidth: more.width, moreHeight: more.height, bodyHeight: body.height }
     })
-    expect(geometry.bodyOffset, '主體從卡內 7 像素開始（窄條在 1 到 5）').toBeCloseTo(7, 1)
-    expect(geometry.gap).toBeCloseTo(6, 1)
-    expect(geometry.moreWidth).toBeGreaterThanOrEqual(44)
-    expect(geometry.moreHeight).toBeGreaterThanOrEqual(44)
+    expect(geometry.bodyOffset).toBeCloseTo(14 + 1, 1)
+    expect(geometry.gap).toBeCloseTo(4, 1)
+    expect(geometry.moreWidth).toBe(32)
+    expect(geometry.moreHeight).toBe(32)
     expect(geometry.bodyHeight).toBeGreaterThanOrEqual(44)
+    const moreHitArea = await cards.first().getByRole('button', { name: '更多', exact: true }).evaluate(controlHitArea)
+    expect(moreHitArea.width).toBeGreaterThanOrEqual(44)
+    expect(moreHitArea.height).toBeGreaterThanOrEqual(44)
 
     await page.evaluate(id => window.__pptTest.today.pendTaskUpdate({ taskId: id, changes: { title: '國語習作' } }), seeded.tasks[1].key.task_id)
     await expect(page.locator(`${CARD} .ppt-today-card__queued`)).toHaveCount(1)
@@ -172,7 +186,7 @@ for (const [width, cardHeight, lines] of [[1180, 72, 2], [1163, 72, 2], [1440, 5
 }
 
 for (const width of [1440, 1180, 1024, 820, 390]) {
-  test(`標題列（寬度 ${width}）：左邊 20×20 立體小圖加「今日任務」、右邊 44 見方的投影模式鈕，一列、高至少 44；外觀是指定變數的值`, async ({ page }) => {
+  test(`標題列（寬度 ${width}）：左邊 20×20 立體小圖加「今日任務」、右邊 32 見方的投影模式鈕，一列、高 32；外觀是指定變數的值`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, { width, height: 900 })
     const heading = page.locator('.ppt-today__heading')
     await expect(heading).toHaveText('今日任務')
@@ -189,8 +203,11 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
         return { left: rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) }
       }),
     ])
-    expect(title.height).toBeGreaterThanOrEqual(44)
-    expect(button).toMatchObject({ width: 44, height: 44 })
+    expect(title.height).toBe(32)
+    expect(button).toMatchObject({ width: 32, height: 32 })
+    const hitArea = await projection.evaluate(controlHitArea)
+    expect(hitArea.width).toBeGreaterThanOrEqual(44)
+    expect(hitArea.height).toBeGreaterThanOrEqual(44)
     for (const rect of [headingBox, button]) {
       expect(rect.top, '同一列').toBeGreaterThanOrEqual(title.top)
       expect(rect.bottom, '同一列').toBeLessThanOrEqual(title.bottom)
@@ -198,14 +215,17 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     expect(headingBox.left).toBeCloseTo(column.left, 1)
     expect(button.right).toBeCloseTo(column.right, 1)
     expect(button.left).toBeGreaterThan(headingBox.right)
-    await expectStyle(page, '.ppt-today__title', { 'min-height': '44px', 'justify-content': 'space-between', 'column-gap': '8px' }, '標題列')
-    await expectStyle(page, '.ppt-today__heading', { 'font-size': '20px', 'font-weight': '700', color: 'var(--ppt-text)', 'column-gap': '6px' }, '今日任務')
+    await expectStyle(page, '.ppt-today__title', { 'min-height': '32px', 'column-gap': '8px' }, '標題列')
+    await expectStyle(page, '.ppt-today__heading', { 'font-size': width < 1280 ? '17px' : '18px', 'font-weight': '700', color: 'var(--ppt-look-text)', 'column-gap': '8px' }, '今日任務')
     await expectStyle(page, '.ppt-today__projection', {
-      'background-color': 'var(--ppt-card)', 'border-top-color': 'var(--ppt-button-edge)', 'border-top-width': '1px',
-      'border-top-left-radius': '9px', 'box-shadow': '0 4px 0 var(--ppt-button-base)',
+      'background-color': 'transparent', 'border-top-width': '0px',
+      'border-top-left-radius': '8px', 'box-shadow': 'none',
     }, '投影模式鈕')
     await projection.hover()
-    await expectStyle(page, '.ppt-today__projection', { 'background-color': 'var(--ppt-ocean-tint)' }, '滑過的投影模式鈕')
+    await expectStyle(page, '.ppt-today__projection', { 'background-color': 'var(--ppt-look-gray-tint)' }, '滑過的投影模式鈕')
+    await expectStyle(page, '.ppt-today__publish', {
+      height: '40px', 'border-top-left-radius': '12px', 'font-size': '15px', 'font-weight': '700',
+    }, '發布新任務')
     expect(pageErrors).toEqual([])
   })
 }

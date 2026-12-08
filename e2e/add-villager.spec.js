@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { deliveryDetails } from './delivery-fixture.js'
 import { DEMO_SCOPE, enter, row, student } from './passport-fixture.js'
+import { revealWorkFunctions } from './work-menu-fixture.js'
 import { pinHeader, saveTestPin } from './pin-fixture.js'
 import { active, back, boot, button, cardButton, intercept, password, renewedToken, response, secondTeacher, secondToken,
   signIn, storage, teacher, token } from './teacher-entry-fixture.js'
@@ -455,6 +456,7 @@ for (const sameAccount of [true, false]) {
       const original = await sent.promise
       expectPair(original.ops)
       await expect(card(page, '測試26')).toBeVisible()
+      await revealWorkFunctions(page)
       await button(pinHeader(page), '村莊設定').click()
       const settings = page.getByRole('dialog', { name: '村莊設定', exact: true })
       await settings.getByRole('tab', { name: '雲端同步', exact: true }).click()
@@ -520,6 +522,7 @@ for (const committed of [true, false]) {
       await submit(form).click()
       await expect(card(page, '測試26')).toHaveAccessibleName(/，待送$/)
       expect((await sent.promise).type).toBe('student.add')
+      await revealWorkFunctions(page)
       await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
       await button(page.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料').click()
       await button(page.getByRole('alertdialog'), '清除').click()
@@ -601,6 +604,7 @@ test('拒收先結案到需要處理，清除後才回的名冊補讀不能復�
     await expect.poll(() => storage(page, 'needsAttention', 'getAll')).toEqual(expect.arrayContaining(operation.map(op => expect.objectContaining({ op_id: op.op_id }))))
     expect((await storage(page, 'needsAttention', 'getAll'))).toHaveLength(2)
     await expect(card(page, '測試26')).toHaveCount(0)
+    await revealWorkFunctions(page)
     await button(pinHeader(page), '村莊設定').click()
     await button(page.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料').click()
     await button(page.getByRole('alertdialog'), '清除').click()
@@ -645,11 +649,12 @@ test('普通示範結算新增兩列、保留測試待送且重新開啟後無�
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
   await page.evaluate(() => window.__pptTest.shell.navigate('work'))
   await expect(card(page, '測試88')).toHaveCount(1)
-  await button(page, '地圖').click()
+  await button(page, '回到小鎮地圖').click()
   await back(page).click()
   await cardButton(page, '測試班').click()
   await button(page.getByRole('banner'), '進入小鎮').click()
   await expect(card(page, '測試88')).toHaveCount(1)
+  await revealWorkFunctions(page)
   await button(pinHeader(page), '村莊設定').click()
   await button(page.getByRole('tabpanel', { name: '一般設定' }), '清除此班級本地資料').click()
   await button(page.getByRole('alertdialog'), '清除').click()

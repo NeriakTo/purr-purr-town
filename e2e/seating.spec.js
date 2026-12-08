@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import ExcelJS from 'exceljs'
 import { expect, test } from '@playwright/test'
-import { controlHitArea } from './appearance-hit-area.js'
+import { controlHitArea, undersizedControls } from './appearance-hit-area.js'
 import { DEMO_ROWS, DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 import { saveTestPin } from './pin-fixture.js'
@@ -459,17 +459,14 @@ for (const width of [1180, 390]) {
     await enter(page, { width })
     const root = await openEditor(page)
     if (width === 390) await button(root, '展開').click()
-    const size = await position(root, 0, 0).boundingBox()
-    expect(size).toMatchObject({ width: width === 390 ? 44 : 72, height: width === 390 ? 44 : 72 })
+    const size = await position(root, 0, 0).locator('..').boundingBox()
+    expect(size).toMatchObject({ width: 84, height: 84 })
     const measurements = await root.evaluate(node => ({
       wide: document.documentElement.scrollWidth,
-      small: [...node.querySelectorAll('button, input')].flatMap(control => {
-        const rect = control.getBoundingClientRect()
-        return rect.width && rect.height && (rect.width < 44 || rect.height < 44) ? [control.textContent.trim()] : []
-      }),
-      placeholders: [...node.querySelectorAll('[placeholder]')].length,
+      placeholders: [...node.querySelectorAll('[placeholder]')].map(input => input.placeholder),
     }))
-    expect(measurements).toEqual({ wide: width, small: [], placeholders: 0 })
+    expect(measurements).toEqual({ wide: width, placeholders: ['搜尋'] })
+    expect(await root.locator('button, input').evaluateAll(undersizedControls)).toEqual([])
     const texts = await root.innerText()
     expect(texts).not.toMatch(/拖曳|不寫姓名|關閉並存檔|已儲存|待送|Excel|已定：/)
     await expect(search(root)).toBeVisible()

@@ -25,9 +25,9 @@ export function SeatingToolbar({ value, disabled, onSize, onView, onClear, onExp
   return <>
     <div className="ppt-seating__dimensions">
       <span>行</span>
-      <SizeInput dimension="rows" label="行數（1 到 12）" value={value.rows} {...{ disabled, onSize, onProblem }} />
+      <label><SizeInput dimension="rows" label="行數（1 到 12）" value={value.rows} {...{ disabled, onSize, onProblem }} /></label>
       <span className="ppt-seating__times">×</span><span>列</span>
-      <SizeInput dimension="cols" label="列數（1 到 12）" value={value.cols} {...{ disabled, onSize, onProblem }} />
+      <label><SizeInput dimension="cols" label="列數（1 到 12）" value={value.cols} {...{ disabled, onSize, onProblem }} /></label>
     </div>
     <span className="ppt-seating__divider" />
     <div className="ppt-look-seg" role="group" aria-label="視角">
