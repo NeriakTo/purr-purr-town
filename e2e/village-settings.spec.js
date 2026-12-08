@@ -122,7 +122,7 @@ for (const width of [1180, 390]) {
     await expect(dialog.getByRole('tab')).toHaveText([
       '一般設定', '職務設定', '行為規範', '商店設定', '貨幣設定', '自動化設定', '雲端同步', '評語設定',
     ])
-    await expect(dialog.getByRole('heading', { name: '一般設定', exact: true })).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: '村莊基本資訊', exact: true })).toBeVisible()
     const general = dialog.getByRole('tabpanel', { name: '一般設定' })
     await expect(general.getByRole('heading', { name: '備份', exact: true })).toHaveCount(1)
     await expect(button(general, '匯出備份檔')).toBeVisible()

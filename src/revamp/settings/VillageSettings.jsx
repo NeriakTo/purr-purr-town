@@ -22,6 +22,7 @@ import { CommentSettings } from './CommentSettings.jsx'
 import { CurrencySettings } from './CurrencySettings.jsx'
 import { ShopSettings } from './ShopSettings.jsx'
 import { SyncSettings } from './SyncSettings.jsx'
+import { AppearanceIcon as LineIcon } from '../ui/AppearanceIcon.jsx'
 import './settings.css'
 
 // 後續工作包只需在原順序加入各自的內容元件。
@@ -35,6 +36,19 @@ const available = {
   automation: { label: '自動化設定', Panel: AutomationSettings },
   sync: { label: '雲端同步', Panel: SyncSettings },
   comments: { label: '評語設定', Panel: CommentSettings },
+}
+function TabIcon({ tab }) {
+  const icons = {
+    general: <> <path d="M4 7h8.5M16.5 7H20M4 17h2.5M10.5 17H20"/><circle cx="14.5" cy="7" r="2"/><circle cx="8.5" cy="17" r="2"/> </>,
+    jobs: <> <rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 12.5h17"/> </>,
+    rules: <> <path d="M4 7.2l1.8 1.8L9 5.8M12.5 7.5H20M4 15.7l1.8 1.8L9 14.3M12.5 16H20"/> </>,
+    shop: <> <path d="M5.5 8.5h13l-.9 11.5H6.4z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/> </>,
+    currency: <> <circle cx="9.5" cy="9.5" r="5.5"/><path d="M15.4 9.6a5.5 5.5 0 1 1-5.8 5.8"/> </>,
+    automation: <> <path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/> </>,
+    sync: <> <path d="M7.5 18.5h9.8a3.9 3.9 0 0 0 .5-7.8A5.6 5.6 0 0 0 7.2 9.4a4.6 4.6 0 0 0 .3 9.1z"/> </>,
+    comments: <> <path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-8.5l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/> </>,
+  }
+  return <LineIcon>{icons[tab]}</LineIcon>
 }
 const visibleTabs = tabOrder.filter(id => Object.hasOwn(available, id))
 const conflictMessage = '這項設定剛被另一台裝置修改，請確認後再儲存'
@@ -96,16 +110,16 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
   return <div className="ppt-settings">
     <div className="ppt-settings__tabbar">
       {overflow.before && controls(-1, '捲到前面的分頁')}
-      <div className="ppt-settings__tabs" ref={track} role="tablist" onKeyDown={move}
+      <div className="ppt-look-tabs ppt-settings__tabs" ref={track} role="tablist" onKeyDown={move}
         onScroll={event => measure(event.currentTarget)}>
         {visibleTabs.map(id => <button type="button" key={id} id={prefix + id} data-setting-tab={id}
           role="tab" aria-selected={selected === id} aria-controls={prefix + 'panel-' + id}
-          tabIndex={selected === id ? 0 : -1} className="ppt-button"
-          onClick={() => choose(id, false)}>{available[id].label}</button>)}
+          tabIndex={selected === id ? 0 : -1} className="ppt-look-tab"
+          onClick={() => choose(id, false)}><TabIcon tab={id} />{available[id].label}</button>)}
       </div>
       {overflow.after && controls(1, '捲到後面的分頁')}
     </div>
-    {visibleTabs.map(id => <div key={id} className="ppt-settings__scroll" id={prefix + 'panel-' + id} role="tabpanel"
+    {visibleTabs.map(id => <div key={id} className={id === 'general' ? 'ppt-settings__scroll ppt-settings__general' : 'ppt-settings__scroll'} id={prefix + 'panel-' + id} role="tabpanel"
       aria-labelledby={prefix + id} hidden={selected !== id}>
       {selected === id && (id === 'sync' ? <SyncSettings /> : <>
         {readFailed && <p role="alert">無法讀取村莊設定，請再試一次</p>}
@@ -122,8 +136,8 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
         {notice && <p role="alert">{notice}</p>}
         {pending && <p role="status">待送</p>}
       </div>
-      <button type="button" className="ppt-button" onClick={close}>取消</button>
-      <button type="button" className="ppt-button ppt-settings__primary" onClick={save} disabled={selected === 'sync' || disabled || !canSave}>儲存設定</button>
+      <button type="button" className="ppt-look-btn" onClick={close}>取消</button>
+      <button type="button" className="ppt-look-btn ppt-look-btn--primary" onClick={save} disabled={selected === 'sync' || disabled || !canSave}>儲存設定</button>
     </footer>
   </div>
 }

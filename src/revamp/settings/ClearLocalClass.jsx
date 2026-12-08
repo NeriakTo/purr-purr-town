@@ -1,3 +1,4 @@
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { dialogStack, openDialog } from '../app/dialog-stack.js'
@@ -135,17 +136,15 @@ export function ClearLocalClassButton({ db, scope, name }) {
   }
 
   return <>
-    <button type="button" className="ppt-button" aria-label={name && CLEAR_LOCAL_CLASS + '：' + name}
-      onClick={open}>{CLEAR_LOCAL_CLASS}</button>
+    <button type="button" className={name ? "ppt-button" : "ppt-look-btn ppt-look-btn--danger"} aria-label={name && CLEAR_LOCAL_CLASS + '：' + name}
+      onClick={open}>{!name && <AppearanceIcon><path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.8 12.5h9.4L17.5 7M10.3 10.5v6M13.7 10.5v6"/></AppearanceIcon>}{CLEAR_LOCAL_CLASS}</button>
     {error && <p role="alert">{error}</p>}
   </>
 }
 
 export function ClearLocalClassSection({ db, scope }) {
-  return <section className="ppt-settings__section">
-    <h3>{CLEAR_LOCAL_CLASS}</h3>
-    <p>只清這台裝置上這個班的資料，伺服器上的不動</p>
-    <p>會先列出未結案的筆數</p>
+  return <section className="ppt-settings__section ppt-settings__local">
+    <h3>本機資料</h3>
     <ClearLocalClassButton db={db} scope={scope} />
   </section>
 }

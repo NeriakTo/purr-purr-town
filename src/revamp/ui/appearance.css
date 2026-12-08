@@ -47,7 +47,7 @@
 .ppt-look-pill--pink    { background: var(--ppt-look-pink-tint);    color: var(--ppt-look-pink-deep); }
 .ppt-look-pill--gray    { background: var(--ppt-look-gray-tint);    color: var(--ppt-look-text-2); }
 .ppt-look-pill--sky     { background: var(--ppt-look-sky-tint);     color: var(--ppt-look-sky-deep); }
-button.pill:hover { filter: brightness(.97); }
+button.ppt-look-pill:hover { filter: brightness(.97); }
 
 /* 圖示鈕 */
 .ppt-look-icon-btn {

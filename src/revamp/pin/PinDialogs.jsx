@@ -171,15 +171,14 @@ export function PinSettings({ db, scope, parent, reset = false, passcode, onSave
   }
 
   return <section className="ppt-pin-settings">
-    <h3>一般設定</h3>
     <div className="ppt-pin-form">
-      <h4>{reset ? '重新設定 PIN' : isSet ? '四位數 PIN' : '設定四位數 PIN'}</h4>
-      {isSet ? <>
-        <p role="status">{saved ? 'PIN 已儲存' : '已設定'}</p>
-        <button type="button" onClick={event => openReset({
+      <h3>{reset ? '重新設定 PIN' : isSet ? '四位數 PIN' : '設定四位數 PIN'}</h3>
+      {isSet ? <div className="ppt-settings__pin-row">
+        <p role="status" className="ppt-look-tag ppt-look-tag--mint">{saved ? 'PIN 已儲存' : '已設定'}</p>
+        <button type="button" className="ppt-look-btn" onClick={event => openReset({
           db, scope, returnFocus: event.currentTarget, parent: parent(), onSaved: () => setSaved(true),
         })}>重設 PIN</button>
-      </> : <form onSubmit={submit}>
+      </div> : <form onSubmit={submit}>
         <label>四位數 PIN<input type="password" name="new-pin" inputMode="numeric" maxLength={4} autoComplete="new-password" /></label>
         <label>再輸入一次<input type="password" name="repeat-pin" inputMode="numeric" maxLength={4} autoComplete="new-password" /></label>
         <p role="status" className="ppt-pin-status">{error}</p>

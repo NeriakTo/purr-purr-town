@@ -248,3 +248,87 @@
   mask-image: linear-gradient(to right, transparent, black 52px, black calc(100% - 52px), transparent);
 }
 .ppt-settings__product > label, .ppt-settings__event > label { display: grid; gap: 3px; }
+
+/* 村莊設定的視窗與一般設定。 */
+.ppt-dialog.ppt-look-dialog-frame:has(.ppt-settings) {
+  width: min(1120px, calc(100vw - 48px)); max-width: none; max-height: calc(100dvh - 64px); height: auto;
+  border: 0; font-family: var(--ppt-look-font);
+}
+.ppt-look-dialog-frame .ppt-dialog__header {
+  display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 16px 0 24px;
+  background: var(--ppt-look-card); border: 0;
+}
+.ppt-look-dialog-frame .ppt-dialog__title { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--ppt-look-text); }
+.ppt-look-dialog-frame .ppt-dialog__close {
+  margin-left: auto; width: 32px; height: 32px; min-width: 0; min-height: 0;
+  padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--ppt-look-text-2);
+}
+.ppt-look-dialog-frame .ppt-dialog__close:hover { background: var(--ppt-look-gray-tint); }
+.ppt-settings__dialog-icon {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+  background: var(--ppt-look-mint-tint); flex: none;
+}
+.ppt-settings { color: var(--ppt-look-text); }
+.ppt-settings__tabbar { border: 0; background: var(--ppt-look-card); }
+.ppt-settings__tabs.ppt-look-tabs { gap: 28px; padding: 0 24px; }
+.ppt-settings .ppt-look-tab[aria-selected=true] { background: transparent; }
+.ppt-settings__scroll { padding: 20px 24px 24px; scrollbar-gutter: auto; }
+.ppt-settings__section, .ppt-settings__job, .ppt-settings__pay-row {
+  border-color: var(--ppt-look-line); border-radius: 14px;
+  background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
+}
+.ppt-settings :is(input:not([type=checkbox]), select) {
+  min-height: 36px; padding: 0 12px; border-color: var(--ppt-look-line-strong); border-radius: 10px;
+  background: var(--ppt-look-card); color: var(--ppt-look-text); font: var(--ppt-look-body);
+}
+.ppt-settings :is(input, select):focus-visible { outline: none; border-color: var(--ppt-look-mint-deep); box-shadow: var(--ppt-look-focus); }
+.ppt-settings__footer { gap: 10px; padding: 14px 24px; border-color: var(--ppt-look-line); background: var(--ppt-look-card); }
+.ppt-settings__messages { font: var(--ppt-look-caption); color: var(--ppt-look-text-2); }
+.ppt-settings__general:not([hidden]) { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-content: start; }
+.ppt-settings__general > :is(p, .ppt-settings__section, .ppt-pin-settings) { grid-column: span 12; }
+.ppt-settings__general > :is(.ppt-settings__section, .ppt-pin-settings) {
+  margin: 0; padding: 18px 20px; min-width: 0; border: 1px solid var(--ppt-look-line); border-radius: 14px;
+  background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
+}
+.ppt-settings__general :is(h3, h4) { margin: 0 0 14px; font: var(--ppt-look-strong); }
+.ppt-settings__general > .ppt-settings__types { grid-column: span 7; }
+.ppt-settings__general > .ppt-settings__periods { grid-column: span 5; }
+.ppt-settings__general > :is(.ppt-settings__entry, .ppt-settings__backup, .ppt-pin-settings) { grid-column: span 4; }
+.ppt-settings__general > .ppt-settings__local {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px;
+  border-color: var(--ppt-look-danger-line); background: var(--ppt-look-set-danger);
+}
+.ppt-settings__local h3 { margin: 0; }
+.ppt-settings__general .ppt-settings__fields { gap: 12px; }
+.ppt-settings__info .ppt-settings__fields { grid-template-columns: 2fr 2fr 1.1fr .8fr .8fr 1.5fr; }
+.ppt-settings__periods .ppt-settings__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ppt-settings__general .ppt-settings__fields label { gap: 6px; font: var(--ppt-look-label); color: var(--ppt-look-text-2); }
+.ppt-settings__maintenance {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px dashed var(--ppt-look-line); color: var(--ppt-look-text-2); font: var(--ppt-look-label);
+}
+.ppt-settings__maintenance code { min-width: 0; overflow-wrap: anywhere; }
+.ppt-settings__types .ppt-settings__actions { margin: 0 0 12px; }
+.ppt-settings__types .ppt-settings__chip {
+  gap: 6px; padding: 0 4px 0 12px; background: var(--task-type-soft-tone, var(--ppt-look-gray-tint));
+  color: var(--task-type-tone, var(--ppt-look-text-2)); border: 0; border-radius: 999px;
+}
+.ppt-settings__chip > button { display: grid; place-items: center; align-self: center; flex: 0 0 20px; min-height: 20px; }
+.ppt-settings__chip > button .ppt-look-ico { width: 12px; height: 12px; }
+.ppt-settings__general .ppt-settings__check { min-height: 28px; gap: 10px; font: var(--ppt-look-body); }
+.ppt-settings__general .ppt-settings__check input { margin: 0; accent-color: var(--ppt-look-mint-deep); }
+.ppt-settings__backup-row, .ppt-settings__pin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ppt-settings__backup-row p { font: var(--ppt-look-caption); color: var(--ppt-look-text-2); }
+.ppt-settings__general .ppt-pin-form { padding: 0; border: 0; background: transparent; }
+.ppt-settings__general .ppt-pin-form button.ppt-look-btn { min-height: 36px; }
+
+@media (max-width: 1280px) {
+  .ppt-settings__info .ppt-settings__fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .ppt-dialog.ppt-look-dialog-frame:has(.ppt-settings) { width: 100%; max-height: none; height: 100dvh; border-radius: 0; }
+  .ppt-settings__tabs.ppt-look-tabs { gap: 20px; padding: 0 12px; }
+  .ppt-settings__scroll { padding-inline: 12px; }
+  .ppt-settings__general > :is(.ppt-settings__types, .ppt-settings__periods, .ppt-settings__entry, .ppt-settings__backup, .ppt-pin-settings) { grid-column: span 12; }
+  .ppt-settings__general .ppt-settings__fields { grid-template-columns: minmax(0, 1fr); }
+}

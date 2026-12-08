@@ -1,3 +1,4 @@
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { dialogStack } from '../app/dialog-stack.js'
@@ -125,16 +126,15 @@ export function ClassBackup({ db, scope, metadata, isActive, readFailed }) {
   const accessMessage = metadata?.awaitsConfirmation ? '班級建好後才能匯出' : metadata && !metadata.available ? forbidden : ''
   const offlineMessage = !online && '離線時不能匯出，連線後再按'
 
-  return <section className="ppt-settings__section">
+  return <section className="ppt-settings__section ppt-settings__backup">
     <h3>備份</h3>
-    <button type="button" className="ppt-button" title="從伺服器取整班資料存成檔案，檔名帶班名與日期"
+    <div className="ppt-settings__backup-row"><button type="button" className="ppt-look-btn" title="從伺服器取整班資料存成檔案，檔名帶班名與日期"
       disabled={!metadata || metadata.awaitsConfirmation}
-      aria-disabled={!online || busy || !metadata?.available || undefined} onClick={exportNow}>匯出備份檔</button>
-    {displayTime && !metadata?.awaitsConfirmation && <p>{displayTime}</p>}
+      aria-disabled={!online || busy || !metadata?.available || undefined} onClick={exportNow}><AppearanceIcon><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></AppearanceIcon>匯出備份檔</button>
+    {displayTime && !metadata?.awaitsConfirmation && <p>{displayTime}</p>}</div>
     <p role="status">{busy ? '匯出中' : !metadata && !readFailed ? '載入中' : ''}</p>
     {offlineMessage && <p>{offlineMessage}</p>}
     {accessMessage && error !== accessMessage && <p>{accessMessage}</p>}
     {error && <p role="alert">{error}</p>}
-    <p>要回到舊資料，請聯絡維護者</p>
   </section>
 }
