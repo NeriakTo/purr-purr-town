@@ -89,7 +89,7 @@
   height: 64px; padding: 0 8px; border-radius: 12px; flex-direction: column; justify-content: center; gap: 2px; font: var(--ppt-look-label);
 }
 .ppt-seating__source[data-object]:hover { background: color-mix(in srgb, var(--ppt-seating-object) 22%, transparent); }
-.ppt-seating__source[data-object][aria-pressed=true], .ppt-seating__cell[data-kind=object][data-selected] { border-style: solid; }
+.ppt-seating__source[data-object][aria-pressed=true] { border-style: solid; }
 .ppt-seating__source-icon { font-size: 24px; line-height: 28px; }
 .ppt-seating__body [data-object] { --ppt-seating-object: var(--ppt-look-obj-custom); }
 .ppt-seating__body :is([data-object=blackboard], [data-object=podium]) { --ppt-seating-object: var(--ppt-look-obj-computer); }
@@ -155,7 +155,11 @@
 .ppt-seating__cell[data-kind=empty][data-original], .ppt-seating__cell--outside:has(.ppt-seating__original-seat) {
   border-color: var(--ppt-look-apricot-deep); background: var(--ppt-look-was-bg);
 }
-.ppt-seating__cell[data-kind=object][data-selected] { background: color-mix(in srgb, var(--ppt-seating-object) 14%, var(--ppt-look-white)); }
+.ppt-seating__cell[data-kind=object][data-selected] {
+  background: color-mix(in srgb, var(--ppt-seating-object) 14%, var(--ppt-look-white));
+  border: 2px solid var(--ppt-look-mint-deep);
+  box-shadow: var(--ppt-look-select-halo);
+}
 .ppt-seating__cell:is([data-over], [data-selected]:not([data-kind=object])) { outline: 2px solid var(--ppt-look-mint); outline-offset: -2px; }
 .ppt-seating__cell > [data-seating-position] {
   --ppt-seating-avatar-image: 44px;
