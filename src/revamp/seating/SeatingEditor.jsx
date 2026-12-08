@@ -12,6 +12,7 @@ import {
   releasedSeatNotice, removeCustomObject, removeOverlappingObjects, resizeSeating, studentLabel,
 } from './seating-model.js'
 import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
+import { comparable } from './seating-write.js'
 
 const RestoreIcon = () => <AppearanceIcon><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4M12 8.2V12l2.6 1.7"/></AppearanceIcon>
 
@@ -130,7 +131,7 @@ export function SeatingEditor({ first, students, reservedStudents, notCreated, w
       return
     }
     if (saving.current) return
-    if (notCreated || writeReason) {
+    if (notCreated || writeReason || comparable(saveDraft.value) === comparable(base.value)) {
       close()
       return
     }

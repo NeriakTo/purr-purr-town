@@ -340,9 +340,14 @@ test('已知版本更動只有取消與重新載入，重新載入後使用新�
     await expect(close(root)).toBeFocused()
     await expect(position(root, 1, 0)).toHaveText(choice === '取消' ? '3號 測試03' : '空位')
   }
+  await item(root, '3號 測試03').click()
+  await position(root, 1, 0).click()
   await close(root).click()
   await expect(root).toHaveCount(0)
-  expect((await inspect(page)).queue).toMatchObject([{ type: 'seating.save', expect: { rev: 2 }, payload: { view: 'student' } }])
+  expect((await inspect(page)).queue).toMatchObject([{
+    type: 'seating.save', expect: { rev: 2 },
+    payload: { view: 'student', seats: { ...baseValue.seats, '1_0': studentIdOf(3) } },
+  }])
 })
 
 test('未建成可看與切換視角，寫入停用且關閉零待送', async ({ page }) => {
@@ -391,7 +396,7 @@ async function controlledServer(context, { reject = false, missing = false, valu
   let reads = 0
   let resume
   const blocked = new Promise(resolve => { resume = resolve })
-  await context.route(origin.origin + '/api/v2/**', async route => {
+  const attach = target => target.route(origin.origin + '/api/v2/**', async route => {
     const { pathname } = new URL(route.request().url())
     const body = route.request().postDataJSON()
     const send = json => route.fulfill({ json: { server_time: time, ...json } })
@@ -412,7 +417,8 @@ async function controlledServer(context, { reject = false, missing = false, valu
     const receipts = body.ops.map(op => {
       const prev = row
       const overlap = Object.keys(op.payload.seats).some(position => Object.hasOwn(op.payload.objects, position))
-      const rejected = reject || overlap
+      const stale = op.expect?.rev !== (prev?.rev ?? 0)
+      const rejected = reject || stale || overlap
       const noop = !rejected && JSON.stringify(prev?.value) === JSON.stringify(op.payload)
       const changes = []
       if (reject) {
@@ -425,7 +431,8 @@ async function controlledServer(context, { reject = false, missing = false, valu
       }
       return {
         op_id: op.op_id, status: rejected ? 'rejected' : 'committed', replayed: false,
-        code: reject ? 'STALE_STATE' : overlap ? 'INVALID_PAYLOAD' : noop ? 'NOOP' : 'OK',
+        code: reject || stale ? 'STALE_STATE' : overlap ? 'INVALID_PAYLOAD' : noop ? 'NOOP' : 'OK',
+        ...(stale && { current: prev }),
         changes, class_seq: rejected ? null : classSeq,
         warning: null, warnings: [], committed_at: rejected ? null : time,
         result: { noop, transactions: [], effects_added: [], effects_reversed: [] },
@@ -433,8 +440,87 @@ async function controlledServer(context, { reject = false, missing = false, valu
     })
     return send({ receipts, class_seq: classSeq })
   })
-  return { requests, reads: () => reads, resume }
+  await attach(context)
+  return { attach, requests, reads: () => reads, resume }
 }
+
+function recordSeatingSaves(page) {
+  const requests = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v2/ops'
+      && request.postDataJSON()?.ops.some(op => op.type === 'seating.save')) requests.push(request)
+  })
+  return requests
+}
+
+async function expectNoSeatingSave(page, requests) {
+  // 關窗後存檔若已入列，等送出器把它送到觀測點再斷言請求數。
+  const { queue } = await inspect(page)
+  if (queue.some(op => op.type === 'seating.save')) await expect.poll(() => requests.length).toBeGreaterThan(0)
+  expect(requests).toHaveLength(0)
+  const topbar = page.locator('.ppt-work-topbar')
+  await expect(topbar.getByRole('button', { name: '已同步' })).toBeVisible()
+  await expect(topbar.getByRole('button', { name: /待送|要處理/ })).toHaveCount(0)
+}
+
+test('1920×1080 未改座位表直接關閉，零存檔請求', async ({ page, context }) => {
+  const server = await controlledServer(context)
+  server.resume()
+  const requests = recordSeatingSaves(page)
+  await enter(page, { width: 1920, height: 1080, connected: true })
+  await expect.poll(server.reads).toBeGreaterThan(0)
+  const root = await openEditor(page)
+  await close(root).click()
+  await expect(root).toHaveCount(0)
+  await expectNoSeatingSave(page, requests)
+})
+
+test('1920×1080 另一裝置存檔後，未編輯的裝置直接關閉並保留新版', async ({ browser, page, context, baseURL }) => {
+  const server = await controlledServer(context)
+  server.resume()
+  const requests = recordSeatingSaves(page)
+  const other = await browser.newContext({ baseURL })
+  try {
+    await enter(page, { width: 1920, height: 1080, connected: true })
+    await expect.poll(server.reads).toBeGreaterThan(0)
+    const first = await openEditor(page)
+    await server.attach(other)
+    const secondPage = await other.newPage()
+    const readCount = server.reads()
+    await enter(secondPage, { width: 1920, height: 1080, connected: true })
+    await expect.poll(server.reads).toBeGreaterThan(readCount)
+    const second = await openEditor(secondPage)
+    const student = position(second, 0, 0)
+    await expect(student).toHaveText('1號 測試01')
+    await student.click({ position: { x: 20, y: 20 } })
+    await expect(student).toHaveAttribute('aria-pressed', 'true')
+    await position(second, 1, 0).click()
+    await expect(position(second, 1, 0)).toHaveText('1號 測試01')
+    const saved = secondPage.waitForResponse(response => response.url().endsWith('/api/v2/ops')
+      && response.request().postDataJSON()?.ops.some(op => op.type === 'seating.save'))
+    await close(second).click()
+    const payload = { ...baseValue, seats: { '0_1': studentIdOf(2), '1_0': studentIdOf(1) } }
+    const { receipts } = await (await saved).json()
+    expect(receipts).toMatchObject([{ status: 'committed', changes: [{ rev: 2, value: payload }] }])
+
+    await expect(position(first, 1, 0)).toHaveText('空位')
+    await close(first).click()
+    await expect(page.getByRole('alertdialog', { name: '座位表剛被另一台裝置改過' })).toHaveCount(0)
+    await expect(first).toHaveCount(0)
+    await expectNoSeatingSave(page, requests)
+
+    const { rows } = await secondPage.evaluate(async ({ origin, classId }) => {
+      const response = await fetch(origin + '/api/v2/read/state', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ class_id: classId }),
+      })
+      if (!response.ok) throw new Error('讀取座位表失敗')
+      return response.json()
+    }, { origin: process.env.PPT_BACKEND_ORIGIN, classId: key.class_id })
+    expect(rows.find(row => row.entity === 'seating')).toMatchObject({ rev: 2, value: payload })
+  } finally {
+    await other.close()
+  }
+})
 
 test('1920×1080 點擊放物件到保留座位，顯示讓出提示並存檔', async ({ page, context }) => {
   const id = studentIdOf(3)
@@ -484,9 +570,26 @@ test('舊座位表存檔前顯示同格提示，送出時保留學生', async ({
   expect(rows.find(row => row.entity === 'seating')).toMatchObject({ rev: 2, value: baseValue })
 })
 
+test('復原編輯回到已存內容，關閉後保留確認版且不入列', async ({ page, context }) => {
+  const server = await controlledServer(context)
+  await enter(page, { connected: true })
+  await expect.poll(server.reads).toBeGreaterThan(0)
+  const root = await openEditor(page)
+  await viewDirection(root).click()
+  await expect(root.locator('[data-seating-position]').first()).toHaveAttribute('data-seating-position', '5_7')
+  await viewDirection(root).click()
+  await close(root).click()
+  await expect(root).toHaveCount(0)
+  const { summary, queue, attention, rows } = await inspect(page)
+  expect(summary.q).toBe(0)
+  expect(queue).toHaveLength(0)
+  expect(attention).toEqual([])
+  expect(rows.find(row => row.entity === 'seating')).toMatchObject({ value: baseValue, rev: 1 })
+  expect(server.requests).toHaveLength(0)
+})
+
 for (const [name, options] of [
-  ['已存未編輯送確認版，無異動收據結案', {}],
-  ['確定缺列送零版，成立後建立確認列', { missing: true }],
+  ['確定缺列且有修改時送零版，成立後建立確認列', { missing: true }],
   ['先入列並顯示預估，晚到版本拒收撤預估、重讀、需要處理且不補送', { reject: true }],
 ]) {
   test(name, async ({ page, context }) => {
@@ -494,15 +597,16 @@ for (const [name, options] of [
     await enter(page, { connected: true, value: options.missing ? null : baseValue })
     await expect.poll(server.reads).toBeGreaterThan(0)
     const root = await openEditor(page)
-    if (options.reject) {
+    if (options.missing) await viewDirection(root).click()
+    else if (options.reject) {
       await item(root, '3號 測試03').click()
       await position(root, 1, 0).click()
     }
     await close(root).click()
     await expect(root).toHaveCount(0)
     await expect.poll(() => server.requests.length).toBe(1)
-    const payload = options.missing ? { ...baseValue, seats: {}, objects: {} } :
-      options.reject ? { ...baseValue, seats: { ...baseValue.seats, '1_0': studentIdOf(3) } } : baseValue
+    const payload = options.missing ? { ...baseValue, view: 'student', seats: {}, objects: {} } :
+      { ...baseValue, seats: { ...baseValue.seats, '1_0': studentIdOf(3) } }
     expect(server.requests[0]).toMatchObject({
       type: 'seating.save', expect: { rev: options.missing ? 0 : 1 }, payload,
     })
