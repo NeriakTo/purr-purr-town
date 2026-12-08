@@ -86,12 +86,24 @@ test('頁首換行（寬度 390）：功能鈕移入更多功能，達成率獨�
   await expect(direct).toHaveText(['更多功能'])
   const menuBox = await menu.boundingBox()
   await menu.click()
-  const choices = page.locator('.ppt-work-topbar__menu button')
+  const menuPanel = page.locator('.ppt-work-topbar__menu')
+  const choices = menuPanel.locator('button')
   await expect(choices).toHaveText(['任務總覽', '橘喵商店', '評語助手', '學生點收', '返回列表',
     '村莊歷史', '財富榜', '課堂法寶', '座位表', '小隊管理', '村莊設定'])
-  for (const choice of await choices.all()) {
+  const rows = await choices.all()
+  const boxes = await Promise.all(rows.map(row => row.boundingBox()))
+  const frame = await menuPanel.boundingBox()
+  for (const [index, choice] of rows.entries()) {
     const target = await choice.evaluate(controlHitArea)
-    expect(target.height).toBeGreaterThanOrEqual(44)
+    const body = boxes[index]
+    const previous = boxes[index - 1]
+    const next = boxes[index + 1]
+    const bottom = body.y + body.height
+    const above = previous ? (body.y - previous.y - previous.height) / 2 : body.y - frame.y
+    const below = next ? (next.y - bottom) / 2 : frame.y + frame.height - bottom
+    // 基準可點範圍（12/8 晚修訂）：相鄰選單列最多各取一半間距。
+    expect(body.height).toBe(40)
+    expect(target.height).toBe(body.height + Math.min(2, above) + Math.min(2, below))
     expect(target.width).toBeGreaterThanOrEqual(44)
     await choice.click({ trial: true })
   }
