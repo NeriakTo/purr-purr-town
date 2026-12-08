@@ -1,14 +1,13 @@
 import { seedDeliveryIssue } from './delivery-fixture.js'
 import { expect, test } from '@playwright/test'
 import { saveTestPin } from './pin-fixture.js'
+import { controlHitArea } from './appearance-hit-area.js'
 
-// 工作畫面窄的時候不破版：容器 1024 以下三欄由上到下排成一欄；頁首放不下一行時十一顆鈕整列換到下一列靠右，
-// 再窄時鈕自己換行。整頁沒有水平捲動（有橫幅、有視窗開著時也一樣），每段字不小於 12 像素。
-// 這些寬度的樣子沒有定稿，之後中寬與手機兩包重做；這裡只驗不破版。
+// 平板維持三欄和單列頁首，手機一欄並把五顆按鈕移到更多功能。
 const READY = '.ppt-app[data-app-status="ready"]'
 const HEADER = '.ppt-work-topbar'
 const CARD = '.ppt-work-topbar__card'
-const BUTTONS = '.ppt-work-topbar__nav > button'
+const BUTTONS = '.ppt-work-topbar__nav > button, .ppt-work-topbar__menu-toggle'
 const PAGE = '.ppt-work-page'
 const col = n => `${PAGE} > [data-ppt-work-col="${n}"]`
 
@@ -37,15 +36,25 @@ const boxes = (page, selector) => page.locator(selector).evaluateAll(elements =>
 }))
 
 for (const width of [1000, 820, 390]) {
-  test(`寬度 ${width}：三欄由上到下排成一欄，順序是第一、二、三欄，寬度都是整個頁面區`, async ({ page }) => {
+  test(`寬度 ${width}：三欄依核定方向和欄寬排列`, async ({ page }) => {
     await openWorkPage(page, width)
     const container = await box(page, PAGE)
     const [first, second, third] = await Promise.all([1, 2, 3].map(n => box(page, col(n))))
-    expect(second.y).toBeGreaterThanOrEqual(first.bottom)
-    expect(third.y).toBeGreaterThanOrEqual(second.bottom)
-    for (const item of [first, second, third]) {
-      expect(item.x).toBeCloseTo(container.x, 1)
-      expect(item.width).toBeCloseTo(container.width, 1)
+    if (width === 390) {
+      expect(second.y).toBeGreaterThanOrEqual(first.bottom)
+      expect(third.y).toBeGreaterThanOrEqual(second.bottom)
+      for (const item of [first, second, third]) {
+        expect(item.x).toBeCloseTo(container.x + 8, 1)
+        expect(item.width).toBeCloseTo(container.width - 16, 1)
+      }
+    } else {
+      expect(first.width).toBe(250)
+      expect(second.width).toBe(290)
+      expect(second.x - first.right).toBe(12)
+      expect(third.x - second.right).toBe(12)
+      expect(first.x).toBeCloseTo(container.x + 16, 1)
+      expect(third.right).toBeCloseTo(container.right - 16, 1)
+      expect([second.y, third.y]).toEqual([first.y, first.y])
     }
   })
 }
@@ -61,45 +70,46 @@ async function headerInner(page) {
 }
 
 for (const width of [1024, 820]) {
-  test(`頁首換行（寬度 ${width}）：白卡在第一列，十一顆鈕整列在下一列、靠右、同一排`, async ({ page }) => {
+  test(`頁首（寬度 ${width}）：班級資訊與五顆圖示鈕及更多功能在同一列`, async ({ page }) => {
     await openWorkPage(page, width)
     const card = await box(page, CARD)
     const buttons = await boxes(page, BUTTONS)
     const inner = await headerInner(page)
-    expect(buttons).toHaveLength(12)
+    expect(buttons).toHaveLength(6)
     for (const button of buttons) {
-      expect(button.y).toBeGreaterThanOrEqual(card.bottom)
+      expect(button.y + button.height / 2).toBeCloseTo(card.y + card.height / 2, 1)
       expect(button.y).toBeCloseTo(buttons[0].y, 1)
-      expect(button.height).toBeCloseTo(60, 1)
+      expect(button.height).toBe(40)
     }
     expect(buttons.at(-1).right).toBeCloseTo(inner.right, 1)
     expect(card.x).toBeCloseTo(inner.left, 1)
-    expect(card.height).toBeCloseTo(60, 1)
+    expect((await box(page, HEADER)).height).toBe(64)
   })
 }
 
-test('頁首換行（寬度 390）：十一顆鈕排在白卡下面，自己換成幾排，都在頁首裡', async ({ page }) => {
+test('頁首換行（寬度 390）：功能鈕移入更多功能，達成率獨立一列', async ({ page }) => {
   await openWorkPage(page, 390)
   const card = await box(page, CARD)
   const header = await box(page, HEADER)
-  const menu = page.getByRole('button', { name: '功能選單' })
+  const menu = page.getByRole('button', { name: '更多功能' })
   const direct = page.locator(BUTTONS).filter({ visible: true })
-  await expect(direct).toHaveText(['已解鎖', '返回列表'])
-  const buttons = await boxes(page, BUTTONS + ':visible')
+  await expect(direct).toHaveText(['更多功能'])
+  const menuBox = await menu.boundingBox()
   await menu.click()
   const choices = page.locator('.ppt-work-topbar__menu button')
-  await expect(choices).toHaveText(['任務總覽', '村莊歷史', '橘喵商店', '財富榜', '課堂法寶', '座位表', '小隊管理', '評語助手', '村莊設定', '學生點收'])
+  await expect(choices).toHaveText(['任務總覽', '橘喵商店', '評語助手', '學生點收', '返回列表',
+    '村莊歷史', '財富榜', '課堂法寶', '座位表', '小隊管理', '村莊設定'])
   for (const choice of await choices.all()) {
-    expect((await choice.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    const target = await choice.evaluate(controlHitArea)
+    expect(target.height).toBeGreaterThanOrEqual(44)
+    expect(target.width).toBeGreaterThanOrEqual(44)
     await choice.click({ trial: true })
   }
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
-  for (const button of buttons) {
-    expect(button.y).toBeGreaterThanOrEqual(card.bottom)
-    expect(button.x).toBeGreaterThanOrEqual(header.x)
-    expect(button.right).toBeLessThanOrEqual(header.right)
-    expect(button.bottom).toBeLessThanOrEqual(header.bottom)
-  }
+  expect(menuBox.x).toBeGreaterThanOrEqual(card.right)
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(header.right)
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(header.bottom)
+  expect((await box(page, '.ppt-work-topbar__status')).y).toBeGreaterThanOrEqual(card.bottom)
   expect(card.right).toBeLessThanOrEqual(header.right)
 })
 
@@ -136,14 +146,14 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await expect(page.locator('[data-banner="issue"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     if (width === 390) {
-      await page.getByRole('button', { name: '功能選單' }).click()
+      await page.getByRole('button', { name: '更多功能' }).click()
       await page.locator('.ppt-work-topbar__menu button').first().click()
     } else await page.locator(BUTTONS).first().click()
     await expect(page.locator('[role="dialog"]')).toHaveCount(1)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '已解鎖', exact: true }).click()
-    await expect(page.locator('.ppt-work-topbar').getByText('已鎖上', { exact: true })).toBeVisible()
+    await expect(page.locator('.ppt-work-topbar').getByRole('button', { name: '已鎖上', exact: true })).toBeVisible()
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     expect(pageErrors).toEqual([])
   })
