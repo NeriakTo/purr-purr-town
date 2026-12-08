@@ -18,7 +18,7 @@ const MARKS = Object.freeze([
 
 function Progress({ progress }) {
   if (progress.complete) {
-    return <span className="ppt-plaza-card__done ppt-plaza-card__done--all" title="今天的作業完成數"><LineIcon name="ok" /></span>
+    return <span className="ppt-plaza-card__done ppt-plaza-card__done--all" title="今天的作業完成數">{`${progress.done}/${progress.total}`}</span>
   }
   return <span className="ppt-plaza-card__done" title="今天的作業完成數">{`${progress.done}/${progress.total}`}</span>
 }

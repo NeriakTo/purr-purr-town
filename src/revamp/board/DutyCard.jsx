@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import Avatar from '../avatar/Avatar.jsx'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { parseSeats, payState, validSeat } from './board-model.js'
 
@@ -59,7 +60,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
         {showInput ? (
           <button className="ppt-look-btn ppt-look-btn--primary" type="submit" title="確定值日生" disabled={Boolean(writeReason) || !actions || pendingPay || pendingRoster}>確定</button>
         ) : (
-          <button className="ppt-look-btn ppt-look-btn--primary" type="button" ref={payButton}
+          <button className="ppt-look-pill ppt-look-pill--mint" type="button" ref={payButton}
             title={payment.kind === 'paid' ? '已發放' : pendingPay ? '待送' : '發放值日薪資'}
             aria-label={payment.kind === 'paid' ? '已發放' : undefined}
             disabled={Boolean(writeReason) || !actions || pendingRoster || payment.kind !== 'unpaid'} onClick={onPay ?? actions?.pay}>
@@ -70,7 +71,10 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
       {writeReason && <p role="status">{writeReason}</p>}
       {members.length > 0 && (
         <ul className="ppt-board__members">
-          {members.map(member => <li key={member.id}><strong>{member.seat}</strong> 號 {member.name}</li>)}
+          {members.map(member => <li key={member.id}>
+            <Avatar value={member.avatar} size={40} displaySize={22} preferHighDensity />
+            <span><strong>{member.seat}</strong> 號 {member.name}</span>
+          </li>)}
         </ul>
       )}
       {pendingRoster && <p role="status">待送</p>}
@@ -97,7 +101,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
           {showRange && <p id={rangeId}>座號範圍 {Math.min(...seats)}~{Math.max(...seats)}，空格或逗號分隔</p>}
         </>
       ) : (
-        <button className="ppt-look-btn ppt-look-btn--danger ppt-board__reset" type="button" disabled={Boolean(writeReason) || !actions || pendingPay || pendingRoster}
+        <button className="ppt-look-pill ppt-look-pill--gray ppt-board__reset" type="button" disabled={Boolean(writeReason) || !actions || pendingPay || pendingRoster}
           onClick={() => setDraft(members.map(member => member.seat).join(' '))}>重新設定</button>
       )}
     </form>

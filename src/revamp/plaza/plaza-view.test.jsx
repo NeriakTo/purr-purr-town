@@ -82,7 +82,7 @@ describe('村民廣場的畫面', () => {
     expect(first).toContain('<span class="ppt-plaza-card__seat">1</span>')
     expect([...first.matchAll(/ppt-plaza-mark--(\w+)/g)].map(match => match[1])).toEqual(['overdue', 'pending'])
     expect(first).toContain('<span class="ppt-plaza-card__balance" title="餘額">1🍪</span>')
-    expect(first).toMatch(/<span class="ppt-plaza-card__done ppt-plaza-card__done--all" title="今天的作業完成數"><svg /)
+    expect(first).toMatch(/<span class="ppt-plaza-card__done ppt-plaza-card__done--all" title="今天的作業完成數">1\/1<\/span>/)
     expect(first).toContain('<span class="ppt-plaza-card__name">測試01</span>')
     expect(first).toContain('data-avatar="cat"')
     const second = html.match(/<button type="button" class="ppt-plaza-card"[^>]*data-ppt-student="s2"[^>]*>.*?<\/button>/)[0]

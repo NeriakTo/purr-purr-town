@@ -75,7 +75,7 @@ describe('今日任務的畫面', () => {
   it('只有作業列有待送的那張卡帶待送標記（16×16 方框裡的向上箭頭，名稱「待送」），按鈕名稱接「，待送」', () => {
     const html = render({ rows: ROWS, unprojectedOperations: [] })
     expect(count(html, /class="ppt-today-card__queued"/g)).toBe(1)
-    expect(html).toMatch(/aria-label="國語習作 第 3 課，截止今天｜待收 2｜完成 0\/2，待送"><span class="ppt-today-card__head"><span class="ppt-today-card__name">國語習作 第 3 課<\/span><span class="ppt-look-tag ppt-today-card__type">作業<\/span><span class="ppt-today-card__queued" title="待送"><svg class="ppt-line-icon"/)
+    expect(html).toMatch(/aria-label="國語習作 第 3 課，截止今天｜待收 2｜完成 0\/2，待送"><span class="ppt-today-card__head"><span class="ppt-look-tag ppt-today-card__type">作業<\/span><span class="ppt-today-card__name">國語習作 第 3 課<\/span><span class="ppt-today-card__queued" title="待送"><svg class="ppt-line-icon"/)
   })
 
   it('「更多」帶 aria-haspopup="menu" 與 aria-expanded；關著時沒有選單、也沒有表單', () => {

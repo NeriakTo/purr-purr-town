@@ -16,8 +16,8 @@ export default function TaskCard({ card, menuOpen, busy, disabled, onOpen, onTog
         disabled={disabled} aria-busy={(!disabled && busy) || undefined}
         onClick={event => onOpen(card, event.currentTarget)}>
         <span className="ppt-today-card__head">
-          <span className="ppt-today-card__name">{card.title}</span>
           <span className="ppt-look-tag ppt-today-card__type">{card.type}</span>
+          <span className="ppt-today-card__name">{card.title}</span>
           {card.queued && <span className="ppt-today-card__queued" title="待送"><LineIcon name="up" /></span>}
         </span>
         <span className="ppt-today-card__detail" data-checked-in={checkedIn || undefined}>

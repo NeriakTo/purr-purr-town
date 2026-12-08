@@ -1,3 +1,4 @@
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
 import { spreadsheetErrorMessage } from '../export/load-excel.js'
@@ -10,6 +11,8 @@ import {
   clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
 } from './seating-model.js'
 import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
+
+const RestoreIcon = () => <AppearanceIcon><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4M12 8.2V12l2.6 1.7"/></AppearanceIcon>
 
 const noAnnouncement = () => undefined
 const accessibility = {
@@ -161,9 +164,10 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
     </div>
     {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0) && <div className="ppt-seating__original">
       {originalSummary && <>
+        <span className="ppt-seating__restore-icon"><RestoreIcon /></span>
         <p><b>小野修改前：</b>{originalSummary.slice('小野修改前：'.length)}</p>
         <button type="button" className="ppt-look-btn ppt-look-btn--primary" disabled={disabled} onClick={applyOriginal}>
-          排回小野修改前
+          <RestoreIcon />排回小野修改前
         </button>
       </>}
       {blockedStudents.length > 0 &&

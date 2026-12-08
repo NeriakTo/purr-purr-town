@@ -9,7 +9,7 @@ export function buildBoard(rows, date) {
   for (const { entity, key, value, rev, incomplete } of rows) {
     if (!value) continue
     if (entity === 'student' && ['enrolled', 'home_study'].includes(value.enrollment_status)) {
-      students.push({ id: key.student_id, seat: value.seat_number, name: value.name })
+      students.push({ id: key.student_id, seat: value.seat_number, name: value.name, ...(value.avatar && { avatar: value.avatar }) })
     }
     if (entity === 'job' && !value.disabled) {
       jobs.push({ id: key.job_id, title: value.title, salary: value.salary })

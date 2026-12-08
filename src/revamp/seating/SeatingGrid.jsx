@@ -1,3 +1,4 @@
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import { displayEmoji } from '../ui/appearance-icon-text.js'
 import { useId, useState } from 'react'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
@@ -36,6 +37,9 @@ function SeatingCell({ position, content, disabled, tabIndex, selected, onChoose
           <b>{student.seat}號</b>{' '}<span>{student.name}</span>
         </span>
       </> : <span data-object-icon={displayEmoji(object?.icon)}>{text}</span>}
+      {object && selected?.from === position && <span className="ppt-look-sel-check" aria-hidden="true">
+        <AppearanceIcon><path d="M5 12.5l4.5 4.5L19 7.5"/></AppearanceIcon>
+      </span>}
     </button>
     {prior && <OriginalSeat student={prior} id={originalId} filled={Boolean(student || object)} />}
   </div>

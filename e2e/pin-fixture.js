@@ -5,7 +5,7 @@ export const pinHeader = page => page.locator('.ppt-work-topbar')
 export const pinButton = (root, name) => root.getByRole('button', { name, exact: true })
 
 export async function saveTestPin(page, { beforeSave } = {}) {
-  const menu = pinButton(pinHeader(page), '功能選單')
+  const menu = pinButton(pinHeader(page), '更多功能')
   if (await menu.isVisible()) await menu.click()
   await pinButton(pinHeader(page), '村莊設定').click()
   const settings = page.getByRole('dialog', { name: '村莊設定' })
@@ -16,7 +16,6 @@ export async function saveTestPin(page, { beforeSave } = {}) {
   await pinButton(settings, '儲存 PIN').click()
   await expect(settings.getByText('PIN 已儲存')).toBeVisible()
   await page.keyboard.press('Escape')
-  if (await menu.isVisible()) await page.keyboard.press('Escape')
   await expect(pinButton(pinHeader(page), '已解鎖')).toBeVisible()
   await page.evaluate(() => document.activeElement?.blur())
 }

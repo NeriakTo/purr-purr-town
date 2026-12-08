@@ -89,9 +89,11 @@ export default function Plaza({ resultRound, overview } = {}) {
               {plaza.squads.map(squad => <Squad key={squad.code} squad={task ? resultSquad(squad) : squad} onOpenCard={onOpenCard} />)}
               <Unassigned writePolicy={writePolicy} addGroups={plaza.addGroups} cards={task ? plaza.unassigned.map(resultCard) : plaza.unassigned}
                 onOpenCard={onOpenCard} showAdd={!overview} />
+              <div className="ppt-plaza__folds">
+                <Fold label="在家自學" cards={task ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />
+                <Fold label="轉出與封存" cards={task ? plaza.departed.map(resultCard) : plaza.departed} onOpenCard={onOpenCard} />
+              </div>
             </div>
-            <Fold label="在家自學" cards={task ? plaza.homeStudy.map(resultCard) : plaza.homeStudy} onOpenCard={onOpenCard} />
-            <Fold label="轉出與封存" cards={task ? plaza.departed.map(resultCard) : plaza.departed} onOpenCard={onOpenCard} />
           </div>
         </>
       )}

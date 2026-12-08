@@ -34,7 +34,8 @@
 }
 
 .ppt-board__reset {
-  margin-top: 4px;
+  display: flex;
+  margin: 10px 0 0 auto;
 }
 
 .ppt-board__choices,
@@ -116,3 +117,4 @@
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 4px;
   border-radius: 999px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
 }
+.ppt-board__members .ppt-avatar { border-radius: 50%; overflow: hidden; }

@@ -3,6 +3,7 @@ import { dialogStack } from '../app/dialog-stack.js'
 import { useDialogStack } from '../app/use-app.js'
 import { installDialogGuards } from './dialog-guards.js'
 import Icon from './Icon.jsx'
+import { AppearanceIcon } from './AppearanceIcon.jsx'
 import { FUNCTION_ICONS } from '../map/map-icons.js'
 import './ui.css'
 
@@ -96,8 +97,8 @@ function DialogFrame({ entry, isTop, depth }) {
             <span aria-hidden="true">×</span>
             {fullscreen && <span className="ppt-dialog__close-label">關閉</span>}
           </button>
-          {entry.backLabel && <button type="button" className="ppt-button ppt-dialog__back"
-            onClick={() => dialogStack.requestClose(entry.id)}>{entry.backLabel}</button>}
+          {entry.backLabel && <button type="button" className={(fullscreen ? 'ppt-look-btn' : 'ppt-button') + ' ppt-dialog__back'}
+            onClick={() => dialogStack.requestClose(entry.id)}>{fullscreen && <AppearanceIcon><path d="m15 6-6 6 6 6" /></AppearanceIcon>}{entry.backLabel}</button>}
         </header>
         {entry.content !== null && <div className="ppt-dialog__body">{entry.content}</div>}
       </section>
