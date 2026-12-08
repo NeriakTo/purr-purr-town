@@ -342,6 +342,23 @@ test('1920 欄內月曆在發布新任務上按 Escape 時關閉且保留焦點'
   await expect(publish).toBeFocused()
 })
 
+test('1920 更多功能先消化 Escape，欄內月曆保持展開', async ({ page }) => {
+  await enter(page, { width: 1920, height: 1080 })
+  const more = page.getByRole('button', { name: '更多功能', exact: true })
+  await toggle(page).click()
+  await expect(calendar(page)).toBeVisible()
+  await more.click()
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await page.evaluate(() => document.addEventListener('keydown', event => {
+    window.__pptMenuEscape = event
+  }, { capture: true, once: true }))
+  await page.keyboard.press('Escape')
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await expect(calendar(page)).toBeVisible()
+  await expect(more).toBeFocused()
+  expect(await page.evaluate(() => window.__pptMenuEscape.defaultPrevented)).toBe(true)
+})
+
 const todayKey = '2026-11-15'
 const otherKey = '2026-11-18'
 const dates = [todayKey, otherKey]

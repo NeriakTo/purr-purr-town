@@ -72,6 +72,7 @@ function MoreFunctions({ available }) {
   return <div className="ppt-work-topbar__mobile" ref={holder} onKeyDown={event => {
     if (event.key !== 'Escape' || !open) return
     event.stopPropagation()
+    event.preventDefault()
     setOpen(false)
     trigger.current?.focus()
   }}>
