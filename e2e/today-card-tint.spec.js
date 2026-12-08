@@ -51,19 +51,22 @@ async function colors(card) {
     const type = element.querySelector('.ppt-today-card__type')
     const label = type && getComputedStyle(type)
     const queued = element.querySelector('.ppt-today-card__queued')
+    const more = element.querySelector('.ppt-today-card__more')
+    const effective = color => {
+      const pixels = rgba(color)
+      return (pixels[3] === 0 ? background : pixels).slice(0, 3)
+    }
     return {
       card: background.slice(0, 3),
       label: label && rgba(label.backgroundColor).slice(0, 3),
       labelInk: label && rgba(label.color).slice(0, 3),
       body: (face[3] === 0 ? background : face).slice(0, 3),
-      more: element.querySelector('.ppt-today-card__more') && rgba(css('.ppt-today-card__more').backgroundColor).slice(0, 3),
+      more: more && effective(getComputedStyle(more).backgroundColor),
       name: rgba(css('.ppt-today-card__name').color).slice(0, 3),
       detail: rgba(css('.ppt-today-card__detail').color).slice(0, 3),
       queued: queued && {
         ink: rgba(getComputedStyle(queued).color).slice(0, 3),
-        face: rgba(getComputedStyle(queued).backgroundColor)[3] === 0
-          ? (face[3] === 0 ? background : face).slice(0, 3)
-          : rgba(getComputedStyle(queued).backgroundColor).slice(0, 3),
+        face: effective(getComputedStyle(queued).backgroundColor),
       },
     }
   })

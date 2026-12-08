@@ -238,6 +238,7 @@ test('月曆覆蓋三點零位移，切換日期不換值日，長名單與公�
   expect(await hit()).toEqual([true, null])
   await seed(page, { ...assigned, roster: Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1)),
     notes: Array.from({ length: 20 }, (_, id) => ({ id, text: `測試公告 ${id + 1}\n測試公告`, color: id % 6, rotation: 1 })) })
+  await expect(board(page).locator('.ppt-board__note')).toHaveCount(20)
   const first = await page.locator(col).boundingBox()
   expect(first.y).toBeGreaterThanOrEqual(0)
   expect(first.y + first.height).toBeLessThanOrEqual(820)
