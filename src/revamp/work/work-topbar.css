@@ -69,8 +69,3 @@
   .ppt-work-topbar__desktop.ppt-look-btn--top { display: none; }
   .ppt-work-topbar__narrow { display: block; border-bottom: 1px solid var(--ppt-look-line); }
 }
-@media (pointer: coarse) {
-  .ppt-work-topbar .ppt-waiting-connection::after {
-    content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%);
-  }
-}
