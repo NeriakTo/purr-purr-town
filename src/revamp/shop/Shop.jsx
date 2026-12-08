@@ -15,7 +15,7 @@ const cardReasons = {
 
 function Villager({ villager, baseName, summary = false }) {
   return <>
-    <VillagerAvatar value={villager.avatar} />
+    <VillagerAvatar value={villager.avatar} displaySize={40} />
     <span className="ppt-shop__villager-info">
       <strong>{villager.name}</strong>
       {villager.balance !== undefined && <span>{summary && '餘額：'}{digits(villager.balance)}{baseName}</span>}
