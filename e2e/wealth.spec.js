@@ -178,7 +178,9 @@ test('頁首開榜，鍵盤切三期、逐列對帳、下載三份 Excel 並歸�
   }
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(opener).toBeFocused()
+  // 新頁首把財富榜收進「更多功能」選單，從選單開的視窗關閉後焦點回到「更多功能」（同 shop.spec.js 390 回焦）。
+  await expect(opener).toHaveCount(0)
+  await expect(button(page.locator('.ppt-work-topbar'), '更多功能')).toBeFocused()
 })
 
 test('沒有學期區間時直接顯示累計', async ({ page }) => {
