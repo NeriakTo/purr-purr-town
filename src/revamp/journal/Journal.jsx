@@ -11,12 +11,17 @@ function BackButton({ onClick }) {
   return <button type="button" className="ppt-look-btn" title="回到今天" onClick={onClick}>回到今天</button>
 }
 
+function isFloating(calendar) {
+  return calendar && getComputedStyle(calendar).position === 'absolute'
+}
+
 export default function Journal() {
   const { date, today } = useViewedDay()
   const [open, setOpen] = useState(false)
   const [browsedMonth, setBrowsedMonth] = useState(null)
   const calendarId = useId()
   const toggleRef = useRef(null)
+  const dateRef = useRef(null)
   const calendarRef = useRef(null)
   const focusSelection = useRef(false)
   const month = browsedMonth ?? date.slice(0, 7)
@@ -32,18 +37,78 @@ export default function Journal() {
     calendarRef.current?.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true })
   }, [date, month])
 
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const calendar = calendarRef.current
+
+    function place() {
+      if (!isFloating(calendar)) return
+      const panel = calendar.offsetParent.getBoundingClientRect()
+      const dateBottom = dateRef.current.getBoundingClientRect().bottom
+      const { clientHeight, clientWidth } = document.documentElement
+      const left = Math.max(0, Math.min(panel.left, clientWidth - calendar.offsetWidth))
+      const top = Math.max(0, Math.min(dateBottom, clientHeight - calendar.offsetHeight))
+      calendar.style.setProperty('--calendar-left', `${left - panel.left}px`)
+      calendar.style.setProperty('--calendar-top', `${top - panel.top}px`)
+    }
+
+    function escape(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented || !isFloating(calendar)) return
+      if (document.querySelector('[data-ppt-dialog]')) return
+      event.preventDefault()
+      closeCalendar()
+    }
+
+    function outside(event) {
+      if (!isFloating(calendar) || calendar.contains(event.target) || toggleRef.current.contains(event.target)) return
+      if (!document.querySelector('[data-ppt-dialog]')) closeCalendar()
+    }
+
+    const observer = new ResizeObserver(place)
+    observer.observe(calendar)
+    observer.observe(dateRef.current)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place)
+    document.addEventListener('keydown', escape)
+    document.addEventListener('click', outside)
+    place()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place)
+      document.removeEventListener('keydown', escape)
+      document.removeEventListener('click', outside)
+    }
+  }, [open])
+
+  function closeCalendar() {
+    setBrowsedMonth(null)
+    setOpen(false)
+    toggleRef.current.focus({ preventScroll: true })
+  }
+
   function toggleCalendar() {
     setBrowsedMonth(null)
     setOpen(!open)
   }
 
   function select(day) {
+    if (isFloating(calendarRef.current)) {
+      showDay(day.date)
+      closeCalendar()
+      return
+    }
     focusSelection.current = day.adjacent
     setBrowsedMonth(null)
     showDay(day.date)
   }
 
   function returnToToday(fromCalendar) {
+    if (isFloating(calendarRef.current)) {
+      backToToday()
+      closeCalendar()
+      return
+    }
     if (fromCalendar) focusSelection.current = true
     else toggleRef.current.focus({ preventScroll: true })
     setBrowsedMonth(null)
@@ -67,7 +132,7 @@ export default function Journal() {
           <LineIcon name="chevD" />
         </button>
       </div>
-      <div className="ppt-journal__date">
+      <div className="ppt-journal__date" ref={dateRef}>
         <time dateTime={date}>{formatJournalDate(date)}</time>
         {isToday ? <span className="ppt-journal__today ppt-look-tag ppt-look-tag--mint">今天</span> : <BackButton onClick={() => returnToToday(false)} />}
       </div>
@@ -89,7 +154,6 @@ export default function Journal() {
               <button
                 key={day.date}
                 type="button"
-                className={day.today ? 'ppt-button' : 'ppt-button ppt-button--flat'}
                 aria-label={day.label}
                 aria-pressed={day.selected}
                 title={day.label}
@@ -99,7 +163,7 @@ export default function Journal() {
                 data-today={day.today || undefined}
                 onClick={() => select(day)}
               >
-                {day.number}
+                <span className="ppt-journal__day-mark">{day.number}</span>
               </button>
             ))}
           </div>

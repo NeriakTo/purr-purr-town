@@ -1,3 +1,4 @@
+.ppt-journal { position: relative; --journal-panel-padding: 20px; }
 .ppt-journal :is(h2, p) { margin: 0; }
 .ppt-journal__toggle { margin-left: auto; }
 .ppt-journal__toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -6,17 +7,37 @@
 .ppt-journal__calendar { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--ppt-look-line); }
 .ppt-journal__month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .ppt-journal__month span { font: 700 14px/20px var(--ppt-look-font); }
-.ppt-journal__grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; text-align: center; }
+.ppt-journal__grid {
+  display: grid; grid-template-columns: repeat(7, 44px); justify-content: center; gap: 1px; text-align: center;
+  margin-inline: calc(12px - var(--journal-panel-padding)); padding-inline: 12px;
+}
 .ppt-journal__grid > span { font: 600 12px/24px var(--ppt-look-font); color: var(--ppt-look-text-3); }
 .ppt-journal__grid button {
-  justify-self: center; width: 34px; height: 34px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%;
-  background: none; box-shadow: none; font: 500 14px/34px var(--ppt-look-font); color: var(--ppt-look-text);
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+  background: none; font: 500 14px/1 var(--ppt-look-font); color: var(--ppt-look-text); cursor: pointer;
 }
-.ppt-journal__grid button:hover { background: var(--ppt-look-gray-tint); }
+.ppt-journal__day-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
+.ppt-journal__grid button:hover .ppt-journal__day-mark { background: var(--ppt-look-gray-tint); }
 .ppt-journal__grid button[data-weekend] { color: var(--ppt-look-pink-deep); }
 .ppt-journal__grid button[data-adjacent] { color: var(--ppt-look-text-3); }
-.ppt-journal__grid button[aria-pressed="true"] { box-shadow: var(--ppt-look-select-halo); }
-.ppt-journal__grid button[data-today] { background: var(--ppt-look-mint-deep); color: var(--ppt-look-card); font-weight: 700; }
+.ppt-journal__grid button[aria-pressed="true"] .ppt-journal__day-mark { box-shadow: var(--ppt-look-select-halo); }
+.ppt-journal__grid button[data-today] .ppt-journal__day-mark {
+  background: var(--ppt-look-mint-deep); color: var(--ppt-look-card); font-weight: 700;
+}
+.ppt-journal__grid button:focus-visible { outline: 0; }
+.ppt-journal__grid button:focus-visible .ppt-journal__day-mark {
+  box-shadow: var(--ppt-look-focus), var(--ppt-look-select-halo);
+}
 @media (max-width: 1279px) {
-  .ppt-journal__grid button { width: 28px; height: 28px; line-height: 28px; font-size: 13px; }
+  .ppt-journal { --journal-panel-padding: 16px; }
+  .ppt-journal__grid button { font-size: 13px; }
+  .ppt-journal__day-mark { width: 28px; height: 28px; }
+}
+@container ppt-shell (1024px <= width < 1600px) {
+  .ppt-journal__calendar {
+    position: absolute; inset: var(--calendar-top, 100%) auto auto var(--calendar-left, 0);
+    z-index: 35; width: 340px; max-height: 100dvh; margin: 0; padding: 12px; overflow-y: auto; scrollbar-width: none;
+    border: 1px solid var(--ppt-look-line); border-radius: 14px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-3);
+  }
+  .ppt-journal__grid { margin-inline: 0; padding-inline: 0; }
 }
