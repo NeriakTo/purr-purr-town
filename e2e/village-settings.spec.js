@@ -109,7 +109,7 @@ async function open(page) {
   await page.keyboard.press('Enter')
   const dialog = settings(page)
   await expect(tabs(dialog, '一般設定')).toBeVisible({ timeout: 3000 })
-  return { dialog, entry }
+  return { dialog }
 }
 
 test.use({ viewport: { width: 1180, height: 820 }, reducedMotion: 'reduce' })
@@ -118,7 +118,7 @@ for (const width of [1180, 390]) {
   test(`${width} 分頁鍵盤、刪除小框、取消草稿與還焦`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 820 })
     await controlled(page)
-    const { dialog, entry } = await open(page)
+    const { dialog } = await open(page)
     await expect(dialog.getByRole('tab')).toHaveText([
       '一般設定', '職務設定', '行為規範', '商店設定', '貨幣設定', '自動化設定', '雲端同步', '評語設定',
     ])
@@ -148,7 +148,7 @@ for (const width of [1180, 390]) {
     await expect(remove).toBeFocused()
     await dialog.getByLabel('村莊名稱').fill('尚未儲存')
     await button(dialog, '取消').click()
-    await expect(width === 390 ? button(page, '功能選單') : entry).toBeFocused()
+    await expect(button(page, '更多功能')).toBeFocused()
     expect((await inspect(page)).queue).toHaveLength(0)
     const { dialog: reopened } = await open(page)
     await expect(reopened.getByLabel('村莊名稱')).toHaveValue('測試班')
