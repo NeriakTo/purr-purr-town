@@ -39,7 +39,7 @@ async function inspect(page, root, stage, width) {
   const label = stage + ' ' + width
   expect.soft(metrics.text, label + ' 產品文字').not.toMatch(internalText)
   expect.soft(metrics.small, label + ' 字級未達 12px').toEqual([])
-  expect.soft(short, label + ' 可點範圍寬或高未達 44px').toEqual([])
+  expect.soft(short, label + ' 基準可點範圍（12/8 晚修訂）').toEqual([])
   expect.soft(metrics.overflow, label + ' 橫向溢出區塊').toEqual([])
   expect.soft(metrics.pageOverflow, label + ' 頁面橫向溢出').toBe(false)
   if (process.env.PPT_CLASSROOM_HISTORY_SHOTS) {

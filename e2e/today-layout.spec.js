@@ -174,7 +174,8 @@ for (const width of [1180, 1163, 1440]) {
     expect(geometry.moreHeight).toBe(32)
     expect(geometry.bodyHeight).toBeGreaterThanOrEqual(44)
     const moreHitArea = await cards.first().getByRole('button', { name: '更多', exact: true }).evaluate(controlHitArea)
-    expect(moreHitArea.width).toBeGreaterThanOrEqual(44)
+    // 基準可點範圍（12/8 晚修訂）：左側 4px 的間距各取一半，右側可延伸 6px。
+    expect(moreHitArea.width).toBe(geometry.moreWidth + geometry.gap / 2 + 6)
     expect(moreHitArea.height).toBeGreaterThanOrEqual(44)
 
     await page.evaluate(id => window.__pptTest.today.pendTaskUpdate({ taskId: id, changes: { title: '國語習作' } }), seeded.tasks[1].key.task_id)

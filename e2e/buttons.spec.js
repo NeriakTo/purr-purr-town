@@ -177,7 +177,8 @@ for (const width of [1180, 390]) {
       expect(moreLook.font).toBeGreaterThanOrEqual(12)
       expect(contrast(moreLook.color, 'rgb(255, 255, 255)')).toBeGreaterThanOrEqual(4.5)
       const moreArea = await more.evaluate(controlHitArea)
-      expect(moreArea.width).toBeGreaterThanOrEqual(44)
+      // 基準可點範圍（12/8 晚修訂）：32px 本體，左側延伸 2px，右側延伸 6px。
+      expect(moreArea.width).toBe(40)
       expect(moreArea.height).toBeGreaterThanOrEqual(44)
       await more.click()
       await expect(page.getByRole('menuitem', { name: '作廢' })).toBeVisible()

@@ -154,6 +154,7 @@
 }
 .ppt-today-card__detail[data-checked-in] { color: var(--ppt-look-mint-deep); }
 .ppt-today-card__queued { color: var(--ppt-look-sky-deep); }
+.ppt-today-card__more { --ppt-hit-start: 2px; }
 .ppt-today-card__more svg { width: 18px; height: 18px; }
 .ppt-today-menu {
   position: absolute; z-index: 34; display: grid; width: 220px; padding: 6px;

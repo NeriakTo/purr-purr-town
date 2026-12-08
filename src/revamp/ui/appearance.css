@@ -185,15 +185,25 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 :where(.ppt-look-seg__item, .ppt-dialog__close, .ppt-work-topbar__map, .ppt-work-topbar__item,
   .ppt-settings__chip > button) { position: relative; }
 
-/* 教室白板可能被瀏覽器辨識為滑鼠，延伸區一律生效。 */
+/* 基準可點範圍（12/8 晚修訂）。各版位以實際間距限制四邊延伸。 */
 :where(button:is(.ppt-look-btn, .ppt-look-pill, .ppt-look-icon-btn, .ppt-look-tab,
   .ppt-look-seg__item, .ppt-work-topbar__map, .ppt-work-topbar__item):not(.ppt-dialog__close),
   .ppt-look-dialog-frame .ppt-dialog__close,
   .ppt-dialog--fullscreen:not(:has(> .ppt-dialog__body > .ppt-projection)) .ppt-dialog__close,
   .ppt-work-topbar .ppt-waiting-connection, .ppt-settings__chip > button, .ppt-look-check, .ppt-plaza-fold)::after {
-  content: ""; position: absolute; inset: 50% auto auto 50%;
-  width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+  content: ""; position: absolute;
+  inset-block-start: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-top, 22px))));
+  inset-block-end: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-bottom, 22px))));
+  inset-inline-start: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-start, 22px))));
+  inset-inline-end: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-end, 22px))));
 }
+
+.ppt-look-seg > .ppt-look-seg__item {
+  --ppt-hit-top: 3px; --ppt-hit-bottom: 3px;
+  --ppt-hit-start: 1px; --ppt-hit-end: 1px;
+}
+.ppt-look-seg > .ppt-look-seg__item:first-child { --ppt-hit-start: 3px; }
+.ppt-look-seg > .ppt-look-seg__item:last-child { --ppt-hit-end: 3px; }
 
 :where(button:disabled, button[aria-disabled="true"])::after {
   pointer-events: none;

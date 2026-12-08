@@ -41,6 +41,8 @@
 .ppt-settings__tabbar {
   position: relative;
   flex: none;
+  container-type: inline-size;
+  min-height: 44px;
   border-bottom: 1px solid var(--ppt-line-2);
 }
 .ppt-settings__tabs {
@@ -53,7 +55,7 @@
 .ppt-settings__tabs > button { flex: none; }
 .ppt-settings__tab-arrow {
   position: absolute;
-  inset-block-start: 8px;
+  inset-block-start: 0;
   inset-inline-end: 4px;
   z-index: 1;
   box-shadow: -10px 0 14px var(--ppt-paper);
@@ -271,6 +273,9 @@
 .ppt-settings { color: var(--ppt-look-text); }
 .ppt-settings__tabbar { border: 0; background: var(--ppt-look-card); }
 .ppt-settings__tabs.ppt-look-tabs { gap: 28px; padding-inline: 24px; }
+@container (width < 840px) {
+  .ppt-settings__tabs.ppt-look-tabs { margin-inline: 48px; }
+}
 .ppt-settings .ppt-look-tab[aria-selected=true] { background: transparent; }
 .ppt-settings__scroll { padding: 20px 24px 24px; scrollbar-gutter: auto; }
 .ppt-settings__section, .ppt-settings__job, .ppt-settings__pay-row {
@@ -317,12 +322,16 @@
   border-top: 1px dashed var(--ppt-look-line); color: var(--ppt-look-text-2); font: var(--ppt-look-label);
 }
 .ppt-settings__maintenance code { min-width: 0; overflow-wrap: anywhere; }
+.ppt-settings__maintenance .ppt-look-btn { --ppt-hit-bottom: 0px; }
 .ppt-settings__types .ppt-settings__actions { margin: 0 0 12px; }
 .ppt-settings__types .ppt-settings__chip {
   gap: 6px; padding: 0 4px 0 12px; background: var(--task-type-soft-tone, var(--ppt-look-gray-tint));
   color: var(--task-type-tone, var(--ppt-look-text-2)); border: 0; border-radius: 999px;
 }
 .ppt-settings__chip > button { display: grid; place-items: center; align-self: center; flex: 0 0 20px; min-height: 20px; }
+.ppt-settings__types .ppt-settings__chip > button {
+  --ppt-hit-top: 4px; --ppt-hit-bottom: 4px; --ppt-hit-end: 4px;
+}
 .ppt-settings__chip > button .ppt-look-ico { width: 12px; height: 12px; }
 .ppt-settings__backup-row, .ppt-settings__pin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ppt-settings__pin-row .ppt-look-tag .ppt-look-ico { width: 14px; height: 14px; }

@@ -36,7 +36,11 @@
   display: flex; align-items: center; gap: 10px; width: 100%;
   height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: none;
   font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text); text-align: left;
+  --ppt-hit-top: 0px; --ppt-hit-bottom: 0px;
 }
+.ppt-work-topbar__narrow > .ppt-work-topbar__item:first-child,
+.ppt-work-topbar__narrow + .ppt-work-topbar__item { --ppt-hit-top: 2px; }
+.ppt-work-topbar__menu > .ppt-work-topbar__item:last-child { --ppt-hit-bottom: 2px; }
 .ppt-work-topbar__item:hover { background: var(--ppt-look-hover); }
 .ppt-work-topbar__item:disabled { opacity: .45; }
 .ppt-work-topbar__narrow { display: none; }
@@ -69,4 +73,6 @@
   .ppt-work-topbar__status { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; justify-content: space-between; }
   .ppt-work-topbar__desktop.ppt-look-btn--top { display: none; }
   .ppt-work-topbar__narrow { display: block; border-bottom: 1px solid var(--ppt-look-line); }
+  .ppt-work-topbar__narrow + .ppt-work-topbar__item { --ppt-hit-top: 0.5px; }
+  .ppt-work-topbar__narrow > .ppt-work-topbar__item:last-child { --ppt-hit-bottom: 0.5px; }
 }

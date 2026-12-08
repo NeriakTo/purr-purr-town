@@ -307,7 +307,7 @@ async function textBelow12(page, scope) {
 }
 
 for (const width of [1440, 1180, 1024, 820, 390]) {
-  test(`尺寸（寬度 ${width}）：頁首可點元件不小於 44 見方，字不小於 12 像素；地圖鈕與十一顆鈕都看得到、按得到`, async ({ page }) => {
+  test(`尺寸（寬度 ${width}）：頁首符合基準可點範圍（12/8 晚修訂），字不小於 12 像素；地圖鈕與十一顆鈕都看得到、按得到`, async ({ page }) => {
     await openWorkPage(page, { width })
     expect(await smallClickables(page, HEADER)).toEqual([])
     const controls = page.locator(BUTTONS).filter({ visible: true })
