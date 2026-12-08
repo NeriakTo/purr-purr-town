@@ -96,19 +96,25 @@ test('動態：第二欄所有元件平常就沒有轉場與動畫，減少動�
   await page.locator('.ppt-today__publish').click()
   await page.locator('.ppt-today-card__more').first().click()
   await expect(page.locator('[role="menu"]')).toHaveCount(1)
-  const durations = () => page.locator(COL).evaluate(root => [root, ...root.querySelectorAll('*')].flatMap(element => {
+  const movement = reduced => page.locator(COL).evaluate((root, reduced) => [root, ...root.querySelectorAll('*')].map(element => {
     const style = getComputedStyle(element)
-    return [
-      ...style.animationDuration.split(',').map(value => parseFloat(value) || 0),
-      ...style.transitionDuration.split(',').map((value, index) => {
-        const seconds = parseFloat(value) || 0
-        const property = style.transitionProperty.split(',')[index]?.trim()
-        if (element.matches('.ppt-look-btn') && ['background-color', 'border-color'].includes(property) && seconds === 0.12 && !matchMedia('(prefers-reduced-motion: reduce)').matches) return 0
-        return seconds
-      }),
-    ]
-  }))
-  expect((await durations()).filter(value => value > 0)).toEqual([])
+    const animations = style.animationDuration.split(',').map(parseFloat)
+    const transitions = style.transitionDuration.split(',').map(parseFloat)
+    const expected = !reduced && element.matches('.ppt-look-btn')
+      ? { properties: 'background-color, border-color', transitions: [0.12, 0.12] }
+      : { properties: null, transitions: transitions.map(() => 0) }
+    return { animations, transitions, properties: style.transitionProperty, expected }
+  }), reduced)
+  const assertMotion = async reduced => {
+    const elements = await movement(reduced)
+    for (const { animations, transitions, properties, expected } of elements) {
+      expect(animations).toEqual(animations.map(() => 0))
+      expect(transitions).toEqual(expected.transitions)
+      if (expected.properties) expect(properties).toBe(expected.properties)
+    }
+    return elements
+  }
+  await assertMotion(false)
   const transforms = () => page.locator(COL).evaluate(root => [...root.querySelectorAll('.ppt-today-card, .ppt-today-card__body, .ppt-today-card__more, .ppt-today__publish, .ppt-today__projection')]
     .map(element => getComputedStyle(element).transform))
   await page.keyboard.press('Escape')
@@ -117,7 +123,6 @@ test('動態：第二欄所有元件平常就沒有轉場與動畫，減少動�
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.locator('.ppt-today-card__more').first().click()
   await expect(page.locator('[role="menu"]')).toHaveCount(1)
-  const all = await durations()
-  expect(all.length).toBeGreaterThan(100)
-  expect(all.filter(value => value > 0)).toEqual([])
+  const all = await assertMotion(true)
+  expect(all.flatMap(({ animations, transitions }) => [...animations, ...transitions]).length).toBeGreaterThan(100)
 })
