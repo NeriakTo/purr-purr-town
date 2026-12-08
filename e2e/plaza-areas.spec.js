@@ -295,23 +295,26 @@ test('分區與收合：由上到下是標題列、A 到 F、待分配、在家�
     await expect(page.locator(`[id="${controls}"]`)).toHaveClass('ppt-plaza-folded')
   }
 
-  // 展開後的卡：虛線外框、淡底、旗色窄條用不屬於任何小隊的那一色；在家自學有標記；沒有完成數與欠交
+  // 展開後的卡用淡底、虛線外框與無陰影。在家自學有標記，沒有完成數與欠交。
   const resolved = await page.evaluate(() => {
     const probe = document.createElement('div')
     document.body.append(probe)
-    probe.style.cssText = 'background-color: var(--ppt-na-bg); box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); border: 1px dashed var(--ppt-v4-unassigned-line)'
+    probe.style.cssText = 'box-shadow: inset 4px 0 0 var(--ppt-flag-none), var(--ppt-v4-sh-card); border: 1px dashed var(--ppt-v4-unassigned-line)'
     const style = getComputedStyle(probe)
-    const out = { background: style.backgroundColor, shadow: style.boxShadow, line: style.borderTopColor }
+    const out = { shadow: style.boxShadow, line: style.borderTopColor }
     probe.remove()
     return out
   })
   const folded = await page.locator('.ppt-plaza-folded .ppt-plaza-card').evaluateAll(cards => cards.map(card => {
     const style = getComputedStyle(card)
-    return { border: style.borderTopStyle, background: style.backgroundColor, shadow: style.boxShadow,
+    return { border: style.borderTopStyle, width: style.borderTopWidth, line: style.borderTopColor,
+      background: style.backgroundColor, shadow: style.boxShadow,
       marks: [...card.querySelectorAll('.ppt-plaza-mark')].map(mark => mark.title), done: card.querySelectorAll('.ppt-plaza-card__done').length }
   }))
   await page.mouse.move(0, 0)
-  for (const card of folded) expect(card).toMatchObject({ border: 'dashed', background: resolved.background, shadow: resolved.shadow, done: 0 })
+  for (const card of folded) expect(card).toMatchObject({
+    border: 'dashed', width: '1px', line: 'rgb(220, 211, 196)', background: 'rgb(247, 243, 236)', shadow: 'none', done: 0,
+  })
   expect(folded.map(card => card.marks)).toEqual([['在家自學'], [], []])
   const homeIcon = await page.locator('.ppt-plaza-folded .ppt-plaza-mark--home .ppt-icon').evaluate(element => element.getBoundingClientRect().toJSON())
   expect(homeIcon).toMatchObject({ width: 16, height: 16 })
