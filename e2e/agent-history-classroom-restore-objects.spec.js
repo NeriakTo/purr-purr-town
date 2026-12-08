@@ -8,8 +8,8 @@ import { openRestoreDestination, position } from './agent-history-classroom-rest
 
 const customObjects = [{ id: 'obj_original', name: '合成書櫃', emoji: '📚' }]
 const studentNotice = '1 位村民沒排回，原位置已有人或物件：1號 測試01'
-const singleObjectNotice = '1 個物件沒放回，原位置已有人：合成書櫃'
-const twoObjectNotice = '2 個物件沒放回，原位置已有人：合成書櫃、門'
+const singleObjectNotice = '1 個物件沒有放在座位表上，原位置已有人：合成書櫃'
+const twoObjectNotice = '2 個物件沒有放在座位表上，原位置已有人：合成書櫃、門'
 const statuses = dialog => dialog.locator('.ppt-seating__original').getByRole('status')
 
 async function openObjectRestore(page, withBlockedStudent = false) {
@@ -49,6 +49,20 @@ test('有人坐的格子不放回物件，關閉只存一次且選單沒有提�
   await page.locator('[data-ppt-function="seating"]:visible').click()
   await expect(cell).toHaveAccessibleName(/2號 測試02/)
   await expect(statuses(dialog)).toHaveCount(0)
+})
+
+test('排回前已同格，移除既有物件後仍使用同一句提示', async ({ page }) => {
+  const value = {
+    rows: 2, cols: 3, view: 'teacher', seats: { '0_0': student(2).id },
+    objects: { '0_0': 'obj_original' }, custom_objects: customObjects,
+  }
+  const seating = { entity: 'seating', key: { class_id: DEMO_SCOPE.classId }, rev: 1, value }
+  const changes = [diff('view', 'student', 'teacher')]
+  const { dialog } = await openRestoreDestination(page, [member('seating.save', changes)], [...DEMO_ROWS, seating],
+    '調整座位表', '座位表')
+  await button(dialog, '排回小野修改前').click()
+  await expect(statuses(dialog)).toHaveText([singleObjectNotice])
+  await expect(position(dialog, '0_0')).toHaveAccessibleName(/2號 測試02/)
 })
 
 test('排回遇到版本衝突，重新載入清掉村民與物件兩個提示', async ({ page }) => {

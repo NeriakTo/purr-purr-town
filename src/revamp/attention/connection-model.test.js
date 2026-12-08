@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest'
-import { lineOf } from './connection-model.js'
+import { attentionSections, lineOf } from './connection-model.js'
+
+it('待處理面板對同格拒收優先顯示座位表原因', () => {
+  const operation = { type: 'seating.save', payload: { seats: { '0_0': '學生' }, objects: { '0_0': 'door' } } }
+  const latest = { operation, code: 'INVALID_PAYLOAD', reason: 'INVALID_PAYLOAD', programmerError: true }
+  const connection = { operations: [], entities: {}, groups: [{ latest, members: [latest], actions: [] }] }
+  const item = () => attentionSections(connection).sections[0].items[0]
+  expect(item()).toMatchObject({ programmerError: false, line: { reason: '同一格不能同時放學生和物件' } })
+  operation.payload.objects = { '0_1': 'door' }
+  expect(item()).toMatchObject({ programmerError: true, line: { reason: '系統無法處理這筆紀錄' } })
+})
 
 it('作業點收列顯示作業名稱和要記的狀態，找不到作業時顯示動作名稱', () => {
   const task_id = '測試作業01'

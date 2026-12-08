@@ -8,7 +8,8 @@ import { SeatingGrid } from './SeatingGrid.jsx'
 import { SeatingPanel } from './SeatingPanel.jsx'
 import { SeatingToolbar } from './SeatingToolbar.jsx'
 import {
-  clearSeats, objectCatalog, objectLabel, placeItem, removeCustomObject, resizeSeating, studentLabel,
+  clearSeats, objectCatalog, objectLabel, overlappingObjectNames, overlappingObjectNotice, placeItem,
+  releasedSeatNotice, removeCustomObject, removeOverlappingObjects, resizeSeating, studentLabel,
 } from './seating-model.js'
 import { originalSeatingMarks, originalSeatingSummary, restoreOriginalSeating } from './seating-original.js'
 
@@ -22,7 +23,7 @@ const accessibility = {
   },
 }
 
-export function SeatingEditor({ first, students, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive,
+export function SeatingEditor({ first, students, reservedStudents, notCreated, writeReason, registerClose, onSave, onReload, onExport, onPrint, isActive,
   readFailed, originalChanges }) {
   const [base, setBase] = useState(first)
   const [value, setValue] = useState(first.value)
@@ -32,6 +33,8 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   const [drag, setDrag] = useState(null)
   const [busy, setBusy] = useState(false)
   const [blockedRestore, setBlockedRestore] = useState(null)
+  const [releasedSeat, setReleasedSeat] = useState('')
+  const [removedOnSave, setRemovedOnSave] = useState('')
   const saving = useRef(false)
   const cancelDrag = useRef(false)
   const body = useRef(null)
@@ -43,6 +46,10 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
   const marks = originalSummary || blockedIds?.length ? originalSeatingMarks(value, originalChanges, students, blockedIds) : null
   const blockedStudents = blockedIds?.map(id => students.get(id)).filter(Boolean) ?? []
   const blockedObjectNames = blockedRestore?.objectNames ?? []
+  const saveDraft = useMemo(() => removeOverlappingObjects(value), [value])
+  const saveObjectNames = overlappingObjectNames(saveDraft.blockedObjects, objects)
+  const saveNotice = !notCreated && !writeReason && (saveObjectNames.length
+    ? '存檔時會移除與學生同格的物件：' + saveObjectNames.join('、') : removedOnSave)
 
   function applyOriginal() {
     const { value: restored, blocked, blockedObjects } = restoreOriginalSeating(value, originalChanges, students)
@@ -50,9 +57,10 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
     setValue(restored)
     setBlockedRestore({
       students: blocked,
-      objectNames: Object.values(blockedObjects ?? {}).map(id => objectLabel(restoredCatalog.get(id)) || '物件'),
+      objectNames: overlappingObjectNames(blockedObjects, restoredCatalog),
     })
     setSelected(null)
+    setReleasedSeat('')
     setProblem('')
     setReset(version => version + 1)
     body.current?.closest('[data-ppt-dialog]')?.querySelector('.ppt-dialog__close')?.focus()
@@ -62,6 +70,9 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
     if (disabled) return false
     const next = placeItem(value, item, key, students)
     if (next === value) return false
+    const former = item.object && Object.hasOwn(value.seats, key) && !Object.hasOwn(next.seats, key)
+    const student = former && reservedStudents.get(value.seats[key])
+    setReleasedSeat(former ? releasedSeatNotice(student) : '')
     setValue(next)
     setProblem('')
     return true
@@ -98,6 +109,8 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
               setBase(latest)
               setValue(latest.value)
               setBlockedRestore(null)
+              setReleasedSeat('')
+              setRemovedOnSave('')
               setSelected(null)
               setProblem('')
               setReset(version => version + 1)
@@ -123,7 +136,11 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
     }
     saving.current = true
     setBusy(true)
-    const result = await onSave(base, value).catch(() => null)
+    if (saveObjectNames.length) {
+      setValue(saveDraft.value)
+      setRemovedOnSave(overlappingObjectNotice(saveObjectNames))
+    }
+    const result = await onSave(base, saveDraft.value).catch(() => null)
     if (!isActive()) return
     if (result?.kind === 'created' || result?.code === 'CLASS_NOT_CREATED') close()
     else if (result?.code === 'SEATING_STALE') {
@@ -162,7 +179,7 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
           catch { setProblem('無法開啟列印視窗') }
         }} />
     </div>
-    {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0) && <div className="ppt-seating__original">
+    {(originalSummary || blockedStudents.length > 0 || blockedObjectNames.length > 0 || releasedSeat || saveNotice) && <div className="ppt-seating__original">
       {originalSummary && <>
         <span className="ppt-seating__restore-icon"><RestoreIcon /></span>
         <p><b>小野修改前：</b>{originalSummary.slice('小野修改前：'.length)}</p>
@@ -173,7 +190,9 @@ export function SeatingEditor({ first, students, notCreated, writeReason, regist
       {blockedStudents.length > 0 &&
         <p role="status">{blockedStudents.length} 位村民沒排回，原位置已有人或物件：{blockedStudents.map(studentLabel).join('、')}</p>}
       {blockedObjectNames.length > 0 &&
-        <p role="status">{blockedObjectNames.length} 個物件沒放回，原位置已有人：{blockedObjectNames.join('、')}</p>}
+        <p role="status">{overlappingObjectNotice(blockedObjectNames)}</p>}
+      {releasedSeat && <p role="status">{releasedSeat}</p>}
+      {saveNotice && <p role="status">{saveNotice}</p>}
     </div>}
     <div className="ppt-seating__body" ref={body}>
       <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={accessibility}

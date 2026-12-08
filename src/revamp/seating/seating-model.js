@@ -25,7 +25,16 @@ export function normalizeSeating(value = {}) {
 
 export const seatingPayload = normalizeSeating
 export const studentLabel = ({ seat, name }) => `${seat}號 ${name}`
+export const releasedSeatNotice = student => {
+  const name = student?.name?.trim()
+  if (!name) return '1 個保留座位已讓出'
+  return `${student.seat == null || student.seat === '' ? name : studentLabel(student)}的保留座位已讓出`
+}
 export const objectLabel = object => object?.label ?? object?.name ?? ''
+export const overlappingObjectNames = (objects, catalog) =>
+  Object.values(objects ?? {}).map(id => objectLabel(catalog.get(id)) || '物件')
+export const overlappingObjectNotice = names =>
+  `${names.length} 個物件沒有放在座位表上，原位置已有人：${names.join('、')}`
 
 export function displayPositions({ rows, cols, view }) {
   const keys = Array.from({ length: rows * cols }, (_, index) => `${Math.floor(index / cols)}_${index % cols}`)
@@ -44,7 +53,9 @@ export function placeItem(value, item, key, students) {
   const occupant = students.get(value.seats[key])
   if (item.object) {
     if (occupant) return value
-    return { ...value, objects: { ...value.objects, [key]: item.object } }
+    const seats = { ...value.seats }
+    delete seats[key]
+    return { ...value, seats, objects: { ...value.objects, [key]: item.object } }
   }
   if (!students.has(item.student) || value.objects[key] || item.from === key) return value
   const from = item.from
@@ -54,25 +65,41 @@ export function placeItem(value, item, key, students) {
     if (occupant) seats[from] = occupant.id
     else delete seats[from]
   }
+  const swappedOntoObject = from && occupant && Object.hasOwn(value.objects, from)
+  if (swappedOntoObject || Object.hasOwn(value.objects, key)) {
+    const objects = { ...value.objects }
+    if (swappedOntoObject) delete objects[from]
+    delete objects[key]
+    return { ...value, seats, objects }
+  }
   return { ...value, seats }
+}
+
+export function removeOverlappingObjects(value) {
+  const conflicts = Object.entries(value.objects).filter(([position]) => Object.hasOwn(value.seats, position))
+  if (!conflicts.length) return { value }
+
+  const objects = { ...value.objects }
+  for (const [position] of conflicts) delete objects[position]
+  return { value: { ...value, objects }, blockedObjects: Object.fromEntries(conflicts) }
 }
 
 export function resizeSeating(value, dimension, size, students) {
   const next = { ...value, [dimension]: size }
   const keep = (key, hidden = false) => hidden || !isInside(value, key) || isInside(next, key)
-  return {
+  return removeOverlappingObjects({
     ...next,
     seats: Object.fromEntries(Object.entries(value.seats).filter(([key, id]) => keep(key, students && !students.has(id)))),
     objects: Object.fromEntries(Object.entries(value.objects).filter(([key]) => keep(key))),
-  }
+  }).value
 }
 
 export function clearSeats(value, students) {
-  return {
+  return removeOverlappingObjects({
     ...value,
     seats: Object.fromEntries(Object.entries(value.seats).filter(([key, id]) => !isInside(value, key) || (students && !students.has(id)))),
     objects: Object.fromEntries(Object.entries(value.objects).filter(([key]) => !isInside(value, key))),
-  }
+  }).value
 }
 
 export function removeCustomObject(value, id) {

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import {
-  clearSeats, displayPositions, normalizeSeating, placeItem, removeCustomObject, resizeSeating, seatingPayload,
-  waitingStudents,
+  clearSeats, displayPositions, normalizeSeating, placeItem, releasedSeatNotice, removeCustomObject, resizeSeating,
+  seatingPayload, waitingStudents,
 } from './seating-model.js'
 
 const students = new Map([
@@ -51,4 +51,56 @@ test('學生可以互換，學生和物件相互阻擋，物件可以覆蓋物�
   expect(placeItem(value, { object: 'window' }, '0_0', students)).toBe(value)
   expect(placeItem(value, { object: 'window' }, '0_2', students).objects).toEqual({ '0_2': 'window' })
   expect(placeItem(value, student, '10_0', students)).toBe(value)
+})
+
+test('物件放上空位時讓出名冊外學生的保留座位', () => {
+  const value = normalizeSeating({ seats: { '0_0': 's1', '0_1': 'absent' } })
+  expect(placeItem(value, { object: 'door' }, '0_1', students)).toEqual({
+    ...value, seats: { '0_0': 's1' }, objects: { '0_1': 'door' },
+  })
+  expect(value.seats).toEqual({ '0_0': 's1', '0_1': 'absent' })
+})
+
+test('縮格保留學生，並移除仍與保留座位同格的物件', () => {
+  const value = normalizeSeating({
+    seats: { '0_0': 'absent', '5_0': 'another', '6_8': 'outside' },
+    objects: { '0_0': 'door', '5_0': 'window', '6_8': 'chair', '0_1': 'cabinet' },
+  })
+  expect(resizeSeating(value, 'rows', 1, students)).toEqual({
+    ...value, rows: 1, objects: { '0_1': 'cabinet' },
+  })
+})
+
+test('清空保留名冊外座位，並移除格線外同格物件', () => {
+  const value = normalizeSeating({
+    seats: { '0_0': 'absent', '0_1': 's1', '6_8': 'outside' },
+    objects: { '0_0': 'door', '6_8': 'chair', '6_9': 'cabinet' },
+  })
+  expect(clearSeats(value, students)).toEqual({
+    ...value, seats: { '0_0': 'absent', '6_8': 'outside' }, objects: { '6_9': 'cabinet' },
+  })
+})
+
+test('從舊同格座位交換學生後保留學生並移除原格物件', () => {
+  const value = normalizeSeating({
+    seats: { '0_0': 's1', '0_1': 's2' }, objects: { '0_0': 'door', '0_2': 'chair' },
+  })
+  expect(placeItem(value, { student: 's1', from: '0_0' }, '0_1', students)).toEqual({
+    ...value, seats: { '0_0': 's2', '0_1': 's1' }, objects: { '0_2': 'chair' },
+  })
+})
+
+test('學生放到舊物件值為空的格子會清除物件鍵', () => {
+  const value = normalizeSeating({ objects: { '0_0': null, '0_1': 'door' } })
+  expect(placeItem(value, { student: 's1' }, '0_0', students)).toEqual({
+    ...value, seats: { '0_0': 's1' }, objects: { '0_1': 'door' },
+  })
+})
+
+test('讓出保留座位的提示：有座號寫座號與姓名，沒有座號只寫姓名，拿不到姓名寫一個', () => {
+  expect(releasedSeatNotice({ id: 'r1', seat: 3, name: '測試03' })).toBe('3號 測試03的保留座位已讓出')
+  expect(releasedSeatNotice({ id: 'r2', seat: null, name: '測試04' })).toBe('測試04的保留座位已讓出')
+  expect(releasedSeatNotice({ id: 'r3', name: ' 測試05 ' })).toBe('測試05的保留座位已讓出')
+  expect(releasedSeatNotice({ id: 'r4', seat: 6, name: '  ' })).toBe('1 個保留座位已讓出')
+  expect(releasedSeatNotice(undefined)).toBe('1 個保留座位已讓出')
 })

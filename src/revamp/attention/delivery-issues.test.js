@@ -2,7 +2,16 @@ import 'fake-indexeddb/auto'
 import { expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { openQueueDatabase, saveLocalLogin, saveNeedsAttention } from '../storage/queue-storage.js'
-import { readDeliveryIssues } from './delivery-issues.js'
+import { deliveryIssue, readDeliveryIssues } from './delivery-issues.js'
+
+it('座位表同格拒收說明學生與物件不能同格', () => {
+  const operation = {
+    type: 'seating.save', payload: { seats: { '0_0': 'student' }, objects: { '0_0': 'door' } },
+  }
+  expect(deliveryIssue(operation, 'INVALID_PAYLOAD').reason).toBe('同一格不能同時放學生和物件')
+  operation.payload.objects = { '0_1': 'door' }
+  expect(deliveryIssue(operation, 'INVALID_PAYLOAD').reason).toBe('系統無法處理這筆紀錄')
+})
 
 it.each([
   ['group.assign_students', '小隊分配'],

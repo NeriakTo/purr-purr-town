@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { originalSeatingMarks, restoreOriginalSeating } from './seating-original.js'
-import { normalizeSeating } from './seating-model.js'
+import { normalizeSeating, objectCatalog, overlappingObjectNames, overlappingObjectNotice } from './seating-model.js'
 
 const students = new Map(['a', 'b', 'c', 'd', 'e', 'f'].map((id, index) =>
   [id, { id, seat: index + 1, name: `測試0${index + 1}` }]))
@@ -102,6 +102,18 @@ it.each(occupiedObjectCases)('$title', ({ current, changes, seats, blocked, skip
   expect(result.blocked).toEqual(blocked)
   expect(result.blockedObjects).toEqual(skipped)
   expect(result.value.custom_objects).toEqual(changes.find(item => item.field === 'custom_objects')?.before ?? [])
+})
+
+it('原本就同格與排回才同格都使用同一句提示', () => {
+  const seats = { '0_0': 'b' }
+  const objects = { '0_0': 'bookshelf' }
+  const results = [restore({ seats, objects }, [change('view', 'student')]),
+    restore({ seats }, [change('objects', objects)])]
+  for (const { value, blockedObjects } of results) {
+    expect(value.objects).toEqual({})
+    expect(overlappingObjectNotice(overlappingObjectNames(blockedObjects, objectCatalog(value))))
+      .toBe('1 個物件沒有放在座位表上，原位置已有人：書櫃')
+  }
 })
 
 it('既有六種排回路徑與物件受阻時，每格最多保留一種內容', () => {

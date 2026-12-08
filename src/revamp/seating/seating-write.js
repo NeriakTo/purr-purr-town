@@ -7,7 +7,7 @@ import {
   getClassStateInTransaction, getLocalLoginInTransaction, listOperationsInTransaction,
   runStorageTransaction, StorageError,
 } from '../storage/queue-storage.js'
-import { normalizeSeating } from './seating-model.js'
+import { normalizeSeating, removeOverlappingObjects } from './seating-model.js'
 
 const type = 'seating.save'
 const stores = ['localLogin', 'confirmedRows', 'queuedOps', 'classState']
@@ -55,15 +55,18 @@ async function readInTransaction(tx, scope, exclude) {
   const classroom = rows.find(row => row.entity === 'class' && row.key.class_id === scope.classId)
   const seating = rows.find(row => row.entity === 'seating' && row.key.class_id === scope.classId)
   const confirmedMissing = state.readSyncedSeq !== undefined && state.readSyncedSeq >= state.seenSeq
-  const roster = rows.filter(row => row.entity === 'student' && !row.incomplete && row.value?.enrollment_status === 'enrolled')
-    .map(({ key, value }) => ({ id: key.student_id, seat: value.seat_number, name: value.name, avatar: value.avatar }))
+  const studentRows = rows.filter(row => row.entity === 'student' && !row.incomplete && row.value)
+  const studentOf = ({ key, value }) => ({ id: key.student_id, seat: value.seat_number, name: value.name, avatar: value.avatar })
+  const roster = studentRows.filter(row => row.value.enrollment_status === 'enrolled').map(studentOf)
     .sort((left, right) => left.seat - right.seat)
+  const reserved = studentRows.filter(row => row.value.enrollment_status !== 'enrolled').map(studentOf)
   return {
     base: seatingBasis(seating, confirmedMissing || state.notCreated),
     notCreated: state.notCreated,
     writeReason: classWritePolicy(state, confirmed.find(row => row.entity === 'class'), queued).reason,
     classroomName: classroom?.value?.name ?? state.classSummary?.name ?? '',
     students: new Map(roster.map(student => [student.id, student])),
+    reservedStudents: new Map(reserved.map(student => [student.id, student])),
   }
 }
 
@@ -79,7 +82,8 @@ export async function saveSeating(db, scope, base, value, isActive, getReceipt) 
   const receipt = () => getReceipt(base.expect.after_op)
   if (!sameSeatingBasis(base, current.base, receipt())) return { code: 'SEATING_STALE' }
 
-  return createOperationBatch(db, scope, [{ type, input: { ...value, expect: current.base.expect } }], {
+  const { value: payload } = removeOverlappingObjects(value)
+  return createOperationBatch(db, scope, [{ type, input: { ...payload, expect: current.base.expect } }], {
     now: Date.now,
     randomUUID: () => globalThis.crypto.randomUUID(),
     async afterCreateInTransaction(tx, batchScope, [operation]) {

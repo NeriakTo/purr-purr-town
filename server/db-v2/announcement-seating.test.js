@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 import { addClass, submit } from './test-support/operations.js'
 import { commitOperation } from './test-support/schoolwork.js'
@@ -127,6 +128,34 @@ describeDatabase('公告與座位', () => {
     const op = saveSeating(classId)
     change(op, studentId)
     expect(await submit(client, op)).toMatchObject({ code: 'INVALID_PAYLOAD' })
+  })
+
+  it.each([
+    ['格線內', '0_0'],
+    ['格線外', '6_8'],
+  ])('座位表拒絕%s學生與物件同格', async (_name, position) => {
+    const { client } = database()
+    const { classId, studentId } = await addClass(client)
+    const op = saveSeating(classId, {
+      seats: { [position]: studentId }, objects: { [position]: 'door' },
+    })
+    expect(await submit(client, op)).toMatchObject({ status: 'rejected', code: 'INVALID_PAYLOAD' })
+    expect(await seatingRow(client, classId)).toBeUndefined()
+  })
+
+  it('同格升級可重套，保留舊列並允許存檔修正', async () => {
+    const { client } = database()
+    const { classId, studentId } = await addClass(client)
+    const seats = { '0_0': studentId }
+    await commitOperation(client, saveSeating(classId, { seats }))
+    await client.query('UPDATE ppt.seating SET objects = $1 WHERE class_id = $2', [{ '0_0': 'door' }, classId])
+    const before = await seatingRow(client, classId)
+    const upgrade = await readFile(new URL('./sql/999-zg-seating-overlap.sql', import.meta.url), 'utf8')
+    await client.query(upgrade)
+    await client.query(upgrade)
+    expect(await seatingRow(client, classId)).toEqual(before)
+    const repaired = await commitOperation(client, saveSeating(classId, { seats }, { rev: 1 }))
+    expect(repaired.changes[0]).toMatchObject({ rev: 2, value: { seats, objects: {} } })
   })
 
   it('座位學生不存在時回 NOT_FOUND', async () => {

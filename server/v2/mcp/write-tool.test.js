@@ -81,7 +81,7 @@ test('公告嚴格分流的三十一種 payload，也拒絕未知欄位、非第
   expect(write?.inputSchema.properties.ops).toMatchObject({ minItems: 1, maxItems: 50, items: {
     oneOf: expect.any(Array),
   } })
-  expect(write.description).toBe('有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。')
+  expect(write.description).toBe('有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。')
   const variants = write.inputSchema.properties.ops.items.oneOf
   expect(variants.map(variant => variant.properties.type.const)).toEqual([
     'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',

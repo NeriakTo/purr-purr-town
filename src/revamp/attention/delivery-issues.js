@@ -66,6 +66,12 @@ const villageSettingKeys = {
   correctionOverdueGraceDays: '逾期寬限天數', currentSemester: '當前學期',
 }
 
+export function isSeatingOverlapRejection(operation, code) {
+  if (code !== 'INVALID_PAYLOAD' || operation.type !== 'seating.save') return false
+  const { seats, objects } = operation.payload ?? {}
+  return Boolean(seats && objects && Object.keys(seats).some(position => Object.hasOwn(objects, position)))
+}
+
 export function deliveryIssue(operation, code, fallback = '系統無法處理這筆紀錄') {
   const { student_id, task_id, title } = operation.payload ?? {}
   const staleSquad = code === 'STALE_STATE' && (operation.type === 'group.assign_students' || operation.type === 'group.save')
@@ -82,6 +88,7 @@ export function deliveryIssue(operation, code, fallback = '系統無法處理這
       code === 'STALE_STATE' && operation.type === 'class.set_status' ? '班級狀態已更新，請重新確認' :
       code === 'STALE_STATE' && operation.type === 'task.update' ? '已有較新的紀錄' :
       code === 'STALE_STATE' && operation.type === 'seating.save' ? '座位表有更新，請回座位表確認' :
+      isSeatingOverlapRejection(operation, code) ? '同一格不能同時放學生和物件' :
       code === 'STALE_STATE' && operation.type.startsWith('comment.') ? '評語有更新，請回評語助手確認' :
       staleSquad ? '小隊資料有更新，請回小隊管理確認' :
       staleSetting ? '設定資料有更新，請回村莊設定確認' : Object.hasOwn(reasons, code) ? reasons[code] : fallback,

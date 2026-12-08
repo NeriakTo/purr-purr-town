@@ -677,6 +677,8 @@ PostgreSQL 的 `pg_advisory_lock` 仍維持 PUBLIC 的預設執行權。小野�
 
 既有庫升級點收輪次時，在已完成原資料庫安裝的庫中，以 `ppt_owner` 執行 `sql/995-checkin-rounds.sql`。檔內以單一交易語句建立表、索引、受限函式及授權。新庫會由安裝器套用同一份 SQL。先套用 SQL，再更新 API，最後更新 GAS 白名單。
 
+座位表同格防護由安裝器套用 `sql/999-zg-seating-overlap.sql`。既有庫可由 `ppt_owner` 直接執行或重套該檔，保留函式權限與既存座位表。升級後新送出的座位表若有學生與物件共用位置鍵，會以 `INVALID_PAYLOAD` 拒絕。
+
 輪次隨作業保存，硬刪作業會連帶清除輪次。輪次表與序列的直接存取限資料庫擁有者，網站角色經受限函式查寫，物理備份沿用既有維運權限。
 
 測試以 `PPT_TEST_DATABASE_URL` 提供本機 PostgreSQL 16 連線資料，在儲存庫根目錄執行 `npx vitest run`。各資料庫測試檔建立並清理自己的測試資料庫。未設定該變數時，資料庫測試會略過。
