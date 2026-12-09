@@ -9,7 +9,7 @@ export const compareAttentionOrder = (left, right) => left.operation.client_seq 
 export function canReapply(record) {
   const { code, current, operation, reason } = record
   return !isolated(reason) && code === 'STALE_STATE' && operation.type !== 'submission.propose' &&
-    operation.type !== quickTagsSave && !isAvatarUpdate(operation) &&
+    operation.type !== quickTagsSave && !isAvatarUpdate(operation) && operation.type !== 'seating.save' &&
     (operation.type !== 'task.update' || (current?.value && current.value.voided !== true)) &&
     Boolean(operation.expect) && Number.isInteger(current?.rev) && current.rev >= 0 &&
     !Object.hasOwn(current, 'proposal') && !Object.hasOwn(current, 'items')

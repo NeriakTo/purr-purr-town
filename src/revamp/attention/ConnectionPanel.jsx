@@ -174,6 +174,7 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
   const { latest: record, members, actions } = group
   const writeReason = useClassWritePolicy(scope)?.reason
   const reapply = actions.includes('reapply')
+  const discard = reapply || (record.operation.type === 'seating.save' && record.code === 'STALE_STATE')
   const retryCancellation = actions.includes('retry_cancellation')
   const undo = record.code === 'UNDO_CONFLICT' && connectionUndoEvidence(connection, record)
   const className = connection.entities.class?.find(row => row.value?.name)?.value.name
@@ -197,7 +198,7 @@ function AttentionRow({ connection, item, decide, busy, offline, scope, db }) {
         onClick={event => showConnectionUndo(db, scope, undo, event.currentTarget)}>這一筆撤不了</Action>}
       {retryCancellation ? <Action disabled={offline || disabled}
           onClick={() => decide({ action: 'retryCancellation', record, offline })}>再試放棄</Action>
-        : <Action disabled={disabled} onClick={() => decide({ action: 'acknowledge', members })}>{reapply ? '不改了' : '知道了'}</Action>}
+        : <Action disabled={disabled} onClick={() => decide({ action: 'acknowledge', members })}>{discard ? '不改了' : '知道了'}</Action>}
     </div>
   </article>
 }

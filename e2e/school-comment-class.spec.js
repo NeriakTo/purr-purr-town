@@ -20,7 +20,7 @@ for (const width of [1180, 390]) {
     const requests = await enterSettingsClass(page, width)
     const root = await openSettings(page)
     const section = root.locator('section').filter({ has: page.getByRole('heading', { name: '村莊基本資訊' }) })
-    await expect(section.locator('label')).toHaveText(['村莊名稱', '村莊別名（選填）', '年級', '班序', '村長姓名'])
+    await expect(section.locator('label')).toHaveText(['村莊名稱', '村莊別名（選填）', '學年度', '年級', '班序', '村長姓名'])
     const maintenance = section.locator('.ppt-settings__maintenance')
     await expect(maintenance).toHaveCount(1)
     await expect(maintenance).toHaveText('維護用代碼顯示')
