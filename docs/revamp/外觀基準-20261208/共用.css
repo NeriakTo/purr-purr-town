@@ -35,8 +35,12 @@
   --squad-bg: #F7F3EC;           /* 小隊區底 */
   --purple-tint: #F2EDFA;
   --purple-deep: #6B4FA0;
-  --teal-tint: #E5F4F1;
-  --teal-deep: #2C7A6E;
+  --teal-tint: #D9F2F2;
+  --teal-deep: #256B61;
+  --orange-tint: #FFE5D0;        /* 自訂任務類型（一） */
+  --orange-deep: #9A4F10;
+  --olive-tint: #F0F3DA;         /* 自訂任務類型（二） */
+  --olive-deep: #55612A;
   --shadow-3: 0 2px 6px rgba(62, 50, 35, .06), 0 18px 48px rgba(62, 50, 35, .16);
   --select-halo: 0 0 0 4px rgba(47, 125, 82, .16);
   --focus: 0 0 0 3px rgba(47, 125, 82, .28);

@@ -23,6 +23,7 @@ export function taskTypeTone(name) {
 
 const tagTones = {
   blue: 'sky', green: 'mint', yellow: 'apricot', purple: 'purple', pink: 'pink', teal: 'teal',
+  orange: 'orange', slate: 'olive',
 }
 
 export function taskTypeCardTones(name) {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { taskTypeTone } from './task-type-tone.js'
+import { taskTypeCardTones, taskTypeTone } from './task-type-tone.js'
 
 const defaults = [
   ['作業', 'blue', '#7AB8D3'], ['訂正', 'green', '#B4DEC3'], ['攜帶物品', 'yellow', '#FFF6CC'],
@@ -46,4 +46,13 @@ test('全色盤的文字對比達 4.5 且灰階至少相差 8 階', () => {
   }
   const grays = colors.map(color => Math.round(255 * weighted(channels(color)))).sort((a, b) => a - b)
   for (let index = 1; index < grays.length; index++) expect(grays[index] - grays[index - 1]).toBeGreaterThanOrEqual(8)
+})
+
+test('自訂類型的今日任務卡依名稱分到兩種淡底，不落回灰底', () => {
+  const names = ['測試01', '測試02', '測試03', 'constructor', '__proto__', '測試04']
+  const tones = names.map(name => taskTypeCardTones(name))
+  for (const tone of tones) expect(tone).toBeDefined()
+  expect(new Set(tones.map(tone => tone['--task-type-soft-tone']))).toEqual(new Set([
+    'var(--ppt-look-orange-tint)', 'var(--ppt-look-olive-tint)',
+  ]))
 })

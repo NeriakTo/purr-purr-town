@@ -14,7 +14,7 @@ const labels = [
   ['rgb(255, 244, 230)', 'rgb(166, 95, 18)'],
   ['rgb(242, 237, 250)', 'rgb(107, 79, 160)'],
   ['rgb(255, 239, 239)', 'rgb(185, 56, 58)'],
-  ['rgb(229, 244, 241)', 'rgb(44, 122, 110)'],
+  ['rgb(217, 242, 242)', 'rgb(37, 107, 97)'],
 ]
 const title = index => `測試${String(index + 1).padStart(2, '0')}`
 const button = (root, name) => root.getByRole('button', { name, exact: true })
