@@ -168,22 +168,20 @@ src/
 ## Environment & Build
 
 ```bash
-npm run dev       # Start dev server
-npm run build     # Production build
-npm run deploy    # Deploy to GitHub Pages
+npm run dev        # 開發伺服器
+npm test           # vitest
+npm run lint       # ESLint（0 warning 才算過）
+npm run build      # 正式建置
+npm run deploy     # 推到 GitHub Pages，屬於 deploy，要有 Kevin 的授權才執行
 ```
 
 - Vite config injects `__APP_VERSION__` globally
 - Base path: `/purr-purr-town/`
 - Tailwind 4 CSS-first config (no tailwind.config.js)
 
-## Available Commands
+## 驗證指令
 
-- `/plan` - Create implementation plan before coding
-- `/code-review` - Review code quality and security
-- `/build-fix` - Fix build errors incrementally
-- `/tdd` - Test-driven development workflow
-- `/refactor-clean` - Identify and remove dead code
+- `npm test`（vitest）、`npm run lint`、`npm run build`；伺服器端測試在 `server/`。
 
 ## Git Workflow
 
