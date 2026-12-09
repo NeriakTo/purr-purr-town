@@ -2,18 +2,19 @@
 
 ## Project Overview
 
-**呼嚕嚕小鎮 (Purr Purr Town)** v3.9.0 - Local-First 遊戲化班級經營系統
-- React 19 + Vite 7 + Tailwind CSS 4 SPA
-- LocalStorage 持久化，Google Apps Script 雲端備份
-- 部署至 GitHub Pages (`/purr-purr-town/`)
-- 授權: CC-BY-NC-SA-4.0
+**呼嚕嚕小鎮 (Purr Purr Town)** v4.1.0 — 遊戲化班級經營系統
+
+- 前端是 React 19＋Vite 7＋Tailwind CSS 4 的單頁應用，部署路徑在 GitHub Pages 為 `/purr-purr-town/`。
+- 瀏覽器保留班級快取，`server/` 提供老師帳號與班級快照同步。改版操作規格見 `docs/revamp/`。
+- 主要使用設備：桌機 24 吋以上並投到電子白板，設計基準 1920×1080；平板與手機只驗能用。
+- 授權：CC-BY-NC-SA-4.0。
 
 ## Critical Rules
 
 ### 1. Code Organization
-- Organize by feature/domain (components/, modals/, utils/, views/)
+- Organize by feature/domain (`src/components/`, `src/components/modals/`, `src/utils/`, `src/views/`)
 - Keep files focused and manageable
-- Extract shared logic to utils/helpers.js or utils/constants.js
+- Extract shared logic to `src/utils/helpers.js` or `src/utils/constants.js`
 
 ### 2. Code Style
 - Immutability always - never mutate state objects directly, use spread operator
@@ -23,17 +24,18 @@
 - Tailwind CSS 4 utility classes for styling (no separate CSS modules)
 
 ### 3. State Management
-- DashboardView.jsx is the single state management hub (28+ useState)
+- `src/views/DashboardView.jsx` 集中管理班級儀表板狀態。
 - All child components receive data via props + callback functions
 - No Redux, no Context API - pure prop drilling + callbacks
 - Use `useMemo` for derived/computed values
 - Use `useRef` for values needed inside closures (see `allLogsRef` pattern)
 
 ### 4. Data Persistence
-- Auto-save via useEffect whenever state changes
-- LocalStorage keys: `ppt_cache_class_{classId}`, `ppt_local_classes`
-- Use `loadClassCache()` / `saveClassCache()` from helpers.js
-- Bank transactions are NEVER physically deleted - use voided + correction entry
+
+- 班級資料變動時由 `src/views/DashboardView.jsx` 自動儲存。`src/utils/helpers.js` 的 `loadClassCache()`／`saveClassCache()` 管理本機快取。LocalStorage 使用 `ppt_cache_class_{classId}` 與 `ppt_local_classes`，另透過 `src/utils/storage.js` 寫入 IndexedDB。
+- 設定同步 API 並持有登入權杖時，`src/utils/syncService.js` 與 `server/` 的 Fastify API 同步班級快照，伺服器使用 PostgreSQL。版本衝突由 `src/components/modals/SyncConflictModal.jsx` 交使用者處理。
+- Google Apps Script 備份仍有獨立介面，指令碼見 `Code.gs`。改版的操作與讀取規格見 `docs/revamp/`，資料轉換實作以 `server/migration/` 為準。
+- 銀行交易一律保留原紀錄，撤銷時標為作廢並新增更正紀錄。
 
 ### 5. Security
 - No hardcoded secrets in source code
@@ -42,42 +44,8 @@
 
 ## File Structure
 
-```
-src/
-├── App.jsx               # Router: LoginView / DashboardView
-├── main.jsx              # Entry point (StrictMode)
-├── index.css             # Tailwind + CSS vars + animations
-├── views/
-│   ├── DashboardView.jsx # STATE HUB - all core state lives here
-│   ├── LoginView.jsx     # Class selection entry
-│   ├── FocusView.jsx     # Projection mode (blackboard style)
-│   └── SeatingView.jsx   # v3.7.0: Drag-and-drop seating chart
-├── components/
-│   ├── common/           # Header, AvatarEmoji, IconPicker, LoadingScreen
-│   │   ├── ModalShell.jsx      # v4.1.0: 全彈窗共用外框（尺寸/頁首/footer/無障礙）
-│   │   ├── CompactDialog.jsx   # v4.1.0: 次級確認框（高度隨內容）
-│   │   └── useDialogChrome.js  # v4.1.0: body lock + 焦點 + Esc 層級堆疊
-│   ├── calendar/         # CalendarNav (react-calendar)
-│   ├── dashboard/        # TaskBoard, SquadGrid, VillagerCard, BulletinBoard
-│   └── seating/          # v3.7.0: SeatingGrid, SeatingCell, SeatingToolbar, SeatingWaitingList
-├── components/modals/    # All modal windows (9 total)
-│   ├── PassportModal.jsx # Most complex - tasks/passbook/inventory
-│   ├── SettingsModal.jsx # 6-tab config hub + cloud backup
-│   ├── settings/JobSettingsTab.jsx # v3.7.0: Extracted job tab + quick assign
-│   ├── OrangeCatStoreModal.jsx
-│   ├── TeamManagementModal.jsx
-│   ├── TaskOverviewModal.jsx
-│   ├── HistoryModal.jsx
-│   ├── GadgetsModal.jsx
-│   ├── AnnouncementModal.jsx
-│   ├── WealthLeaderboardModal.jsx # v3.9.0: 財富榜排行
-│   └── CreateClassModal.jsx
-└── utils/
-    ├── constants.js      # All defaults, enums, emoji libraries
-    ├── helpers.js        # Core logic: banking, currency, dates, avatars
-    ├── seatingUtils.js   # v3.7.0: Grid manipulation pure functions
-    └── exportUtils.js    # v3.7.0: Excel export + print utilities
-```
+- 前端入口為 `src/main.jsx`，由 `src/App.jsx` 管理登入、選班與班級畫面。畫面、元件、彈窗與工具分別以 `src/views/`、`src/components/`、`src/components/modals/`、`src/utils/` 為準。
+- 伺服器實作與測試以 `server/` 為準，改版規格以 `docs/revamp/` 為準。
 
 ### Modal Frame (v4.1.0)
 ```javascript
