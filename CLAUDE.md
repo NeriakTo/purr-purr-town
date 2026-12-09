@@ -185,6 +185,6 @@ npm run deploy     # 推到 GitHub Pages，屬於 deploy，要有 Kevin 的授�
 
 ## Git Workflow
 
-- Conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`
+- Commit 訊息用繁體中文，格式 `{type}({scope}): {description}`；type 用 `feat`、`fix`、`refactor`、`docs`、`test`、`chore`、`merge`。標題不寫客戶名。
 - Review changes before committing
 - Keep commits focused and atomic
