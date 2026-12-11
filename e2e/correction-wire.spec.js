@@ -995,8 +995,10 @@ test.describe('空座號學生的訂正畫面', () => {
       await board.loadConfirmed({ rows, token: 'a'.repeat(64) })
     }, rounds)
     const more = button(todayCard(page), '更多')
-    await more.click()
-    await page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true }).click()
+    if (rounds.length) {
+      await more.click()
+      await page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true }).click()
+    }
     return { server, taskId, title, more }
   }
 
