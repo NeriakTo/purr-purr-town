@@ -81,6 +81,7 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844
       const empty = await expand(root, '合成沒有發放')
       await details(actionRow(empty, '發放薪資')).scrollIntoViewIfNeeded()
       await check(page, root, '發薪-沒有發放', width)
+      await expand(root, '合成管理批次')
       for (const [action, stage, subject] of destinations) {
         const row = actionRow(card, action)
         const target = subject ? row.filter({ has: page.getByText(subject, { exact: true }) }) : row.first()
