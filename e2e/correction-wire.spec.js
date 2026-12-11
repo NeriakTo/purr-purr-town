@@ -1259,9 +1259,9 @@ test.describe('空座號學生的訂正畫面', () => {
       return [...active, { ...ended, value: { ...ended.value, due_on: '2026-12-20' } }]
     })
     const root = tracking(page)
-    await expect.soft(root.locator('.ppt-correction-group > .ppt-correction-meta')).toHaveText('2026/12/09｜測試備註')
+    await expect(root.locator('.ppt-correction-group > .ppt-correction-meta')).toHaveText('2026/12/09｜測試備註')
     await expect(root.locator('.ppt-correction-select .ppt-correction-meta')).toHaveCount(0)
-    await expect.soft(root.locator('.ppt-correction-ended > div:first-child > span').last()).toHaveText('2026/12/20')
+    await expect(root.locator('.ppt-correction-ended > div:first-child > span').last()).toHaveText('2026/12/20')
 
     const form = await seatRoundAction(seatRows(page).last(), '改期限')
     await form.getByLabel('期限（可空白）', { exact: true }).fill('2026/12/10')
@@ -1269,7 +1269,7 @@ test.describe('空座號學生的訂正畫面', () => {
     await expect(result(page).getByText('已成立 1 筆', { exact: true })).toBeVisible()
     expect(server.operations.map(op => op.payload.due_on)).toEqual(['2026-12-10'])
     await expect(root.locator('.ppt-correction-group > .ppt-correction-meta')).toHaveCount(0)
-    await expect.soft(root.locator('.ppt-correction-select .ppt-correction-meta'))
+    await expect(root.locator('.ppt-correction-select .ppt-correction-meta'))
       .toHaveText(['2026/12/09｜測試備註', '2026/12/10｜測試備註'])
   })
 
@@ -1297,7 +1297,7 @@ test.describe('空座號學生的訂正畫面', () => {
       await result(page).locator('.ppt-correction-conflict').click()
       const issue = page.getByRole('alertdialog', { name: '這一筆撤不了', exact: true })
       await expect(issue.locator('dt').last()).toHaveText('誰改的')
-      await expect.soft(issue.locator('dd').last()).toHaveText(index === 0 ? actor.name + ' ' + localTime : actor.name)
+      await expect(issue.locator('dd').last()).toHaveText(index === 0 ? actor.name + ' ' + localTime : actor.name)
       await button(issue, '關掉').click()
       await button(result(page), '關掉').click()
     }
