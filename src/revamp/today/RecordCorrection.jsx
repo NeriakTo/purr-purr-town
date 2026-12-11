@@ -8,6 +8,11 @@ import DateField from '../ui/DateField.jsx'
 import LookChoice from '../ui/LookChoice.jsx'
 import '../correction/correction.css'
 
+const TASK_NOTICES = {
+  voided: '這份作業已作廢，不能再記',
+  missing: '找不到這份作業，不能再記',
+}
+
 export default function RecordCorrection({ card, db, scope, onClose }) {
   const reason = useClassWritePolicy(scope)?.reason
   const projected = useAssignmentRows(projectors)
@@ -18,7 +23,8 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
   const [failure, setFailure] = useState(null)
   const writing = useRef(false)
   const current = !reason && isCurrentCorrectionClass(db, scope)
-  const { seats, preselected } = recordCorrectionSeats(projected?.rows ?? [], card.taskId, current)
+  const { seats, preselected, taskState } = recordCorrectionSeats(projected?.rows ?? [], card.taskId, current)
+  const notice = reason || (projected && current && TASK_NOTICES[taskState]) || failure
   if (projected && current && selected === null) setSelected(preselected)
   const selection = selected ?? preselected
   const selectable = seats.filter(person => person.eligible)
@@ -107,7 +113,7 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
         </section>
       </div>
       <div className="ppt-correction-actions ppt-correction-entry__footer">
-        {(reason || failure) && <p role="alert" className="ppt-correction-error">{reason || failure}</p>}
+        {notice && <p role="alert" className="ppt-correction-error">{notice}</p>}
         <button type="button" className="ppt-button ppt-look-btn" onClick={onClose} disabled={busy}>取消</button>
         <button type="submit" className="ppt-button ppt-button--primary ppt-look-btn ppt-look-btn--primary" disabled={busy || !chosen.length}>
           {chosen.length ? `送出 ${chosen.length} 人` : '送出'}
