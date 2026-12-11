@@ -5,6 +5,7 @@ import { CANCEL_CORRECTION, correctionRoundActions, isOpenCorrection, REDO_CORRE
 import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { listOperations } from '../storage/queue-storage.js'
+import { shownDate } from '../ui/date-text.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { UNDO_BLOCKED_CARDS } from '../undo-blocked/undo-blocked-cards.js'
 import { correctionRoster, summarizeCorrectionBatch, trackedCorrections } from './correction-model.js'
@@ -32,7 +33,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
   const chosen = group.entries.filter(entry => !entry.disabled && chosenIds.has(entry.id))
   const commonNote = group.entries.every(entry =>
     entry.note === group.entries[0].note && entry.dueOn === group.entries[0].dueOn)
-  const metadata = entry => [entry.dueOn, entry.note].filter(Boolean).join('｜')
+  const metadata = entry => [entry.dueOn && shownDate(entry.dueOn), entry.note].filter(Boolean).join('｜')
 
   function toggle(id) {
     setChosenIds(previous => {
@@ -195,7 +196,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
             )}>{name}</button> : <span>{paddedSeatName(entry.person)}</span>}
           <span>第 {entry.round} 輪</span>
           <span>{labels[entry.status]}</span>
-          {entry.dueOn && <span>{entry.dueOn}</span>}
+          {entry.dueOn && <span>{shownDate(entry.dueOn)}</span>}
         </div>
         <CorrectionRoundActions entry={entry} title={group.title} db={db} scope={scope} />
         {evidence && <button className="ppt-button" type="button" disabled={Boolean(reason)} onClick={() => void restore(entry, evidence)}>

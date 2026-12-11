@@ -338,7 +338,7 @@ test.describe('訂正受控接線', () => {
     expect(bounds[2].meta).toBeUndefined()
     expect(bounds[0].button.bottom).toBeLessThan(bounds[1].button.top)
     expect(bounds[1].button.bottom).toBeLessThan(bounds[2].button.top)
-    await rows.first().getByText('2026-12-09｜測試備註', { exact: true }).click()
+    await rows.first().getByText('2026/12/09｜測試備註', { exact: true }).click()
     await expect(toggle(page, 2)).toHaveAttribute('aria-pressed', 'true')
   })
 
