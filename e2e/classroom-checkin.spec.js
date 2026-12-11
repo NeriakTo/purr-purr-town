@@ -122,7 +122,7 @@ test('點收結果把作業狀態放在基準村民卡底部', async ({ page }) 
   expect(appearance).toEqual({
     width: 112, height: 148, fontSize: '13px', fontWeight: '700', atBottom: true, iconWidth: 15, selected: false,
   })
-  await expect(result.locator('.ppt-checkin-receipt__counts span')).toHaveText(['0 筆已成立', '20 筆待送'])
+  await expect(result.locator('.ppt-checkin-receipt__counts span')).toHaveText(['19 筆已成立', '0 筆待送', '1 筆沒送成'])
   await expect(result.getByRole('button', { name: '展開逐筆', exact: true })).toBeVisible()
   await expect(result.getByRole('button', { name: '復原這次點收', exact: true })).toBeVisible()
   await expect(result.getByRole('button', { name: '關掉', exact: true })).toBeVisible()

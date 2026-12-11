@@ -41,7 +41,7 @@ function Unassigned({ cards, onOpenCard, showAdd, writePolicy, addGroups }) {
   )
 }
 
-export default function Plaza({ resultRound, overview } = {}) {
+export default function Plaza({ resultRound, overview, children } = {}) {
   const writePolicy = useClassWritePolicy()
   const plaza = usePlaza(overview?.taskId)
   const currentTask = overview && plaza?.taskStatuses.tasks.get(overview.taskId)
@@ -56,7 +56,7 @@ export default function Plaza({ resultRound, overview } = {}) {
   }, [mobileFocus])
   function resultCard(card) {
     const status = plazaTaskStatus(plaza.taskStatuses, task.taskId, card.studentId)
-    return { ...card, taskStatus: status,
+    return { ...card, taskStatus: status, checkinResult: Boolean(resultRound && !overview),
       taskQueued: overview && plazaTaskIsQueued(plaza.taskStatuses, task.taskId, card.studentId) }
   }
   function resultSquad(squad) {
@@ -97,6 +97,7 @@ export default function Plaza({ resultRound, overview } = {}) {
           </div>
         </>
       )}
+      {children}
     </div>
   )
 }

@@ -38,7 +38,9 @@ export default function VillagerCard({ card, onOpen }) {
       </span>
       <span className="ppt-plaza-card__result-person">
         <span className="ppt-plaza-card__name">{card.name}</span>
-        <Avatar value={card.avatar} size={40} displaySize="var(--result-avatar-size)" />
+        {card.checkinResult
+          ? <span className="ppt-plaza-card__pic"><Avatar value={card.avatar} size={40} displaySize={56} preferHighDensity /></span>
+          : <Avatar value={card.avatar} size={40} displaySize="var(--result-avatar-size)" />}
       </span>
     </button>
   }
