@@ -1,24 +1,21 @@
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, expect, test } from 'vitest'
-import { openWebTestDatabase } from '../v2/test-support/database.js'
-import { runTokenCommand } from '../v2/mcp/token-cli.js'
+import { expect, test } from 'vitest'
+import { install as installWebState } from '../v2/install.js'
 import { hashMcpToken } from '../v2/mcp/tokens.js'
-import { createMcpTools } from '../v2/mcp/tools.js'
 import { addAgentClass } from './test-support/agent-fixtures.js'
 import { requireRound, setEnrollment } from './test-support/correction-rounds.js'
 import { classSequence, submit } from './test-support/operations.js'
+import { connectAsRole } from './test-support/roles.js'
 import { commitOperation, createTask } from './test-support/schoolwork.js'
-import { describeDatabase } from './test-support/suite.js'
+import { describeDatabase, useTestDatabase } from './test-support/suite.js'
 
 const blocked = ['exempt', 'leave', 'inactive']
 
 describeDatabase('記訂正的繳交資格', () => {
-  let database
-  beforeAll(async () => { database = await openWebTestDatabase() }, 15000)
-  afterAll(async () => { await database?.close() }, 15000)
+  const database = useTestDatabase()
 
   async function fixture(states) {
-    const { client } = database
+    const { client } = database()
     const { classId, studentIds } = await addAgentClass(client, states.length)
     await client.query(`
       UPDATE ppt.students SET name = '測試' || lpad(seat_number::text, 2, '0') WHERE class_id = $1
@@ -76,22 +73,36 @@ describeDatabase('記訂正的繳交資格', () => {
 
   test('小野也拒絕免交、請假與未指派，留收據且不寫訂正', async () => {
     const { client, classId, ops } = await fixture(blocked)
-    const pool = database.createWebsitePool()
-    let token
-    await runTokenCommand(pool, ['issue', '--label', '合成訂正', '--class', classId], value => { token = value })
-    const tools = createMcpTools(pool)
+    await client.query('SET ROLE ppt_owner')
+    try {
+      await installWebState(client)
+    } finally {
+      await client.query('RESET ROLE')
+    }
+    const hash = hashMcpToken(randomUUID())
+    await client.query(`
+      INSERT INTO ppt_web_state.mcp_tokens (token_id, token_hash, label, class_ids)
+      VALUES ($1, $2, '合成訂正', $3)
+    `, [randomUUID(), hash, [classId]])
     const callId = randomUUID()
-    const result = await tools.call(tools.findTool('submit_operations'), {
-      hash: hashMcpToken(token), class_ids: [classId],
-    }, {
-      class_id: classId, call_id: callId,
-      ops: ops.map(({ op_id, type, payload }) => ({ op_id, type, payload })),
-    }, 1)
-    expect(result.structuredContent).toEqual({
-      call_id: callId, receipts: ops.map(({ op_id }) => ({
-        op_id, status: 'rejected', code: 'INVALID_TRANSITION', class_seq: null, replayed: false,
-      })),
-    })
+    const web = await connectAsRole(database(), 'ppt_web')
+    try {
+      const entries = ops.map(({ op_id, type, payload }) => ({ op_id, type, payload }))
+      const { rows: [{ receipt }] } = await web.query(
+        'SELECT ppt_agent.mcp_submit_operations($1, $2, $3, NULL, $4::jsonb) AS receipt',
+        [hash, classId, callId, JSON.stringify(entries)],
+      )
+      const { rows: saved } = await client.query(
+        'SELECT receipt FROM ppt.operations WHERE op_id = ANY($1::text[]) AND batch_id = $2',
+        [ops.map(op => op.op_id), callId],
+      )
+      const byId = new Map(saved.map(row => [row.receipt.op_id, row.receipt]))
+      expect(receipt.receipts).toEqual(ops.map(({ op_id }) => byId.get(op_id)))
+      expect(receipt.receipts.map(({ status, code, changes }) => [status, code, changes]))
+        .toEqual(ops.map(() => ['rejected', 'INVALID_TRANSITION', []]))
+    } finally {
+      await web.end()
+    }
     await assertRejected(client, ops, 'INVALID_TRANSITION')
   })
 })
