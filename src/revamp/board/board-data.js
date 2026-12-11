@@ -9,6 +9,7 @@ import { createOperation, projectors } from '../ops/index.js'
 import { listReadOperations, listStudentTransactions } from '../read/read-queries.js'
 import { getClassStateInTransaction, listNeedsAttentionInTransaction, listOperationsInTransaction, runStorageTransaction } from '../storage/queue-storage.js'
 import { ANNOUNCEMENT_COLORS, announcementActivity, orderAnnouncements, readAnnouncements } from './board-announcement.js'
+import { dutyJobOperation, dutyJobPayload, dutyJobTarget } from './board-duty-job.js'
 import { buildBoard } from './board-model.js'
 import { summarizeDutyPayReceipt } from './board-pay-receipt.js'
 import { classWriteMessages } from '../data/class-write-policy.js'
@@ -18,6 +19,7 @@ import { createBoardWriter } from './board-write.js'
 const BOARD_PROJECTORS = Object.freeze({
   'class.create': projectors['class.create'],
   'duty.set': projectors['duty.set'],
+  'setting.set': projectors['setting.set'],
   'announcement.save': projectors['announcement.save'],
   'announcement.remove': projectors['announcement.remove'],
 })
@@ -170,6 +172,7 @@ export function useBoardData(scope, date) {
   if (readValue.error) throw readValue.error
   const { board, queue, attention, paid, operations, confirmed, historicalTarget } = readValue
   const latest = latestBoardOperations(activeScope, queue, attention, submitted)
+  const dutyJob = latest.get(dutyJobTarget(dutyJobOperation, dutyJobPayload()))
   const roster = latest.get(operationTarget({ type: 'duty.set', payload: { date } }))
   const pay = latest.get(operationTarget({ type: 'duty.pay', payload: { date } }))
   const currentReceipt = receipt?.original.visit === visit &&
@@ -191,6 +194,8 @@ export function useBoardData(scope, date) {
     historical,
     data: {
       ...board, paid, pendingPay: Boolean(pay?.pending), pendingRoster: Boolean(roster?.pending),
+      pendingJob: Boolean(dutyJob?.pending),
+      jobRejected: Boolean(dutyJob?.rejection) || lastFailure?.type === dutyJobOperation,
       payReceipt: currentReceipt?.summary,
       notes: orderAnnouncements(board.notes, first),
       activity,
@@ -198,6 +203,7 @@ export function useBoardData(scope, date) {
       payRejected: Boolean(pay?.rejection) || lastFailure?.type === 'duty.pay',
     },
     actions: {
+      selectJob: id => write(dutyJobOperation, dutyJobPayload(id)),
       setRoster: student_ids => write('duty.set', { date, student_ids }),
       pay: () => write('duty.pay', { date }, historicalTarget),
       addNote: text => write('announcement.save', { text, color: ANNOUNCEMENT_COLORS[0], rotation: 0 }),

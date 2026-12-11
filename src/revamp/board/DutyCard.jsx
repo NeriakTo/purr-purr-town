@@ -5,7 +5,7 @@ import { parseSeats, payState, validSeat } from './board-model.js'
 
 export default function DutyCard({ board, actions, payButton, onPay, writeReason }) {
   const { students, jobs, jobId, roster, paid = {}, pendingPay = false, pendingRoster = false,
-    rosterRejected, payRejected, payReceipt } = board
+    pendingJob, jobRejected, rosterRejected, payRejected, payReceipt } = board
   const [selecting, setSelecting] = useState(false)
   const [draft, setDraft] = useState(null)
   const [invalid, setInvalid] = useState(false)
@@ -39,6 +39,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
       <div className="ppt-board__duty">
         <div className="ppt-board__duty-head"><strong>值日生設定</strong></div>
         {writeReason && <p role="status">{writeReason}</p>}
+        {jobRejected && !pendingJob && <p role="alert">值日職務沒有存</p>}
         <div className="ppt-board__choices">
           <button className="ppt-look-btn" type="button" disabled={Boolean(writeReason) || !actions?.createJob} onClick={actions?.createJob}>一鍵建立</button>
           <button className="ppt-look-btn" type="button" disabled={Boolean(writeReason) || !actions?.selectJob} aria-expanded={selecting}
@@ -77,7 +78,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
           </li>)}
         </ul>
       )}
-      {pendingRoster && <p role="status">待送</p>}
+      {(pendingRoster || pendingJob) && <p role="status">待送</p>}
       {rosterRejected && <p role="alert">值日名單沒有存</p>}
       {payRejected && <p role="alert">發薪沒成功</p>}
       {payReceipt && (

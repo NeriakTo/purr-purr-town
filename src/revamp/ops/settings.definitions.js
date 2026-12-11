@@ -64,6 +64,10 @@ function prepare({ key, value }) {
       if (start != null) requireCalendarDay(start, 'value')
       if (end != null) requireCalendarDay(end, 'value')
     }
+  } else if (key === 'dutyJobId') {
+    if (value !== null && (typeof value !== 'string' || value.length === 0)) {
+      throw new InvalidOperationInput('value', '值日職務須為非空文字或空值')
+    }
   } else if (newSettingKeys.includes(key)) {
     if (!validNewSetting(key, value)) throw new InvalidOperationInput('value', '無效的村莊設定值')
   } else {

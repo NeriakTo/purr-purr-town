@@ -1,4 +1,5 @@
 import { listOperations } from '../storage/queue-storage.js'
+import { dutyJobTarget } from './board-duty-job.js'
 
 export function sameBoardScope(scope, candidate) {
   return candidate?.accountId === scope.accountId && candidate.classId === scope.classId
@@ -9,6 +10,7 @@ export function boardTarget(type, payload) {
   if (type === 'announcement.save' || type === 'announcement.remove') {
     return JSON.stringify(['announcement', payload.announcement_id ?? null])
   }
+  return dutyJobTarget(type, payload)
 }
 
 const writing = new Set()
