@@ -281,10 +281,15 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
   const buttonStyle = { 'box-shadow': '0 0 0 3px rgba(47,125,82,.28)' }
   await checkStyle(toggle(page), buttonStyle)
   const boardGear = page.getByRole('button', { name: '編輯村莊布告欄', exact: true })
+  const dutyPick = page.getByRole('button', { name: '從現有選擇', exact: true })
   await page.keyboard.press('Tab')
   await expect(boardGear).toBeFocused()
   await page.keyboard.press('Tab')
+  await expect(dutyPick).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(projection).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dutyPick).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(boardGear).toBeFocused()
   await page.keyboard.press('Shift+Tab')
@@ -296,6 +301,8 @@ test('鍵盤順序經過月曆再到第二欄，三個會消失或換月的入�
   }
   await page.keyboard.press('Tab')
   await expect(boardGear).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dutyPick).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(projection).toBeFocused()
 
