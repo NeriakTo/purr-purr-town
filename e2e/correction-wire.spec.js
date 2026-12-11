@@ -1014,6 +1014,148 @@ test.describe('空座號學生的訂正畫面', () => {
     return page.getByRole('dialog', { name: action, exact: true })
   }
 
+  function smallSeatfixText(root) {
+    const entries = []
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    function collect(node, text, rectangles) {
+      const size = parseFloat(getComputedStyle(node).fontSize)
+      if (!text || size >= 13 || !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return
+      const visible = Array.from(rectangles).some(box => {
+        const left = Math.max(0, box.left)
+        const top = Math.max(0, box.top)
+        const right = Math.min(innerWidth, box.right)
+        const bottom = Math.min(innerHeight, box.bottom)
+        if (left >= right || top >= bottom) return false
+        return [0.2, 0.5, 0.8].some(fraction => {
+          const hit = document.elementFromPoint(left + (right - left) * fraction, (top + bottom) / 2)
+          return hit?.contains(node) || node.contains(hit)
+        })
+      })
+      if (visible) entries.push({ text, element: node.localName, className: node.getAttribute('class') ?? '', size })
+    }
+    for (let item = walker.nextNode(); item; item = walker.nextNode()) {
+      const range = new Range()
+      range.selectNodeContents(item)
+      collect(item.parentElement, item.textContent.trim(), range.getClientRects())
+    }
+    for (const field of root.querySelectorAll('input:not([type="password"]), textarea, select')) {
+      const text = field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent : field.value || field.placeholder
+      collect(field, text, field.getClientRects())
+    }
+    return entries
+  }
+
+  async function measureSeatfix(page, info, state, root, seatHeights = null) {
+    const { writeFile } = await import('node:fs/promises')
+    const { inspectHitAreas, undersizedControls } = await import('./appearance-hit-area.js')
+    const { width, height } = page.viewportSize()
+    const name = state + '-' + width + 'x' + height
+    await expect(root).toBeVisible()
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => document.fonts.ready)
+    const small = await root.evaluate(smallSeatfixText)
+    const { overlap, outside } = await page.evaluate(inspectHitAreas)
+    const undersized = await root.locator('button:enabled:not([aria-disabled="true"]), input:enabled, select:enabled')
+      .evaluateAll(undersizedControls)
+    const horizontal = await root.evaluate(node => [document.documentElement, node].map(element => element.scrollWidth - element.clientWidth))
+    const unexpectedText = (await root.innerText()).match(/\b\d{4}-\d{2}-\d{2}\b|null|undefined/g) ?? []
+    const data = { state, width, height, small, overlap, outside, undersized, horizontal, unexpectedText, seatHeights }
+    const json = JSON.stringify(data, null, 2) + '\n'
+    await info.attach(name, { body: json, contentType: 'application/json' })
+    const measurements = process.env.PPT_SEATFIX_MEASURES
+    if (measurements) {
+      await mkdir(measurements, { recursive: true })
+      await writeFile(join(measurements, name + '.json'), json)
+    }
+    const shots = process.env.PPT_SEATFIX_SHOTS
+    if (shots) {
+      await mkdir(shots, { recursive: true })
+      await page.screenshot({ path: join(shots, name + '.png'), animations: 'disabled' })
+    }
+    expect.soft(overlap, name + ' 可點範圍相交').toEqual([])
+    expect.soft(outside, name + ' 可點範圍超出容器').toEqual([])
+    expect.soft(undersized, name + ' 可點尺寸不足').toEqual([])
+    expect.soft(horizontal, name + ' 水平捲軸差').toEqual([0, 0])
+    expect.soft(unexpectedText, name + ' 可見文字').toEqual([])
+    if (seatHeights) expect.soft(seatHeights[0], name + ' 空座號格高').toBe(seatHeights[1])
+  }
+
+  for (const [width, height] of [[1920, 1080], [1180, 820]]) {
+    test(`${width}×${height} 記訂正截圖及量測`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height })
+      const { enterCorrectionCheckin, openCorrection } = await import('./correction-checkin-fixture.js')
+      await enterCorrectionCheckin(page)
+      await page.evaluate(() => window.__pptTest.plaza.updateStudent(7, { seat_number: null }))
+      const dialog = await openCorrection(page)
+      const seats = dialog.locator('.ppt-correction-seats button')
+      await expect(seats).toHaveCount(25)
+      await expect(seats.last()).toHaveAccessibleName('測試07，未交')
+      await seats.last().scrollIntoViewIfNeeded()
+      await expect(seats.last()).toBeInViewport({ ratio: 1 })
+      await measureSeatfix(page, info, '記訂正', dialog, [
+        (await seats.last().boundingBox()).height, (await seats.nth(23).boundingBox()).height,
+      ])
+    })
+
+    test(`${width}×${height} 訂正追蹤截圖及量測`, async ({ page, context }, info) => {
+      await page.setViewportSize({ width, height })
+      await openSeatTracking(page, context, taskId => duo(taskId, 'required').map(row => ({
+        ...row, value: { ...row.value, due_on: '2026-12-09', note: '測試備註' },
+      })))
+      const rows = seatRows(page)
+      await expect(rows).toHaveCount(2)
+      await expect(selectSeat(rows.last())).toHaveAccessibleName('測試07 要訂正')
+      await expect(tracking(page).locator('.ppt-correction-group > .ppt-correction-meta')).toHaveText('2026/12/09｜測試備註')
+      await tracking(page).scrollIntoViewIfNeeded()
+      await measureSeatfix(page, info, '訂正追蹤', tracking(page))
+    })
+  }
+
+  test('桌機已結束輪次、改期限、撤不了與總覽逾期截圖及量測', async ({ page, context }, info) => {
+    const { server } = await openSeatTracking(page, context, taskId => {
+      const ongoing = sampleRound(taskId, 3, 'required')
+      const returned = sampleRound(taskId, 7, 'returned')
+      const ended = sampleRound(taskId, 7, 'cancelled')
+      return [ongoing, returned, ended].map(row => ({
+        ...row, value: {
+          ...row.value, due_on: '2026-12-09',
+          ...(row.value.status === 'cancelled' ? {} : { overdue_on: '2026-12-10' }),
+        },
+      }))
+    })
+    const history = tracking(page).locator('.ppt-correction-history')
+    await expect(button(history, '測試07')).toBeVisible()
+    await expect(history.getByText('2026/12/09', { exact: true })).toBeVisible()
+    await history.scrollIntoViewIfNeeded()
+    await measureSeatfix(page, info, '已結束輪次', history)
+    const empty = seatRows(page).last()
+    const form = await seatRoundAction(empty, '改期限')
+    await expect(form.locator('.ppt-correction-round-form p').nth(1)).toHaveText('測試07｜第 1 輪，已交回')
+    await measureSeatfix(page, info, '改期限', form)
+    await button(form, '取消').click()
+    await page.locator('[data-ppt-function="tasks"]').click()
+    const overview = page.getByRole('dialog', { name: '任務總覽', exact: true })
+    await overview.getByRole('tab', { name: '訂正', exact: true }).click()
+    await expect(overview.locator('.ppt-task-overview__corrections > div > small'))
+      .toHaveText(['3 號 測試03 · 逾期', '測試07 · 逾期'])
+    await measureSeatfix(page, info, '總覽訂正逾期', overview)
+    await button(overview, '關閉').click()
+    const redo = await seatRoundAction(empty, '退回重訂')
+    await button(redo, '退回重訂').click()
+    await expect(result(page).getByText('已成立 1 筆', { exact: true })).toBeVisible()
+    const op = server.operations.find(item => item.type === 'correction.redo')
+    server.blockUndo(7, {
+      reason: 'basis_changed', correction_id: op.payload.next_correction_id, rev: 2, value: { status: 'required' },
+      actor: { name: '測試老師' }, committed_at: '2026-12-01T14:05:09.000Z',
+    })
+    await button(result(page), '復原退回重訂').click()
+    await button(result(page), '測試07｜這一筆撤不了').click()
+    const blocked = page.getByRole('alertdialog', { name: '這一筆撤不了', exact: true })
+    await expect(blocked.locator('dd').last()).toHaveText('測試老師 12/1 22:05')
+    await measureSeatfix(page, info, '撤不了', blocked)
+    await button(blocked, '關掉').click()
+  })
+
   test('改期限與退回重訂表單省略空座號，保留有座號人名行', async ({ page, context }) => {
     await openSeatTracking(page, context, taskId => duo(taskId, 'returned'))
     const rows = seatRows(page)
