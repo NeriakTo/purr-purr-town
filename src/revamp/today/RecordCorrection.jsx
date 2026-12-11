@@ -82,11 +82,11 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
             <div className="ppt-correction-seats" role="group" aria-label="要訂正的村民">
               {seats.map(person => (
                 <LookChoice type="button" className={'ppt-button' + (person.eligible ? '' : ' ppt-correction-seat--off')} key={person.id}
-                  aria-label={`${person.seat} 號 ${person.name}${person.label ? '，' + person.label : ''}`}
+                  aria-label={`${person.seat != null ? `${person.seat} 號 ` : ''}${person.name}${person.label ? '，' + person.label : ''}`}
                   aria-pressed={selection.has(person.id) && person.eligible} disabled={busy || !person.eligible}
                   onClick={() => toggle(person.id)}>
                   <span className="ppt-correction-seat__number">
-                    {String(person.seat).padStart(2, '0')}
+                    {person.seat != null && String(person.seat).padStart(2, '0')}
                     {person.label && <span className={person.unsubmitted ? 'ppt-correction-seat__flag' : 'ppt-correction-seat__why'}>
                       {person.label}
                     </span>}
