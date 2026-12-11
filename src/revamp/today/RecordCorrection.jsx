@@ -4,6 +4,7 @@ import { recordCorrectionSeats } from '../correction/record-correction-seats.js'
 import { correctionSendError, isCurrentCorrectionClass, sendCorrectionBatch } from '../correction/work-correction.js'
 import { projectors } from '../ops/index.js'
 import { useAssignmentRows } from '../read/use-assignment-rows.js'
+import LookChoice from '../ui/LookChoice.jsx'
 import '../correction/correction.css'
 
 export default function RecordCorrection({ card, db, scope, onClose }) {
@@ -64,28 +65,46 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
   }
 
   return (
-    <form className="ppt-correction-record" onSubmit={submit}>
-      <b>{card.title}</b>
-      <div className="ppt-correction-actions ppt-correction-bulk">
-        <button type="button" className="ppt-button" disabled={busy || !selectable.length}
-          onClick={() => selectSeats(false)}>全選</button>
-        <button type="button" className="ppt-button" disabled={busy || !selectable.length}
-          onClick={() => selectSeats(true)}>反向全選</button>
-      </div>
-      <div className="ppt-correction-seats">
-        {seats.map(person => (
-          <button type="button" className="ppt-button" key={person.id}
-            aria-label={`${person.seat} 號 ${person.name}${person.label ? '，' + person.label : ''}`}
-            aria-pressed={selection.has(person.id) && person.eligible} disabled={busy || !person.eligible}
-            onClick={() => toggle(person.id)}>{String(person.seat).padStart(2, '0')}{person.label && <span>{person.label}</span>}</button>
-        ))}
-      </div>
+    <form className="ppt-correction-record ppt-correction-entry" onSubmit={submit}>
+      <div className="ppt-correction-entry__body ppt-look-scroll">
+        <section className="ppt-correction-entry__panel">
+          <div className="ppt-correction-entry__head">
+            <b>{card.title}</b>
+            <div className="ppt-correction-actions ppt-correction-bulk">
+              <button type="button" className="ppt-button ppt-look-btn" disabled={busy || !selectable.length}
+                onClick={() => selectSeats(false)}>全選</button>
+              <button type="button" className="ppt-button ppt-look-btn" disabled={busy || !selectable.length}
+                onClick={() => selectSeats(true)}>反向全選</button>
+            </div>
+          </div>
+          <div className="ppt-correction-entry__picker">
+            <div className="ppt-correction-seats" role="group" aria-label="要訂正的村民">
+              {seats.map(person => (
+                <LookChoice type="button" className={'ppt-button' + (person.eligible ? '' : ' ppt-correction-seat--off')} key={person.id}
+                  aria-label={`${person.seat} 號 ${person.name}${person.label ? '，' + person.label : ''}`}
+                  aria-pressed={selection.has(person.id) && person.eligible} disabled={busy || !person.eligible}
+                  onClick={() => toggle(person.id)}>
+                  <span className="ppt-correction-seat__number">
+                    {String(person.seat).padStart(2, '0')}
+                    {person.label && <span className={person.unsubmitted ? 'ppt-correction-seat__flag' : 'ppt-correction-seat__why'}>
+                      {person.label}
+                    </span>}
+                  </span>
+                  <span className="ppt-correction-seat__name">{person.name}</span>
+                </LookChoice>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section className="ppt-correction-entry__panel ppt-correction-entry__fields">
       <label>期限（選填）<input type="date" value={dueOn} onChange={event => setDueOn(event.target.value)} disabled={busy || !current} /></label>
       <label>備註（選填）<input value={note} onChange={event => setNote(event.target.value)} maxLength={100} disabled={busy || !current} /></label>
-      {(reason || failure) && <p role="alert" className="ppt-correction-error">{reason || failure}</p>}
-      <div className="ppt-correction-actions">
-        <button type="button" className="ppt-button" onClick={onClose} disabled={busy}>取消</button>
-        <button type="submit" className="ppt-button ppt-button--primary" disabled={busy || !chosen.length}>
+        </section>
+      </div>
+      <div className="ppt-correction-actions ppt-correction-entry__footer">
+        {(reason || failure) && <p role="alert" className="ppt-correction-error">{reason || failure}</p>}
+        <button type="button" className="ppt-button ppt-look-btn" onClick={onClose} disabled={busy}>取消</button>
+        <button type="submit" className="ppt-button ppt-button--primary ppt-look-btn ppt-look-btn--primary" disabled={busy || !chosen.length}>
           {chosen.length ? `送出 ${chosen.length} 人` : '送出'}
         </button>
       </div>
