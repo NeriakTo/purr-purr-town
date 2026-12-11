@@ -5,6 +5,7 @@ import { spreadsheetErrorMessage } from '../export/load-excel.js'
 import { useDeviceDate, machineDate } from '../map/today.js'
 import { LOCKED, STATUS } from '../passport/passport-model.js'
 import { downloadTaskWorkbook } from '../task-overview/task-overview-export.js'
+import DateField from '../ui/DateField.jsx'
 import { taskTypeTone } from '../ui/task-type-tone.js'
 import { filterHistory, historyCards, historyPeriod } from './history-model.js'
 import { useHistoryData } from './history-data.js'
@@ -21,10 +22,10 @@ function Filters({ filters, types, onChange }) {
       <input type="search" value={filters.search} onChange={event => onChange('search', event.target.value)} />
     </label>
     <label>起
-      <input type="date" value={filters.start} onChange={event => onChange('start', event.target.value)} />
+      <DateField value={filters.start} onChange={value => onChange('start', value)} />
     </label>
     <label>迄
-      <input type="date" value={filters.end} onChange={event => onChange('end', event.target.value)} />
+      <DateField value={filters.end} onChange={value => onChange('end', value)} />
     </label>
     <label>任務類型
       <select value={filters.type} onChange={event => onChange('type', event.target.value)}
