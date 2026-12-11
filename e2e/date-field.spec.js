@@ -3,7 +3,7 @@ import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { openCorrection, seat } from './correction-checkin-fixture.js'
 import {
   button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
-  openEdit, openFunction, openHistory, openPublish, openRound, shownDate,
+  openEdit, openFunction, openHistory, openPublish, openRound, rejectPeriodChange, shownDate,
 } from './date-field-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
@@ -55,6 +55,21 @@ test('學期區間不把輸入到一半的日期存成空值，修正後儲存�
   await expect.poll(async () => (await inspect(page)).queue.map(op => [op.type, op.payload])).toEqual([
     ['setting.set', { key: 'semesterPeriods', value: { midterm: { start: '2026-01-05', end: null }, final: { start: null, end: null } } }],
   ])
+})
+
+test('學期區間被拒後回填資料日期，外層錯誤維持原邊框', async ({ page }) => {
+  await enterDatePage(page)
+  await rejectPeriodChange(page)
+  const root = await openFunction(page, 'settings', '村莊設定')
+  const date = field(root, '期中 起')
+  const border = await date.evaluate(node => getComputedStyle(node).borderColor)
+  await date.fill('2026/12/19')
+  await button(root, '儲存設定').click()
+  await expect(root.locator('.ppt-settings__footer').getByRole('alert')).toHaveText('有設定變更沒送成')
+  await expect(date).toHaveValue('2026/12/20')
+  await expect(date).toHaveAttribute('aria-invalid', 'true')
+  await expect(date).not.toHaveAttribute('data-date-invalid', 'true')
+  await expect(date).toHaveCSS('border-color', border)
 })
 
 test('發布免交名單的空座號列只顯示姓名和原因', async ({ page }) => {

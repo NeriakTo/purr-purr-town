@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
 import { enterCorrectionCheckin, todayCard } from './correction-checkin-fixture.js'
 
-const { webOrigin } = readE2eSettings(process.env)
+const { webOrigin, apiOrigin } = readE2eSettings(process.env)
 export const isoDate = '2026-12-20'
 export const shownDate = iso => iso.replaceAll('-', '/')
 export const button = (root, name) => root.getByRole('button', { name, exact: typeof name === 'string' })
@@ -12,6 +12,19 @@ export const calendar = page => page.locator('.ppt-date-calendar[role="dialog"]'
 export const dialog = (page, name) => page.getByRole('dialog', { name, exact: true })
 export const publishForm = page => page.locator('.ppt-today-form:not(.ppt-today-form--edit)')
 export const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
+
+export async function rejectPeriodChange(page) {
+  await page.context().route(new URL('/api/v2/ops', apiOrigin).href, async route => {
+    const { ops } = route.request().postDataJSON()
+    const receipts = ops.map(op => ({
+      op_id: op.op_id, replayed: false, status: 'rejected', code: 'STALE_STATE', warning: null,
+      warnings: [], changes: [], class_seq: null, committed_at: null,
+      result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+    }))
+    await route.fulfill({ json: { receipts, class_seq: 1, server_time: '2026-12-11T02:00:00Z' } })
+  })
+  await page.evaluate(() => window.__pptTest.board.loadConfirmed({ rows: [], token: 'a'.repeat(64) }))
+}
 
 export async function enterDatePage(page, { width = 1180, height = 820, rounds = [7] } = {}) {
   await page.setViewportSize({ width, height })
