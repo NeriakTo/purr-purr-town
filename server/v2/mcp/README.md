@@ -5,7 +5,7 @@
 | 工具 | 輸入與回傳 |
 |---|---|
 | `list_classes` | 無參數。列出授權班、名稱、學年、班級狀態、當期與可用學期。 |
-| `get_comments` | `class_id`、`semester`，可指定 `student_id`。回傳已同步評語及版控欄位。 |
+| `get_comments` | `class_id`、`semester`，可指定 `student_id`。讀取已同步的單人評語或全班在籍名冊、評語、鎖定、評量與兩組版本。評語版本為 `rev`、`last_op_id`，評量為 `assessment`、`assessment_rev`、`assessment_last_op_id`。沒有評量時依序回 `{}`、`0`、`null`。已儲存的空字串保留，未儲存的鍵省略。 |
 | `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態、分組、不用交的科目 `exempt_subjects`、舊免交規則 `exempt_rules`、`rev` 與 `last_op_id`。 |
 | `get_rules` | `class_id`。按 `rule_id` 續頁列出手動與事件規則，含停用。各列包含 `kind`、`event`、現行 `name` 與 `amount`、`icon`、`category`、`enabled`、`rev`、`last_op_id`。 |
 | `get_tasks_and_submissions` | `class_id`。按作業、學生及訂正 ID 續頁。作業帶名稱原值 `title`、科目 `subject`、頁碼原值 `page_text`、類型、狀態、發布與截止日、`task_rev`、`task_last_op_id` 及 `assignee_ids`。科目與頁碼可為 `null`，`has_page_text` 表示頁碼是否為非空字串。已知全班指派回 `assignee_ids: null`。匯入作業回有效指派的學生 ID。繳交帶既有狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。`correction` 有單輪的鍵、狀態、輪次、期限及版本。多輪訂正逐列回傳，同生的作業與繳交欄位會重複。沒有學生繳交或訂正的作業仍有一列。 |
@@ -20,7 +20,7 @@
 | `get_jobs` | `class_id`。按 `job_id` 續頁回傳 `jobs`，含 `title`、`salary`、`icon`、`cycle`、`category`、`enabled`、`assignee_ids`、`is_duty_job`、`rev`、`last_op_id`。村民指派保留原順序。 |
 | `get_duties` | `class_id`，可指定 `date`。從新到舊回傳 `duties`，各列含 `date`、`student_ids`、`rev`、`last_op_id`。指定日期時只回該日。 |
 | `get_settings` | `class_id`。回傳 `settings`，每個已設定的業務鍵各一列，帶 `key`、完整 JSON `value`、`rev`、`last_op_id`。未設定的鍵與 `agentLimits` 省略。 |
-| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`。支援 `student.set_exempt_subjects` 設定不用交的科目。各操作的版本條件見逐項說明。`payroll.run`、`duty.pay` 省略 `expect`。 |
+| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`。支援設定不用交的科目、評語與評量。改鎖定的欄位要先解鎖。各操作的版本條件見逐項說明。`payroll.run`、`duty.pay` 省略 `expect`。 |
 
 分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
 
@@ -32,9 +32,11 @@
 
 規則存檔與停用成員另帶 `rule_id`，職務存檔、停用與指派另帶 `job_id`，設定另帶 `key`。停用職務成立時回 `duty_job_cleared`。值日名單和值日薪資帶 `date`，職務薪資帶 `job_ids` 及有指定的 `pay_date`。發薪成員成立時另帶 `paid_amounts`，逐生列出 `student_id` 和本次帳戶餘額差額 `amount`。
 
+評語、鎖定與評量成員另帶 `student_id`、`semester`。
+
 `get_transactions` 與老師存摺一樣保留舊資料作廢或斷鏈的根交易。這些交易的 `can_correct` 為 `false`。有效金額包含根交易與其更正、沖回差額。`amount`、`effective_amount`、`price`、`price_points` 及 `balance` 為十進位字串。將 `effective_amount` 或 `price_points` 帶回寫入工具時，轉成 JSON 數字。
 
-有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
+有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。可帶 `only_if_no_proposal: true`，有待確認提議時回 `STALE_STATE`。同值點收保留待確認提議，改動狀態會取代提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
@@ -73,6 +75,11 @@
 - `rule.save` 帶 `rule_id`、`kind`（`manual` 或 `event`）、`name`（1～100 字）、整數 `amount`（−100000～100000）及 `expect`。新增用新 UUID v4 和 `rev: 0`。事件規則帶 `event`（`submission.late`、`submission.missing`、`daily_quest.complete`、`correction.confirmed` 或 `correction.overdue`），手動規則讀到 `event: null` 時省略該欄。規則存檔整份覆寫，可帶字串 `icon` 與 `category`。省略圖示或類別會清空該欄，讀到 `null` 就省略。停用規則存檔後會重新啟用。同一種事件只能有一條啟用中的事件規則，既有規則的種類和事件固定。改事件規則的點數後，後續自動產生的加扣分用新點數。
 - `rule.retire` 帶 `rule_id` 與 `expect`。停用後仍能讀到現行資料及版本。
 - `setting.set` 帶 `key`、`value` 與 `expect`，尚未設定的鍵用 `rev: 0`。一次換掉整個鍵的值。可改 `currency`、`correctionOverdueGraceDays`、`currentSemester`、`taskTypes`、`ruleCategories`、`semesterPeriods`、`shopMeta`、`dutyJobId`、`schoolCommentClass`、`subjects`。科目清單沒設定時是國語、數學、英語、社會、自然。科目清單最多 50 項，每項 1～50 字且不重複，不能只有空白。小野自動操作上限 `agentLimits` 不在可改的鍵。改小逾期寬限天數後，排程會更早記訂正逾期。
+- `comment.save` 至少帶 `observation`、`comment`、`motto` 其中一欄，上限依序是 5000、2000、200 字。空字串會清空對應欄位，省略的欄位保留。要改鎖定文字，先送 `comment.set_lock` 解鎖。
+- `comment.set_lock` 同時帶布林 `comment_locked`、`motto_locked`。同批解鎖後可用 `after_op` 接續修改文字。
+- `comment_assessment.save` 至少帶一個評量鍵，只寫送來的鍵。`respect`、`cleanliness`、`order`、`courtesy`、`environment` 各有 `_1` 到 `_5`，可填空字串、完全符合、大部分符合、部分符合、待改進。五個同前綴的 `*_suggestion` 及 `group_activity`、`school_service`、`community_service`、`school_performance`、`external_performance` 可填字串，包含空字串。
+
+評語、鎖定與評量都帶 `student_id`、`semester`，學期用兩至三位數年份加 `-1` 或 `-2`。`expect` 用 `rev` 或 `after_op`，新建用 `rev: 0`，評量用獨立的版本。請求本文上限 64 KiB，全班評語需分多次送。這三種操作可用新版本與原值更正。成立收據只有基本欄位，`STALE_STATE` 的 `current` 只有 `student_id`、`semester`、`rev`、`last_op_id`，其他拒絕省略 `current`。
 - `payroll.run` 帶至少一筆且不重複的 `job_ids`，可帶 `pay_date` 與布林 `include_legacy_periods`。省略 `expect`。`pay_date` 決定發哪一期，省略時用送出當下的臺灣日期。停用職務、薪資為 0 的一般職務不發也不列。啟用的值日職務回 `duty_job` 跳過。
 - `duty.pay` 帶日期 `date`，可帶布林 `include_legacy_periods`。省略 `expect`。沒有值日職務或當日名單空白時回 `INVALID_TRANSITION`。值日職務薪資為 0 時不發也不列。
 
@@ -168,3 +175,11 @@ SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更�
 3. `999-zc-mcp-agent-batches.sql`
 4. `999-zh-mcp-payroll-settings-reads.sql`
 5. `999-zi-subject-exemptions.sql`
+
+### 從 `3dcc5ce2` 換版
+
+由 `ppt_owner` 在同一交易依序套用 `server/db-v2/sql/` 下列檔案。提交後更新網站並重新載入小野工具。
+
+1. `091-operation-execution.sql`
+2. `999-zc-mcp-agent-batches.sql`
+3. `999-zj-mcp-comment-assessments.sql`
