@@ -117,10 +117,14 @@ export function schoolworkChanges(member) {
     const values = new Map(member.changes?.map(({ field, after }) => [field, after]))
     const due = values.get('due_on')
     const assignees = values.get('assignee_ids')
+    const subject = values.get('subject')
     const parts = [values.get('title') || schoolworkSubject(member)]
     if (due) parts.push('截止 ' + shortDay.format(new Date(due + 'T00:00:00+08:00')))
     if (Array.isArray(assignees) && assignees.length) parts.push(assignmentLabel(assignees))
-    return [{ label: '作業', before: '尚未建立', after: parts.join(' · ') }]
+    return [
+      { label: '作業', before: '尚未建立', after: parts.join(' · ') },
+      ...(subject ? [{ label: '科目', before: '尚未建立', after: subject }] : []),
+    ]
   }
   const fields = schoolworkFields[member.type] ?? {}
   return Object.entries(fields).flatMap(([field, label]) => {

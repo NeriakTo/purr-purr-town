@@ -85,7 +85,7 @@ BEGIN
     FROM settings_entries AS s
     WHERE s.class_id = p_class_id AND s.key IN (
       'currency', 'correctionOverdueGraceDays', 'currentSemester', 'taskTypes', 'ruleCategories',
-      'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass'
+      'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass', 'subjects'
     )
     ORDER BY s.key;
 END;

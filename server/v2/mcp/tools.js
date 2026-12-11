@@ -25,7 +25,7 @@ const pages = {
     filters: ({ semester, student_id = null }) => [semester, student_id],
   },
   get_students: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_roster($1, $2, $3, $4, $5)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_roster_with_subjects($1, $2, $3, $4, $5)',
     resultKey: 'students',
     marker: studentMarker,
   },
@@ -35,7 +35,7 @@ const pages = {
     marker: row => [row.rule_id],
   },
   get_tasks_and_submissions: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_schoolwork($1, $2, $3, $4, $5, $6)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_schoolwork_with_subject($1, $2, $3, $4, $5, $6)',
     resultKey: 'tasks_and_submissions',
     marker: row => [row.task_id, row.student_id, row.correction?.correction_id],
   },
@@ -130,7 +130,7 @@ const jobTarget = { job_id: text }
 const ruleTarget = { rule_id: text }
 const businessSettingKeys = [
   'currency', 'correctionOverdueGraceDays', 'currentSemester', 'taskTypes', 'ruleCategories',
-  'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass',
+  'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass', 'subjects',
 ]
 function operationSchema(type, payload, expect) {
   const properties = { type: { const: type }, op_id: uuidV4, payload }
@@ -166,7 +166,7 @@ const submitTool = {
             batch_id: text, expect_op_count: { type: 'integer', minimum: 1, maximum: 50 },
           }, ['batch_id', 'expect_op_count'])),
           operationSchema('task.create', objectSchema({
-            task_id: uuidV4, ...taskFields, published_on: calendarDay,
+            task_id: uuidV4, ...taskFields, published_on: calendarDay, subject: boundedText(50),
             assignee_ids: { type: 'array', minItems: 1, uniqueItems: true, items: text },
           }, ['task_id', 'title', 'task_type', 'published_on', 'due_on'])),
           operationSchema('task.update', {
@@ -300,9 +300,9 @@ const tools = [
       properties: { ...pageProperties, semester: text, student_id: text },
     },
   },
-  { name: 'get_students', description: '按座號讀取班級名冊、分組、免交規則與版本。', inputSchema: pageSchema },
+  { name: 'get_students', description: '按座號讀取班級名冊、分組、不用交的科目、舊免交規則與版本。', inputSchema: pageSchema },
   { name: 'get_rules', description: '讀取手動與事件規則、點數、圖示、類別、啟用狀態與版本；套規則加扣分只能用手動規則。', inputSchema: pageSchema },
-  { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
+  { name: 'get_tasks_and_submissions', description: '逐列讀取作業、科目、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
   { name: 'get_products', description: '讀取商品、換算後價格、庫存與版本。', inputSchema: pageSchema },

@@ -309,4 +309,49 @@ BEGIN
 END;
 $fn$;
 
+-- 沿用既有讀取入口的權杖、班級授權和分頁，補上同一班的科目資料。
+CREATE OR REPLACE FUNCTION ppt_agent.mcp_get_roster_with_subjects(
+  p_token_hash text, p_class_id text, p_after_seat integer, p_after_student_id text, p_limit integer
+)
+RETURNS TABLE (
+  student_id text, seat_number integer, name text, enrollment_status text, group_key text,
+  exempt_rules jsonb, rev integer, last_op_id text, exempt_subjects jsonb
+)
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path = pg_catalog, ppt, pg_temp
+AS $fn$
+  SELECT page.*, (SELECT st.exempt_subjects FROM students AS st
+    WHERE st.class_id = p_class_id AND st.student_id = page.student_id)
+  FROM ppt_agent.mcp_get_roster(p_token_hash, p_class_id, p_after_seat, p_after_student_id, p_limit) AS page
+  ORDER BY page.seat_number NULLS LAST, page.student_id;
+$fn$;
+
+CREATE OR REPLACE FUNCTION ppt_agent.mcp_get_schoolwork_with_subject(
+  p_token_hash text, p_class_id text, p_after_task_id text, p_after_student_id text,
+  p_after_correction_id text, p_limit integer
+)
+RETURNS TABLE (
+  task_id text, task_status text, due_on text, task_type text, published_on text,
+  task_rev integer, task_last_op_id text, has_page_text boolean, assignee_ids jsonb,
+  student_id text, status text, rev integer, last_op_id text,
+  has_pending_proposal boolean, has_unresolved_legacy_effect boolean, correction jsonb,
+  title text, page_text text, subject text
+)
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path = pg_catalog, ppt, pg_temp
+AS $fn$
+  SELECT page.*, (SELECT t.subject FROM tasks AS t WHERE t.class_id = p_class_id AND t.task_id = page.task_id)
+  FROM ppt_agent.mcp_get_schoolwork(
+    p_token_hash, p_class_id, p_after_task_id, p_after_student_id, p_after_correction_id, p_limit
+  ) AS page
+  ORDER BY page.task_id, coalesce(page.student_id, ''), coalesce(page.correction->>'correction_id', '');
+$fn$;
+
+REVOKE ALL ON FUNCTION ppt_agent.mcp_get_roster_with_subjects(text, text, integer, text, integer),
+  ppt_agent.mcp_get_schoolwork_with_subject(text, text, text, text, text, integer) FROM PUBLIC, ppt_agent, ppt_backup;
+GRANT EXECUTE ON FUNCTION ppt_agent.mcp_get_roster_with_subjects(text, text, integer, text, integer),
+  ppt_agent.mcp_get_schoolwork_with_subject(text, text, text, text, text, integer) TO ppt_web;
+
 COMMIT;

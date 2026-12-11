@@ -185,6 +185,7 @@ describeDatabase('小野科目操作及讀取', () => {
       { field: 'title', after: taskFields.title }, { field: 'task_type', after: '作業' },
       { field: 'subject', after: subject }, { field: 'page_text', after: null },
       { field: 'due_on', after: taskFields.due_on }, { field: 'published_on', after: '2026-11-21' },
+      { field: 'assignee_ids', after: null },
     ])
     expect(schoolworkChanges(created)).toEqual([
       { label: '作業', before: '尚未建立', after: taskFields.title + ' · 截止 11/22' },
