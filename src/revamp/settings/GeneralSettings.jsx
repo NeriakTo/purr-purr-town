@@ -68,7 +68,7 @@ function MaintenanceCode({ value }) {
 }
 
 export function GeneralSettings({ info, taskTypes, subjects, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onSubjects, onPeriods,
-  entryPage, onEntry, entryFailed, disabled, affected, classField, originalText, destination: historyDestination }) {
+  onPeriodInvalid, entryPage, onEntry, entryFailed, disabled, affected, classField, originalText, destination: historyDestination }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
   const typeInput = useRef(null)
@@ -172,6 +172,7 @@ export function GeneralSettings({ info, taskTypes, subjects, periods, classId, s
             <DateField disabled={disabled} value={periods[key]?.[field] ?? ''}
               data-history-field={periodsDestination ? key + '.' + field : undefined}
               aria-invalid={affected.has('semesterPeriods') || undefined}
+              onInvalidChange={invalid => onPeriodInvalid(key + '.' + field, invalid)}
               onChange={value => onPeriods({
                 ...periods, [key]: { ...periods[key], [field]: value || null },
               })} />
