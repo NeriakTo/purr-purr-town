@@ -3,7 +3,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import AgentPayrollDetails from './AgentPayrollDetails.jsx'
 import { findFunction, openFunction } from '../app/functions.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
+import { openDutyHistoryDestination } from '../board/board-history-destination.js'
 import { SKIP_REASONS } from '../checkin/checkin-model.js'
+import { machineDate, useDeviceDate } from '../map/today.js'
 import { agentUndoOptions } from '../ops/undo.definitions.js'
 import { createBatchUndoOperation, createUndoOperation } from '../ops/undo.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
@@ -18,7 +20,8 @@ import {
   openClassroomCorrection,
 } from './agent-history-classroom.js'
 import {
-  isManagement, isPayroll, managementChanges, managementCorrectionSubject, managementSubject, openManagementCorrection,
+  isManagement, isPayroll, managementChanges, managementCorrectionSubject, managementOriginalText, managementSubject,
+  openManagementCorrection,
 } from './agent-history-management.js'
 import {
   actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
@@ -57,7 +60,7 @@ function openCurrent(member, trigger) {
   openVillagerPassport({ studentId: member.student.id, title: studentLabel(member.student) }, trigger, options)
 }
 
-function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames, rows }) {
+function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames, rows, deviceDate }) {
   const description = changeDescription(member)
   const subject = !reversal && ledgerShopSubject(member, currencyNames)
   const { student } = member
@@ -69,7 +72,7 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
   const classroomTarget = classroom && classroomSubject(member)
   const management = !reversal && isManagement(member)
   const managementTarget = !reversal && (management || isPayroll(member)) && managementSubject(member, rows)
-  const managementCorrection = management && managementCorrectionSubject(member)
+  const managementCorrection = management && managementCorrectionSubject(member, deviceDate)
   const canCorrect = !reversal && (isSchoolwork(member) || product || classroom || managementCorrection) && member.result === 'correctable'
   const label = actionLabel(member, reversal)
   return <><tr data-agent-result={member.result}>
@@ -131,7 +134,7 @@ function MemberDetails({ member, reversal, schoolwork, product, classroom, rows,
   </td></tr>
 }
 
-function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success, currencyNames, rows }) {
+function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disabled, staleTarget, success, currencyNames, rows, deviceDate }) {
   const { batch, timeLabel, summary, members, counts, reversal } = item
   const id = useId()
   const toggle = useRef(null)
@@ -169,7 +172,7 @@ function AgentBatch({ item, expanded, onToggle, onUndo, onCorrect, busy, disable
           <th scope="col" aria-label="操作"></th></tr></thead>
         <tbody>{members.map((member, index) =>
           <MemberRow key={member.op_id ?? index} member={member} reversal={reversal} currencyNames={currencyNames} rows={rows}
-            disabled={disabled || staleTarget === member.op_id} onUndo={undo} onCorrect={onCorrect} />)}</tbody>
+            disabled={disabled || staleTarget === member.op_id} onUndo={undo} onCorrect={onCorrect} deviceDate={deviceDate} />)}</tbody>
       </table>
     </div>}
   </article>
@@ -181,8 +184,9 @@ function representsUndo(op, batch) {
 }
 
 export default function AgentHistory({ context, data, writeDisabled, hidden }) {
-  const { db, scope, isActive } = context
+  const { db, scope, isActive, close } = context
   const { date, current, options, setDate } = useAgentHistoryDate()
+  const deviceDate = machineDate(useDeviceDate())
   const events = usePassportSettlements(scope)
   const [expanded, setExpanded] = useState(null)
   const [attempt, setAttempt] = useState(null)
@@ -212,6 +216,11 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
 
   function correct(member, opener) {
     if (!isActive()) return
+    if (member.type === 'duty.set') {
+      const originalText = managementOriginalText(managementChanges(member, data.rows, currencyNames))
+      openDutyHistoryDestination(scope, member.date, originalText, close)
+      return
+    }
     if (isManagement(member)) {
       setLocalError(openManagementCorrection(member, data.rows, currencyNames, opener, backLabel) ?? '')
       return
@@ -298,7 +307,7 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
         const { batch } = item
         const attempted = !item.reversal && attempt?.batchId === batch.batch_id
         const busy = !item.reversal && ((pending && attempted) || data.queue.some(op => representsUndo(op, batch)))
-        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id} currencyNames={currencyNames} rows={data.rows}
+        return <AgentBatch key={item.id} item={item} expanded={expanded === item.id} currencyNames={currencyNames} rows={data.rows} deviceDate={deviceDate}
           onToggle={() => setExpanded(expanded === item.id ? null : item.id)}
           onUndo={undo} onCorrect={correct} disabled={writeDisabled || starting || pending || busy ||
             (sameStaleBasis && attempted && !attempt.target)}
