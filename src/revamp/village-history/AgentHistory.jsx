@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import AgentPayrollDetails from './AgentPayrollDetails.jsx'
 import { findFunction, openFunction } from '../app/functions.js'
 import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { SKIP_REASONS } from '../checkin/checkin-model.js'
@@ -100,7 +101,8 @@ function MemberDetails({ member, reversal, schoolwork, product, classroom, rows,
   const amounts = isVoid || reversal ? member.reversal_amounts ?? [] : []
   const cancelled = member.cancelled_proposal_count ?? 0
   const unresolved = isVoid ? member.unresolved_legacy_effect_count ?? 0 : 0
-  if (!changes.length && !fullText.length && !amounts.length && !cancelled && !unresolved) return null
+  const payroll = !reversal && member.committed && isPayroll(member)
+  if (!changes.length && !fullText.length && !amounts.length && !cancelled && !unresolved && !payroll) return null
   return <tr className="ppt-agent-history__values"><td colSpan={4}>
     {changes.length > 0 && <table aria-label="前後值" className={product ? 'ppt-agent-history__product-values' : undefined}>
       <thead><tr><td /><th scope="col">修改前</th><th scope="col">修改後</th></tr></thead>
@@ -123,6 +125,7 @@ function MemberDetails({ member, reversal, schoolwork, product, classroom, rows,
       <li key={student.id}>{studentLabel(student)} {signed(amount)}</li>)}</ul>}
     {cancelled > 0 && <p>{cancelled} 筆{SKIP_REASONS.PROPOSAL_PENDING}已取消</p>}
     {unresolved > 0 && <p>{unresolved} 筆舊紀錄的扣分還沒裁決，這次沒有退</p>}
+    {payroll && <AgentPayrollDetails member={member} currencyNames={currencyNames} />}
   </td></tr>
 }
 
