@@ -49,7 +49,7 @@ function daysOf(month, today, selected) {
   if (month !== MAX_MONTH) return calendarDays(month, today, selected)
   return calendarDays('9599-12', '', '').map(day => {
     const date = day.adjacent && day.date.startsWith('9600') ? '' : day.date.replace(/^9599/, '9999')
-    return { ...day, date, today: date === today, selected: Boolean(date) && date === selected }
+    return { ...day, date, today: !day.adjacent && date === today, selected: !day.adjacent && date === selected }
   })
 }
 

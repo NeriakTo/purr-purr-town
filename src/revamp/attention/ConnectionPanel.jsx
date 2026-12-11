@@ -5,6 +5,7 @@ import { getSyncRuntime } from '../app/sync-runtime-browser.js'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { runStorageTransaction, writeClassDataInTransaction } from '../storage/queue-storage.js'
 import { TASK_EDIT_LABELS } from '../today/edit-task.js'
+import { shownDate } from '../ui/date-text.js'
 import { activeConnection, canRestore, decideConnection } from './connection-actions.js'
 import { ConnectionSnapshot } from './connection-context.js'
 import { actorTime, attentionSections, lineOf, pendingStatus, rowOf, statusText, timeText } from './connection-model.js'
@@ -127,12 +128,15 @@ function TaskEditConflict({ record, accountId }) {
   const time = timeText(committed_at)
   const payload = record.operation.payload
   const fields = Object.entries(TASK_EDIT_LABELS).filter(([key]) => Object.hasOwn(payload, key))
-  const fieldText = field => field == null || field === '' ? '空白' : field
+  function fieldText(key, field) {
+    if (field == null || field === '') return '空白'
+    return key === 'due_on' ? shownDate(field) : field
+  }
   return <>
     <table className="ppt-connection__queue">
       <thead><tr><td /><th scope="col">這次想改</th><th scope="col">目前值</th></tr></thead>
       <tbody>{fields.map(([key, label]) => <tr key={key}>
-        <th scope="row">{label}</th><td>{fieldText(payload[key])}</td><td>{fieldText(value[key])}</td>
+        <th scope="row">{label}</th><td>{fieldText(key, payload[key])}</td><td>{fieldText(key, value[key])}</td>
       </tr>)}</tbody>
     </table>
     {name && <p><span>修改人</span> <span>{name}</span></p>}

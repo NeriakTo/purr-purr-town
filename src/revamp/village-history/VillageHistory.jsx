@@ -6,6 +6,7 @@ import { useDeviceDate, machineDate } from '../map/today.js'
 import { LOCKED, STATUS } from '../passport/passport-model.js'
 import { downloadTaskWorkbook } from '../task-overview/task-overview-export.js'
 import DateField from '../ui/DateField.jsx'
+import { shownDate } from '../ui/date-text.js'
 import { taskTypeTone } from '../ui/task-type-tone.js'
 import { filterHistory, historyCards, historyPeriod } from './history-model.js'
 import { useHistoryData } from './history-data.js'
@@ -64,7 +65,7 @@ function HistoryCard({ card, expanded, toggle, download, writeDisabled, busy, ma
       <div className="ppt-history__task">
         <h3>{card.title}</h3>
         {card.type === '訂正' && <span className="ppt-history__legacy">舊資料</span>}
-        <time dateTime={card.due}>截止 {card.due}</time>
+        <time dateTime={card.due}>截止 {shownDate(card.due)}</time>
         <small>完成 {card.done}／{card.total}</small>
       </div>
       <div className="ppt-history__actions">

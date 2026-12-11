@@ -9,7 +9,7 @@ async function simulateUnfocusedButtonPress(page) {
   await page.evaluate(() => {
     window.addEventListener('mousedown', event => {
       const pressed = event.target.closest('.ppt-date-calendar button')
-      if (!pressed || event.defaultPrevented || document.activeElement === pressed) return
+      if (!pressed || event.defaultPrevented) return
       event.preventDefault()
       document.activeElement?.blur()
     })

@@ -223,7 +223,7 @@ for (const paid of [true, false]) {
     await button(dialog, '發放薪資').click()
     const pay = page.getByRole('dialog', { name: '發放薪資', exact: true })
     await expect(pay.getByText('這次發', { exact: true })).toBeVisible()
-    await expect(pay.getByText('2026-11-13 發過', { exact: false })).toBeVisible()
+    await expect(pay.getByText('2026/11/13 發過', { exact: false })).toBeVisible()
     await expect(pay.getByText('跨切換日：班長', { exact: true })).toBeVisible()
     await expect(pay.getByText('值日職務：值日生', { exact: true })).toBeVisible()
     await expect(pay.getByText('總計 1 人', { exact: true })).toBeVisible()
@@ -255,3 +255,31 @@ test('未建班停用儲存，換班關閉小框和設定', async ({ page }) => 
   await expect(save(returned)).toBeDisabled()
 })
 import { revealWorkFunctions } from './work-menu-fixture.js'
+
+test.describe('發薪日期文字', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test('發薪預覽與收據顯示同一天，送出資料日期與日月期別', async ({ page }) => {
+    const { requests } = await controlled(page, { legacy: true })
+    const { dialog } = await open(page)
+    await tabs(dialog, '職務設定').click()
+    await button(dialog, '發放薪資').click()
+    const pay = page.getByRole('dialog', { name: '發放薪資', exact: true })
+    const value = pay.locator('.ppt-settings__pair', { has: page.getByText('發薪日', { exact: true }) })
+      .locator('strong').nth(1)
+    await expect.soft(value).toHaveText('2026/11/15（今天）')
+    await expect.soft(pay.getByText('1號 測試01 · 2026/11/13 發過', { exact: true })).toBeVisible()
+    for (const [title, period] of [
+      ['值日職務：值日生', '期別：2026/11/15'],
+      ['跨切換日：班長', '期別：2026 年 11 月'],
+    ]) {
+      const row = pay.locator('.ppt-settings__pay-row', { has: page.getByText(title, { exact: true }) })
+      await expect.soft(row.getByText(period, { exact: true })).toBeVisible()
+    }
+    await button(pay, '確認發放').click()
+    await expect.poll(() => requests.length).toBe(1)
+    expect(requests[0]).toMatchObject({ type: 'payroll.run', payload: { pay_date: '2026-11-15' } })
+    await expect(pay.getByText('已發放 1 人', { exact: true })).toBeVisible()
+    await expect.soft(value).toHaveText('2026/11/15（今天）')
+  })
+})

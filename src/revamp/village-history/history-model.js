@@ -1,5 +1,6 @@
 import { formatDeviceDate, machineDate } from '../map/today.js'
 import { taipeiDate } from '../passport/passbook-model.js'
+import { shownDate } from '../ui/date-text.js'
 
 export function historyDay(date = new Date()) {
   return machineDate(formatDeviceDate(date))
@@ -19,9 +20,9 @@ export function filterHistory(cards, { search = '', start = '', end = '', type =
 }
 
 export function historyPeriod(count, { start, end }) {
-  if (start && end) return `${start}到${end}截止的作業，共${count}份`
-  if (start) return `${start}起截止的作業，共${count}份`
-  if (end) return `截至${end}的作業，共${count}份`
+  if (start && end) return `${shownDate(start)}到${shownDate(end)}截止的作業，共${count}份`
+  if (start) return `${shownDate(start)}起截止的作業，共${count}份`
+  if (end) return `截至${shownDate(end)}的作業，共${count}份`
   return `共${count}份作業`
 }
 

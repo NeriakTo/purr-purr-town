@@ -451,3 +451,28 @@ for (const [status, patch, reason] of [
     await expect(card(page, taskId)).toContainText(title)
   })
 }
+
+test.describe('連線面板截止日文字', () => {
+  test('截止日拒收顯示兩個斜線日期，非日期欄保留原文字', async ({ page, context }) => {
+    const sent = await serverClass(page, context, ([op]) => ({
+      class_seq: 1, receipts: [receipt(op, 'STALE_STATE', {
+        rev: 2, value: { ...initial, title: '合成遠端任務', due_on: '2026-12-05', page_text: '' },
+        actor: { kind: 'teacher', id: 'synthetic-teacher' }, committed_at: committedAt,
+      })],
+    }))
+    await open(page, taskId)
+    await field(page, '任務名稱').fill('合成修改任務')
+    await field(page, '頁碼').fill('p.13')
+    await field(page, '截止日').fill('2026/12/04')
+    await save(page).click()
+    await expect(head(page)).toHaveAccessibleName('要處理 1')
+    await head(page).click()
+    const box = syncPanel(page)
+    const cells = label => box.getByRole('row', { name: new RegExp('^' + label) }).getByRole('cell')
+    await expect.soft(cells('截止日')).toHaveText(['2026/12/04', '2026/12/05'])
+    await expect(cells('任務名稱')).toHaveText(['合成修改任務', '合成遠端任務'])
+    await expect(cells('頁碼')).toHaveText(['p.13', '空白'])
+    expect(sent).toHaveLength(1)
+    expect(sent[0].payload.due_on).toBe('2026-12-04')
+  })
+})

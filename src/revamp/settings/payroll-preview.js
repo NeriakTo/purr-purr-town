@@ -1,4 +1,5 @@
 import { taipeiDate } from '../passport/passbook-model.js'
+import { shownDate } from '../ui/date-text.js'
 
 export const canAssign = student => ['enrolled', 'home_study'].includes(student?.enrollment_status)
 const validDay = date => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && taipeiDate(date) === date
@@ -9,9 +10,11 @@ export function periodLabel(row) {
   if (/^\d{4}-W\d\d$/.test(row.period) && validDay(row.first_day)) {
     const last = new Date(row.first_day)
     last.setUTCDate(last.getUTCDate() + 6)
-    return row.first_day + '～' + last.toISOString().slice(0, 10)
+    return shownDate(row.first_day) + '～' + shownDate(last.toISOString().slice(0, 10))
   }
-  return row.period
+  const month = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(row.period)
+  if (month) return month[1] + ' 年 ' + Number(month[2]) + ' 月'
+  return typeof row.period === 'string' ? shownDate(row.period) : row.period
 }
 
 export function buildPayrollPreview({ jobs, payroll = [], students, dutyId, today, cycles,
