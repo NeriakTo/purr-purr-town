@@ -10,6 +10,11 @@
   box-sizing: border-box;
 }
 
+.ppt-date-field:not(.ppt-date-field--icon) > .ppt-date-field__input {
+  display: block;
+  cursor: default;
+}
+
 .ppt-date-field.ppt-date-field--icon > .ppt-date-field__input {
   padding-right: 38px;
 }
