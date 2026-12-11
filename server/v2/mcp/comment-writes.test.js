@@ -65,7 +65,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
       )
       return ops.flatMap(({ op_id }) => rows.filter(row => row.op_id === op_id))
     }
-    return { client, pool, classId, key, studentIds, op, call, write, sql, stored }
+    return { client, pool, token, classId, key, studentIds, op, call, write, sql, stored }
   }
 
   test('工具依序寫入評語、鎖定與評量，舊代理入口仍拒絕三種操作', async () => {
@@ -158,5 +158,68 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
     const invalid = f.op('comment.save', { comment_locked: false }, 2)
     expect(await f.call('submit_operations', { call_id: randomUUID(), ops: [invalid] })).toEqual(invalidTool)
     expect((await f.sql([invalid])).map(({ code }) => code)).toEqual(['INVALID_PAYLOAD'])
+  })
+
+  test('評語工具保留舊欄位並投影原樣評量與兩組版本，可按座號續頁與原樣回寫', async () => {
+    const f = await fixture()
+    const fields = { observation: '合成觀察記號', comment: '合成評語記號', motto: '合成箴言記號' }
+    const assessment = { group_activity: '合成評量記號', respect_1: '' }
+    const save = f.op('comment.save', fields)
+    const assess = f.op('comment_assessment.save', assessment)
+    await f.write([save, assess], { note: '合成批次備註記號' })
+    await f.client.query(
+      "UPDATE ppt.students SET enrollment_status = 'transferred' WHERE class_id = $1 AND student_id = $2",
+      [f.classId, f.studentIds[2]],
+    )
+    const old = await f.pool.query(
+      'SELECT * FROM ppt_agent.mcp_read_comments($1, $2, $3, NULL, NULL, NULL, 30)',
+      [hashMcpToken(f.token), f.classId, f.key.semester],
+    )
+    expect(old.fields.map(({ name }) => name)).toEqual([
+      'class_id', 'student_id', 'seat_number', 'name', 'enrollment_status', 'semester', 'observation', 'comment', 'motto',
+      'locked_comment', 'locked_motto', 'suggestion_comment', 'suggestion_motto', 'suggestion_id', 'rev', 'last_op_id',
+    ])
+    const first = await f.call('get_comments', { semester: f.key.semester, limit: 1 })
+    const page = first.structuredContent
+    expect(page.comments).toEqual([{
+      ...old.rows[0], ...fields, rev: 1, last_op_id: save.op_id, assessment, assessment_rev: 1,
+      assessment_last_op_id: assess.op_id,
+    }])
+    expect(JSON.stringify(first)).not.toContain('合成批次備註記號')
+    const second = await f.call('get_comments', { semester: f.key.semester, limit: 1, cursor: page.next_cursor })
+    expect(second.structuredContent).toEqual({
+      comments: [{ ...old.rows[1], assessment: {}, assessment_rev: 0, assessment_last_op_id: null }],
+      next_cursor: null,
+    })
+    const [row] = page.comments
+    const { observation, comment, motto } = row
+    const ops = [
+      f.op('comment.save', { observation, comment, motto }, row.rev),
+      f.op('comment_assessment.save', row.assessment, row.assessment_rev),
+    ]
+    const call_id = randomUUID()
+    expect(await f.write(ops, { call_id })).toEqual({
+      call_id, receipts: [receipt(ops[0], 'OK', 3), receipt(ops[1], 'OK', 4)],
+    })
+  })
+
+  test('新評語讀取函式驗雜湊狀態與雙重班級授權', async () => {
+    const f = await fixture()
+    const query = 'SELECT student_id FROM ppt_agent.mcp_read_comments_with_assessments($1, $2, $3, NULL, NULL, NULL, 30)'
+    const read = (hash, classId = f.classId) => f.pool.query(query, [hash, classId, f.key.semester])
+    const hash = hashMcpToken(f.token)
+    expect((await read(hash)).rows).toEqual(f.studentIds.map(student_id => ({ student_id })))
+    const regex = /^MCP_TOKEN_FORBIDDEN$/
+    await expect(read('e'.repeat(64))).rejects.toThrow(regex)
+    const other = await addAgentClass(f.client, 0)
+    await expect(read(hash, other.classId)).rejects.toThrow(/^MCP_CLASS_FORBIDDEN$/)
+    await f.client.query("DELETE FROM ppt.class_authorizations WHERE class_id = $1 AND actor_kind = 'agent'", [f.classId])
+    await expect(read(hash)).rejects.toThrow(/^MCP_CLASS_FORBIDDEN$/)
+    await f.client.query('UPDATE ppt_web_state.mcp_tokens SET expires_at = now() WHERE token_hash = $1', [hash])
+    await expect(read(hash)).rejects.toThrow(regex)
+    await f.client.query(
+      'UPDATE ppt_web_state.mcp_tokens SET expires_at = NULL, revoked_at = now() WHERE token_hash = $1', [hash],
+    )
+    await expect(read(hash)).rejects.toThrow(regex)
   })
 })
