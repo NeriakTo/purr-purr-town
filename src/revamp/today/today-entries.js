@@ -39,7 +39,7 @@ export function openCheckin(card, opener, enter) {
 // 「更多」的記訂正使用 S 級視窗，關閉時焦點回到原任務卡。
 export function openRecordCorrection(card, opener) {
   const { db, scope } = appStore.getState()
-  const id = openDialog({ title: '標記要訂正', size: 'S', returnFocus: opener,
+  const id = openDialog({ title: '標記要訂正', size: 'S', look: true, returnFocus: opener,
     content: createElement(RecordCorrection, { card, db, scope, onClose: () => closeDialog(id) }),
   })
   return id

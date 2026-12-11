@@ -67,6 +67,7 @@ export function checkinModel(rows, taskId, date) {
     const groupId = enrollment === 'enrolled' && group ? group : null
     return {
       id, name, seat, avatar, groupId, status,
+      homeStudy: enrollment === 'home_study',
       title: seat == null ? name : `${seat}號 ${name}`,
       queued: hasQueuedMark(submission, task),
       expect: pendingId(submission) ? { after_op: pendingId(submission) } : { rev: submission?.rev ?? 0 },

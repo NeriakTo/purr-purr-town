@@ -59,5 +59,6 @@ export const correctionSendError = result => classWriteMessages[result.code] ?? 
   stale: '訂正狀態已更新。',
   correction_open: '這位學生已有一輪訂正。',
   correction_not_open: '訂正狀態已更新。',
+  correction_submission_ineligible: '訂正狀態已更新。',
   invalid_input: ['due_on', 'next_due_on'].includes(result.field) ? '請輸入有效日期。' : '備註格式有誤。',
 }[result.kind] ?? '送出失敗，請再試一次。')

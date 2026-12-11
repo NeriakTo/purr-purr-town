@@ -1,6 +1,7 @@
 export const NOT_ASSIGNED = 'not-assigned'
 export const UNKNOWN_ASSIGNMENT = 'assignment-unknown'
 export const ASSIGNMENT_LOADING = '載入中'
+export const ALL_ASSIGNED = '全班'
 
 export function hasAssignedStatus(status) {
   return status != null && status !== NOT_ASSIGNED && status !== UNKNOWN_ASSIGNMENT
@@ -25,7 +26,7 @@ export function assignmentSummary(rows, task) {
   const submissions = rows.filter(row => row.entity === 'submission' && row.key.task_id === task.key.task_id)
   const coverage = assignmentCoverage(students, task, submissions)
   if (!coverage) return ''
-  return coverage.all ? '全班' : `選了 ${coverage.count} 人`
+  return coverage.all ? ALL_ASSIGNED : `選了 ${coverage.count} 人`
 }
 
 export function assignmentCoverage(students, task, taskSubmissions) {

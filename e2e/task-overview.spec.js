@@ -417,6 +417,7 @@ test('記訂正沿現行表單，空期限、無備註提示且原輪不可重�
   await expect(form.getByLabel('期限（選填）')).toHaveValue('')
   expect(await form.getByLabel('備註（選填）').getAttribute('placeholder')).toBeNull()
   await expect(button(form, /測試01/)).toBeDisabled()
+  await button(form, '反向全選').click()
   await button(form, /測試02/).click()
   await button(form, '送出 1 人').click()
   await expect.poll(async () => (await snapshot(page)).queue.length).toBe(1)

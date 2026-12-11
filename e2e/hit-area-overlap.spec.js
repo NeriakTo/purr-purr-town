@@ -193,5 +193,32 @@ for (const [width, height] of sizes) {
       await expect(fold).toHaveAttribute('aria-expanded', 'true')
       await check(page, '發布表單 免交展開', width)
     })
+
+    test('記訂正視窗', async ({ page }) => {
+      const { enterCorrectionCheckin, openCorrection, seat } = await import('./correction-checkin-fixture.js')
+      await page.setViewportSize({ width, height })
+      await enterCorrectionCheckin(page, { homeBefore: [21], rounds: [5], marks: { 7: 'exempt', 15: 'exempt' } })
+      const root = await openCorrection(page)
+      await expect(button(root, '送出 21 人')).toBeEnabled()
+      await expect(seat(root, 5)).toBeDisabled()
+      for (const number of [3, 10, 18]) await seat(root, number).click()
+      await expect(button(root, '送出 18 人')).toBeInViewport()
+      await check(page, '記訂正視窗', width)
+    })
+
+    test('老師點收在家自學與免交卡', async ({ page }) => {
+      const { checkinCard, enterCorrectionCheckin, openCheckin } = await import('./correction-checkin-fixture.js')
+      await page.setViewportSize({ width, height })
+      await enterCorrectionCheckin(page, { homeBefore: [21], marks: { 7: 'exempt', 15: 'exempt' } })
+      await openCheckin(page)
+      const exempt = checkinCard(page, 7)
+      await expect(button(exempt, '7號 測試07，免交')).toBeDisabled()
+      await exempt.scrollIntoViewIfNeeded()
+      await check(page, '老師點收免交卡', width)
+      const home = checkinCard(page, 21)
+      await expect(button(home, '21號 測試21，在家自學')).toBeDisabled()
+      await home.scrollIntoViewIfNeeded()
+      await check(page, '老師點收在家自學卡', width)
+    })
   })
 }

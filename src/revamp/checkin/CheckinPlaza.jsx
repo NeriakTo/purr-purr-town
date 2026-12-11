@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef } from 'react'
 import { useDialogStack } from '../app/use-app.js'
 import Avatar from '../avatar/Avatar.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
-import { PLAZA_ICON } from '../plaza/plaza-icons.js'
+import { HOME_STUDY_ICON, PLAZA_ICON } from '../plaza/plaza-icons.js'
+import { ALL_ASSIGNED } from '../read/task-assignments.js'
 import Icon from '../ui/Icon.jsx'
 import LookChoice from '../ui/LookChoice.jsx'
 import LineIcon from '../plaza/LineIcon.jsx'
@@ -11,18 +12,22 @@ import { checkinDeductionText, MARKS, planCheckin, STATUSES } from './checkin-mo
 import './checkin.css'
 
 function CheckinCard({ person, taskId, mark, changed, disabled, onMark }) {
-  const [text, icon] = STATUSES[mark ?? person.status]
+  const [statusText, icon] = STATUSES[mark ?? person.status]
+  const homeStudy = person.homeStudy && person.status === 'unavailable'
+  const text = homeStudy ? '在家自學' : statusText
   const unmarked = !mark && person.status === 'pending'
   const label = [person.title, text, changed ? '剛被改過' : null, person.queued ? '待送' : null].filter(Boolean).join('，')
   return (
     <div className="ppt-checkin-card" data-checkin-student={person.id} data-status={mark ?? person.status}
-      data-marked={Boolean(mark)} data-locked={disabled} data-changed={Boolean(changed)}>
+      data-marked={Boolean(mark)} data-locked={disabled} data-changed={Boolean(changed)} data-home-study={homeStudy || undefined}>
       <button type="button" className="ppt-button ppt-button--status ppt-checkin-card__mark" aria-label={label} aria-pressed={Boolean(mark)}
         aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onMark(person) }}>
         <span className="ppt-checkin-card__row">
           {person.seat != null && <span className="ppt-checkin-card__seat">{String(person.seat).padStart(2, '0')}</span>}
           <span className="ppt-checkin-card__status">
-            <span className="ppt-checkin-card__dot"><LineIcon name={icon} /></span>
+            <span className="ppt-checkin-card__dot">{homeStudy
+              ? <Icon src={HOME_STUDY_ICON.src} src2x={HOME_STUDY_ICON.src2x} size={HOME_STUDY_ICON.size} />
+              : <LineIcon name={icon} />}</span>
             {!unmarked && <span className="ppt-checkin-card__status-text">{text}</span>}
           </span>
         </span>
@@ -158,7 +163,7 @@ export default function CheckinPlaza({ controller }) {
           <span className="ppt-checkin-head__plaza"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</span>
           <div><h2 ref={heading} tabIndex={-1}>點收：{model.title || active.title}</h2>
           <p>{model.availability === 'voided' ? '已作廢｜草稿只能捨棄' :
-            [`截止 ${month}/${day}`, model.assignment].filter(Boolean).join('｜')}</p></div>
+            [`截止 ${month}/${day}`, model.assignment === ALL_ASSIGNED ? null : model.assignment].filter(Boolean).join('｜')}</p></div>
         </div>
         <button type="button" className="ppt-button ppt-checkin-button ppt-look-btn" disabled={busy} onClick={controller.leave}>離開</button>
       </header>
