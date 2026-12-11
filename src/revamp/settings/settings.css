@@ -333,6 +333,17 @@
   --ppt-hit-top: 4px; --ppt-hit-bottom: 4px; --ppt-hit-end: 4px;
 }
 .ppt-settings__chip > button .ppt-look-ico { width: 12px; height: 12px; }
+.ppt-settings__subjects .ppt-settings__actions { margin: 0 0 12px; }
+.ppt-settings__subjects .ppt-settings__chip {
+  gap: 6px; padding: 0 4px 0 12px; background: var(--ppt-look-gray-tint);
+  color: var(--ppt-look-text-2); border: 0; border-radius: 999px; max-width: 100%;
+}
+.ppt-settings__subjects .ppt-settings__chip > span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.ppt-settings__subjects .ppt-settings__chip > button {
+  --ppt-hit-top: 4px; --ppt-hit-bottom: 4px; --ppt-hit-end: 4px;
+}
 .ppt-settings__backup-row, .ppt-settings__pin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ppt-settings__pin-row .ppt-look-tag .ppt-look-ico { width: 14px; height: 14px; }
 .ppt-settings__backup-row p { font: var(--ppt-look-caption); color: var(--ppt-look-text-2); }
