@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { button, enterCorrectionCheckin, openCorrection } from './correction-checkin-fixture.js'
+import { button, correctionDialog, correctionMenu, enterCorrectionCheckin, openCorrection } from './correction-checkin-fixture.js'
 
 test.use({ deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
@@ -48,3 +48,28 @@ for (const [width, height] of [[1920, 1080], [1180, 820]]) {
     expect(await queue(page)).toEqual([])
   })
 }
+
+test('開窗當下作業已作廢，恢復可用才預選全班且零寫入', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const { taskId } = await enterCorrectionCheckin(page)
+  const command = await correctionMenu(page)
+  await expect(command).toBeEnabled()
+  // 同一個事件處理程序裡先寫作廢狀態，再觸發已開啟的選單項目。
+  await command.evaluate(async (item, id) => {
+    await window.__pptTest.today.setTaskFields({ taskId: id, changes: { voided: true } })
+    item.click()
+  }, taskId)
+  const dialog = correctionDialog(page)
+  await expectVoidedSeats(dialog)
+  await expect.soft(alertsOf(dialog)).toHaveCount(1, { timeout: 1500 })
+  await expect.soft(noticeOf(dialog)).toHaveText(voidNotice, { timeout: 1500 })
+  expect(await queue(page)).toEqual([])
+
+  await setVoided(page, taskId, false)
+  await expect(alertsOf(dialog)).toHaveCount(0)
+  const seats = seatsOf(dialog)
+  await expect(seats.and(dialog.locator(':enabled'))).toHaveCount(25)
+  await expect(seats.and(dialog.locator('[aria-pressed="true"]'))).toHaveCount(25)
+  await expect(button(dialog, '送出 25 人')).toBeEnabled()
+  expect(await queue(page)).toEqual([])
+})
