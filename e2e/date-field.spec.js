@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { openCorrection, seat } from './correction-checkin-fixture.js'
 import {
   button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
@@ -331,6 +332,25 @@ test('記訂正期限攔下未完成日期，送出值為資料日期或空值',
   await expect(second).toHaveCount(0)
   const next = (await inspect(page)).queue.slice(queue.length)
   expect(next.map(op => [op.type, op.payload.due_on])).toEqual([['correction.require', null]])
+})
+
+test('班級變成不可寫時，記訂正兩欄停用並收合月曆', async ({ page }) => {
+  await enterDatePage(page)
+  const root = await openCorrection(page)
+  const date = field(root, '期限（選填）')
+  const note = field(root, '備註（選填）')
+  await date.click()
+  await expect(calendar(page)).toBeVisible()
+  await page.evaluate(scope => window.__pptTest.studentMode.setClassState({ notCreated: true }, scope), DEMO_SCOPE)
+  await expect(calendar(page)).toHaveCount(0)
+  for (const input of [date, note]) {
+    await expect(input).toBeDisabled()
+    await expect(input).toHaveCSS('opacity', '0.45')
+    await expect(input).toHaveCSS('cursor', 'not-allowed')
+  }
+  const bounds = await date.boundingBox()
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await expect(calendar(page)).toHaveCount(0)
 })
 
 for (const [width, height] of [[1180, 820], [390, 844]]) {
