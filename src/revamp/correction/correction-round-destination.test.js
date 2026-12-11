@@ -1,10 +1,13 @@
-import { createElement } from 'react'
+import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CorrectionRoundDestination } from './CorrectionRoundForm.jsx'
 
+beforeEach(() => vi.stubGlobal('React', React))
+afterEach(() => vi.unstubAllGlobals())
+
 function destination(seat, dueOn = null) {
-  return renderToStaticMarkup(createElement(CorrectionRoundDestination, {
+  return renderToStaticMarkup(React.createElement(CorrectionRoundDestination, {
     title: '合成作業',
     entry: { person: { seat, name: '測試07' }, status: 'required', round: 1, dueOn },
   }))
