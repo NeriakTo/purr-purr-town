@@ -9,10 +9,22 @@ export function blockedCorrectionStudents(rows, taskId) {
     blocksNewCorrection(row)).map(row => row.value.student_id))
 }
 
+export function compareCorrectionSeatNumbers(left, right) {
+  const a = left ?? Number.POSITIVE_INFINITY
+  const b = right ?? Number.POSITIVE_INFINITY
+  if (a !== b) return a - b
+  return 0
+}
+
+function compareRosterSeats(left, right) {
+  return compareCorrectionSeatNumbers(left.seat, right.seat) ||
+    (left.seat == null && right.seat == null ? String(left.id).localeCompare(String(right.id)) : 0)
+}
+
 export function correctionRoster(rows) {
   return rows.filter(row => row.entity === 'student' && row.value)
     .map(({ key, value }) => ({ id: key.student_id, seat: value.seat_number, name: value.name, status: value.enrollment_status }))
-    .sort((a, b) => a.seat - b.seat)
+    .sort(compareRosterSeats)
 }
 
 export function trackedCorrections(rows, roster, queue = [], { includeInactive = false, operations = [] } = {}) {
@@ -55,8 +67,9 @@ export function trackedCorrections(rows, roster, queue = [], { includeInactive =
     else group.ended.push(entry)
   }
   for (const group of groups.values()) {
-    group.entries.sort((a, b) => a.person.seat - b.person.seat)
-    group.ended.sort((a, b) => a.person.seat - b.person.seat || b.round - a.round)
+    group.entries.sort((a, b) => compareRosterSeats(a.person, b.person))
+    group.ended.sort((a, b) => compareCorrectionSeatNumbers(a.person.seat, b.person.seat) ||
+      b.round - a.round || String(a.person.id).localeCompare(String(b.person.id)))
   }
   return [...groups.values()]
 }

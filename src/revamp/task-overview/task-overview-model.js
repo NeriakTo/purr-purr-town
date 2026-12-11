@@ -1,4 +1,5 @@
 import { blocksNewCorrection, correctionRoundNumber, isOpenCorrection } from '../ops/correction.definitions.js'
+import { compareCorrectionSeatNumbers } from '../correction/correction-model.js'
 import { STATUS } from '../passport/passport-model.js'
 import { assignmentStatus, hasAssignedStatus, UNKNOWN_ASSIGNMENT } from '../read/task-assignments.js'
 import { taskName } from '../today/today-model.js'
@@ -119,7 +120,9 @@ export function buildTaskOverview({ confirmed, rows, effects = [], knownMissing 
   const ongoing = corrections.filter(round => round.open && isCurrentRound(round) && activeIds.has(round.taskId))
   const ended = corrections.filter(round => (!round.open && !isOpenCorrection(round.status)) ||
     (round.status === 'returned' && (!isCurrentRound(round) || !activeIds.has(round.taskId))))
-    .sort((a, b) => names.compare(a.title, b.title) || b.round - a.round || (a.person?.seat ?? 0) - (b.person?.seat ?? 0))
+    .sort((a, b) => names.compare(a.title, b.title) || b.round - a.round ||
+      compareCorrectionSeatNumbers(a.person?.seat, b.person?.seat) ||
+      (a.person?.seat == null && b.person?.seat == null ? String(a.studentId).localeCompare(String(b.studentId)) : 0))
   const incompleteByPerson = new Map(roster.map(person => [person.id, []]))
   for (const card of active) {
     for (const person of card.people) {
