@@ -60,14 +60,14 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         </div>
       </fieldset>
       <PassportAvatarPicker current={model.student.avatar ?? null} value={draft.avatar} students={model.students}
-        studentId={studentId} disabled={disabled} setValue={avatar => set('avatar', avatar)}
+        groupKey={model.student.group_key} studentId={studentId} disabled={disabled} setValue={avatar => set('avatar', avatar)}
         cancelOnEscapeRef={cancelAvatarPicker} savedId={editSavedId} />
       <fieldset disabled={disabled}>
         <fieldset className="ppt-passport-enrollment">
           <legend>在學狀態</legend>
-          <div className="ppt-passport-actions">
+          <div className="ppt-passport-actions ppt-look-seg">
             {Object.entries(ENROLLMENT).map(([value, text]) => (
-              <label className="ppt-button" key={value}>
+              <label className="ppt-button ppt-look-seg__item" key={value}>
                 <input type="radio" name="enrollment" value={value} checked={draft.enrollment_status === value}
                   onChange={() => set('enrollment_status', value)} />
                 {text}
@@ -78,7 +78,7 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         <section className="ppt-passport-card">
           <div className="ppt-passport-line">
             <h3>自動免交規則</h3>
-            <button type="button" className="ppt-button" data-add-exempt-rule disabled={draft.rules.length >= 50}
+            <button type="button" className="ppt-button ppt-look-btn" data-add-exempt-rule disabled={draft.rules.length >= 50}
               onClick={() => set('rules', [...draft.rules, { keyword: '', taskType: model.types[0] }])}>新增規則</button>
           </div>
           {draft.rules.length === 0 && <p>尚未設定任何規則</p>}
@@ -96,8 +96,8 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         </section>
       </fieldset>
       <div className="ppt-passport-actions ppt-passport-footer">
-        <button type="button" className="ppt-button" onClick={event => onCancel(event.currentTarget)}>取消</button>
-        <button className="ppt-button ppt-nested-button--primary" disabled={!canSave}>儲存變更</button>
+        <button type="button" className="ppt-button ppt-look-btn" onClick={event => onCancel(event.currentTarget)}>取消</button>
+        <button className="ppt-button ppt-nested-button--primary ppt-look-btn ppt-look-btn--primary" disabled={!canSave}>儲存變更</button>
       </div>
     </form>
   )

@@ -125,9 +125,11 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 .ppt-look-tag {
   display: inline-flex; align-items: center; gap: 4px; flex: none;
   height: 22px; padding: 0 8px; border-radius: 6px;
-  font: 600 12px/16px var(--ppt-look-font); white-space: nowrap;
+  font: var(--ppt-look-label); white-space: nowrap;
   background: var(--ppt-look-gray-tint); color: var(--ppt-look-text-2);
 }
+/* 今日任務的類型標籤用單行截字，維持 22px 外高與置中的文字。 */
+.ppt-app .ppt-look-tag.ppt-today-card__type { line-height: 18px; padding-block: 2px; }
 .ppt-look-tag--mint    { background: var(--ppt-look-mint-tint);    color: var(--ppt-look-mint-deep); }
 .ppt-look-tag--apricot { background: var(--ppt-look-apricot-tint); color: var(--ppt-look-apricot-deep); }
 .ppt-look-tag--sky     { background: var(--ppt-look-sky-tint);     color: var(--ppt-look-sky-deep); }
@@ -135,8 +137,37 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 .ppt-look-tag--purple  { background: var(--ppt-look-purple-tint);  color: var(--ppt-look-purple-deep); }
 .ppt-look-tag--teal    { background: var(--ppt-look-teal-tint);    color: var(--ppt-look-teal-deep); }
 
+.ppt-button.ppt-look-btn {
+  min-width: 0; min-height: 0; border-radius: 10px;
+  border: 1px solid var(--look-btn-edge, var(--ppt-look-line-strong));
+  background: var(--look-btn-face, var(--ppt-look-card)); color: var(--look-btn-ink, var(--ppt-look-text));
+  font: 600 14px/20px var(--ppt-look-font); box-shadow: var(--ppt-look-shadow-1);
+  --button-travel: 0px;
+}
+.ppt-button.ppt-look-btn:enabled:hover:not(.ppt-look-is-selected) {
+  background: var(--look-btn-hover, var(--ppt-look-hover));
+}
+.ppt-button.ppt-look-btn--primary {
+  --look-btn-face: var(--ppt-look-mint-deep); --look-btn-edge: var(--ppt-look-mint-deep);
+  --look-btn-ink: var(--ppt-look-white); --look-btn-hover: var(--ppt-look-mint-press);
+  box-shadow: none;
+}
+.ppt-button.ppt-look-btn--danger {
+  --look-btn-ink: var(--ppt-look-pink-deep); --look-btn-edge: var(--ppt-look-danger-line);
+  --look-btn-hover: var(--ppt-look-pink-tint);
+}
+.ppt-button.ppt-look-btn--danger-solid {
+  --look-btn-face: var(--ppt-look-pink-deep); --look-btn-edge: var(--ppt-look-pink-deep);
+  --look-btn-ink: var(--ppt-look-white); --look-btn-hover: var(--ppt-look-pink-deep);
+  box-shadow: none;
+}
+
 /* 選取：淡綠底＋2px 深綠框＋右上 16px 實心勾＋淡光暈；遠看靠框色、光暈與勾分辨 */
-.ppt-look-is-selected {
+.ppt-look-is-selected, .ppt-button.ppt-look-choice.ppt-look-is-selected {
+  --look-btn-face: var(--ppt-look-mint-tint);
+  --look-btn-edge: var(--ppt-look-mint-deep);
+  --button-hover: var(--ppt-look-mint-tint);
+  --button-pressed: var(--ppt-look-mint-tint);
   position: relative;
   background-color: var(--ppt-look-mint-tint) ;
   border: 2px solid var(--ppt-look-mint-deep) ;
@@ -148,7 +179,7 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
   display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
   background: var(--ppt-look-mint-deep); color: var(--ppt-look-white); box-shadow: 0 0 0 2px var(--ppt-look-white);
 }
-.ppt-look-sel-check .ppt-look-ico { width: 11px; height: 11px; }
+.ppt-look-sel-check .ppt-look-ico { width: 11px; height: 11px; color: inherit; }
 
 /* ---------- 6. 面板 ---------- */
 .ppt-look-panel {
@@ -175,6 +206,11 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 }
 .ppt-look-dialog-frame .ppt-dialog__title { font: var(--ppt-look-page); }
 .ppt-look-dialog-frame .ppt-dialog__body { background: var(--ppt-look-bg); }
+.ppt-dialog.ppt-look-dialog-compact {
+  width: min(440px, calc(100vw - 32px)); max-width: none;
+  border: 0; border-radius: 20px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-3);
+}
+.ppt-look-dialog-compact .ppt-dialog--compact__title { font: var(--ppt-look-title); }
 
 @media (max-width: 760px) {
   .ppt-look-dialog-scrim { padding: 0; }
@@ -190,12 +226,20 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
   .ppt-look-seg__item, .ppt-work-topbar__map, .ppt-work-topbar__item):not(.ppt-dialog__close),
   .ppt-look-dialog-frame .ppt-dialog__close,
   .ppt-dialog--fullscreen:not(:has(> .ppt-dialog__body > .ppt-projection)) .ppt-dialog__close,
-  .ppt-work-topbar .ppt-waiting-connection, .ppt-settings__chip > button, .ppt-look-check, .ppt-plaza-fold)::after {
+  .ppt-work-topbar .ppt-waiting-connection, .ppt-settings__chip > button, .ppt-look-check, .ppt-plaza-fold)::after,
+.ppt-look-choice.ppt-button--status[aria-pressed="true"]::after {
   content: ""; position: absolute;
   inset-block-start: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-top, 22px))));
   inset-block-end: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-bottom, 22px))));
   inset-inline-start: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-start, 22px))));
   inset-inline-end: min(0px, max(calc(50% - 22px), calc(-1 * var(--ppt-hit-end, 22px))));
+}
+
+.ppt-look-choice.ppt-button--status[aria-pressed="true"]::after {
+  width: auto; height: auto; background: transparent; transform: none;
+}
+.ppt-look-choice.ppt-button--status[aria-pressed="true"]:enabled:not([aria-disabled="true"])::after {
+  pointer-events: auto;
 }
 
 .ppt-look-seg > .ppt-look-seg__item {

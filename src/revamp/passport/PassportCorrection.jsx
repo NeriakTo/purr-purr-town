@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { formatJournalDate } from '../journal/calendar-model.js'
 import { isOpenCorrection, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import { CANCEL, CONFIRM, UNDO } from './passport-correction.js'
 import { digits } from './passbook-model.js'
 
@@ -46,12 +47,12 @@ function CorrectionRow({ round, entry, destination, originalText, feedback, fail
           <div className="ppt-passport-correction__more" onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false)
           }}>
-            <button type="button" className="ppt-button" aria-expanded={menu} aria-haspopup="menu" ref={more}
+            <button type="button" className="ppt-button ppt-look-icon-btn" aria-label="更多" aria-expanded={menu} aria-haspopup="menu" ref={more}
               data-correction-more onClick={() => setMenu(value => !value)} onKeyDown={event => {
                 if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
                 event.preventDefault()
                 setMenu(true)
-              }}>更多</button>
+              }}><AppearanceIcon><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></AppearanceIcon></button>
             {menu && <div role="menu">
               <button type="button" className="ppt-button" ref={menuItem} role="menuitem" onClick={() => {
                 setMenu(false)

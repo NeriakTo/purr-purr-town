@@ -9,6 +9,7 @@ const EMPTY = { amount: '', reason: '' }
 const reasonInput = reason => reason.trim() ? { reason: reason.trim() } : {}
 const validReason = reason => [...reason.trim()].length <= 100
 const stale = '資料已更新，請核對變更。'
+const amountTone = amount => amount > 0 ? 'positive' : amount < 0 ? 'negative' : undefined
 
 export function PassportCorrection({ group, submit, close }) {
   const reason = useClassWritePolicy()?.reason
@@ -73,8 +74,10 @@ function RuleGroups({ rules, disabled, apply }) {
           <summary>{category}（加 {rules.filter(rule => rule.value.amount > 0).length}、扣 {rules.filter(rule => rule.value.amount < 0).length}）</summary>
           <div className="ppt-passport-actions">
             {rules.map(rule => (
-              <button type="button" className="ppt-button" key={rule.key.rule_id + ':' + rule.rev} disabled={disabled}
-                onClick={event => { if (event.detail <= 1) apply(rule) }}>{rule.value.name} {signed(rule.value.amount)}</button>
+              <button type="button" className="ppt-button ppt-look-btn" key={rule.key.rule_id + ':' + rule.rev} disabled={disabled}
+                onClick={event => { if (event.detail <= 1) apply(rule) }}>{rule.value.name}{' '}
+                <span data-amount-tone={amountTone(rule.value.amount)}>{signed(rule.value.amount)}</span>
+              </button>
             ))}
           </div>
         </details>
@@ -132,14 +135,14 @@ function TransactionActions({ group, disabled, onCorrect, onTask, onBackpack, su
     <div className="ppt-passbook-row-actions">
       {group.used && <span>道具已使用，要退請先復原使用</span>}
       <div className="ppt-passport-actions">
-        {group.correct && <button type="button" className="ppt-button" disabled={blocked}
+        {group.correct && <button type="button" className="ppt-button ppt-look-pill ppt-look-pill--gray" disabled={blocked}
           onClick={event => onCorrect(group, event.currentTarget)}>更正</button>}
-        {group.reverse && <button type="button" className="ppt-button ppt-button--caution" disabled={blocked}
+        {group.reverse && <button type="button" className="ppt-button ppt-button--caution ppt-look-pill ppt-look-pill--apricot" disabled={blocked}
           onClick={() => submit({ type: 'tx.reverse', rootId, expect: effectiveAmount, label: '退回這筆' })}>退回這筆</button>}
-        {group.returnTarget && <button type="button" className="ppt-button ppt-button--caution" disabled={blocked}
+        {group.returnTarget && <button type="button" className="ppt-button ppt-button--caution ppt-look-pill ppt-look-pill--apricot" disabled={blocked}
           onClick={() => submit({ type: 'op.undo', rootId, target: group.returnTarget, label: '退貨' })}>退貨</button>}
-        {group.taskId && <button type="button" className="ppt-button" onClick={() => onTask(group.taskId)}>去改繳交狀態</button>}
-        {group.used && <button type="button" className="ppt-button" onClick={() => onBackpack(item.key.item_id)}>去背包</button>}
+        {group.taskId && <button type="button" className="ppt-button ppt-look-pill ppt-look-pill--sky" onClick={() => onTask(group.taskId)}>去改繳交狀態</button>}
+        {group.used && <button type="button" className="ppt-button ppt-look-pill ppt-look-pill--sky" onClick={() => onBackpack(item.key.item_id)}>去背包</button>}
       </div>
       {group.reversed ? <span>已退回</span> : !group.correct && !group.reverse && <span>不能更正或退回</span>}
       {group.pending && <span>待送</span>}
@@ -147,11 +150,14 @@ function TransactionActions({ group, disabled, onCorrect, onTask, onBackpack, su
   )
 }
 
-function Ledger({ section, book, ...actions }) {
+function Ledger({ section, book, periodControls, ...actions }) {
   return (
     <section>
-      <h3>交易紀錄</h3>
-      {section.count === 0 ? <p>尚無交易紀錄</p> : (
+      <div className="ppt-passbook-ledger-head"><h3>交易紀錄</h3>{periodControls}</div>
+      {section.count === 0 ? <div className="ppt-passbook-empty">
+        <p>尚無交易紀錄</p>
+        <p>從上方「快速操作」或「手動調整」記第一筆</p>
+      </div> : (
         <div role="table" aria-label="交易紀錄" className="ppt-passbook-table">
           <div role="row" className="ppt-passbook-row ppt-passbook-table-head">
             <span role="columnheader">日期</span><span role="columnheader">摘要</span><span role="columnheader">收支</span>
@@ -171,9 +177,9 @@ function Ledger({ section, book, ...actions }) {
                       {child && <span aria-hidden="true">↳ </span>}
                       {child ? book.childSummaries.get(row.transaction_id) : row.reason}
                       {row.voided && <del>（已作廢）</del>}
-                      {!child && group.entries.some(entry => entry.kind === 'correction') && <small>已更正</small>}
+                      {!child && group.entries.some(entry => entry.kind === 'correction') && <small className="ppt-look-tag ppt-look-tag--gray">已更正</small>}
                     </span>
-                    <span role="cell" className="ppt-passbook-amount">{signed(row.amount)}</span>
+                    <span role="cell" className="ppt-passbook-amount" data-amount-tone={amountTone(row.amount)}>{signed(row.amount)}</span>
                     <span role="cell" className="ppt-passbook-balance">{digits(book.balances?.get(row.transaction_id))}</span>
                     {!child && <div role="cell" className="ppt-passbook-action"><TransactionActions group={group} {...actions} /></div>}
                   </div>
@@ -246,28 +252,27 @@ export default function PassportPassbook({ book, control, locked, destination, o
               value={draft.amount} onChange={event => setDraft({ ...draft, amount: event.target.value })} />
           </label>
           <label>原因
-            <input placeholder="空白時記「手動調整」" disabled={disabled} aria-invalid={!validReason(draft.reason)}
+            <input disabled={disabled} aria-invalid={!validReason(draft.reason)}
               value={draft.reason} onChange={event => setDraft({ ...draft, reason: event.target.value })} />
           </label>
-          <button type="submit" className="ppt-button ppt-nested-button--primary"
+          <button type="submit" className="ppt-button ppt-nested-button--primary ppt-look-btn ppt-look-btn--primary"
             disabled={disabled || amount === null || !validReason(draft.reason)}>送出</button>
         </form>
       </section>
-      {book.periods.length > 0 && (
+      <Ledger section={section} book={book} disabled={disabled} submit={control.submit}
+        onCorrect={onCorrect} onTask={onTask} onBackpack={onBackpack} periodControls={book.periods.length > 0 && (
         <div className="ppt-passbook-period">
           <span>期間</span>
-          <div className="ppt-passport-actions">
+          <div className="ppt-passport-actions ppt-look-seg">
             {['all', ...book.periods.map(row => row.key)].map(key => (
-              <button type="button" className="ppt-button" key={key} aria-pressed={scopedPeriod === key}
+              <button type="button" className="ppt-button ppt-look-seg__item" key={key} aria-pressed={scopedPeriod === key}
                 onClick={() => setPeriod(key)}>{labels[key]}</button>
             ))}
           </div>
           <span role="status">{scopedPeriod === 'all' ? '全部期間，共 ' + section.count + ' 筆' :
             labels[scopedPeriod] + '區間淨加減分 ' + signed(section.net)}</span>
         </div>
-      )}
-      <Ledger section={section} book={book} disabled={disabled} submit={control.submit}
-        onCorrect={onCorrect} onTask={onTask} onBackpack={onBackpack} />
+      )} />
     </div>
   )
 }

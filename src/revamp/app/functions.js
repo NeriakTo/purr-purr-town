@@ -7,6 +7,8 @@ import { ConnectedVillageSettings } from '../settings/VillageSettings.jsx'
 import { ensurePinUnlocked } from '../pin/ensure-pin.js'
 import { pinGate } from '../pin/pin-gate.js'
 import { sameLogin } from '../session/login-identity.js'
+import Icon from '../ui/Icon.jsx'
+import { FUNCTION_ICONS } from '../map/map-icons.js'
 
 // 功能代號表：九個功能加「進入小鎮」「返回列表」。島上、清單、廣場、頁首四處的入口都呼叫 openFunction(代號)，
 // 入口一律接到同一個目的地。九個功能現在開的都是只有標題與關閉鈕的共用視窗，內容由各功能的包接上。
@@ -72,11 +74,16 @@ export function openFunction(code, options) {
     if (existing) return existing.id
     const id = openDialog({
       title: name, size, key, returnFocus: options?.returnFocus,
-      ...(code === 'settings' ? { closeLabel: '關閉視窗', backLabel: options?.backLabel, content: createElement(ConnectedVillageSettings, {
-        db, scope, activeScope: scope, parent: () => id, initialTab: options?.tab,
-        productId: options?.productId, originalText: options?.originalText, classField: options?.classField,
-        pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
-      }) } : commentDialog({ db, scope, parent: () => id })),
+      ...(code === 'settings' ? {
+        look: true, closeLabel: '關閉視窗', backLabel: options?.backLabel,
+        titleIcon: createElement('span', { className: 'ppt-settings__dialog-icon' },
+          createElement(Icon, { ...FUNCTION_ICONS.settings, width: 30, height: 22 })),
+        content: createElement(ConnectedVillageSettings, {
+          db, scope, activeScope: scope, parent: () => id, initialTab: options?.tab,
+          productId: options?.productId, originalText: options?.originalText, classField: options?.classField,
+          pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
+        }),
+      } : commentDialog({ db, scope, parent: () => id })),
     })
     const onLock = pinGate.subscribeLocked(accountId => {
       if (scope.accountId === accountId) dialogStack.closeTree(id)

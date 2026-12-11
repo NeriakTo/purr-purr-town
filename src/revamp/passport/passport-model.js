@@ -36,6 +36,16 @@ export function passportAssetAmount(balance, rate) {
   return balance > 0 ? Math.floor(balance / rate) : 0
 }
 
+export function passportAssetBreakdown(balance, { tier1Rate, tier2Rate }) {
+  if (!Number.isFinite(balance) || balance <= 0) return []
+  const remainder = balance % tier2Rate
+  return [
+    ['tier2', Math.floor(balance / tier2Rate)],
+    ['tier1', Math.floor(remainder / tier1Rate)],
+    ['base', remainder % tier1Rate],
+  ].filter(([, amount]) => amount > 0)
+}
+
 export function passportModel({ rows, confirmed, effects, transactions = [], operations = [], blocked }, studentId, date, today, taskId) {
   const of = entity => rows.filter(row => row.entity === entity && row.value)
   const students = of('student').filter(row => !row.incomplete)

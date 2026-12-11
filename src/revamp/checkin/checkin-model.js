@@ -20,6 +20,7 @@ export const meaningfulCheckinDraft = draft => Boolean(draft &&
   (draft.marks.size || draft.excludedGroups.size || draft.changes.size || draft.choice !== DEFAULT_MARK))
 
 const pendingId = row => row?.pendingOperations?.at(-1)?.op_id
+const numberFormat = new Intl.NumberFormat('zh-TW')
 const revision = row => [row?.rev ?? 0, pendingId(row) ?? null]
 const hasQueuedMark = (row, task) => Boolean(row?.pendingOperations?.some(operation =>
   !task?.pendingOperations?.some(taskOperation => taskOperation.op_id === operation.op_id)))
@@ -79,9 +80,23 @@ export function checkinModel(rows, taskId, date) {
   const groups = new Map(buildPlaza({ rows: rows.filter(row => !row.incomplete), date }).squads.map(squad => [squad.code, squad]))
   return {
     availability, taskId, date, title: taskName(task?.value), assignment: assignmentSummary(rows, task),
+    currencyName: rows.find(row => row.entity === 'setting' && row.key?.key === 'currency')?.value?.value?.base?.name,
     people, groups, penalty, latePenalty,
     version: JSON.stringify([availability, revision(task), penalty, latePenalty, people.map(person => [person.id, person.version])]),
   }
+}
+
+export function checkinDeductionText({ currencyName, penalty, latePenalty }, { estimatedDeduction, marked }) {
+  if (!(estimatedDeduction > 0)) return null
+  const unit = currencyName || '積分'
+  const parts = []
+  for (const [status, rule] of [['missing', penalty], ['late', latePenalty]]) {
+    const count = marked.get(status)
+    if (count && rule?.amount) {
+      parts.push(`${STATUSES[status][0]} ${count} 人 共 ${numberFormat.format(count * rule.amount)} ${unit}`)
+    }
+  }
+  return parts.length ? `預估扣：${parts.join('、')}` : null
 }
 
 function personVersions(model) {

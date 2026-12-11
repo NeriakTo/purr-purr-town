@@ -1,12 +1,14 @@
 import { useId, useState } from 'react'
 import { STATUSES } from '../checkin/checkin-model.js'
 import LineIcon from '../plaza/LineIcon.jsx'
+import LookChoice from '../ui/LookChoice.jsx'
 import PassportCorrection from './PassportCorrection.jsx'
 import { digits } from './passbook-model.js'
 import { monthDay, STATUS } from './passport-model.js'
 
 const HISTORY = ['makeup', 'missing', 'leave', 'exempt', 'on_time', 'pending']
 const STATES = Object.keys(STATUS)
+const TONES = { pending: 'gray', on_time: 'mint', late: 'apricot', missing: 'pink', leave: 'sky', exempt: 'purple', makeup: 'teal' }
 
 function TaskRows({ tasks, history, disabled, onStatus, canAsk }) {
   return tasks.map(task => (
@@ -14,16 +16,16 @@ function TaskRows({ tasks, history, disabled, onStatus, canAsk }) {
       <div className="ppt-passport-line">
         <h4 tabIndex={-1}>{task.title}</h4>
         <span>截止 {monthDay(task.date)}</span>
-        {task.restricted && <span className="ppt-passport-tag">舊資料</span>}
-        <span className="ppt-passport-tag">{STATUS[task.status]}</span>
+        {task.restricted && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--gray">舊資料</span>}
+        <span className={`ppt-passport-tag ppt-look-tag ppt-look-tag--${TONES[task.status]}`}>{STATUS[task.status]}</span>
         {task.pending && <span>待送</span>}
       </div>
       <div className="ppt-passport-actions">
         {(history ? HISTORY : STATES).map(status => (
-          <button type="button" className="ppt-button ppt-button--status" data-ppt-status={status} aria-pressed={status === task.status} key={status}
+          <LookChoice type="button" className="ppt-button ppt-button--status" data-ppt-status={status} aria-pressed={status === task.status} key={status}
             disabled={disabled || task.incomplete || task.blocked ||
               (task.restricted && status !== task.status && status !== 'makeup' && !canAsk(task))}
-            onClick={event => onStatus(task, status, event.currentTarget)}>{STATUS[status]}</button>
+            onClick={event => onStatus(task, status, event.currentTarget)}>{STATUS[status]}</LookChoice>
         ))}
       </div>
     </section>
@@ -49,7 +51,7 @@ function CheckinTask({ task, disabled, onSave, feedback, canAsk, result }) {
     <h4 tabIndex={-1}>{task.title}</h4>
     <p className="ppt-passport-line">點收
       <span className="ppt-passport-checkin__status" data-status={icon}><LineIcon name={icon} />{STATUS[task.status]}</span>
-      {task.restricted && <span className="ppt-passport-tag">舊資料</span>}
+      {task.restricted && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--gray">舊資料</span>}
       {task.pending && !feedback && <span>待送</span>}
     </p>
     <label htmlFor={id}>改狀態</label>
@@ -84,7 +86,7 @@ export default function PassportTasks({ model, date, today, supplement, disabled
       {correction && <PassportCorrection {...correction} disabled={disabled || correction.disabled} />}
       <div className="ppt-passport-line">
         <h3>{date === today ? '今日任務' : monthDay(date) + ' 任務'}</h3>
-        <button type="button" className="ppt-button" disabled={disabled || batchDisabled}
+        <button type="button" className="ppt-button ppt-look-btn" disabled={disabled || batchDisabled}
           onClick={event => onBatch(event.currentTarget)}>批次請假</button>
       </div>
       {!model.current.length && <p>{date === today ? '今日暫無任務' : '這一天暫無任務'}</p>}
