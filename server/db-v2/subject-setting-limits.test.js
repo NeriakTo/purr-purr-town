@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
 import { definitions } from '../../src/revamp/ops/index.js'
 import { InvalidOperationInput } from '../../src/revamp/ops/validation.js'
@@ -71,6 +72,30 @@ test('操作層接受 51 項且含 51 字的任務類型', () => {
   expect(setting.prepare({ key: 'taskTypes', value: taskTypes })).toEqual({
     payload: { key: 'taskTypes', value: taskTypes }, expect: 'auto',
   })
+})
+
+test('資料庫設定值表記載科目清單的三項限制', async () => {
+  const contents = await readFile(new URL('./README.md', import.meta.url), 'utf8')
+  expect(contents).toContain('| `taskTypes` | 不重複的非空字串陣列。 |\n' +
+    '| `subjects` | 1 至 50 項不重複的字串陣列，每項 1 至 50 字，不能整項只有空白。 |')
+})
+
+test('小野設定文件在預設科目之後記載科目清單限制', async () => {
+  const contents = await readFile(new URL('../v2/mcp/README.md', import.meta.url), 'utf8')
+  expect(contents.split('\n').find(line => line.startsWith('- `setting.set` 帶'))).toContain(
+    '科目清單沒設定時是國語、數學、英語、社會、自然。科目清單最多 50 項，每項 1～50 字且不重複，不能只有空白。',
+  )
+})
+
+test('操作規格的 OP-43 可用鍵含 subjects，操作表維持 56 列及每列 9 欄', async () => {
+  const contract = new URL('../../docs/revamp/operation-contract/02-操作規格-v0.4-操作與點數.md', import.meta.url)
+  const contents = await readFile(contract, 'utf8')
+  const rows = contents.split('\n').filter(line => /^\| OP-\d{2} \| `/.test(line))
+  expect(rows).toHaveLength(56)
+  const columns = rows.map(row => row.split('|').slice(1, -1).map(cell => cell.trim()))
+  for (const row of columns) expect(row).toHaveLength(9)
+  const [, , , , , description] = columns.find(([id]) => id === 'OP-43')
+  expect(description.split('可用的鍵固定為：')[1].split('、')).toContain('`subjects`')
 })
 
 describeDatabase('班級科目清單限制', () => {
