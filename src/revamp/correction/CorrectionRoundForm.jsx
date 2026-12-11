@@ -4,11 +4,12 @@ import { useAppState } from '../app/use-app.js'
 import { NestedActions } from '../nested/NestedActions.jsx'
 import { CANCEL_CORRECTION, REDO_CORRECTION, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
 import DateField from '../ui/DateField.jsx'
+import { shownDate } from '../ui/date-text.js'
 import { isCurrentCorrectionClass, correctionSendError, sendCorrectionBatch } from './work-correction.js'
 
 const statusLabel = { returned: '已交回', confirmed: '訂正完成', required: '要訂正', redo: '已退回', cancelled: '已取消' }
 const roundPersonLabel = entry =>
-  `${String(entry.person.seat).padStart(2, '0')}\u3000${entry.person.name}｜第 ${entry.round} 輪，${statusLabel[entry.status]}`
+  `${entry.person.seat != null ? String(entry.person.seat).padStart(2, '0') + '\u3000' : ''}${entry.person.name}｜第 ${entry.round} 輪，${statusLabel[entry.status]}`
 
 export function RoundForm({ scope, db, entry, title, action, close }) {
   const reason = useClassWritePolicy(scope)?.reason
@@ -73,6 +74,6 @@ export function CorrectionRoundDestination({ entry, title }) {
   return <section className="ppt-correction-tracking">
     <h3 data-round-destination tabIndex={-1}>{title}</h3>
     <p>{roundPersonLabel(entry)}</p>
-    {entry.dueOn && <p>{entry.dueOn}</p>}
+    {entry.dueOn && <p>{shownDate(entry.dueOn)}</p>}
   </section>
 }

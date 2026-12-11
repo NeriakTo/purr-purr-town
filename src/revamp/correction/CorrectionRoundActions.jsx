@@ -23,7 +23,8 @@ export default function CorrectionRoundActions({ entry, title, db, scope }) {
   const actions = actionOrder.filter(action => entry.actions.includes(action))
   if (!actions.length && !entry.pendingAction) return null
   const visible = open && actions.length > 0
-  const label = `更多，${String(entry.person.seat).padStart(2, '0')} ${entry.person.name}，${title}，第 ${entry.round} 輪`
+  const seatPrefix = entry.person.seat != null ? String(entry.person.seat).padStart(2, '0') + ' ' : ''
+  const label = `更多，${seatPrefix}${entry.person.name}，${title}，第 ${entry.round} 輪`
 
   function navigate(event) {
     if (event.key === 'Escape' || event.key === 'Tab') {

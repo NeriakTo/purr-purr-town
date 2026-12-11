@@ -671,3 +671,25 @@ test('版本不全任務有標題與期限仍可查閱，停用寫入和匯出�
   await expect(root.locator('[data-task-overview-card="overview-old-untitled"]')).toHaveCount(0)
 })
 import { revealWorkFunctions } from './work-menu-fixture.js'
+
+test.describe('空座號的總覽訂正逾期列', () => {
+  test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
+
+  test('總覽逾期仍列出空座號學生，有座號照舊', async ({ page }) => {
+    const { enterCorrectionCheckin } = await import('./correction-checkin-fixture.js')
+    const sample = await enterCorrectionCheckin(page)
+    const overdue = [3, 7].map(number => {
+      const row = correctionRow('synthetic-overdue-' + number, number, 'required', 1)
+      return { ...row, value: { ...row.value, task_id: sample.taskId, overdue_on: '2026-12-10' } }
+    })
+    await page.evaluate(async overdue => {
+      const { plaza, board } = window.__pptTest
+      await plaza.updateStudent(7, { seat_number: null })
+      await board.loadConfirmed({ rows: overdue })
+    }, overdue)
+    const root = await open(page)
+    await root.getByRole('tab', { name: '訂正', exact: true }).click()
+    const labels = root.locator('.ppt-task-overview__corrections > div > small')
+    await expect(labels).toHaveText(['3 號 測試03 · 逾期', '測試07 · 逾期'])
+  })
+})

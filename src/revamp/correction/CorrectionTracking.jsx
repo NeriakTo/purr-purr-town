@@ -1,10 +1,12 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
+import { actorTime } from '../attention/connection-model.js'
 import { CANCEL_CORRECTION, correctionRoundActions, isOpenCorrection, REDO_CORRECTION, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
 import { listOperations } from '../storage/queue-storage.js'
+import { shownDate } from '../ui/date-text.js'
 import { openUndoBlocked } from '../undo-blocked/open-undo-blocked.js'
 import { UNDO_BLOCKED_CARDS } from '../undo-blocked/undo-blocked-cards.js'
 import { correctionRoster, summarizeCorrectionBatch, trackedCorrections } from './correction-model.js'
@@ -17,8 +19,11 @@ import { openCorrectionRoundForm } from './correction-round-dialogs.js'
 import './correction.css'
 
 function seatOf(person) {
-  return String(person.seat).padStart(2, '0')
+  return person.seat != null ? String(person.seat).padStart(2, '0') : ''
 }
+
+const paddedSeatName = person => person.seat != null ? `${seatOf(person)} ${person.name}` : person.name
+const numberedName = person => person.seat != null ? `${person.seat} 號 ${person.name}` : person.name
 
 function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
   const reason = useClassWritePolicy(scope)?.reason
@@ -29,7 +34,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
   const chosen = group.entries.filter(entry => !entry.disabled && chosenIds.has(entry.id))
   const commonNote = group.entries.every(entry =>
     entry.note === group.entries[0].note && entry.dueOn === group.entries[0].dueOn)
-  const metadata = entry => [entry.dueOn, entry.note].filter(Boolean).join('｜')
+  const metadata = entry => [entry.dueOn && shownDate(entry.dueOn), entry.note].filter(Boolean).join('｜')
 
   function toggle(id) {
     setChosenIds(previous => {
@@ -76,7 +81,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
           return (
             <li key={id} className="ppt-correction-round" data-tracking-round={id} tabIndex={-1}>
               <button type="button" className="ppt-button ppt-button--status ppt-correction-select"
-                aria-label={`${seatOf(person)} ${person.name} ${status}`} aria-describedby={detailId}
+                aria-label={`${paddedSeatName(person)} ${status}`} aria-describedby={detailId}
                 aria-pressed={pressed} disabled={Boolean(reason) || busy || disabled} onClick={() => toggle(id)}>
                 <span className="ppt-correction-seat">{seatOf(person)}</span>
                 <span className="ppt-correction-name">{person.name} <small>第 {entry.round} 輪</small></span>
@@ -116,8 +121,7 @@ function correctionConflict(row, batch, peopleByRound, trigger, group, db, scope
       .filter(path => path.closesOnly || targets[path.pathKey])
     openUndoBlocked({
       card, subject: [person?.name, batch.title].filter(Boolean).join('｜'), now: description,
-      who: [who, Number.isFinite(Date.parse(current?.committed_at)) &&
-        new Date(current.committed_at).toLocaleString('zh-TW')].filter(Boolean).join(' ') || null,
+      who: actorTime(current) || null,
       paths, note: Object.values(targets).some(Boolean) ? undefined : '目前不能回復', returnFocus: trigger,
       onPath(path, { close }) {
         const entry = targets[path]
@@ -181,7 +185,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
         ? original.id !== batch?.id && !undone.has(item.operation.op_id) && !['pending', 'committed'].includes(item.undo?.kind) &&
           { local: true, operation: item.operation }
         : remoteOperation && { operation: remoteOperation })
-      const name = `${entry.person.seat} 號 ${entry.person.name}`
+      const name = numberedName(entry.person)
       return <article className="ppt-correction-round ppt-correction-ended" key={entry.id}
         data-tracking-round={entry.id} tabIndex={-1}>
         <div>
@@ -189,10 +193,10 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
           {entry.status === 'confirmed' && eligibleIds || ['redo', 'cancelled'].includes(entry.status) ?
             <button type="button" className="ppt-button" onClick={event => openVillagerPassport(
               { studentId: entry.person.id, title: name }, event.currentTarget, { correctionId: entry.id },
-            )}>{name}</button> : <span>{seatOf(entry.person)} {entry.person.name}</span>}
+            )}>{name}</button> : <span>{paddedSeatName(entry.person)}</span>}
           <span>第 {entry.round} 輪</span>
           <span>{labels[entry.status]}</span>
-          {entry.dueOn && <span>{entry.dueOn}</span>}
+          {entry.dueOn && <span>{shownDate(entry.dueOn)}</span>}
         </div>
         <CorrectionRoundActions entry={entry} title={group.title} db={db} scope={scope} />
         {evidence && <button className="ppt-button" type="button" disabled={Boolean(reason)} onClick={() => void restore(entry, evidence)}>
@@ -267,7 +271,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
           const person = peopleByRound.get(row.operation.payload.correction_id)
           return <button type="button" className="ppt-button ppt-correction-conflict" key={row.operation.op_id}
             onClick={event => correctionConflict(row, batch, peopleByRound, event.currentTarget, group, db, scope)}>
-            {person && `${seatOf(person)} ${person.name}｜`}這一筆撤不了
+            {person && `${paddedSeatName(person)}｜`}這一筆撤不了
           </button>
         })}
         <div className="ppt-correction-actions">
@@ -281,8 +285,8 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
       </div>
       {destinations.length > 0 && <nav className="ppt-correction-actions" aria-labelledby={headingId}>
         {destinations.map(({ id, person }) => <button key={id} type="button" className="ppt-button"
-          onClick={event => openVillagerPassport({ studentId: person.id, title: `${person.seat} 號 ${person.name}` },
-            event.currentTarget, { correctionId: id })}>{seatOf(person)} {person.name}｜訂正完成</button>)}
+          onClick={event => openVillagerPassport({ studentId: person.id, title: numberedName(person) },
+            event.currentTarget, { correctionId: id })}>{paddedSeatName(person)}｜訂正完成</button>)}
       </nav>}
     </>
   )
