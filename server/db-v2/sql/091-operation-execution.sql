@@ -18,7 +18,10 @@ AS $$
          ('class.update_info', true), ('class.set_status', true), ('student.add', true),
          ('student.update_profile', true), ('student.set_enrollment', true), ('student.set_exempt_rules', true),
          ('group.assign_students', true), ('group.save', true), ('announcement.save', true),
-         ('announcement.remove', true), ('seating.save', true);
+         ('announcement.remove', true), ('seating.save', true),
+         ('payroll.run', true), ('duty.set', true), ('duty.pay', true),
+         ('job.save', true), ('job.retire', true), ('job.set_assignees', true),
+         ('rule.save', true), ('rule.retire', true), ('setting.set', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
@@ -50,7 +53,7 @@ BEGIN
     IF p_mcp THEN
       SELECT registry.bypass_role INTO bypass_role
       FROM mcp_operation_registry() AS registry WHERE registry.type = p_op->>'type';
-      IF NOT FOUND THEN
+      IF NOT FOUND OR (p_op->>'type' = 'setting.set' AND p_op->'payload'->>'key' = 'agentLimits') THEN
         PERFORM reject_operation('FORBIDDEN_ROLE');
       END IF;
     END IF;

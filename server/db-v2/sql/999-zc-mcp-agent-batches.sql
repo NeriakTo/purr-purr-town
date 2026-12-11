@@ -113,6 +113,35 @@ BEGIN
           WHEN 'group.save' THEN jsonb_strip_nulls(jsonb_build_object('group_key', fields.group_key))
           WHEN 'announcement.save' THEN jsonb_strip_nulls(jsonb_build_object('announcement_id', fields.announcement_id))
           WHEN 'announcement.remove' THEN jsonb_strip_nulls(jsonb_build_object('announcement_id', fields.announcement_id))
+          WHEN 'rule.save' THEN jsonb_strip_nulls(jsonb_build_object('rule_id', fields.rule_id))
+          WHEN 'rule.retire' THEN jsonb_strip_nulls(jsonb_build_object('rule_id', fields.rule_id))
+          WHEN 'job.save' THEN jsonb_strip_nulls(jsonb_build_object('job_id', fields.job_id))
+          WHEN 'job.set_assignees' THEN jsonb_strip_nulls(jsonb_build_object('job_id', fields.job_id))
+          WHEN 'job.retire' THEN jsonb_strip_nulls(jsonb_build_object('job_id', fields.job_id,
+            'duty_job_cleared', CASE WHEN op.status = 'committed' THEN EXISTS (
+              SELECT 1 FROM jsonb_array_elements(op.receipt->'changes') AS item(change)
+              WHERE change->>'entity' = 'setting' AND change->'key'->>'key' = 'dutyJobId'
+            ) END))
+          WHEN 'duty.set' THEN jsonb_strip_nulls(jsonb_build_object('date', fields.duty_date))
+          WHEN 'duty.pay' THEN jsonb_strip_nulls(jsonb_build_object('date', fields.duty_date))
+          WHEN 'payroll.run' THEN jsonb_strip_nulls(jsonb_build_object(
+            'job_ids', CASE WHEN jsonb_typeof(op.payload->'job_ids') = 'array' THEN coalesce((
+              SELECT jsonb_agg(value ORDER BY ordinal)
+              FROM jsonb_array_elements(op.payload->'job_ids') WITH ORDINALITY AS item(value, ordinal)
+              WHERE jsonb_typeof(value) = 'string'
+            ), '[]'::jsonb) END,
+            'pay_date', CASE WHEN jsonb_typeof(op.payload->'pay_date') = 'string' THEN op.payload->'pay_date' END))
+          WHEN 'setting.set' THEN jsonb_strip_nulls(jsonb_build_object(
+            'key', CASE WHEN jsonb_typeof(op.payload->'key') = 'string' THEN op.payload->'key' END))
+          ELSE '{}'::jsonb
+        END || CASE WHEN op.status = 'committed' AND op.type IN ('payroll.run', 'duty.pay') THEN
+          jsonb_build_object('paid_amounts', coalesce((
+            SELECT jsonb_agg(jsonb_build_object('student_id', change->'key'->>'student_id', 'amount', amount)
+              ORDER BY ordinal) FILTER (WHERE amount <> 0)
+            FROM jsonb_array_elements(op.receipt->'changes') WITH ORDINALITY AS item(change, ordinal)
+            CROSS JOIN LATERAL (SELECT CASE WHEN change->>'entity' = 'account' THEN
+              (change->'value'->>'balance')::numeric - (change->'prev_value'->>'balance')::numeric END AS amount) AS delta
+          ), '[]'::jsonb))
           ELSE '{}'::jsonb
         END ORDER BY position
       ), '[]'::jsonb) AS members
@@ -125,7 +154,10 @@ BEGIN
                CASE WHEN jsonb_typeof(op.payload->'product_id') = 'string' THEN op.payload->'product_id' END AS product_id,
                CASE WHEN jsonb_typeof(op.payload->'item_id') = 'string' THEN op.payload->'item_id' END AS item_id,
                CASE WHEN jsonb_typeof(op.payload->'group_key') = 'string' THEN op.payload->'group_key' END AS group_key,
-               CASE WHEN jsonb_typeof(op.payload->'announcement_id') = 'string' THEN op.payload->'announcement_id' END AS announcement_id
+               CASE WHEN jsonb_typeof(op.payload->'announcement_id') = 'string' THEN op.payload->'announcement_id' END AS announcement_id,
+               CASE WHEN jsonb_typeof(op.payload->'rule_id') = 'string' THEN op.payload->'rule_id' END AS rule_id,
+               CASE WHEN jsonb_typeof(op.payload->'job_id') = 'string' THEN op.payload->'job_id' END AS job_id,
+               CASE WHEN jsonb_typeof(op.payload->'date') = 'string' THEN op.payload->'date' END AS duty_date
       ) AS fields
     ) AS detail
     ORDER BY b.effective DESC, b.call_id COLLATE "C";

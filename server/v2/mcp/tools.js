@@ -30,7 +30,7 @@ const pages = {
     marker: studentMarker,
   },
   get_rules: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_rules($1, $2, $3, $4)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_rule_catalog($1, $2, $3, $4)',
     resultKey: 'rules',
     marker: row => [row.rule_id],
   },
@@ -71,11 +71,23 @@ const pages = {
     resultKey: 'announcements',
     marker: row => [row.announcement_id],
   },
+  get_jobs: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_jobs($1, $2, $3, $4)',
+    resultKey: 'jobs',
+    marker: row => [row.job_id],
+  },
+  get_duties: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_duties($1, $2, $3, $4, $5)',
+    resultKey: 'duties',
+    marker: row => [row.date],
+    filters: ({ date = null }) => [date],
+  },
 }
 
 const classReads = {
   get_class_info: { sql: 'SELECT * FROM ppt_agent.mcp_get_class_info($1, $2)', resultKey: 'class_info' },
   get_seating: { sql: 'SELECT * FROM ppt_agent.mcp_get_seating($1, $2)', resultKey: 'seating' },
+  get_settings: { sql: 'SELECT * FROM ppt_agent.mcp_get_settings($1, $2)', resultKey: 'settings' },
 }
 
 const uuidV4 = {
@@ -112,6 +124,14 @@ const seatingFields = {
   objects: { type: 'object', additionalProperties: true },
   custom_objects: { type: 'array', minItems: 0, items: true },
 }
+const studentIds = { type: 'array', minItems: 0, uniqueItems: true, items: text }
+const includeLegacyPeriods = { type: 'boolean' }
+const jobTarget = { job_id: text }
+const ruleTarget = { rule_id: text }
+const businessSettingKeys = [
+  'currency', 'correctionOverdueGraceDays', 'currentSemester', 'taskTypes', 'ruleCategories',
+  'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass',
+]
 function operationSchema(type, payload, expect) {
   const properties = { type: { const: type }, op_id: uuidV4, payload }
   if (expect) properties.expect = expect
@@ -119,7 +139,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -226,6 +246,35 @@ const submitTool = {
             announcement_id: text,
           }, ['announcement_id']), expectSchema),
           operationSchema('seating.save', objectSchema(seatingFields, Object.keys(seatingFields)), expectSchema),
+          operationSchema('payroll.run', objectSchema({
+            job_ids: { ...studentIds, minItems: 1 }, pay_date: calendarDay, include_legacy_periods: includeLegacyPeriods,
+          }, ['job_ids'])),
+          operationSchema('duty.set', objectSchema({
+            date: calendarDay, student_ids: studentIds,
+          }, ['date', 'student_ids']), expectSchema),
+          operationSchema('duty.pay', objectSchema({
+            date: calendarDay, include_legacy_periods: includeLegacyPeriods,
+          }, ['date'])),
+          operationSchema('job.save', objectSchema({
+            ...jobTarget, title: boundedText(100), salary: productQuantity,
+            cycle: { enum: ['daily', 'weekly', 'monthly', 'semester', 'once'] },
+            icon: optionalText(), category: optionalText(),
+          }, ['job_id', 'title', 'salary', 'cycle']), expectSchema),
+          operationSchema('job.retire', objectSchema(jobTarget, ['job_id']), expectSchema),
+          operationSchema('job.set_assignees', objectSchema({
+            ...jobTarget, student_ids: studentIds,
+          }, ['job_id', 'student_ids']), expectSchema),
+          operationSchema('rule.save', objectSchema({
+            ...ruleTarget, kind: { enum: ['manual', 'event'] },
+            event: { enum: ['submission.late', 'submission.missing', 'daily_quest.complete',
+              'correction.confirmed', 'correction.overdue'] },
+            name: boundedText(100), amount: { type: 'integer', minimum: -100000, maximum: 100000 },
+            icon: optionalText(), category: optionalText(),
+          }, ['rule_id', 'kind', 'name', 'amount']), expectSchema),
+          operationSchema('rule.retire', objectSchema(ruleTarget, ['rule_id']), expectSchema),
+          operationSchema('setting.set', objectSchema({
+            key: { enum: businessSettingKeys }, value: true,
+          }, ['key', 'value']), expectSchema),
         ],
       },
     },
@@ -249,7 +298,7 @@ const tools = [
     },
   },
   { name: 'get_students', description: '按座號讀取班級名冊、分組、免交規則與版本。', inputSchema: pageSchema },
-  { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
+  { name: 'get_rules', description: '讀取手動與事件規則、點數、圖示、類別、啟用狀態與版本；套規則加扣分只能用手動規則。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
@@ -259,6 +308,10 @@ const tools = [
   { name: 'get_groups', description: '讀取小隊名稱、組長編號與版本。', inputSchema: pageSchema },
   { name: 'get_announcements', description: '讀取本班公告、移除狀態與版本。', inputSchema: pageSchema },
   { name: 'get_seating', description: '讀取本班座位表與版本。', inputSchema: classSchema },
+  { name: 'get_jobs', description: '讀取本班職務、薪資、村民指派、值日職務與版本。', inputSchema: pageSchema },
+  { name: 'get_duties', description: '由新到舊讀取本班值日名單及版本，可指定日期。',
+    inputSchema: { ...pageSchema, properties: { ...pageProperties, date: calendarDay } } },
+  { name: 'get_settings', description: '讀取本班村莊設定的原值及版本。', inputSchema: classSchema },
   submitTool,
 ]
 
@@ -345,6 +398,34 @@ function projectClassroomState(scope, payload, current) {
   }
 }
 
+const managementTargetKeys = { job: 'job_id', rule: 'rule_id', duty: 'date', setting: 'key' }
+const paidKeys = ['job_id', 'period', 'date', 'student_id', 'transaction_id', 'amount']
+const skippedKeys = ['job_id', 'period', 'date', 'student_id', 'reason']
+const selectKeys = (row, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]))
+
+function projectManagementReceipt(projected, receipt, type, payload, scope) {
+  const { code, current, status } = receipt
+  if (status === 'committed') {
+    if (type === 'payroll.run' || type === 'duty.pay') {
+      projected.result = {
+        paid: receipt.result.paid.map(row => selectKeys(row, paidKeys)),
+        skipped: receipt.result.skipped.map(row => selectKeys(row, skippedKeys)),
+      }
+    } else if (type === 'job.retire') {
+      projected.result = { duty_job_cleared: receipt.changes.some(({ entity, key }) =>
+        entity === 'setting' && key.key === 'dutyJobId') }
+    }
+  } else if (code === 'STALE_STATE' && current) {
+    const { rev, last_op_id, value } = current
+    const key = managementTargetKeys[scope]
+    projected.current = {
+      [key]: payload[key], rev, last_op_id,
+      ...((scope === 'job' || scope === 'rule') && value && { value: { disabled: value.disabled } }),
+    }
+  }
+  return projected
+}
+
 function projectReceipt(receipt, { type, payload }, class_id) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
@@ -407,6 +488,9 @@ function projectReceipt(receipt, { type, payload }, class_id) {
   }
   if (type === 'shop.purchase' || type === 'inventory.use') return projected
   const scope = type.split('.')[0]
+  if (Object.hasOwn(managementTargetKeys, scope) || type === 'payroll.run') {
+    return projectManagementReceipt(projected, receipt, type, payload, scope)
+  }
   if (['class', 'student', 'group', 'announcement', 'seating'].includes(scope)) {
     if (code === 'STALE_STATE' && current) {
       projected.current = projectClassroomState(scope, { ...payload, class_id }, current)
