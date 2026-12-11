@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openCorrection, seat } from './correction-checkin-fixture.js'
 import {
   button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
-  openEdit, openPublish, openRound, shownDate,
+  openEdit, openFunction, openPublish, openRound, shownDate,
 } from './date-field-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
@@ -292,5 +292,34 @@ for (const [raw, expected] of [[isoDate, isoDate], ['', null]]) {
     await button(root, '退回重訂').click()
     await expect(root).toHaveCount(0)
     expect((await inspect(page)).queue.map(op => [op.type, op.payload.next_due_on])).toEqual([['correction.redo', expected]])
+  })
+}
+
+for (const locale of ['en-US', 'zh-TW']) {
+  test.describe(`${locale} 選填日期`, () => {
+    test.use({ locale })
+    test('學期區間固定顯示斜線，月曆可開且 Esc 保留設定視窗', async ({ page }) => {
+      await enterDatePage(page)
+      const root = await openFunction(page, 'settings', '村莊設定')
+      const date = field(root, '期中 起')
+      await expect(date).toHaveValue(shownDate(isoDate))
+      for (const name of ['期中 起', '期中 迄', '期末 起', '期末 迄']) {
+        await expect(field(root, name)).toHaveCSS('padding-right', '38px')
+      }
+      await date.press('ArrowDown')
+      await expect(calendar(page).locator('[data-day="2026-12-20"]')).toBeFocused()
+      await expect(date).toHaveAccessibleName('期中 起')
+      await expect.poll(() => calendarCorners(calendar(page))).toEqual({ inside: true, corners: [true, true, true, true] })
+      await page.keyboard.press('Escape')
+      await expect(root).toBeVisible()
+      await expect(date).toBeFocused()
+    })
+    test('記訂正期限以相同斜線寫法顯示', async ({ page }) => {
+      await enterDatePage(page)
+      const root = await openCorrection(page)
+      const date = field(root, '期限（選填）')
+      await date.fill(isoDate)
+      await expect(date).toHaveValue(shownDate(isoDate))
+    })
   })
 }
