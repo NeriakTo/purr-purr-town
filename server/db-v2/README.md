@@ -697,6 +697,18 @@ PostgreSQL 的 `pg_advisory_lock` 仍維持 PUBLIC 的預設執行權。小野�
 4. `999-zh-mcp-payroll-settings-reads.sql`
 5. `999-zi-subject-exemptions.sql`
 
+### 換版前盤點舊關鍵字免交規則
+
+在本機將目標資料庫連線字串設為 `PPT_EXEMPT_RULE_REPORT_DATABASE_URL`。使用能讀取 `ppt` 班級、設定、學生、作業、繳交與操作表，且可呼叫 `ppt.semester_at(date)` 的維運帳號，從儲存庫根目錄執行下列指令。
+
+```sh
+node server/db-v2/exempt-rule-report.js --class '<班級 ID>' --output '.nx-out/交件/轉換報表.md'
+```
+
+先建好輸出目錄。可指定儲存庫外或根目錄的 `.nx-out/`，並使用尚未存在的檔名。指令在同一筆唯讀交易取得資料，只輸出 Markdown。請先核對連線目標與班級 ID，再依報表逐條確認，最後由老師在護照設定科目。
+
+學期採班級的 `currentSemester`，未設定時依臺北日期與資料庫既有學期算法推算。報表用已成立的 `task.create` 定位建立操作。繳交列後來變更時，改查建立收據的初始狀態。表格顯示目前的作業名稱與類型，規則分組則依發布當時的標題和類型對照現存舊規則。自動免交只統計有建立操作證據的紀錄，舊站匯入的繳交快照只保留匯入當時的狀態。
+
 ### 驗證
 
 輪次隨作業保存，硬刪作業會連帶清除輪次。輪次表與序列的直接存取限資料庫擁有者，網站角色經受限函式查寫，物理備份沿用既有維運權限。
