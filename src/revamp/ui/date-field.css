@@ -134,7 +134,9 @@
 
 .ppt-date-calendar__grid > [data-weekend] { color: var(--ppt-look-pink-deep); }
 .ppt-date-calendar__grid > [data-adjacent] { color: var(--ppt-look-text-3); }
-.ppt-date-calendar__grid > button:hover > span { background: var(--ppt-look-gray-tint); }
+.ppt-date-calendar__grid > button:hover:not([data-today], [aria-pressed="true"], :disabled) > span {
+  background: var(--ppt-look-gray-tint);
+}
 .ppt-date-calendar__grid > [aria-pressed="true"] > span {
   background: var(--ppt-look-mint-tint);
   box-shadow: var(--ppt-look-select-halo);

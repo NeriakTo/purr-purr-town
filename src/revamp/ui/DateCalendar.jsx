@@ -53,7 +53,7 @@ function daysOf(month, today, selected) {
   })
 }
 
-export default function DateCalendar({ id, input, month, today, selected, focusDay, onMonth, onClose, onSelect }) {
+export default function DateCalendar({ id, input, month, today, selected, focusDay: focusDayRef, onMonth, onClose, onSelect }) {
   const layer = useRef(null)
   const panel = input.closest('[data-ppt-dialog]')
   const initialDay = [selected, today].find(date => date.startsWith(month)) ?? `${month}-01`
@@ -103,8 +103,8 @@ export default function DateCalendar({ id, input, month, today, selected, focusD
     window.addEventListener('focusout', leave, true)
     panel?.addEventListener('animationend', place)
     place()
-    if (focusDay.current) {
-      focusDay.current = false
+    if (focusDayRef.current) {
+      focusDayRef.current = false
       calendar.querySelector('[data-initial-day]')?.focus({ preventScroll: true })
     }
     return () => {
@@ -117,13 +117,16 @@ export default function DateCalendar({ id, input, month, today, selected, focusD
       window.removeEventListener('focusout', leave, true)
       panel?.removeEventListener('animationend', place)
     }
-  }, [input, onClose, panel, focusDay])
+  }, [input, onClose, panel, focusDayRef])
 
   return createPortal(
     <div ref={layer} id={id} role="dialog" aria-labelledby={titleId} tabIndex={-1}
       className="ppt-date-calendar" style={{ left: 0, top: 0 }}
       onMouseDown={event => {
-        if (!event.target.closest('button')) event.preventDefault()
+        const pressed = event.target.closest('button')
+        if (pressed && !pressed.disabled) pressed.focus({ preventScroll: true })
+        // 焦點已由上面處理，避免瀏覽器的預設動作再讓它失焦。
+        event.preventDefault()
       }}>
       <div className="ppt-date-calendar__header">
         <button type="button" aria-label="上個月" disabled={month === MIN_MONTH}
