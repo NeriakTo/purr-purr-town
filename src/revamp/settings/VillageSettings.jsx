@@ -61,7 +61,7 @@ function inferSemester() {
 }
 
 export function VillageSettings({ panels, close, save, notice, pending, readFailed, notCreated, writeReason, canSave, busy, pin, backup,
-  clearSection, initialTab }) {
+  clearSection, initialTab, destination }) {
   const [selected, setSelected] = useState(visibleTabs.includes(initialTab) ? initialTab : 'general')
   const [overflow, setOverflow] = useState({ before: false, after: false })
   const tablist = useRef(null)
@@ -125,7 +125,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
         {readFailed && <p role="alert">無法讀取村莊設定，請再試一次</p>}
         {(writeReason || notCreated) && <p role="alert">{writeReason || '這個班沒有建成，不能再記'}</p>}
         {!panels && !readFailed && <p role="status">載入中</p>}
-        {panels && <Panel {...panels[id]} disabled={disabled} />}
+        {panels && <Panel {...panels[id]} disabled={disabled} destination={id === initialTab ? destination : undefined} />}
         {id === 'general' && pin}
       </>)}
       {id === 'general' && backup}
@@ -142,7 +142,7 @@ export function VillageSettings({ panels, close, save, notice, pending, readFail
   </div>
 }
 
-export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText, classField }) {
+export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, initialTab, productId, originalText, classField, destination }) {
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   const [draft, setDraft] = useState(() => new Map())
@@ -361,7 +361,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
     })
   }
 
-  return <VillageSettings pin={pin} initialTab={initialTab}
+  return <VillageSettings pin={pin} initialTab={initialTab} destination={destination}
     backup={<ClassBackup db={db} scope={scope} metadata={data?.backup} isActive={isActive} readFailed={readFailed} />}
     clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
     general: {

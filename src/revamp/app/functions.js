@@ -81,6 +81,7 @@ export function openFunction(code, options) {
         content: createElement(ConnectedVillageSettings, {
           db, scope, activeScope: scope, parent: () => id, initialTab: options?.tab,
           productId: options?.productId, originalText: options?.originalText, classField: options?.classField,
+          destination: options?.destination,
           pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
         }),
       } : commentDialog({ db, scope, parent: () => id })),

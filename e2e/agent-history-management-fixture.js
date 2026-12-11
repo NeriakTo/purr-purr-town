@@ -1,4 +1,4 @@
-import { DEMO_ROWS, DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
+import { DEMO_ROWS } from '../src/revamp/testing/demo/demo-class.js'
 import {
   added, batch, diff, enterClassroomHistory, member, openClassroomHistory, student,
 } from './agent-history-classroom-fixture.js'
@@ -90,7 +90,7 @@ export const ruleRow = (rule, attributes) => ({
 export function managementRows({ archived, extraRows = [] } = {}) {
   return [
     ...DEMO_ROWS.filter(row => row.entity !== 'setting' || !Object.hasOwn(settingsValues, row.key.key)).map(row =>
-      archived && row.entity === 'class' ? { ...row, value: { ...row.value, status: 'archived' } } : row),
+      archived && row.entity === 'class' ? { ...row, rev: 2, value: { ...row.value, status: 'archived' } } : row),
     jobRow(firstJob), jobRow(dutyJob, true), jobRow(thirdJob),
     ruleRow(manual, { kind: 'manual', amount: 3, disabled: false }),
     ruleRow(late, { kind: 'event', event, amount: -5, disabled: false }),
@@ -98,7 +98,7 @@ export function managementRows({ archived, extraRows = [] } = {}) {
     ...Object.entries(settingsValues).map(([key, [, after]]) => ({
       entity: 'setting', key: { key }, rev: 2, value: { value: key === 'dutyJobId' ? after?.id ?? null : after },
     })),
-    { entity: 'duty_roster', key: { date: today }, rev: 2, value: { student_ids: [student(6).id, student(7).id] } },
+    { entity: 'duty', key: { date: today }, rev: 2, value: { student_ids: [student(6).id, student(7).id] } },
     ...extraRows,
   ].filter((row, index, all) =>
     all.findLastIndex(entry => entry.entity === row.entity && JSON.stringify(entry.key) === JSON.stringify(row.key)) === index)
@@ -108,8 +108,5 @@ export async function enterManagementHistory(page, { records, batches = [managem
   section = 'work', pin, rows = managementRows() } = {}) {
   const fixture = await enterClassroomHistory(page, { batches, rows, section, pin })
   const root = await openClassroomHistory(page, section)
-  await root.getByRole('combobox', { name: '日期', exact: true }).selectOption(yesterday)
   return { ...fixture, root }
 }
-
-export { DEMO_SCOPE }

@@ -1,3 +1,4 @@
+import { openFunction } from '../app/functions.js'
 import { formatJournalDate } from '../journal/calendar-model.js'
 import { JOB_CYCLES } from '../ops/job.definitions.js'
 import { RULE_EVENTS } from '../ops/rules.definitions.js'
@@ -44,6 +45,7 @@ export function managementSubject(member, rows) {
   if (jobTypes.has(member.type)) return member.job?.title
   if (ruleTypes.has(member.type)) {
     const name = member.rule?.name
+    if (!name) return null
     const event = eventName(member, rows)
     return [...new Set([name, event].filter(Boolean))].join(' · ')
   }
@@ -172,4 +174,59 @@ export function managementChanges(member, rows, currencyNames) {
     case 'setting.set': return settingChanges(member)
     default: return []
   }
+}
+
+const settingTabs = {
+  taskTypes: 'general', semesterPeriods: 'general', schoolCommentClass: 'general',
+  ruleCategories: 'rules', shopMeta: 'shop', currency: 'currency',
+  correctionOverdueGraceDays: 'automation', currentSemester: 'comments',
+}
+
+function managementDestination(member, rows, changes) {
+  const includes = field => changes.some(change => change.key === field)
+  if (jobTypes.has(member.type)) {
+    const id = member.job?.id
+    if (!rows.some(row => row.entity === 'job' && row.key.job_id === id && row.value)) {
+      return { error: '暫時找不到這個職務。' }
+    }
+    const field = member.type === 'job.retire' ? 'disabled' : member.type === 'job.set_assignees' ? 'assignees' :
+      isNew(member) ? 'title' : ['title', 'category', 'salary', 'cycle', 'icon', 'disabled'].find(includes)
+    return { tab: 'jobs', destination: { id, field } }
+  }
+  if (ruleTypes.has(member.type)) {
+    const rule = currentRule(member, rows)
+    if (!rule) return { error: '暫時找不到這條規則。' }
+    const id = member.rule.id
+    if (rule.kind === 'event') return { tab: 'automation', destination: { id, event: rule.event, field: 'event' } }
+    const field = member.type === 'rule.retire' ? 'disabled' : isNew(member) ? 'name' :
+      ['name', 'amount', 'category', 'disabled'].find(includes)
+    return { tab: 'rules', destination: { id, field } }
+  }
+  const key = member.setting?.key
+  if (!Object.hasOwn(settingTabs, key)) return {}
+  const field = {
+    taskTypes: 'newType',
+    semesterPeriods: dateFields.map(([path]) => path).find(includes),
+    schoolCommentClass: ['grade', 'classNum'].find(includes) ?? 'grade',
+    ruleCategories: 'addCategory',
+    shopMeta: includes('icon') && !includes('name') && !includes('other') ? 'icon' : 'name',
+    currency: changes[0]?.key ?? 'base.name',
+    correctionOverdueGraceDays: 'grace',
+    currentSemester: 'semester',
+  }[key]
+  return { tab: settingTabs[key], destination: { key, field } }
+}
+
+export function openManagementCorrection(member, rows, currencyNames, returnFocus, backLabel) {
+  const changes = managementChanges(member, rows, currencyNames)
+  const { tab, destination, error } = managementDestination(member, rows, changes)
+  if (error || !destination) return error
+  const created = (member.type === 'job.save' || member.type === 'rule.save') && isNew(member)
+  const originalText = !created && changes.length ?
+    '小野修改前：' + changes.map(({ label, before }) => label + ' ' + before).join('、') : ''
+  const classField = destination.key === 'schoolCommentClass' ? destination.field : undefined
+  void openFunction('settings', {
+    returnFocus, backLabel, tab, classField, destination: { ...destination, originalText },
+    ...(classField && { originalText }),
+  })
 }

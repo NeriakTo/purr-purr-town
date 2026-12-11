@@ -17,7 +17,9 @@ import {
   announcementFullText, announcementPreview, classroomChanges, classroomCorrectionSubject, classroomSubject, isClassroom,
   openClassroomCorrection,
 } from './agent-history-classroom.js'
-import { isManagement, isPayroll, managementChanges, managementCorrectionSubject, managementSubject } from './agent-history-management.js'
+import {
+  isManagement, isPayroll, managementChanges, managementCorrectionSubject, managementSubject, openManagementCorrection,
+} from './agent-history-management.js'
 import {
   actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
   isSchoolwork, ledgerShopSubject, productChanges, productOriginal, requiresReview, resultLabels,
@@ -210,7 +212,10 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
 
   function correct(member, opener) {
     if (!isActive()) return
-    if (isManagement(member)) return
+    if (isManagement(member)) {
+      setLocalError(openManagementCorrection(member, data.rows, currencyNames, opener, backLabel) ?? '')
+      return
+    }
     if (isClassroom(member)) {
       setLocalError(openClassroomCorrection(member, data.rows, scope, opener, backLabel) ?? '')
       return

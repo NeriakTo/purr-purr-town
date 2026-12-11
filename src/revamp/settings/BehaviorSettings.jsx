@@ -5,11 +5,13 @@ import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { requireText } from '../ops/validation.js'
 import { SettingIconPicker } from './SettingIconPicker.jsx'
+import { SettingsHistoryOriginal } from './settings-history-destination.jsx'
+import { useSettingsHistoryDestination } from './settings-history-destination.js'
 
-export function SettingsIcon({ icon, disabled, onSelect }) {
+export function SettingsIcon({ icon, disabled, onSelect, historyField }) {
   return <div className="ppt-settings__icon">
     <span>圖示</span>
-    <button type="button" className="ppt-button" aria-label="換圖示" disabled={disabled}
+    <button type="button" className="ppt-button" aria-label="換圖示" disabled={disabled} data-history-field={historyField}
       onClick={event => {
         const id = openDialog({
           title: '選擇圖示', size: 'S', returnFocus: event.currentTarget,
@@ -78,19 +80,22 @@ function CategoryEditor({ categories, index, onChange, close, afterDelete }) {
   </div>
 }
 
-function RuleRow({ rule, categories, disabled, affected, stale, setRule, focusRule, polarity }) {
+function RuleRow({ rule, categories, disabled, affected, stale, setRule, focusRule, polarity, destination }) {
   const locked = disabled || rule.incomplete
   const invalid = affected.has('rule:' + rule.id)
   const originalCategory = categories.includes(rule.category) ? rule.category : ''
   const update = patch => setRule(rule.id, patch)
-  return <div className="ppt-settings__rule" data-rule-id={rule.id} data-affected={invalid || undefined}>
+  const destinationProps = useSettingsHistoryDestination(destination)
+  const field = name => destination ? name : undefined
+  return <div className="ppt-settings__rule" data-rule-id={rule.id} data-affected={invalid || undefined} {...destinationProps}>
     <div className="ppt-settings__fields">
       <label>規則名稱<input value={rule.name} disabled={locked || rule.disabled} aria-invalid={invalid || undefined}
+        data-history-field={field('name')}
         onChange={event => update({ name: event.target.value })} /></label>
       <label>金額<input type="number" min={polarity === 1 ? 0 : -100000} max={polarity === 1 ? 100000 : 0}
-        value={rule.amount} disabled={locked || rule.disabled} aria-invalid={invalid || undefined}
+        value={rule.amount} disabled={locked || rule.disabled} aria-invalid={invalid || undefined} data-history-field={field('amount')}
         onChange={event => update({ amount: event.target.value, polarity })} /></label>
-      <label>分類<select value={originalCategory} disabled={locked || rule.disabled}
+      <label>分類<select value={originalCategory} disabled={locked || rule.disabled} data-history-field={field('category')}
         onChange={event => {
           update({ category: event.target.value })
           focusRule(rule.id, 'select')
@@ -99,18 +104,21 @@ function RuleRow({ rule, categories, disabled, affected, stale, setRule, focusRu
         {categories.map(name => <option key={name}>{name}</option>)}
       </select></label>
     </div>
-    <button type="button" className="ppt-button" disabled={locked}
+    <button type="button" className="ppt-button" disabled={locked} data-history-field={field('disabled')}
       onClick={() => update({ disabled: !rule.disabled, ...(rule.disabled && !originalCategory && { category: '' }) })}>
       {rule.disabled ? '重新啟用' : '停用'}
     </button>
     {stale?.has('rule:' + rule.id) && <p role="alert">
       這一條剛被另一台裝置改成{rule.amount < 0 ? '扣' : '加'} {Math.abs(rule.amount)}，你的修改沒有存
     </p>}
+    <SettingsHistoryOriginal destination={destination} row />
   </div>
 }
 
-export function BehaviorSettings({ categories, rules, disabled, categoriesLocked, affected, stale, setCategories, setRule }) {
-  const [showDisabled, setShowDisabled] = useState(false)
+export function BehaviorSettings({ categories, rules, disabled, categoriesLocked, affected, stale, setCategories, setRule, destination }) {
+  const [showDisabled, setShowDisabled] = useState(() => rules.some(rule => rule.id === destination?.id && rule.disabled))
+  const categoriesDestination = destination?.key === 'ruleCategories' ? destination : undefined
+  const destinationProps = useSettingsHistoryDestination(categoriesDestination)
   const addCategory = useRef(null)
   const chips = useRef(null)
   const page = useRef(null)
@@ -136,12 +144,14 @@ export function BehaviorSettings({ categories, rules, disabled, categoriesLocked
     focusRule(id, 'input')
   }
   return <div className="ppt-settings__v26" ref={page}>
-    <section className="ppt-settings__section" data-affected={affected.has('ruleCategories') || undefined}>
+    <section className="ppt-settings__section" data-affected={affected.has('ruleCategories') || undefined} {...destinationProps}>
       <div className="ppt-settings__bar">
         <h3>類別管理</h3>
         <button type="button" className="ppt-button" ref={addCategory} disabled={disabled || categoriesLocked}
+          data-history-field={categoriesDestination ? 'addCategory' : undefined}
           onClick={event => edit(categories.length, event.currentTarget)}>＋ 新增類別</button>
       </div>
+      <SettingsHistoryOriginal destination={categoriesDestination} />
       <div className="ppt-settings__actions" ref={chips}>
         {categories.map(({ name, icon }, index) => <button type="button" className="ppt-button"
           key={index} disabled={disabled || categoriesLocked}
@@ -163,7 +173,8 @@ export function BehaviorSettings({ categories, rules, disabled, categoriesLocked
           {visible.filter(rule => (names.includes(rule.category) ? rule.category : '') === name &&
             (rule.polarity ?? (Number(rule.amount) < 0 ? -1 : 1)) === polarity)
             .map(rule => <RuleRow key={rule.id} rule={rule} categories={names} disabled={disabled} stale={stale}
-              affected={affected} setRule={setRule} focusRule={focusRule} polarity={polarity} />)}
+              affected={affected} setRule={setRule} focusRule={focusRule} polarity={polarity}
+              destination={destination?.id === rule.id ? destination : undefined} />)}
           <button type="button" className="ppt-button" disabled={disabled} onClick={() => add(name, polarity)}>
             {polarity === 1 ? '＋ 新增加分' : '＋ 新增扣分'}
           </button>

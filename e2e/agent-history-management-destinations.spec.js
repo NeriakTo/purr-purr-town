@@ -12,7 +12,8 @@ const correction = (card, action) => actionRow(card, action).getByRole('button',
 const destination = dialog => dialog.locator('[data-history-destination]')
 const original = dialog => destination(dialog).locator('.ppt-history-original')
 const save = dialog => button(dialog, '儲存設定').click()
-const oldJob = { job_id: dutyJob.id, title: dutyJob.title, salary: 11, cycle: 'weekly', icon: null, category: 'other' }
+const oldJob = { job_id: dutyJob.id, title: dutyJob.title, salary: 11, cycle: 'weekly', category: 'other' }
+const newCategoryId = '10000000-0000-4000-8000-000000000019'
 
 async function open(root, card, action) {
   const trigger = correction(card, action)
@@ -85,7 +86,7 @@ test('手動規則金額能儲存並保留回程，只有圖示有變時聚焦�
   await amount.fill('1')
   await save(dialog)
   await expect.poll(() => sent.map(({ type, payload }) => [type, payload])).toEqual([['rule.save', {
-    rule_id: manual.id, name: manual.name, amount: 1, kind: 'manual', icon: null, category: null,
+    rule_id: manual.id, name: manual.name, amount: 1, kind: 'manual',
   }]])
   await button(dialog, '回到小野摘要').click()
   await expect(triggers.first()).toBeFocused()
@@ -124,7 +125,7 @@ test('事件規則金額聚焦後可存並返回，保留網站無法輸入欄�
   await amount.fill('-3')
   await save(dialog)
   await expect.poll(() => sent.map(({ type, payload }) => [type, payload])).toEqual([['rule.save', {
-    rule_id: late.id, name: late.name, amount: -3, kind: 'event', event, icon: null, category: null,
+    rule_id: late.id, name: late.name, amount: -3, kind: 'event', event,
   }]])
   await back(root, card, dialog, state)
 })
@@ -137,14 +138,14 @@ test('停用事件規則預選指定版本，重新啟用只送該條', async ({
   const dialog = settings(page)
   await tab(dialog, '自動化設定')
   await expect(destination(dialog)).toHaveAttribute('data-rule-event', event)
-  const picker = destination(dialog).getByLabel('選擇要重新啟用的規則', { exact: true })
+  const picker = destination(dialog).getByRole('combobox', { name: '選擇要重新啟用的規則', exact: true })
   await expect(picker).toHaveValue(oldLate.id)
   await expect(picker).toBeFocused()
   await expect(original(dialog)).toHaveText('小野修改前：狀態 使用中')
   await button(destination(dialog), '重新啟用').click()
   await save(dialog)
   await expect.poll(() => sent.map(({ type, payload }) => [type, payload])).toEqual([['rule.save', {
-    rule_id: oldLate.id, name: oldLate.name, amount: -3, kind: 'event', event, icon: null, category: null,
+    rule_id: oldLate.id, name: oldLate.name, amount: -3, kind: 'event', event,
   }]])
   await back(root, card, dialog, state)
 })
@@ -169,7 +170,7 @@ for (const [key, action, panel, heading, label, previous, input, next] of [
     '2026-12-07', { ...periods, midterm: { ...periods.midterm, start: '2026-12-07' } }],
   ['schoolCommentClass', '改年級和班序', '一般設定', '村莊基本資訊', '年級', '年級 （空白）、班序 2', '3', { grade: 3, classNum: 3 }],
   ['ruleCategories', '改類別管理', '行為規範', '類別管理', '＋ 新增類別', '類別管理 合成類別',
-    '合成新增類別', [{ name: '合成類別', icon: '🍀' }, { name: '合成新增類別', icon: null }]],
+    '合成新增類別', [{ name: '合成類別', icon: '🍀' }, { name: '合成新增類別', id: newCategoryId }]],
   ['shopMeta', '改商店資訊', '商店設定', '商店資訊', '商店名稱', '商店名稱 合成商店舊名', '合成商店舊名', { name: '合成商店舊名', icon: '🐾' }],
   ['currency', '改貨幣設定', '貨幣設定', '第一層貨幣', '1 個等於幾積分', '第一層貨幣 1 個等於幾積分 100',
     '100', { base: { ...funds.base, icon: '💎' }, tier1: { ...funds.tier1, rate: 100, icon: '🐟' }, tier2: { ...funds.tier2, icon: '🍪' } }],
@@ -192,6 +193,13 @@ for (const [key, action, panel, heading, label, previous, input, next] of [
       await control.click()
       const editor = page.getByRole('dialog', { name: label, exact: true })
       await editor.getByLabel('類別名稱', { exact: true }).fill(input)
+      await page.evaluate(id => {
+        const randomUUID = crypto.randomUUID
+        crypto.randomUUID = () => {
+          crypto.randomUUID = randomUUID
+          return id
+        }
+      }, newCategoryId)
       await button(editor, '確定').click()
     } else {
       await control.fill(input)
