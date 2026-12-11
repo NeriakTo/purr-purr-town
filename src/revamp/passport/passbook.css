@@ -117,7 +117,9 @@
   --button-travel: 0px; --ppt-hit-start: 4px; --ppt-hit-end: 4px;
   --ppt-hit-top: 4px; --ppt-hit-bottom: 4px;
 }
-.ppt-passbook-action .ppt-look-pill--gray { --button-hover: var(--ppt-look-gray-tint); }
+.ppt-passbook-action .ppt-look-pill--gray {
+  --button-hover: var(--ppt-look-gray-tint); color: var(--ppt-look-text);
+}
 .ppt-passbook-action .ppt-look-pill--apricot { --button-hover: var(--ppt-look-apricot-tint); }
 .ppt-passbook-action .ppt-look-pill--sky { --button-hover: var(--ppt-look-sky-tint); }
 .ppt-passbook-action .ppt-look-pill:hover { filter: brightness(.97); }

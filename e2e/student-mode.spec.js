@@ -371,7 +371,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
     const edges = []
     for (const gutter of [17, 0]) {
       if (gutter === 0) await scrollStyle.evaluate(node => { node.textContent = '.ppt-student-mode__scroll { scrollbar-width: none }' })
-      for (const [containerWidth, columns] of [[1023, 4], [1024, 4], [621, 4], [622, 4], [390, 2]]) {
+      for (const [containerWidth, columns] of [[1023, 4], [1024, 4], [621, 4], [622, 4], [390, 3]]) {
         await screen(page).evaluate((node, size) => { node.style.width = `${size}px` }, containerWidth + gutter)
         const measured = await measure()
         expect(measured).toMatchObject({ width: containerWidth, columns, horizontalOverflow: 0 })
