@@ -6,7 +6,7 @@ export function useSettingsHistoryDestination(destination) {
     const frame = requestAnimationFrame(() => {
       const control = destination.field && node.querySelector('[data-history-field="' + CSS.escape(destination.field) + '"]')
       const target = control?.matches(':not(:disabled)') ? control : node
-      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      target.scrollIntoView({ block: 'center', inline: 'nearest' })
       target.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)

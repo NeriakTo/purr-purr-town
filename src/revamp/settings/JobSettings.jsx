@@ -72,7 +72,7 @@ export function JobSettings({ jobs, students, dutyId, setJob, setAssignments, di
             ? <span className="ppt-settings__duty">照布告欄的名單</span>
             : <button className="ppt-button" type="button" disabled={locked} data-history-field={field('assignees')}
               onClick={event => assign(job, event.currentTarget)}>
-              {job.assignee_ids.map(id => students.get(id)?.name ?? id).join('、') || '未指派'}
+              {job.assignee_ids.map(id => students.get(id)?.name ?? (destination ? '—' : id)).join('、') || '未指派'}
             </button>}
           </div>
           <button className="ppt-button" type="button" disabled={disabled} data-history-field={field('disabled')}
