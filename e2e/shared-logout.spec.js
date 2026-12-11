@@ -184,7 +184,7 @@ for (const [width, pending] of [[1180, false], [1180, true], [390, false], [390,
       expect(original[0].type).toBe('submission.set_status')
       await button(page, '退出').click()
       const exit = page.getByRole('alertdialog', { name: '退出學生點收', exact: true })
-      await exit.getByLabel('老師密碼', { exact: true }).fill('2468')
+      await exit.getByLabel('老師密碼（4 位數）', { exact: true }).fill('2468')
       await button(exit, '確認').click()
       await expect(pinHeader(page)).toBeVisible()
     }

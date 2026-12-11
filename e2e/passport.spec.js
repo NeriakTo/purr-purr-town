@@ -55,7 +55,8 @@ async function measurements(page, width) {
       const ls = [luminance(background), luminance(computed.color)].sort((a, b) => b - a)
       return { name: element.getAttribute('aria-label') ?? element.textContent.trim(), width, height,
         font: parseFloat(computed.fontSize), contrast: (ls[0] + 0.05) / (ls[1] + 0.05),
-        disabled: element.matches(':disabled, label:has(input:disabled)'), border: computed.borderStyle }
+        disabled: element.matches(':disabled, label:has(input:disabled)'), border: computed.borderStyle,
+        opacity: Number(computed.opacity), buttonLike: element.matches('button, label:has(input[type=radio])') }
     })
     const containers = [dialog, ...dialog.querySelectorAll('.ppt-dialog__body, .ppt-passport-columns, .ppt-passport-side, .ppt-passport-main')]
     const body = dialog.querySelector('.ppt-dialog__body')
@@ -94,7 +95,10 @@ for (const [width, height] of SIZE) {
         for (const control of part.controls) {
           expect(control.font, control.name).toBeGreaterThanOrEqual(12)
           expect(control.contrast, JSON.stringify(control)).toBeGreaterThanOrEqual(4.5)
-          if (control.disabled) expect(control.border, control.name).toBe('dashed')
+          if (control.disabled) {
+            expect(control.border, control.name).not.toContain('dashed')
+            if (control.buttonLike) expect(control.opacity, control.name).toBe(0.45)
+          }
         }
       }
       data.push({ scrollbar, tasks, editing, locked, lockedTasks })

@@ -103,11 +103,15 @@
 .ppt-passport-details h3 { margin-bottom: 6px; }
 
 .ppt-passport-line > :is(h3, h4) { margin-inline-end: auto; }
+.ppt-passport-card[data-task-id] > .ppt-passport-line > h4 { margin-inline-end: 0; }
+.ppt-passport-task-date { color: var(--ppt-look-text-2); white-space: nowrap; }
+.ppt-passport-history-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ppt-passport-history-head .ppt-look-pill { height: 20px; padding-inline: 6px; }
 .ppt-passport-line + .ppt-passport-actions { margin-top: 12px; gap: 8px; }
 
 .ppt-passport-assets__total { display: flex; align-items: baseline; gap: .25em; }
 .ppt-passport-assets__total dd { order: -1; }
-.ppt-passport-assets__total b { font: var(--ppt-look-stat); }
+.ppt-passport-assets__total b { font: var(--ppt-look-stat); font-variant-numeric: tabular-nums; }
 .ppt-passport-assets__total dt { font-weight: 600; color: var(--ppt-look-text-2); }
 .ppt-passport-assets .ppt-passport-assets__breakdown {
   display: grid; gap: 2px; margin-top: 10px; padding: 8px 12px;
@@ -117,9 +121,9 @@
 .ppt-passport-assets dt > span { margin-inline-end: 6px; }
 .ppt-passport-assets dd {
   font: var(--ppt-look-strong);
-  color: var(--ppt-look-apricot-deep);
   font-variant-numeric: tabular-nums;
 }
+.ppt-passport-assets__breakdown dd { color: var(--ppt-look-apricot-deep); }
 
 .ppt-passport .ppt-button {
   font-size: 14px;
@@ -143,12 +147,7 @@
 .ppt-passport .ppt-button.ppt-look-choice {
   height: 36px; min-height: 0; min-width: 0; padding: 0 13px;
 }
-.ppt-passport .ppt-look-choice:not(.ppt-look-is-selected):enabled { border-style: solid; }
-.ppt-passport .ppt-look-choice:disabled { border-style: dashed; }
-.ppt-passport .ppt-button.ppt-look-btn:disabled {
-  opacity: 1; border: 1px dashed var(--ppt-dis-line);
-  background: var(--ppt-dis-bg); color: var(--ppt-dis-fg); box-shadow: none;
-}
+.ppt-passport .ppt-look-choice:not(.ppt-look-is-selected) { border-style: solid; }
 
 .ppt-passport .ppt-passport-notice {
   border-left: 3px solid var(--ppt-ocean-press);
@@ -169,7 +168,9 @@
   margin-top: 8px;
 }
 
-.ppt-passport-enrollment .ppt-look-seg { gap: 2px; }
+.ppt-passport-enrollment { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 10px; }
+.ppt-passport-enrollment > span { padding-block-start: 7px; color: var(--ppt-look-text-2); font: var(--ppt-look-label); }
+.ppt-passport-enrollment .ppt-look-seg { min-width: 0; max-width: 100%; gap: 2px; }
 .ppt-passport-enrollment .ppt-look-seg__item.ppt-button {
   min-height: 30px; padding: 0 14px; border: 0; background: transparent; box-shadow: none;
   font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text);
@@ -185,7 +186,7 @@
 .ppt-passport-enrollment input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
 .ppt-passport-enrollment label:has(input:focus-visible) { outline: 2px solid var(--ppt-look-mint-deep); outline-offset: 1px; }
 .ppt-passport-enrollment .ppt-look-seg__item.ppt-button:has(input:disabled) {
-  border: 1px dashed var(--ppt-dis-line); cursor: not-allowed; opacity: .45;
+  cursor: not-allowed; opacity: .45;
 }
 .ppt-passport-enrollment label:has(input:disabled)::after { pointer-events: none; }
 
@@ -220,9 +221,7 @@
 
 .ppt-passport-edit :is(input:not([type="radio"]), select):disabled {
   color: var(--ppt-dis-fg);
-  background: var(--ppt-dis-bg);
-  border-color: var(--ppt-dis-line);
-  border-style: dashed;
+  background: var(--ppt-look-squad-bg);
   opacity: 1;
   -webkit-text-fill-color: var(--ppt-dis-fg);
 }

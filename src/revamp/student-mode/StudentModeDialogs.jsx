@@ -127,7 +127,7 @@ export function ExitDialog({ mode, signal, close, id, onOpenAccount }) {
 
   const disabled = busy || remaining > 0 || deadline === null
   return <form className="ppt-entry-form ppt-student-exit" onSubmit={submit} noValidate aria-busy={busy}>
-    <label className="ppt-look-field"><span className="ppt-look-field__label">老師密碼</span>
+    <label className="ppt-look-field"><span className="ppt-look-field__label">老師密碼（4 位數）</span>
       <input className="ppt-look-input" name="pin" type="password" inputMode="numeric" maxLength={4} autoComplete="off"
       value={digits} onChange={event => setDigits(event.target.value)} disabled={disabled} /></label>
     {(remaining > 0 || error) && <p className="ppt-entry-message" role="alert">

@@ -1,6 +1,7 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
+import LineIcon from '../plaza/LineIcon.jsx'
 import { amountInput, digits, passbookPeriod, signed, taipeiDate } from './passbook-model.js'
 import { monthDay } from './passport-model.js'
 
@@ -71,7 +72,9 @@ function RuleGroups({ rules, disabled, apply }) {
       <h3>快速操作</h3>
       {[...categories].map(([category, rules], index) => (
         <details className="ppt-passbook-rules" key={category} open={index === 0 ? true : undefined}>
-          <summary>{category}（加 {rules.filter(rule => rule.value.amount > 0).length}、扣 {rules.filter(rule => rule.value.amount < 0).length}）</summary>
+          <summary>
+            <LineIcon name="chevR" />{category}<span>（加 {rules.filter(rule => rule.value.amount > 0).length}、扣 {rules.filter(rule => rule.value.amount < 0).length}）</span>
+          </summary>
           <div className="ppt-passport-actions">
             {rules.map(rule => (
               <button type="button" className="ppt-button ppt-look-btn" key={rule.key.rule_id + ':' + rule.rev} disabled={disabled}

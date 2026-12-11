@@ -178,7 +178,13 @@
   margin: 0; line-height: 20px; overflow-wrap: anywhere; white-space: normal; text-align: start;
 }
 
-.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task span { font-size: 13px; }
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task {
+  display: flex; align-items: baseline; gap: 10px;
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task strong { font: var(--ppt-look-strong); }
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task span {
+  flex: none; color: var(--ppt-look-text-2); font: 400 13px/18px var(--ppt-look-font);
+}
 .ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card.ppt-plaza-card--result {
   height: 148px; padding: 12px 10px 10px; text-align: center;
   background: var(--result-tint, var(--ppt-look-card)); border-color: var(--result-edge, var(--ppt-look-line));

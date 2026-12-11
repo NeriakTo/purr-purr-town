@@ -14,11 +14,20 @@
 }
 
 .ppt-passbook-rules summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   min-height: 44px;
   padding-block: 12px;
+  list-style: none;
   cursor: pointer;
   font-weight: 600;
 }
+.ppt-passbook-rules summary::-webkit-details-marker { display: none; }
+.ppt-passbook-rules summary .ppt-line-icon { flex: none; color: var(--ppt-look-text-2); }
+.ppt-passbook-rules[open] summary .ppt-line-icon { transform: rotate(90deg); }
+.ppt-passbook-rules summary > span { color: var(--ppt-look-text-2); font-weight: 400; }
 
 .ppt-passbook-rules .ppt-passport-actions { padding-block: 4px 14px; gap: 8px; }
 .ppt-passbook-rules .ppt-button.ppt-look-btn { min-height: 36px; --ppt-hit-top: 4px; }
@@ -53,9 +62,8 @@
 
 .ppt-passbook input:disabled {
   color: var(--ppt-dis-fg);
-  background: var(--ppt-dis-bg);
-  border-color: var(--ppt-dis-line);
-  border-style: dashed;
+  background: var(--ppt-look-squad-bg);
+  border-color: var(--ppt-look-line-strong);
   opacity: 1;
   -webkit-text-fill-color: var(--ppt-dis-fg);
 }

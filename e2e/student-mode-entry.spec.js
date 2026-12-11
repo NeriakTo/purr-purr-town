@@ -20,6 +20,7 @@ const setup = page => dialog(page, '先設一組老師密碼')
 const confirm = page => dialog(page, '進入學生點收？')
 const exit = page => dialog(page, '退出學生點收')
 const field = root => root.getByLabel('老師密碼', { exact: true })
+const exitField = page => exit(page).getByLabel('老師密碼（4 位數）', { exact: true })
 const inspect = page => page.evaluate(() => window.__pptTest.studentMode.inspect())
 const teacherUI = '.ppt-app, .ppt-header, [data-page], .ppt-banners'
 const storageError = '打不開這台裝置上的資料，請關掉其他呼嚕嚕小鎮分頁後重新整理'
@@ -51,7 +52,7 @@ async function enter(page, { initial = true } = {}) {
 }
 
 async function checkPin(page, digits = pin) {
-  await field(exit(page)).fill(digits)
+  await exitField(page).fill(digits)
   await button(exit(page), '確認').click()
 }
 
@@ -345,18 +346,18 @@ test('離線冷卻跨頁、取消、重整存續，10 秒邊界與共用 PIN 次
   for (let count = 1; count <= 4; count++) {
     await checkPin(page, '0000')
     await expect(exit(page).getByRole('alert')).toHaveText('密碼不對，可以再試')
-    await expect(field(exit(page))).toBeEnabled()
-    await expect(field(exit(page))).toHaveValue('')
+    await expect(exitField(page)).toBeEnabled()
+    await expect(exitField(page)).toHaveValue('')
   }
   await checkPin(page, '0000')
   await expect(exit(other).getByRole('alert')).toHaveText('連錯 5 次，請等 10 秒再試')
   await shot(page, '冷卻')
   await page.keyboard.press('Escape')
   await leave(page).click()
-  await expect(field(exit(page))).toBeDisabled()
+  await expect(exitField(page)).toBeDisabled()
   await page.reload()
   await leave(page).click()
-  await expect(field(exit(page))).toBeDisabled()
+  await expect(exitField(page)).toBeDisabled()
   await context.setOffline(true)
   await expect(button(exit(page), '老師帳號退出')).toBeDisabled()
   await expect(exit(page)).toContainText('連線後可以用老師帳號登入退出')
@@ -364,7 +365,7 @@ test('離線冷卻跨頁、取消、重整存續，10 秒邊界與共用 PIN 次
   await expect(exit(page).getByRole('alert')).toHaveText('連錯 5 次，請等 1 秒再試')
   await expect(button(exit(page), '確認')).toBeDisabled()
   await page.clock.setFixedTime(new Date(day.getTime() + 10_000))
-  await expect(field(exit(page))).toBeEnabled()
+  await expect(exitField(page)).toBeEnabled()
   await checkPin(page, '0000')
   await expect(exit(page).getByRole('alert')).toHaveText('密碼不對，可以再試')
   expect(await storage(page, 'accountSettings', 'get', [DEMO_SCOPE.accountId, 'teacherPinFailures']))
@@ -555,7 +556,7 @@ test('併發 PIN 比對以交易提交順序為準，第五次錯誤擋住晚完
   await leave(page).click()
   for (let count = 0; count < 4; count++) {
     await checkPin(page, '0000')
-    await expect(field(exit(page))).toHaveValue('')
+    await expect(exitField(page)).toHaveValue('')
   }
   await other.evaluate(() => { window.holdPin = true })
   await checkPin(other)

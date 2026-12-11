@@ -211,6 +211,9 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
   border: 0; border-radius: 20px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-3);
 }
 .ppt-look-dialog-compact .ppt-dialog--compact__title { font: var(--ppt-look-title); }
+.ppt-look-dialog-compact__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.ppt-look-dialog-compact__head .ppt-dialog--compact__title { flex: 0 1 auto; margin: 0; }
+.ppt-look-dialog-compact__close { font-size: 26px; line-height: 1; }
 
 @media (max-width: 760px) {
   .ppt-look-dialog-scrim { padding: 0; }

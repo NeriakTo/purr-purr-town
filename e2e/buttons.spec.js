@@ -25,7 +25,7 @@ const look = locator => locator.evaluate(element => {
   const style = getComputedStyle(element)
   const { width, height } = element.getBoundingClientRect()
   return {
-    width, height, radius: style.borderBottomLeftRadius, border: style.borderBottomStyle,
+    width, height, radius: style.borderBottomLeftRadius, border: style.borderBottomStyle, opacity: Number(style.opacity),
     edge: style.borderBottomColor, shadow: style.boxShadow, color: style.color, face: style.backgroundColor,
     font: parseFloat(style.fontSize), focus: element.matches(':focus-visible'),
     outline: style.outlineStyle, outlineWidth: style.outlineWidth,
@@ -206,9 +206,15 @@ for (const width of [1180, 390]) {
       await verifyClassroomTab(page, dialog.getByRole('tab', { name: '任務' }), 'none')
       await snapshot(page, '護照任務')
       await dialog.getByRole('tab', { name: '編輯資料' }).click()
-      await verifyClassroom(button(dialog, '儲存變更'), info, {
-        height: 44, border: 'dashed', shadow: 'none', color: 'rgb(95, 103, 109)', face: 'rgb(238, 240, 241)',
-      }, true)
+      const save = button(dialog, '儲存變更')
+      const name = dialog.getByLabel('村民姓名')
+      const originalName = await name.inputValue()
+      await name.fill(originalName + '改')
+      await expect(save).toBeEnabled()
+      const { border, face, color, height } = await look(save)
+      await name.fill(originalName)
+      await verifyClassroom(save, info, { border, face, color, height, shadow: 'none' }, true)
+      expect((await look(save)).opacity).toBe(0.45)
       await snapshot(page, '護照編輯')
       await dialog.getByRole('tab', { name: '存摺與操作' }).click()
       await snapshot(page, '護照存摺')

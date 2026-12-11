@@ -44,7 +44,8 @@ function CheckinArea({ name, code, squad, people, taskId, draft, disabled, onMar
   const heading = useId()
   const included = !draft.excludedGroups.has(code)
   return (
-    <section className={`ppt-checkin-area${code === null ? ' ppt-checkin-area--unassigned' : ''}`} aria-labelledby={heading}>
+    <section className={`ppt-checkin-area${code === null ? ' ppt-checkin-area--unassigned' : ''}`} aria-labelledby={heading}
+      style={squad ? { '--flag': `var(--ppt-flag-${squad.flag})` } : undefined}>
       <div className="ppt-checkin-area__head">
         <h3 id={heading}>{squad && <SquadFlag flag={squad.flag} />}{name}</h3>
         {squad?.leaderName && <span className="ppt-checkin-area__leader">組長 {squad.leaderName}</span>}
