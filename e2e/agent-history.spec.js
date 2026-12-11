@@ -978,7 +978,7 @@ test('護照定位到指定訂正輪次，改期限存檔後焦點留在該輪',
   await button(round, '改期限').click()
   const form = page.getByRole('dialog', { name: '改期限', exact: true })
   const input = form.getByLabel('期限（可空白）')
-  await expect(input).toHaveValue('2026-12-09')
+  await expect(input).toHaveValue('2026/12/09')
   await input.fill('2026-12-10')
   await button(form, '儲存變更').click()
   await expect(round.getByText('期限 12/10（四）')).toBeVisible()

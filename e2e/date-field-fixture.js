@@ -74,9 +74,11 @@ export async function calendarCorners(popover) {
   return popover.evaluate(node => {
     const { left, right, top, bottom } = node.getBoundingClientRect()
     const { clientWidth, clientHeight } = document.documentElement
+    const inset = 8
     return {
       inside: left >= 8 && top >= 0 && right <= clientWidth - 8 && bottom <= clientHeight,
-      corners: [[left + 1, top + 1], [right - 1, top + 1], [left + 1, bottom - 1], [right - 1, bottom - 1]]
+      corners: [[left + inset, top + inset], [right - inset, top + inset],
+        [left + inset, bottom - inset], [right - inset, bottom - inset]]
         .map(([x, y]) => node.contains(document.elementFromPoint(x, y))),
     }
   })

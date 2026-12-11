@@ -58,7 +58,7 @@ const roundStyle = {
   '.ppt-correction-round-form': { display: 'grid', gap: '12px', fontSize: '14px', color: 'rgb(63, 74, 82)' },
   '.ppt-dialog__header': { height: '65px', padding: '10px 10px 10px 20px',
     color: 'rgb(23, 86, 125)', backgroundColor: 'rgb(230, 241, 247)' },
-  'input[type="date"]': { height: '44px', padding: '0px 10px', fontSize: '14px', fontWeight: '400',
+  '[data-date-field] input': { height: '44px', padding: '0px 10px', fontSize: '14px', fontWeight: '400',
     borderRadius: '10px', backgroundColor: 'rgb(255, 255, 255)' },
   'button[type="submit"]': { height: '44px', fontSize: '15px', fontWeight: '700',
     borderRadius: '9px', color: 'rgb(255, 255, 255)', backgroundColor: 'rgb(31, 111, 159)' },

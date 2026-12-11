@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
 import { NestedActions } from '../nested/NestedActions.jsx'
 import { CANCEL_CORRECTION, REDO_CORRECTION, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
+import DateField from '../ui/DateField.jsx'
 import { isCurrentCorrectionClass, correctionSendError, sendCorrectionBatch } from './work-correction.js'
 
 const statusLabel = { returned: '已交回', confirmed: '訂正完成', required: '要訂正', redo: '已退回', cancelled: '已取消' }
@@ -49,7 +50,7 @@ export function RoundForm({ scope, db, entry, title, action, close }) {
       <p>{title}</p>
       <p>{roundPersonLabel(entry)}</p>
       <label>{dateLabel}
-        <input type="date" value={date} disabled={busy || locked} onChange={event => setDate(event.target.value)}
+        <DateField value={date} disabled={busy || locked} onChange={setDate} icon={false}
           onInvalid={() => setError('請輸入有效日期。')} data-correction-date />
       </label>
     </>}
