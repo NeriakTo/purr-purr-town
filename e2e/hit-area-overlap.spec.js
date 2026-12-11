@@ -3,7 +3,9 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 import { inspectHitAreas } from './appearance-hit-area.js'
+import { openClassroomPassport, openStudentCheckin, startCheckin } from './classroom-fixture.js'
 import { skipDefaultDemoTasks } from './demo-fixture.js'
+import { openCard, passport, tab } from './passport-fixture.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const sizes = [[1920, 1080], [1440, 900], [1180, 820], [820, 1180]]
@@ -104,6 +106,40 @@ for (const [width, height] of sizes) {
         await expect(fold).toHaveAttribute('aria-expanded', 'true')
         await check(page, '村民廣場 ' + name.source.slice(1), width)
       }
+    })
+
+    test('老師點收面板與完成列', async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await startCheckin(page, { marked: true })
+      await expect(button(page, '完成點收')).toBeInViewport()
+      await check(page, '老師點收完成列', width)
+    })
+
+    test('學生點收四個操作與退出小框', async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await openStudentCheckin(page, { useEntry: true })
+      const intents = page.locator('.ppt-student-mode__intents').getByRole('radio')
+      await expect(intents).toHaveCount(4)
+      for (const choice of await intents.all()) await expect(choice).toBeInViewport()
+      await check(page, '學生點收', width)
+      await button(page, '退出').click()
+      await expect(page.getByRole('alertdialog', { name: '退出學生點收', exact: true })).toBeVisible()
+      await check(page, '退出學生點收', width)
+    })
+
+    test('護照三分頁與空白存摺', async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await openClassroomPassport(page)
+      for (const name of ['任務', '存摺與操作', '編輯資料']) {
+        await tab(page, name).click()
+        await expect(passport(page).getByRole('tabpanel', { name, exact: true })).toBeVisible()
+        await check(page, '護照 ' + name, width)
+      }
+      await button(passport(page), '關閉').click()
+      await openCard(page, 2)
+      await tab(page, '存摺與操作').click()
+      await expect(passport(page).getByText('尚無交易紀錄', { exact: true })).toBeVisible()
+      await check(page, '護照 存摺空白', width)
     })
 
     test('座位表已選物件與自訂物件', async ({ page }) => {
