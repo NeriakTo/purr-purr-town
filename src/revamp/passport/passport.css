@@ -145,7 +145,7 @@
 }
 .ppt-passport .ppt-look-choice:not(.ppt-look-is-selected):enabled { border-style: solid; }
 .ppt-passport .ppt-look-choice:disabled { border-style: dashed; }
-:is(.ppt-passport-edit, .ppt-passport-side) .ppt-button.ppt-look-btn:disabled {
+.ppt-passport .ppt-button.ppt-look-btn:disabled {
   opacity: 1; border: 1px dashed var(--ppt-dis-line);
   background: var(--ppt-dis-bg); color: var(--ppt-dis-fg); box-shadow: none;
 }
