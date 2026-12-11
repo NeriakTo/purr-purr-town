@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openCorrection, seat } from './correction-checkin-fixture.js'
 import {
   button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
-  openEdit, openPublish, shownDate,
+  openEdit, openPublish, openRound, shownDate,
 } from './date-field-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
@@ -237,3 +237,60 @@ test('記訂正期限攔下未完成日期，送出值為資料日期或空值',
   const next = (await inspect(page)).queue.slice(queue.length)
   expect(next.map(op => [op.type, op.payload.due_on])).toEqual([['correction.require', null]])
 })
+
+for (const [width, height] of [[1180, 820], [390, 844]]) {
+  test(`${width} 寬改期限的月曆未裁切，Esc 優先關月曆`, async ({ page }) => {
+    await enterDatePage(page, { width, height })
+    const root = await openRound(page)
+    const date = field(root, '期限（可空白）')
+    await expect(date).toBeFocused()
+    await expect(calendar(page)).toHaveCount(0)
+    await expect(date).toHaveAttribute('data-correction-date', 'true')
+    await expect(date).toHaveCSS('padding', '0px 10px')
+    await expect(root.locator('[data-date-field] svg')).toHaveCount(0)
+    await date.press('ArrowDown')
+    await expect(calendar(page).locator('[data-day="2026-12-11"]')).toBeFocused()
+    await expect.poll(() => calendarCorners(calendar(page))).toEqual({ inside: true, corners: [true, true, true, true] })
+    await page.keyboard.press('Escape')
+    await expect(root).toBeVisible()
+    await expect(date).toBeFocused()
+    await expect(calendar(page)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(root).toHaveCount(0)
+  })
+}
+
+test('輪次期限擋下不合法的字，再以有效資料日期送出', async ({ page, context }) => {
+  await enterDatePage(page)
+  const root = await openRound(page)
+  const date = field(root, '期限（可空白）')
+  for (const input of invalidDates) {
+    await date.fill(input)
+    await button(root, '儲存變更').click()
+    await expect(root.getByRole('alert')).toHaveText('請輸入有效日期。')
+    await expect(date).toHaveValue(input)
+    expect((await inspect(page)).queue).toEqual([])
+  }
+  await date.fill(isoDate)
+  await expect(date).toHaveValue(shownDate(isoDate))
+  await expect(date).not.toHaveAttribute('data-date-invalid', 'true')
+  await context.setOffline(true)
+  await date.press('Enter')
+  await expect(root).toHaveCount(0)
+  expect((await inspect(page)).queue.map(op => [op.type, op.payload.due_on])).toEqual([['correction.set_due', isoDate]])
+})
+
+for (const [raw, expected] of [[isoDate, isoDate], ['', null]]) {
+  test(`退回重訂送出下一輪期限 ${raw || '空值'}`, async ({ page, context }) => {
+    await enterDatePage(page)
+    const root = await openRound(page, '退回重訂')
+    const date = field(root, '下一輪期限（可空白）')
+    await date.fill(isoDate)
+    await date.fill(raw)
+    await expect(date).toHaveValue(shownDate(raw))
+    await context.setOffline(true)
+    await button(root, '退回重訂').click()
+    await expect(root).toHaveCount(0)
+    expect((await inspect(page)).queue.map(op => [op.type, op.payload.next_due_on])).toEqual([['correction.redo', expected]])
+  })
+}
