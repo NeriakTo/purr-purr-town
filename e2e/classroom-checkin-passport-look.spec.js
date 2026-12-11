@@ -5,6 +5,7 @@ test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' })
 
 test('老師點收的小隊色點沿用一般廣場的顏色', async ({ page }) => {
   await startCheckin(page)
+  await expect(page.locator('.ppt-checkin-area').first()).toBeVisible()
   const areas = page.locator('.ppt-checkin-area').filter({ has: page.locator('.ppt-plaza-flag') })
   const flags = await areas.evaluateAll(nodes => Object.fromEntries(nodes.map(area => [
     area.querySelector('h3').textContent.trim(),
