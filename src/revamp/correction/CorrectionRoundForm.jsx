@@ -8,7 +8,7 @@ import { isCurrentCorrectionClass, correctionSendError, sendCorrectionBatch } fr
 
 const statusLabel = { returned: '已交回', confirmed: '訂正完成', required: '要訂正', redo: '已退回', cancelled: '已取消' }
 const roundPersonLabel = entry =>
-  `${String(entry.person.seat).padStart(2, '0')}\u3000${entry.person.name}｜第 ${entry.round} 輪，${statusLabel[entry.status]}`
+  `${entry.person.seat != null ? String(entry.person.seat).padStart(2, '0') + '\u3000' : ''}${entry.person.name}｜第 ${entry.round} 輪，${statusLabel[entry.status]}`
 
 export function RoundForm({ scope, db, entry, title, action, close }) {
   const reason = useClassWritePolicy(scope)?.reason
