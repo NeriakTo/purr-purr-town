@@ -1,3 +1,4 @@
+import { compareCorrectionSeatNumbers } from '../correction/correction-model.js'
 import CorrectionTracking from '../correction/CorrectionTracking.jsx'
 
 export default function TaskOverviewCorrections({ data, ended }) {
@@ -22,8 +23,10 @@ export default function TaskOverviewCorrections({ data, ended }) {
     ? <div className="ppt-task-overview__corrections">
       {taskIds.map(id => <div key={id}>
         <CorrectionTracking taskId={id} rows={trackingRows} hideEnded />
-        {overview.ongoing.filter(round => round.taskId === id && round.overdue && round.person).map(round =>
-          <small key={round.id}>{round.person.seat != null && `${round.person.seat} 號 `}{round.person.name} · 逾期</small>)}
+        {overview.ongoing.filter(round => round.taskId === id && round.overdue && round.person)
+          .sort((a, b) => compareCorrectionSeatNumbers(a.person.seat, b.person.seat) ||
+            (a.person.seat == null && b.person.seat == null ? String(a.studentId).localeCompare(String(b.studentId)) : 0))
+          .map(round => <small key={round.id}>{round.person.seat != null && `${round.person.seat} 號 `}{round.person.name} · 逾期</small>)}
       </div>)}
     </div>
     : <p>目前沒有訂正</p>
