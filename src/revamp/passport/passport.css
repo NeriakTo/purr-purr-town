@@ -105,8 +105,10 @@
 .ppt-passport-line > :is(h3, h4) { margin-inline-end: auto; }
 .ppt-passport-line + .ppt-passport-actions { margin-top: 12px; gap: 8px; }
 
+.ppt-passport-assets__total { display: flex; align-items: baseline; gap: .25em; }
+.ppt-passport-assets__total dd { order: -1; }
 .ppt-passport-assets__total b { font: var(--ppt-look-stat); }
-.ppt-passport-assets__total span { font-weight: 600; color: var(--ppt-look-text-2); }
+.ppt-passport-assets__total dt { font-weight: 600; color: var(--ppt-look-text-2); }
 .ppt-passport-assets .ppt-passport-assets__breakdown {
   display: grid; gap: 2px; margin-top: 10px; padding: 8px 12px;
   border-radius: 12px; background: var(--ppt-look-apricot-tint);
@@ -288,6 +290,7 @@
   border-top: 1px solid var(--ppt-look-line);
 }
 .ppt-passport-held { gap: 8px; }
+.ppt-passport-details > .ppt-passport-card:has(.ppt-passport-held) { padding-block-end: 5px; }
 .ppt-passport-held .ppt-button.ppt-look-btn { min-height: 36px; --ppt-hit-start: 4px; --ppt-hit-end: 4px; }
 .ppt-passport-used { margin-top: 10px; }
 .ppt-passport-used > .ppt-button.ppt-look-btn {

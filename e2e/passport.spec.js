@@ -107,8 +107,8 @@ test('負積分照實顯示且沒有資產拆分', async ({ page }) => {
 
   const assets = passport(page).locator('.ppt-passport-assets')
   await expect(assets).toBeVisible()
-  await expect(assets).toHaveText('-13 積分')
-  await expect(assets.locator('dt, dd')).toHaveCount(0)
+  await expect(assets.locator('.ppt-passport-assets__total :is(dt, dd)')).toHaveText(['積分', '-13'])
+  await expect(assets.locator('.ppt-passport-assets__breakdown')).toHaveCount(0)
   await expect(assets).not.toContainText(/[-−](?:0|1)(?!\d)/)
 })
 

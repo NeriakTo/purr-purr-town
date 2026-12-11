@@ -71,7 +71,9 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
         <section className="ppt-passport-card">
           <h3>資產</h3>
           <div className="ppt-passport-assets">
-            <p className="ppt-passport-assets__total"><b>{digits(balance)}</b>{' '}<span>{point}</span></p>
+            <dl className="ppt-passport-assets__total">
+              <dt>{point}</dt><dd><b>{digits(balance)}</b></dd>
+            </dl>
             {breakdown.length > 0 && <dl className="ppt-passport-assets__breakdown">
               {breakdown.map(([tier, amount]) => <div key={tier}>
                 <dt><span aria-hidden="true">{assetIcons[tier]}</span>{assetNames[tier]}</dt><dd>{digits(amount)}</dd>

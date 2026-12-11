@@ -101,7 +101,8 @@
 }
 .ppt-passbook-row[data-voided] > span { text-decoration: line-through; }
 .ppt-passbook-amount, .ppt-passbook-balance { font-variant-numeric: tabular-nums; text-align: end; }
-.ppt-passbook-amount[role="cell"] { font: var(--ppt-look-strong); }
+.ppt-passbook-amount { font: var(--ppt-look-strong); }
+.ppt-passbook-table-head > :nth-child(3) { text-align: end; }
 .ppt-passbook [data-amount-tone="positive"] { color: var(--ppt-look-mint-deep); font-weight: 700; }
 .ppt-passbook [data-amount-tone="negative"] { color: var(--ppt-look-pink-deep); font-weight: 700; }
 .ppt-passbook-description small { margin-inline-start: 6px; }

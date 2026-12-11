@@ -10,8 +10,15 @@ for (const [width, height, left] of [[1920, 1080, 300], [1830, 974, 300], [1180,
     await openClassroomPassport(page)
     const dialog = passport(page)
     const job = taskRow(page, 'synthetic')
-    await expect(dialog.locator('.ppt-passport-assets__total')).toHaveText('1,520 星星幣')
-    await expect(dialog.locator('.ppt-passport-assets dt, .ppt-passport-assets dd'))
+    const total = dialog.locator('.ppt-passport-assets__total')
+    await expect(total.locator('dt, dd')).toHaveText(['星星幣', '1,520'])
+    expect(await total.evaluate(node => {
+      const amount = node.querySelector('dd').getBoundingClientRect()
+      const unit = node.querySelector('dt').getBoundingClientRect()
+      const space = Number.parseFloat(getComputedStyle(node).columnGap)
+      return [amount.right < unit.left, unit.left - amount.right === space]
+    })).toEqual([true, true])
+    await expect(dialog.locator('.ppt-passport-assets__breakdown :is(dt, dd)'))
       .toHaveText(['🍪貓餅乾', '1', '🐟小魚乾', '5', '💎剩餘星星幣', '20'])
     await expect(job.getByRole('heading', { name: assignment, exact: true })).toHaveCSS('font-size', '15px')
     await expect(job.locator('.ppt-look-tag')).toHaveCSS('font-size', '13px')

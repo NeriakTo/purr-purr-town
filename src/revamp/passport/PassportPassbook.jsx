@@ -160,7 +160,7 @@ function Ledger({ section, book, periodControls, ...actions }) {
       </div> : (
         <div role="table" aria-label="交易紀錄" className="ppt-passbook-table">
           <div role="row" className="ppt-passbook-row ppt-passbook-table-head">
-            <span role="columnheader">日期</span><span role="columnheader">摘要</span><span role="columnheader" className="ppt-passbook-amount">收支</span>
+            <span role="columnheader">日期</span><span role="columnheader">摘要</span><span role="columnheader">收支</span>
             <span role="columnheader" className="ppt-passbook-balance">結餘</span>
             <span role="columnheader" className="ppt-passbook-action">處理</span>
           </div>
