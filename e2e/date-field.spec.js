@@ -80,7 +80,7 @@ test('發布截止日整理打字，保留不合法文字並停用發布', async
     await expect(date).toHaveValue(shownDate(isoDate))
     await expect(submit).toBeEnabled()
   }
-  for (const input of ['2026/1/5', ' 2026/01/05 ']) {
+  for (const input of ['2026/1/5', ' 2026/01/05 ', ' 2026/1/5 ']) {
     await date.fill(input)
     await expect(date).toHaveValue(input)
     await title.focus()
@@ -145,6 +145,8 @@ test('鍵盤開月曆並循環 Tab，確認和跳出都返回文字框', async (
   const date = field(await openPublish(page), '截止日')
   const popup = calendar(page)
   await date.fill(isoDate)
+  await date.press('Shift+ArrowDown')
+  await expect(popup).toHaveCount(0)
   await date.press('Alt+ArrowDown')
   await expect(popup.locator('[data-day="2026-12-20"]')).toBeFocused()
   await button(popup, '上個月').focus()
@@ -165,6 +167,57 @@ test('鍵盤開月曆並循環 Tab，確認和跳出都返回文字框', async (
   await expect(popup).toHaveCount(0)
   await expect(date).toHaveValue('2026/12/21')
   await expect(date).toBeFocused()
+  await date.click()
+  await date.blur()
+  await expect(popup).toHaveCount(0)
+})
+
+test('月曆、選中日期、週末及欄位狀態符合外觀基準', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-11T02:00:00Z'))
+  await enterPublish(page)
+  const form = await openPublish(page)
+  const date = field(form, '截止日')
+  const title = field(form, '任務名稱')
+  const popup = calendar(page)
+  const icon = form.locator('.ppt-date-field__icon')
+  for (const [key, value] of Object.entries({ width: '18px', height: '18px', top: '13px', right: '12px', 'pointer-events': 'none' })) {
+    await expect(icon).toHaveCSS(key, value)
+  }
+  await date.fill('2026/12/20')
+  await date.click()
+  await expect(date).toHaveCSS('border-top-color', 'rgb(47, 125, 82)')
+  for (const [key, value] of Object.entries({ width: '340px', padding: '12px', 'border-radius': '14px', 'border-top-width': '1px' })) {
+    await expect(popup).toHaveCSS(key, value)
+  }
+  const weekday = popup.getByText('日', { exact: true })
+  await expect(weekday).toHaveCSS('font-size', '12px')
+  await expect(weekday).toHaveCSS('font-weight', '600')
+  const prev = button(popup, '上個月')
+  await expect(prev).toHaveCSS('width', '44px')
+  await expect(prev.locator('svg')).toHaveCSS('width', '18px')
+  const day = value => popup.locator(`[data-day="${value}"]`)
+  const selected = day('2026-12-20')
+  const today = day('2026-12-11')
+  const mark = target => target.locator('span')
+  for (const property of ['width', 'height']) {
+    await expect(selected).toHaveCSS(property, '44px')
+    await expect(mark(selected)).toHaveCSS(property, '34px')
+  }
+  await expect(mark(selected)).toHaveCSS('background-color', 'rgb(234, 246, 238)')
+  await expect(mark(selected)).toHaveCSS('color', 'rgb(185, 56, 58)')
+  await expect(mark(selected)).toHaveCSS('font-weight', '700')
+  await expect(mark(selected)).toHaveCSS('box-shadow', 'rgba(47, 125, 82, 0.16) 0px 0px 0px 4px')
+  await expect(mark(today)).toHaveCSS('background-color', 'rgb(47, 125, 82)')
+  await expect(mark(today)).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(mark(day('2026-11-29'))).toHaveCSS('color', 'rgb(154, 161, 167)')
+  await today.click()
+  await date.click()
+  await expect(today).toHaveAttribute('aria-pressed', 'true')
+  await expect(mark(today)).toHaveCSS('background-color', 'rgb(47, 125, 82)')
+  await expect(mark(today)).toHaveCSS('box-shadow', 'rgba(47, 125, 82, 0.16) 0px 0px 0px 4px')
+  await date.fill('2026/02/30')
+  await title.focus()
+  await expect(date).toHaveCSS('border-top-color', 'rgb(185, 56, 58)')
 })
 
 test.describe('觸控日期欄', () => {
