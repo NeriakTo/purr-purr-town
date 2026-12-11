@@ -25,7 +25,7 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
   const current = !reason && isCurrentCorrectionClass(db, scope)
   const { seats, preselected, taskState } = recordCorrectionSeats(projected?.rows ?? [], card.taskId, current)
   const notice = reason || (projected && current && TASK_NOTICES[taskState]) || failure
-  if (projected && current && selected === null) setSelected(preselected)
+  if (projected && current && taskState === 'open' && selected === null) setSelected(preselected)
   const selection = selected ?? preselected
   const selectable = seats.filter(person => person.eligible)
   const chosen = selectable.filter(person => selection.has(person.id))
