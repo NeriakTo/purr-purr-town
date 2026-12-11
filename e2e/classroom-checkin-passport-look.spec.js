@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { openClassroomPassport, openStudentCheckin, startCheckin } from './classroom-fixture.js'
+import { expectCheckinReturn } from './checkin-fixture.js'
+import { assignment, openClassroomPassport, openStudentCheckin, startCheckin } from './classroom-fixture.js'
 import { button, enter, openCard, passport, tab, taskRow } from './passport-fixture.js'
 
-test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' })
+test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
 test('老師點收的小隊色點沿用一般廣場的顏色', async ({ page }) => {
   await startCheckin(page)
@@ -161,4 +162,19 @@ test('護照在學狀態與分段同列，分段維持內容寬度', async ({ pa
   await expect(enrollment.getByRole('radio')).toHaveCount(4)
   const overflow = await enrollment.evaluate(node => node.scrollWidth - node.clientWidth)
   expect(overflow).toBe(0)
+})
+
+test('點收結果廣場顯示該輪日期，缺少對象時只顯示日期', async ({ page }) => {
+  const taskId = await startCheckin(page, { marked: true })
+  const task = page.locator('.ppt-today-card__body').filter({ hasText: assignment })
+  await button(page.locator('.ppt-checkin-footer'), '完成點收').click()
+  await expectCheckinReturn(page, task)
+  await task.click()
+  const title = page.locator('.ppt-plaza[data-checkin-round] .ppt-plaza__result-task')
+  await expect(title.getByText(assignment, { exact: true })).toBeVisible()
+  await expect.soft(title.locator('span')).toHaveText('11/15', { timeout: 3000 })
+
+  await page.evaluate(data => window.__pptTest.checkinResult.show(data), { taskId, title: assignment, count: 20 })
+  await expect.soft(title.locator('span')).toHaveText('11/28', { timeout: 3000 })
+  await expect.soft(title.locator('span')).toHaveCSS('color', 'rgb(107, 116, 123)', { timeout: 3000 })
 })
