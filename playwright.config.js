@@ -28,6 +28,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: `${webOrigin}/`,
+    locale: 'zh-TW',
     browserName: 'chromium',
     headless: true,
     trace: 'retain-on-failure',
