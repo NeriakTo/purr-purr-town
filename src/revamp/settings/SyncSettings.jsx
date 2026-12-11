@@ -7,6 +7,7 @@ import { useAppState } from '../app/use-app.js'
 import { getLocalSessionState, logout, sameLogin } from '../session/session.js'
 import { sameWorkspace } from '../session/login-identity.js'
 import { useOnline } from '../teacher-entry/use-online.js'
+import { shownDateTime } from '../ui/date-text.js'
 
 export function SyncSettings() {
   const { db, login, syncInputs } = useAppState()
@@ -22,8 +23,7 @@ export function SyncSettings() {
   const route = runtime?.getTransport()?.getRememberedRoute()?.via
   const status = expired ? '登入已到期' : offline ? '離線，登入仍有效' : '已登入'
   const connection = offline ? '尚未確認' : { direct: '直連', gas: '備援' }[route] ?? '尚未確認'
-  const expires = new Date(login.expiresAt)
-  const expiration = Number.isFinite(expires.valueOf()) ? expires.toLocaleString('zh-TW', { hour12: false }) : '—'
+  const expiration = shownDateTime(login.expiresAt) || '—'
 
   async function handleLogout() {
     if (inProgress.current) return
