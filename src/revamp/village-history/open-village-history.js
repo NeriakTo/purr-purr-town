@@ -13,7 +13,7 @@ export function openVillageHistory({ name, size }, { returnFocus } = {}) {
   if (existing) return existing.id
   const present = () => dialogStack.getStack().some(entry => entry.id === id)
   const close = () => dialogStack.closeTree(id)
-  const context = { db, scope, isActive: () => isCurrent() && present() }
+  const context = { db, scope, close, isActive: () => isCurrent() && present() }
   const id = openDialog({
     title: name, size, key, returnFocus, initialFocus: '.ppt-dialog__close',
     content: createElement(VillageHistory, { context }),

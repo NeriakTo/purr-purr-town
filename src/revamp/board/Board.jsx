@@ -10,6 +10,7 @@ import Icon from '../ui/Icon.jsx'
 import { openBoardEditor } from './board-editor.js'
 import DutyCard from './DutyCard.jsx'
 import { useBoardData } from './board-data.js'
+import { useBoardHistoryDestination } from './board-history-destination.js'
 import { useBoardPreview } from './board-preview.js'
 import boardIcon from './icons/board.png?no-inline'
 import boardIcon2x from './icons/board@2x.png?no-inline'
@@ -22,11 +23,12 @@ export default function Board() {
   const preview = useBoardPreview(scope, date)
   const live = useBoardData(scope, date)
   const board = live && (preview ? { ...live.data, eligibleRoster: undefined, payReceipt: undefined, ...preview.data } : live.data)
+  const destination = useBoardHistoryDestination(scope, date, Boolean(board))
   const historical = preview ? null : live?.historical
   const closeHistory = useRef(null)
   const payButton = useRef(null)
   const duty = board && <DutyCard key={JSON.stringify([scope?.accountId, scope?.classId, date, board.jobId])}
-    board={board} writeReason={reason} actions={preview?.actions ?? live.actions} payButton={payButton}
+    board={board} writeReason={reason} actions={preview?.actions ?? live.actions} payButton={payButton} destination={destination}
     onPay={historical ? () => openHistory(historical, payButton, closeHistory) : undefined} />
   const longRoster = board?.roster.length > 4
   const closeEditor = useRef(null)
