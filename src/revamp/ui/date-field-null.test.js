@@ -9,7 +9,7 @@ it.each([null, undefined])('日期欄位收到 %s 時，以空字串初始化', 
   try {
     const markup = renderToStaticMarkup(React.createElement(DateField, { value, onChange() {} }))
     expect(markup.match(/<input[^>]+>/)?.[0]).toContain('value=""')
-    expect(shownDate).toHaveBeenCalledExactlyOnceWith('')
+    expect(shownDate.mock.calls).toEqual([['']])
   } finally {
     shownDate.mockRestore()
   }
