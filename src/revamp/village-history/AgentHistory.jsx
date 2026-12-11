@@ -24,7 +24,7 @@ import {
   openManagementCorrection,
 } from './agent-history-management.js'
 import {
-  actionLabel, agentHistoryBatches, changeDescription, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
+  actionLabel, agentHistoryBatches, changeDescription, commentSubject, currentProduct, historyCurrencyNames, isCheckIn, isCorrection, isProduct,
   isSchoolwork, ledgerShopSubject, productChanges, productOriginal, requiresReview, resultLabels,
   schoolworkChanges, schoolworkOriginal, schoolworkSubject, signed, studentLabel, useAgentHistoryDate,
 } from './agent-history-model.js'
@@ -62,7 +62,7 @@ function openCurrent(member, trigger) {
 
 function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyNames, rows, deviceDate }) {
   const description = changeDescription(member)
-  const subject = !reversal && ledgerShopSubject(member, currencyNames)
+  const subject = !reversal && (commentSubject(member) || ledgerShopSubject(member, currencyNames))
   const { student } = member
   const destination = ledgerDestination(member)
   const canView = student && (destination ? member.result === 'changed' && (destination.transactionId || destination.itemId) :

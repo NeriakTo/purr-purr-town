@@ -17,18 +17,21 @@ const managementFields = {
 }
 const managementTypes = Object.keys(managementFields)
 const payrollTypes = new Set(['payroll.run', 'duty.pay'])
+const commentTypes = new Set(['comment.save', 'comment.set_lock', 'comment_assessment.save'])
 
 export const agentBatchSummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
-  ...classroomTypes, ...managementTypes, ...payrollTypes,
+  ...classroomTypes, ...managementTypes, ...payrollTypes, ...commentTypes,
 ])
 
 const correctableSchoolworkTypes = new Set(['task.create', 'task.update', 'task.void', 'task.restore', 'correction.set_due'])
 const productTypes = new Set(['product.save', 'product.retire'])
-const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes, ...classroomTypes, ...managementTypes])
+const correctableTypes = new Set([
+  ...correctableSchoolworkTypes, ...productTypes, ...classroomTypes, ...managementTypes, ...commentTypes,
+])
 
 // 其他成員仍保留結果，供老師查閱批次撤銷。
 export const agentBatchCorrectableTypes = new Set([
@@ -83,6 +86,23 @@ function projectProductChanges(type, change) {
     .map(field => ({ field, ...(before && { before: before[field] }), after: after[field] }))
 }
 
+function projectCommentChanges(type, payload, changes) {
+  const assessment = type === 'comment_assessment.save'
+  const change = changes?.find(({ entity }) => entity === (assessment ? 'comment_assessment' : 'comment'))
+  if (!change?.value) return []
+  const { prev_value: before, value: after } = change
+  if (assessment) {
+    return Object.entries(after).map(([field, value]) => ({ field, before: before?.[field] ?? '', after: value }))
+  }
+  if (type === 'comment.set_lock') {
+    return ['comment_locked', 'motto_locked']
+      .filter(field => (before?.[field] ?? false) !== after[field])
+      .map(field => ({ field, before: before?.[field] ?? false, after: after[field] }))
+  }
+  return ['observation', 'comment', 'motto'].filter(field => Object.hasOwn(payload, field))
+    .map(field => ({ field, before: before?.[field] ?? '', after: after[field] }))
+}
+
 function projectChanges(member, productChange) {
   const { type, changes, payload, transaction_id } = member
   if (type === 'tx.correct') {
@@ -90,6 +110,7 @@ function projectChanges(member, productChange) {
   }
   if (productTypes.has(type)) return projectProductChanges(type, productChange)
   if (correctableSchoolworkTypes.has(type)) return projectSchoolworkChanges(type, changes)
+  if (commentTypes.has(type)) return projectCommentChanges(type, payload, changes)
   return (changes ?? []).map(({ entity, key, prev_rev, rev }) => ({ entity, key, prev_rev, rev }))
 }
 
@@ -329,6 +350,7 @@ function projectMember(member, references) {
     ...(classroomTypes.has(type) ? projectClassroomMember(member, references) : { changes: projectChanges(member, productChange) }),
     ...(Object.hasOwn(managementFields, type) && projectManagementMember(member, references)),
     ...(payrollTypes.has(type) && projectPayrollMember(member, references)),
+    ...(commentTypes.has(type) && { student_id: payload.student_id, semester: payload.semester }),
   }
 }
 
