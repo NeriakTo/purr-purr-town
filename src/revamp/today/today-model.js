@@ -53,7 +53,12 @@ export function exemptStudentsOf(roster, subject) {
     if (status === 'home_study') return [{ id, seat, name, reason: '在家自學' }]
     if (status === 'enrolled' && subject && subjects.includes(subject)) return [{ id, seat, name, reason: subject }]
     return []
-  }).sort((left, right) => left.seat - right.seat)
+  }).sort((left, right) => {
+    const a = left.seat ?? Number.POSITIVE_INFINITY
+    const b = right.seat ?? Number.POSITIVE_INFINITY
+    if (a !== b) return a - b
+    return String(left.id).localeCompare(String(right.id))
+  })
 }
 
 // 一份作業在在學村民之間的人數：待收、完成、分母（扣掉請假、免交、不參與）。

@@ -48,7 +48,7 @@ export function PublishExemptions({ students }) {
     </button>
     {open && <ul id={listId}>
       {students.map(({ id, seat, name, reason }) => <li key={id}>
-        <b>{String(seat).padStart(2, '0')}</b><span>{name}</span><span>{reason}</span>
+        {seat != null && <b>{String(seat).padStart(2, '0')}</b>}<span>{name}</span><span>{reason}</span>
       </li>)}
     </ul>}
   </div>
