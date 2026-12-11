@@ -69,6 +69,9 @@ export default function DateCalendar({ id, input, month, today, selected, focusD
     function outside(event) {
       if (!inside(event.target)) onClose()
     }
+    function leave(event) {
+      if (inside(event.target) && !inside(event.relatedTarget)) onClose()
+    }
     function keys(event) {
       const fromInput = event.target === input
       const fromCalendar = calendar.contains(event.target)
@@ -97,6 +100,7 @@ export default function DateCalendar({ id, input, month, today, selected, focusD
     window.addEventListener('keydown', keys, true)
     window.addEventListener('pointerdown', outside, true)
     window.addEventListener('focusin', outside, true)
+    window.addEventListener('focusout', leave, true)
     panel?.addEventListener('animationend', place)
     place()
     if (focusDay.current) {
@@ -110,6 +114,7 @@ export default function DateCalendar({ id, input, month, today, selected, focusD
       window.removeEventListener('keydown', keys, true)
       window.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('focusin', outside, true)
+      window.removeEventListener('focusout', leave, true)
       panel?.removeEventListener('animationend', place)
     }
   }, [input, onClose, panel, focusDay])

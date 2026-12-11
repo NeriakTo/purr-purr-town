@@ -5,6 +5,7 @@ import { readDateText, shownDate } from './date-text.js'
 import './date-field.css'
 
 const DATE_ERROR = '請輸入有效日期。'
+const COMPLETE_DATE = /^(?:\d{8}|\d{4}[/-]\d{2}[/-]\d{2})$/
 
 export default function DateField({
   value, onChange, icon = true, onInvalidChange, className = '', disabled,
@@ -52,8 +53,7 @@ export default function DateField({
     const raw = event.target.value
     const parsed = readDateText(raw)
     const next = parsed.value ?? ''
-    setText(next && (raw.length === 10 || /^\d{8}$/.test(raw.normalize('NFKC')))
-      ? shownDate(next) : raw)
+    setText(next && COMPLETE_DATE.test(raw.normalize('NFKC')) ? shownDate(next) : raw)
     validate(parsed.kind === 'invalid')
     setShowInvalid(false)
     if (open && next) setMonth(next.slice(0, 7))
@@ -117,10 +117,10 @@ export default function DateField({
       onClick={event => {
         const pointer = event.nativeEvent.pointerType || pointerType.current
         pointerType.current = ''
-        showCalendar(Boolean(pointer && pointer !== 'mouse'))
+        if (pointer) showCalendar(pointer !== 'mouse')
       }}
       onKeyDown={event => {
-        if (event.key !== 'ArrowDown') return
+        if (event.key !== 'ArrowDown' || event.shiftKey || event.ctrlKey || event.metaKey) return
         event.preventDefault()
         showCalendar(true)
       }}
