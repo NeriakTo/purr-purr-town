@@ -123,7 +123,8 @@ for (const [width, height] of dutyViewports) {
     test(`${width}×${height} ${stage}符合外觀基準`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       const { batch } = await openDutyHistory(page, {
-        rows: dutyDestinationRows({ empty }), records: [empty ? priorEmpty : roster(today)], section: 'map',
+        rows: dutyDestinationRows({ empty }), records: [empty ? priorEmpty : roster(today)],
+        section: width === 390 ? 'work' : 'map',
       })
       await forward(batch).click()
       const card = await expectDestination(page, empty ? field : reset,

@@ -1,4 +1,9 @@
 .ppt-board { min-height: 0; }
+.ppt-board__head {
+  /* 32px 圖示鈕向兩側各延伸 6px，保留面板原本的對齊。 */
+  margin-inline-end: -6px;
+  padding-inline-end: 6px;
+}
 .ppt-board__head h2 { margin: 0; }
 .ppt-board__head .ppt-board__edit { margin-left: auto; }
 .ppt-board__duty-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -50,6 +55,19 @@
 .ppt-board__choices .ppt-board-btn {
   flex: 1 1 auto;
   padding: 0 5px;
+}
+
+.ppt-board__choices:has(+ .ppt-board__jobs) .ppt-look-btn {
+  --ppt-hit-bottom: 3px;
+}
+
+.ppt-board__jobs .ppt-look-btn {
+  --ppt-hit-top: 3px;
+  --ppt-hit-bottom: 3px;
+  min-height: 36px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .ppt-board__scroll {
