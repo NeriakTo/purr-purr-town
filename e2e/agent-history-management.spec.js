@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import {
-  actionRow, agentRows, button, details, dutyPay, enterManagementHistory, expand, managementBatch, managementCases, payroll, student,
+  actionRow, agentRows, button, details, dutyPay, enterManagementHistory, expand, managementBatch, managementCases,
+  noPayroll, payroll, student,
 } from './agent-history-management-fixture.js'
 
 const expectedActions = [
@@ -87,4 +88,42 @@ test('混合批次撤銷後保留規則的前往更正', async ({ page }) => {
   await button(card, '撤銷這批').click()
   await expect(agentRows(card).locator('td:nth-child(3)')).toHaveText(['已撤銷', '已撤銷', '可更正'])
   await expect(button(actionRow(card, '改規則'), '前往更正：規則 合成規則')).toHaveText('前往更正')
+})
+
+test('薪資依職務期別與金額分組並顯示跳過人次和值日人數', async ({ page }) => {
+  const { root } = await enterManagementHistory(page, { records: [payroll, noPayroll, dutyPay] })
+  const card = await expand(root, '合成管理批次')
+  const expected = [
+    ['這次發給 3 人，共 +35 積分', '合成職務甲 · 12/7～12/13 · 每人 +11：1號 測試01、2號 測試02',
+      '合成職務乙 · 一次性 · 每人 +13：3號 測試03', '這次不發的', '已發過：1 人次',
+      '跨切換日：1 項職務', '值日職務：從布告欄發'],
+    ['這次沒有發放', '這次不發的', '已發過：3 人次'],
+    ['這次發給 2 人，共 +100 積分', '12/8（二） · 每人 +50：5號 測試05、6號 測試06', '2 人已領過', '1 人待確認'],
+  ]
+  for (const [index, lines] of expected.entries()) {
+    await expect(details(agentRows(card).nth(index)).locator('p, h4')).toHaveText(lines)
+  }
+  await expect(root).not.toContainText(/2026-W50|\bonce\b|skipped_counts|student_id/)
+})
+
+test('薪資期別顯示日期、月份、學期並略過不認得的代號', async ({ page }) => {
+  const periods = ['2026-12-11', '2026-12', '115-1', '2026-W99', '合成未知期別']
+  const record = { ...payroll, students: [student(1)], skipped_counts: {}, paid: periods.map(period =>
+    ({ student: student(1), job: payroll.jobs[0], amount: 11, period })) }
+  const { root } = await enterManagementHistory(page, { records: [record] })
+  const card = await expand(root, '合成管理批次')
+  await expect(details(agentRows(card).first()).locator('p')).toHaveText([
+    '這次發給 1 人，共 +55 積分',
+    ...['12/11（五）', '2026 年 12 月', '115-1', '', ''].map(period => ['合成職務甲', period, '每人 +11：1號 測試01']
+      .filter(Boolean).join(' · ')),
+  ])
+})
+
+test('展開薪資後的單筆撤銷送出原操作編號', async ({ page }) => {
+  const { root, sent } = await enterManagementHistory(page, { records: [payroll] })
+  const card = await expand(root, '合成管理批次')
+  await button(agentRows(card).first(), '撤銷這筆').click()
+  await expect.poll(() => sent.map(({ type, payload }) => [type, payload])).toEqual([
+    ['op.undo', { target_op_id: '合成管理批次0' }],
+  ])
 })
