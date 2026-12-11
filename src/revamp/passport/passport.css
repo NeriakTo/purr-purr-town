@@ -231,10 +231,27 @@
   margin-block: 12px;
 }
 
+.ppt-passport-avatar-edit .ppt-passport-line > .ppt-look-btn,
+.ppt-passport-edit [data-add-exempt-rule].ppt-look-btn {
+  min-height: 0;
+  padding: 0 14px;
+}
+
 .ppt-passport-avatar-preview {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.ppt-passport-avatar-ring {
+  display: inline-grid; place-items: center; flex: none;
+  width: 48px; height: 48px; border-radius: 50%;
+  background: color-mix(in srgb, var(--sq, var(--ppt-look-mint)) 18%, var(--ppt-look-card));
+}
+
+.ppt-passport-avatar-ring :is(.ppt-avatar, img) {
+  border-radius: 50%;
+  overflow: hidden;
 }
 
 .ppt-passport-avatar-preview + .ppt-passport-avatar-preview {

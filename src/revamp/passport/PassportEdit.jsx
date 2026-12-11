@@ -60,7 +60,7 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         </div>
       </fieldset>
       <PassportAvatarPicker current={model.student.avatar ?? null} value={draft.avatar} students={model.students}
-        studentId={studentId} disabled={disabled} setValue={avatar => set('avatar', avatar)}
+        groupKey={model.student.group_key} studentId={studentId} disabled={disabled} setValue={avatar => set('avatar', avatar)}
         cancelOnEscapeRef={cancelAvatarPicker} savedId={editSavedId} />
       <fieldset disabled={disabled}>
         <fieldset className="ppt-passport-enrollment">
@@ -78,7 +78,7 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         <section className="ppt-passport-card">
           <div className="ppt-passport-line">
             <h3>自動免交規則</h3>
-            <button type="button" className="ppt-button" data-add-exempt-rule disabled={draft.rules.length >= 50}
+            <button type="button" className="ppt-button ppt-look-btn" data-add-exempt-rule disabled={draft.rules.length >= 50}
               onClick={() => set('rules', [...draft.rules, { keyword: '', taskType: model.types[0] }])}>新增規則</button>
           </div>
           {draft.rules.length === 0 && <p>尚未設定任何規則</p>}

@@ -6,7 +6,7 @@ import LookChoice from '../ui/LookChoice.jsx'
 
 const avatarText = value => avatarName(parseAvatarKey(value)) ?? '沒有頭像'
 
-export default function PassportAvatarPicker({ current, value, students, studentId, disabled, setValue, cancelOnEscapeRef, savedId }) {
+export default function PassportAvatarPicker({ current, value, groupKey, students, studentId, disabled, setValue, cancelOnEscapeRef, savedId }) {
   const id = useId()
   const [session, setOpening] = useState(null)
   const opening = session?.savedId === savedId ? session : null
@@ -18,6 +18,8 @@ export default function PassportAvatarPicker({ current, value, students, student
   const currentKey = parseAvatarKey(current)
   const selectedKey = parseAvatarKey(value)
   const tabKey = selectedKey ?? AVATAR_CATALOG[0].key
+  const squadColor = typeof groupKey === 'string' && /^[a-f]$/i.test(groupKey)
+    ? 'var(--ppt-look-flag-' + groupKey.toLowerCase() + ')' : undefined
 
   function close() {
     setOpening(null)
@@ -67,14 +69,18 @@ export default function PassportAvatarPicker({ current, value, students, student
     group.current?.querySelector('[data-avatar-option="' + next + '"]')?.focus()
   }
 
-  return <div className="ppt-passport-avatar-edit">
+  return <div className="ppt-passport-avatar-edit" style={{ '--sq': squadColor }}>
     <div className="ppt-passport-line">
       <strong>頭像</strong>
       <span className="ppt-passport-avatar-preview" aria-label="目前頭像">
-        <Avatar value={current} />{avatarText(current)}
+        <span className="ppt-passport-avatar-ring"><Avatar value={current} displaySize={44} preferHighDensity /></span>
+        {avatarText(current)}
       </span>
-      {selectedKey !== currentKey && <span className="ppt-passport-avatar-preview"><Avatar value={value} />{avatarText(value)}</span>}
-      <button type="button" className="ppt-button" ref={opener} disabled={disabled}
+      {selectedKey !== currentKey && <span className="ppt-passport-avatar-preview">
+        <span className="ppt-passport-avatar-ring"><Avatar value={value} displaySize={44} preferHighDensity /></span>
+        {avatarText(value)}
+      </span>}
+      <button type="button" className="ppt-button ppt-look-btn" ref={opener} disabled={disabled}
         aria-expanded={Boolean(opening)} aria-controls={opening ? id : undefined}
         onClick={() => { if (!opening) setOpening({ value, focusKey: tabKey, savedId }) }}>更換頭像</button>
     </div>
