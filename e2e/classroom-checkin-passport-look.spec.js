@@ -174,7 +174,10 @@ test('點收結果廣場顯示該輪日期，缺少對象時只顯示日期', as
   await expect(title.getByText(assignment, { exact: true })).toBeVisible()
   await expect.soft(title.locator('span')).toHaveText('11/15', { timeout: 3000 })
 
+  await button(page.locator('.ppt-checkin-result'), '關掉').click()
+  await expect(title).toHaveCount(0)
   await page.evaluate(data => window.__pptTest.checkinResult.show(data), { taskId, title: assignment, count: 20 })
+  await expect(page.locator('[data-checkin-round="checkin-example-round"]')).toBeVisible()
   await expect.soft(title.locator('span')).toHaveText('11/28', { timeout: 3000 })
   await expect.soft(title.locator('span')).toHaveCSS('color', 'rgb(107, 116, 123)', { timeout: 3000 })
 })
