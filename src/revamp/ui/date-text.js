@@ -20,7 +20,7 @@ export function readDateText(text) {
   const normalized = text.normalize('NFKC').trim()
   if (!normalized) return { kind: 'empty' }
 
-  const separated = /^(\d{4})([/\-])(\d{1,2})\2(\d{1,2})$/.exec(normalized)
+  const separated = /^(\d{4})([/-])(\d{1,2})\2(\d{1,2})$/.exec(normalized)
   const compact = /^(\d{4})(\d{2})(\d{2})$/.exec(normalized)
   if (!separated && !compact) return { kind: 'invalid' }
 

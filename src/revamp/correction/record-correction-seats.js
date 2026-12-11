@@ -14,7 +14,10 @@ function unavailableLabel(person, status, blocked) {
 
 export function recordCorrectionSeats(rows, taskId, current) {
   const task = rows.find(row => row.entity === 'task' && row.key.task_id === taskId)
-  const available = Boolean(task && !task.value?.voided)
+  let taskState = 'open'
+  if (!task) taskState = 'missing'
+  else if (task.value?.voided) taskState = 'voided'
+  const available = taskState === 'open'
   const submissions = new Map(rows.filter(row => row.entity === 'submission' && row.key.task_id === taskId)
     .map(row => [row.key.student_id, row.value]))
   const blocked = blockedCorrectionStudents(rows, taskId)
@@ -28,5 +31,5 @@ export function recordCorrectionSeats(rows, taskId, current) {
     if (eligible) preselected.add(person.id)
     return { ...person, eligible, label: unsubmitted ? '未交' : reason, unsubmitted }
   })
-  return { seats, preselected }
+  return { seats, preselected, taskState }
 }
