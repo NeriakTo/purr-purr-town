@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
-import { button, enterPublish, field, openHistory } from './date-field-fixture.js'
+import { button, enterPublish, field, openFunction, openHistory } from './date-field-fixture.js'
 import { skipDefaultDemoTasks } from './demo-fixture.js'
+import { readLogin } from './teacher-entry-fixture.js'
 
 test.use({ timezoneId: 'America/Los_Angeles', reducedMotion: 'reduce' })
 
@@ -67,4 +68,20 @@ test('舊版扣分候選顯示台北日期並保留資料日期屬性', async ({
   const candidateTime = question.locator('.ppt-history__candidates time')
   await expect(candidateTime).toHaveAttribute('datetime', '2026-11-28')
   await expect(candidateTime).toHaveText('2026/11/28')
+})
+
+test.describe('雲端同步到期時間', () => {
+  test.use({ timezoneId: 'UTC' })
+
+  test('UTC 裝置顯示台北時間，補零且保留到分鐘', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-01T22:05:09Z'))
+    await enterPublish(page)
+    const root = await openFunction(page, 'settings', '村莊設定')
+    await root.getByRole('tab', { name: '雲端同步', exact: true }).click()
+    const panel = root.getByRole('tabpanel', { name: '雲端同步', exact: true })
+    const { expiresAt } = await readLogin(page)
+    const expected = new Date(Date.parse(expiresAt) + 8 * 60 * 60 * 1000)
+      .toISOString().slice(0, 16).replaceAll('-', '/').replace('T', ' ')
+    await expect(panel.locator('dt', { hasText: /^到期時間$/ }).locator('+ dd')).toHaveText(expected)
+  })
 })
