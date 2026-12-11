@@ -70,3 +70,19 @@ test('護照資產總額用主要文字色，拆分用杏色，兩處都用等�
     await expect.soft(amount).toHaveCSS('font-variant-numeric', 'tabular-nums')
   }
 })
+
+test('自動免交規則的移除鈕與新增規則使用相同外觀', async ({ page }) => {
+  await openClassroomPassport(page)
+  const dialog = passport(page)
+  await tab(page, '編輯資料').click()
+  const add = button(dialog, '新增規則')
+  await add.click()
+  const remove = button(dialog, '移除')
+  await expect(remove).toBeVisible()
+  await page.mouse.move(0, 0)
+  const face = locator => locator.evaluate(node => {
+    const style = getComputedStyle(node)
+    return { border: style.border, face: style.backgroundColor, radius: style.borderRadius, shadow: style.boxShadow }
+  })
+  expect(await face(remove)).toEqual(await face(add))
+})
