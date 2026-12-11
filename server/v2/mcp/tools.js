@@ -520,6 +520,14 @@ function projectReceipt(receipt, { type, payload }, class_id) {
     return projected
   }
   if (type === 'shop.purchase' || type === 'inventory.use') return projected
+  if (['comment.save', 'comment.set_lock', 'comment_assessment.save'].includes(type)) {
+    if (code === 'STALE_STATE' && current) {
+      const { student_id, semester } = payload
+      const { rev, last_op_id } = current
+      projected.current = { student_id, semester, rev, last_op_id }
+    }
+    return projected
+  }
   const scope = type.split('.')[0]
   if (Object.hasOwn(managementTargetKeys, scope) || type === 'payroll.run') {
     return projectManagementReceipt(projected, receipt, type, payload, scope)
