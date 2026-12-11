@@ -247,4 +247,95 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
       call_id, receipts: [receipt(correction, 'OK', 4)],
     })
   })
+
+  test('三種過期收據只投影目標及版本，其餘拒絕不回傳現況或正文', async () => {
+    const f = await fixture()
+    const seed = [
+      f.op('comment.save', { comment: '合成原評語記號', observation: '合成原觀察記號', motto: '合成原箴言記號' }),
+      f.op('comment.set_lock', { comment_locked: true, motto_locked: false }, 1),
+      f.op('comment_assessment.save', { school_service: '合成原評量記號' }),
+    ]
+    const markers = [
+      '測試01', '合成原評語記號', '合成原觀察記號', '合成原箴言記號', '合成原評量記號', '合成批次備註記號',
+      '合成送入評語記號', '合成送入觀察記號', '合成送入評量記號',
+    ]
+    const assertPrivate = value => {
+      for (const marker of markers) expect(JSON.stringify(value)).not.toContain(marker)
+    }
+    const created = await f.call('submit_operations', { call_id: randomUUID(), ops: seed, note: markers[5] })
+    assertPrivate(created)
+    expect(created.structuredContent.receipts).toEqual(seed.map((op, index) => receipt(op, 'OK', index + 1)))
+
+    const stale = [
+      f.op('comment.save', { comment: markers[6], observation: markers[7] }),
+      f.op('comment.set_lock', { comment_locked: false, motto_locked: false }),
+      f.op('comment_assessment.save', { school_service: markers[8] }),
+    ]
+    const locked = f.op('comment.save', { comment: markers[6], observation: markers[7] }, 2)
+    const other = await addAgentClass(f.client)
+    await f.client.query("UPDATE ppt.students SET name = '測試01' WHERE class_id = $1", [other.classId])
+    const rejected = stale.flatMap(operation => [other.studentId, randomUUID()].map(student_id => ({
+      ...operation, op_id: randomUUID(), payload: { ...operation.payload, student_id },
+    })))
+    const call_id = randomUUID()
+    const response = await f.call('submit_operations', { call_id, ops: [...stale, locked, ...rejected] })
+    assertPrivate(response)
+    expect(response.structuredContent).toEqual({
+      call_id,
+      receipts: [
+        ...stale.map((op, index) => ({
+          ...receipt(op, 'STALE_STATE'),
+          current: { ...f.key, rev: index === 2 ? 1 : 2, last_op_id: seed[index === 2 ? 2 : 1].op_id },
+        })),
+        receipt(locked, 'COMMENT_LOCKED'),
+        ...rejected.map(op => receipt(op, 'NOT_FOUND')),
+      ],
+    })
+    expect(await f.stored(rejected)).toEqual(rejected.map(({ op_id }) => ({ op_id, status: 'rejected', code: 'NOT_FOUND' })))
+    const foreignCall = randomUUID()
+    const foreign = await f.call('submit_operations', { class_id: other.classId, call_id: foreignCall, ops: rejected })
+    expect(foreign.structuredContent).toEqual({ call_id: foreignCall, status: 'retry', code: 'CLASS_FORBIDDEN' })
+    expect((await f.client.query('SELECT op_id FROM ppt.operations WHERE class_id = $1', [other.classId])).rows).toEqual([])
+
+    await f.client.query("UPDATE ppt.classes SET status = 'archived' WHERE class_id = $1", [f.classId])
+    const archived = stale.map(operation => ({ ...operation, op_id: randomUUID() }))
+    const archivedCall = randomUUID()
+    const archivedResult = await f.call('submit_operations', { call_id: archivedCall, ops: archived })
+    assertPrivate(archivedResult)
+    expect(archivedResult.structuredContent).toEqual({
+      call_id: archivedCall, receipts: archived.map(op => receipt(op, 'CLASS_ARCHIVED')),
+    })
+    expect(await f.stored(archived)).toEqual(archived.map(({ op_id }) => ({ op_id, status: 'rejected', code: 'CLASS_ARCHIVED' })))
+    assertPrivate(await f.call('get_agent_batches', {}))
+  })
+
+  test('工具拒收缺欄或非法欄位，SQL 對不合法本文留下拒絕收據', async () => {
+    const f = await fixture()
+    const invalid = [
+      f.op('comment.save', { observation: '合'.repeat(5001) }),
+      f.op('comment.save', { comment: '合'.repeat(2001) }),
+      f.op('comment.save', { motto: '合'.repeat(201) }),
+      f.op('comment.save', { comment_locked: false }),
+      f.op('comment.save', {}),
+      f.op('comment.set_lock', { motto_locked: false }),
+      f.op('comment.set_lock', { comment_locked: true, motto_locked: '合成非法字串' }),
+      f.op('comment_assessment.save', { respect_1: '合成無效評分' }),
+      f.op('comment_assessment.save', { respect_6: '' }),
+      f.op('comment_assessment.save', {}),
+      f.op('comment_assessment.save', { group_activity: false }),
+      f.op('comment.save', { comment: '', semester: '115-9' }),
+      f.op('comment.save', { comment: '', student_id: '' }),
+    ]
+    const missingExpect = [
+      f.op('comment.save', { comment: '' }),
+      f.op('comment.set_lock', { comment_locked: false, motto_locked: false }),
+      f.op('comment_assessment.save', { respect_1: '' }),
+    ].map(({ op_id, type, payload }) => ({ op_id, type, payload }))
+    for (const op of [...invalid, ...missingExpect]) {
+      expect(await f.call('submit_operations', { call_id: randomUUID(), ops: [op] })).toEqual(invalidTool)
+    }
+    expect(await f.stored([...invalid, ...missingExpect])).toEqual([])
+    expect((await f.sql(invalid)).map(({ code }) => code)).toEqual(invalid.map(() => 'INVALID_PAYLOAD'))
+    expect(await f.stored(invalid)).toEqual(invalid.map(({ op_id }) => ({ op_id, status: 'rejected', code: 'INVALID_PAYLOAD' })))
+  })
 })
