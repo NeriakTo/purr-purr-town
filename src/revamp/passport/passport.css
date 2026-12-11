@@ -182,7 +182,7 @@
 .ppt-passport-enrollment .ppt-look-seg__item:has(input:checked) {
   background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1);
 }
-.ppt-passport-enrollment input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.ppt-passport-enrollment input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
 .ppt-passport-enrollment label:has(input:focus-visible) { outline: 2px solid var(--ppt-look-mint-deep); outline-offset: 1px; }
 .ppt-passport-enrollment .ppt-look-seg__item.ppt-button:has(input:disabled) {
   border: 1px dashed var(--ppt-dis-line); cursor: not-allowed; opacity: .45;
