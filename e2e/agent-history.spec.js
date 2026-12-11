@@ -925,7 +925,7 @@ test('地圖上的作業更正能存目前投影，回摘要保留昨天、展�
   const edit = editDialog(page)
   await expect(edit.getByLabel('任務名稱')).toHaveValue('合成作業甲現況')
   await expect(edit.getByLabel('頁碼')).toHaveValue('第 31 頁')
-  await expect(edit.getByLabel('截止日')).toHaveValue('2026-12-09')
+  await expect(edit.getByLabel('截止日')).toHaveValue('2026/12/09')
   await returnToSummary(edit).click()
   await expect(opener).toBeFocused()
   await expect(dateMenu(root)).toHaveValue('2026-12-05')
@@ -1012,7 +1012,7 @@ test('只有被小野改過的落點顯示當時的修改前值', async ({ page 
   const edited = await toggle(root, '昨天作業')
   await correct(edited).click()
   await expect(original(edit)).toHaveText('小野修改前：截止日 12/7（一）、頁碼 第 24～25 頁')
-  await expect(edit.getByLabel('截止日')).toHaveValue('2026-12-09')
+  await expect(edit.getByLabel('截止日')).toHaveValue('2026/12/09')
   await returnToSummary(edit).click()
 
   const due = await toggle(root, '昨天期限')
