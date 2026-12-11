@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
 import { definitions } from '../../src/revamp/ops/index.js'
@@ -50,6 +51,35 @@ async function expectSavedSetting(client, op) {
     warnings: [],
   })
   expect(await settingRows(client, class_id, key)).toEqual([{ value, rev: 1, last_op_id: op_id }])
+}
+
+async function subjectFunctions(client) {
+  const { rows } = await client.query(`
+    SELECT pg_get_functiondef(p.oid) AS definition, p.proacl
+    FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+    WHERE n.nspname IN ('ppt', 'ppt_agent')
+    ORDER BY n.nspname, p.proname, p.proargtypes
+  `)
+  return rows
+}
+
+async function replaySubjectSql(client, sql) {
+  await client.query('SET ROLE ppt_owner')
+  try {
+    await client.query(sql)
+  } finally {
+    await client.query('RESET ROLE')
+  }
+}
+
+async function classSubjectData(client, classId) {
+  const { rows } = await client.query(`
+    SELECT
+      (SELECT to_jsonb(s) FROM ppt.settings_entries AS s WHERE class_id = $1 AND key = 'subjects') AS setting,
+      (SELECT to_jsonb(s) FROM ppt.students AS s WHERE class_id = $1) AS student,
+      (SELECT to_jsonb(t) FROM ppt.tasks AS t WHERE class_id = $1) AS task
+  `, [classId])
+  return rows
 }
 
 test.each(invalidValues)('操作層拒絕科目清單：%s', (_, value) => {
@@ -128,5 +158,35 @@ describeDatabase('班級科目清單限制', () => {
     const { client } = database()
     const { classId } = await addClass(client, { students: [] })
     await expectSavedSetting(client, setSetting(classId, 'taskTypes', taskTypes))
+  })
+
+  test('舊版重套新版後函式與權限等同全新安裝，保留資料並拒絕新的 51 字科目', async () => {
+    const { client } = database()
+    const installed = await subjectFunctions(client)
+    const migration = '999-zi-subject-exemptions.sql'
+    const oldSql = execFileSync('git', ['show', '627e522:server/db-v2/sql/' + migration], {
+      cwd: new URL('../../', import.meta.url), encoding: 'utf8',
+    })
+    await replaySubjectSql(client, oldSql)
+
+    const { classId } = await addClass(client)
+    const existing = setSetting(classId, 'subjects', [longSubject, '合成科目'])
+    await expectSavedSetting(client, existing)
+    await client.query("UPDATE ppt.students SET name = '測試01', exempt_subjects = $2 WHERE class_id = $1",
+      [classId, JSON.stringify(['合成科目'])])
+    await client.query(`
+      INSERT INTO ppt.tasks (class_id, task_id, title, task_type, published_on, due_on, semester, subject)
+      VALUES ($1, '合成作業編號', '合成作業', '合成任務類型', '2026-11-21', '2026-11-22', '115-1', '合成科目')
+    `, [classId])
+    const beforeReplay = await classSubjectData(client, classId)
+
+    const newSql = await readFile(new URL('./sql/' + migration, import.meta.url), 'utf8')
+    await replaySubjectSql(client, newSql)
+    expect(await subjectFunctions(client)).toEqual(installed)
+    expect(await classSubjectData(client, classId)).toEqual(beforeReplay)
+
+    const op = setSetting(classId, 'subjects', [longSubject], 1)
+    expect(await submit(client, op)).toEqual(rejectedReceipt(op))
+    expect(await classSubjectData(client, classId)).toEqual(beforeReplay)
   })
 })
