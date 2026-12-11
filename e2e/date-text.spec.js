@@ -215,7 +215,7 @@ async function connectSample(page, date, rows, { payroll = [], replyToOperation 
 test('量測桌機與平板的發薪預覽及桌機收據', async ({ page }) => {
   const time = payrollDate + 'T08:00:00Z'
   const rows = [
-    ...DEMO_ROWS.map(row => row.entity === 'job' ? { ...row, rev: 2, value: { ...row.value, disabled: true } } : row),
+    ...DEMO_ROWS,
     jobRow(dailyJob, '合成每日職務', 'daily', [1]),
     jobRow(monthlyJob, '合成每月職務', 'monthly', [2]),
   ]
@@ -241,6 +241,9 @@ test('量測桌機與平板的發薪預覽及桌機收據', async ({ page }) => 
   const pay = dialog(page, '發放薪資')
   await expect(pay.getByText('合成每月職務', { exact: true })).toBeVisible()
   await expect(pay.getByText('已發過：合成每日職務', { exact: true })).toBeVisible()
+  await expect(pay.getByText('1號 測試01 · 2026/11/13 發過', { exact: true })).toBeVisible()
+  await expect(pay.getByText('期別：2026/11/15', { exact: true })).toBeVisible()
+  await expect(pay.getByText('期別：2026 年 11 月', { exact: true })).toBeVisible()
   await measureDateText(page, pay, '發薪預覽')
   await page.setViewportSize({ width: 1180, height: 820 })
   await measureDateText(page, pay, '發薪預覽')
@@ -251,7 +254,7 @@ test('量測桌機與平板的發薪預覽及桌機收據', async ({ page }) => 
 })
 
 test('量測連線面板的截止日拒收對照表', async ({ page }) => {
-  const time = '2026-12-02T00:00:00Z'
+  const time = '2026-12-02T12:00:00Z'
   const task = historyTask('synthetic-rejected-date', '2026-12-02')
   task.value.published_on = '2026-12-01'
   task.value.title = '合成改日作業'
