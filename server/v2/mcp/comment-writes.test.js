@@ -5,6 +5,7 @@ import { withViewRole } from '../../db-v2/test-support/agent-views.js'
 import { commentRow } from '../../db-v2/test-support/comments.js'
 import { submit } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
+import { queryAgentBatches } from '../read/agent-batches.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
@@ -20,7 +21,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
   beforeAll(async () => { db = await openWebTestDatabase() }, 15000)
   afterAll(async () => { await db?.close() }, 15000)
 
-  async function fixture() {
+  async function fixture(http = false) {
     const { client } = db
     const { classId, studentIds } = await addAgentClass(client, 3)
     await client.query(
@@ -31,20 +32,21 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
     await runTokenCommand(pool, ['issue', '--label', '合成權杖', '--class', classId], value => { token = value })
     const app = buildMcpApp({ pool })
     onTestFinished(() => app.close())
+    const origin = http ? await app.listen({ host: '127.0.0.1', port: 0 }) : null
     const key = { student_id: studentIds[0], semester: '115-1' }
     const op = (type, fields, expectRev = 0) => ({
       op_id: randomUUID(), type, payload: { ...key, ...fields },
       expect: typeof expectRev === 'number' ? { rev: expectRev } : expectRev,
     })
     async function call(name, args, bearer = token) {
-      const response = await app.inject({
-        method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + bearer },
-        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-          name, arguments: { class_id: classId, ...args },
-        } },
-      })
-      expect(response.statusCode).toBe(200)
-      return response.json().result
+      const headers = { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' }
+      const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name, arguments: { class_id: classId, ...args },
+      } }
+      const response = origin ? await fetch(origin + '/mcp', { method: 'POST', headers, body: JSON.stringify(payload) })
+        : await app.inject({ method: 'POST', url: '/mcp', headers, payload })
+      expect(response.status ?? response.statusCode).toBe(200)
+      return (await response.json()).result
     }
     async function write(ops, args = {}) {
       const result = await call('submit_operations', { call_id: randomUUID(), ops, ...args })
@@ -337,5 +339,168 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
     expect(await f.stored([...invalid, ...missingExpect])).toEqual([])
     expect((await f.sql(invalid)).map(({ code }) => code)).toEqual(invalid.map(() => 'INVALID_PAYLOAD'))
     expect(await f.stored(invalid)).toEqual(invalid.map(({ op_id }) => ({ op_id, status: 'rejected', code: 'INVALID_PAYLOAD' })))
+  })
+
+  test('清空四種欄位照樣寫入，老師摘要保留新建、缺鍵、鎖定與清空的逐欄前後值', async () => {
+    const f = await fixture()
+    const text = { observation: '合成逐欄觀察', comment: '合成逐欄評語', motto: '合成逐欄箴言' }
+    const assess = { respect_1: '完全符合', respect_suggestion: '合成逐欄建議' }
+    const seed = [
+      f.op('comment.save', text),
+      f.op('comment.set_lock', { comment_locked: false, motto_locked: true }, 1),
+      f.op('comment_assessment.save', assess),
+      f.op('comment_assessment.save', { group_activity: '合成首次活動' }, 1),
+    ]
+    const clear = [
+      f.op('comment.save', { comment: '' }, 2),
+      f.op('comment.save', { observation: '' }, 3),
+      f.op('comment_assessment.save', { respect_1: '' }, 2),
+      f.op('comment_assessment.save', { respect_suggestion: '' }, 3),
+    ]
+    const before = await f.write(seed)
+    const after = await f.write(clear)
+    expect(after.receipts).toEqual(clear.map((op, index) => receipt(op, 'OK', index + 5)))
+    const target = { classId: f.classId, studentId: f.key.student_id }
+    const { observation, comment, motto, locked_motto } = await commentRow(f.client, target)
+    expect({ observation, comment, motto, locked_motto }).toEqual({
+      observation: '', comment: '', motto: text.motto, locked_motto: true,
+    })
+    expect((await f.client.query(
+      'SELECT fields FROM ppt.comment_assessments WHERE class_id = $1 AND student_id = $2 AND semester = $3',
+      [f.classId, f.key.student_id, f.key.semester],
+    )).rows).toEqual([{ fields: { respect_1: '', respect_suggestion: '', group_activity: '合成首次活動' } }])
+
+    const summaries = await queryAgentBatches(f.client, f.classId, new Date())
+    const select = batch => ({
+      seats: batch.seats,
+      members: batch.members.map(({ result, can_undo, student, student_id, semester, changes }) => ({
+        result, can_undo, student, student_id, semester, changes: [...changes].sort((a, b) => a.field.localeCompare(b.field)),
+      })),
+    })
+    const expected = changes => ({
+      seats: [1], members: changes.map(entries => ({
+        result: 'correctable', can_undo: false, student: { id: f.key.student_id, seat: 1, name: '測試01' }, ...f.key,
+        changes: entries.map(([field, before, after]) => ({ field, before, after })),
+      })),
+    })
+    expect(select(summaries.find(({ batch_id }) => batch_id === before.call_id))).toEqual(expected([
+      [['comment', '', text.comment], ['motto', '', text.motto], ['observation', '', text.observation]],
+      [['motto_locked', false, true]],
+      [['respect_1', '', assess.respect_1], ['respect_suggestion', '', assess.respect_suggestion]],
+      [['group_activity', '', '合成首次活動']],
+    ]))
+    expect(select(summaries.find(({ batch_id }) => batch_id === after.call_id))).toEqual(expected([
+      [['comment', text.comment, '']], [['observation', text.observation, '']],
+      [['respect_1', assess.respect_1, '']], [['respect_suggestion', assess.respect_suggestion, '']],
+    ]))
+  })
+
+  test.each([false, true])('混合批次撤銷只還原點數，評語與評量保留可更正（工具回覆 %s）', async useTool => {
+    const f = await fixture()
+    const target = { classId: f.classId, studentId: f.key.student_id }
+    const initial = f.op('comment.save', { comment: '合成撤銷前評語' })
+    await f.write([initial])
+    const mixed = [
+      f.op('comment_assessment.save', { school_service: '合成不可撤評量' }),
+      f.op('comment.set_lock', { comment_locked: false, motto_locked: true }, 1),
+      f.op('comment.save', { comment: '合成不可撤評語' }, 2),
+      { op_id: randomUUID(), type: 'points.adjust', payload: { student_id: f.key.student_id, amount: 4 } },
+    ]
+    const batch_id = randomUUID()
+    await f.write(mixed, { call_id: batch_id })
+    const individual = mixed.slice(0, 3).map(({ op_id }) => ({
+      op_id: randomUUID(), type: 'op.undo', payload: { target_op_id: op_id },
+    }))
+    expect(await f.stored(individual)).toEqual([])
+    const call_id = randomUUID()
+    expect(await f.write(individual, { call_id })).toEqual({
+      call_id, receipts: individual.map(op => receipt(op, 'NOT_UNDOABLE')),
+    })
+    expect(await f.stored(individual)).toEqual(individual.map(({ op_id }) => ({
+      op_id, status: 'rejected', code: 'NOT_UNDOABLE',
+    })))
+    const undo = { op_id: randomUUID(), type: 'batch.undo', payload: { batch_id, expect_op_count: 4 } }
+    const before = await commentRow(f.client, target)
+    const assessmentQuery = 'SELECT * FROM ppt.comment_assessments WHERE class_id = $1'
+    const assessmentBefore = (await f.client.query(assessmentQuery, [f.classId])).rows
+    const raw = useTool ? await f.call('submit_operations', { call_id: randomUUID(), ops: [undo] }) : await f.sql([undo])
+    const [reply] = useTool ? raw.structuredContent.receipts : raw
+    const [points, ...changes] = mixed.toReversed()
+    if (useTool) {
+      expect(reply.result.items).toEqual([
+        { target_op_id: points.op_id, code: 'OK' },
+        ...changes.map(({ op_id }) => ({ target_op_id: op_id, code: 'NOT_UNDOABLE' })),
+      ])
+      for (const marker of ['合成撤銷前評語', '合成不可撤評量', '合成不可撤評語', '測試01']) {
+        expect(JSON.stringify(raw)).not.toContain(marker)
+      }
+    } else {
+      expect(reply.result.items.map(({ target_op_id, outcome, code }) => ({ target_op_id, outcome, code }))).toEqual([
+        { target_op_id: points.op_id, outcome: 'undone', code: undefined },
+        ...changes.map(({ op_id }) => ({ target_op_id: op_id, outcome: 'skipped', code: 'NOT_UNDOABLE' })),
+      ])
+    }
+    expect(await commentRow(f.client, target)).toEqual(before)
+    expect((await f.client.query(assessmentQuery, [f.classId])).rows).toEqual(assessmentBefore)
+    const batches = await queryAgentBatches(f.client, f.classId, new Date())
+    expect(batches.find(row => row.batch_id === batch_id).members.map(({ result, can_undo }) => ({ result, can_undo }))).toEqual([
+      ...Array.from({ length: 3 }, () => ({ result: 'correctable', can_undo: false })),
+      { result: 'undone', can_undo: false },
+    ])
+  })
+
+  test('本機 HTTP 讀原值、同批解鎖後修改，再用讀到的原值還原並鎖回', async () => {
+    const f = await fixture(true)
+    const original = { observation: '合成原始觀察', comment: '合成原始評語', motto: '合成原始箴言' }
+    const assessment = { respect_1: '部分符合', cleanliness_2: '待改進', group_activity: '合成原始活動' }
+    const seed = [
+      f.op('comment.save', original),
+      f.op('comment.set_lock', { comment_locked: true, motto_locked: false }, 1),
+      f.op('comment_assessment.save', assessment),
+    ]
+    await f.write(seed)
+    const read = async () => {
+      const { structuredContent } = await f.call('get_comments', f.key)
+      return structuredContent.comments[0]
+    }
+    const row = await read()
+    const unlock = f.op('comment.set_lock', { comment_locked: false, motto_locked: row.locked_motto }, row.rev)
+    const edit = f.op('comment.save', { comment: '合成修改評語' }, { after_op: unlock.op_id })
+    const observation = f.op('comment.save', { observation: '合成修改觀察' }, { after_op: edit.op_id })
+    const motto = f.op('comment.save', { motto: '合成修改箴言' }, { after_op: observation.op_id })
+    const assess = f.op('comment_assessment.save', {
+      respect_1: '', cleanliness_2: '大部分符合', group_activity: '合成修改活動',
+    }, row.assessment_rev)
+    const changes = [unlock, edit, observation, motto, assess]
+    const edited = await f.write(changes)
+    expect(edited.receipts).toEqual(changes.map((op, index) => receipt(op, 'OK', index + 4)))
+    const changed = await read()
+    expect(changed).toEqual({
+      ...row, comment: '合成修改評語', observation: '合成修改觀察', motto: '合成修改箴言',
+      locked_comment: false, rev: row.rev + 4, last_op_id: motto.op_id,
+      assessment: { respect_1: '', cleanliness_2: '大部分符合', group_activity: '合成修改活動' },
+      assessment_rev: row.assessment_rev + 1, assessment_last_op_id: assess.op_id,
+    })
+    const summary = (await queryAgentBatches(f.client, f.classId, new Date())).find(({ batch_id }) => batch_id === edited.call_id)
+    expect(summary.members.flatMap(member => member.changes).sort((a, b) => a.field.localeCompare(b.field))).toEqual([
+      { field: 'cleanliness_2', before: '待改進', after: '大部分符合' },
+      { field: 'comment', before: row.comment, after: changed.comment },
+      { field: 'comment_locked', before: true, after: false },
+      { field: 'group_activity', before: assessment.group_activity, after: changed.assessment.group_activity },
+      { field: 'motto', before: row.motto, after: changed.motto },
+      { field: 'observation', before: row.observation, after: changed.observation },
+      { field: 'respect_1', before: '部分符合', after: '' },
+    ])
+    const restore = f.op('comment.save', { comment: row.comment, observation: row.observation, motto: row.motto }, changed.rev)
+    const restoreLock = f.op('comment.set_lock', {
+      comment_locked: row.locked_comment, motto_locked: row.locked_motto,
+    }, { after_op: restore.op_id })
+    const restoreAssessment = f.op('comment_assessment.save', row.assessment, changed.assessment_rev)
+    const restoration = [restore, restoreLock, restoreAssessment]
+    expect((await f.write(restoration)).receipts).toEqual(restoration.map((op, index) => receipt(op, 'OK', index + 9)))
+    expect(await read()).toEqual({
+      ...row, rev: changed.rev + 2, last_op_id: restoreLock.op_id,
+      assessment_rev: changed.assessment_rev + 1, assessment_last_op_id: restoreAssessment.op_id,
+    })
   })
 })

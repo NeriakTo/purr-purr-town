@@ -47,7 +47,7 @@ const agentReversal = batch('小野撤銷', [{
 const rejectedReversal = batch('未成立的撤銷', [{
   op_id: '撤銷未成立', type: 'op.undo', is_new: true, committed: false, can_undo: false, undo_targets: [],
 }], '2026-12-05T16:46:00Z')
-const ignored = batch('其他動作', [points(12, { type: 'comment.save' })], '2026-12-05T16:48:00Z')
+const ignored = batch('其他動作', [points(12, { type: 'comment.apply_generated' })], '2026-12-05T16:48:00Z')
 const otherClass = batch('另一班', [mark(13)], '2026-12-05T16:49:00Z')
 
 function marksChanged() {
@@ -526,6 +526,37 @@ test('預設只列目前班級臺灣當日的點收與加扣分，依成立時�
   await toggle(root, correctable.batch_id)
   await expect(group(root, correctable.batch_id).getByText('可更正', { exact: true })).toBeVisible()
   await expect(button(group(root, correctable.batch_id), '撤銷這批')).toHaveCount(0)
+})
+
+test('評語與評量批次列出動作與欄名，展開明細不呈現正文', async ({ page }) => {
+  const types = ['comment.save', 'comment.set_lock', 'comment_assessment.save']
+  const changes = [
+    [{ field: 'observation', before: '合成原觀察', after: '合成新觀察' },
+      { field: 'comment', before: '合成原評語', after: '合成新評語' },
+      { field: 'motto', before: '合成原箴言', after: '合成新箴言' }],
+    [{ field: 'comment_locked', before: false, after: true }],
+    [{ field: 'respect_suggestion', before: '合成原建議', after: '合成新建議' },
+      { field: 'group_activity', before: '合成原活動', after: '合成新活動' }],
+  ]
+  const members = types.map((type, index) => ({
+    op_id: '合成評語操作' + index, type, student: student(1), student_id: studentIdOf(1), semester: '115-1',
+    is_new: true, committed: true, result: 'correctable', can_undo: false, changes: changes[index],
+  }))
+  const commentBatch = batch('合成正式評語', members, '2026-12-05T16:40:00Z')
+  const { root } = await enter(page, { batches: [commentBatch] })
+  const card = group(root, commentBatch.batch_id)
+  await expect(card).toContainText('改評語 1 人、鎖定評語 1 人、改評量 1 人')
+  const detail = await toggle(root, commentBatch.batch_id)
+  await expect(detail.getByText('觀察紀錄、評語、箴言 · 115-1', { exact: true })).toBeVisible()
+  await expect(detail.getByText('行為、多元表現 · 115-1', { exact: true })).toBeVisible()
+  await expect(detail.getByText('可更正', { exact: true })).toHaveCount(3)
+  await expect(detail.getByText('記錄', { exact: true })).toHaveCount(0)
+  await expect(detail.getByRole('table', { name: '前後值' })).toHaveCount(0)
+  await expect(detail.getByRole('button', { name: /^前往更正|^撤銷/ })).toHaveCount(0)
+  for (const { before, after } of [...changes[0], ...changes[2]]) {
+    await expect(root).not.toContainText(before)
+    await expect(root).not.toContainText(after)
+  }
 })
 
 test('一按直接整批撤銷，部分成功後把待處理的人排最前並可查現況', async ({ page }) => {
