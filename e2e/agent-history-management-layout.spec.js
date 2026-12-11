@@ -3,13 +3,14 @@ import { expect, test } from '@playwright/test'
 import { undersizedControls } from './appearance-hit-area.js'
 import {
   actionRow, button, details, dutyPay, enterManagementHistory, expand, late, managementBatch,
-  managementCases, noPayroll, payroll,
+  managementCases, managementRows, noPayroll, payroll, thirdJob,
 } from './agent-history-management-fixture.js'
 import { diff, member } from './agent-history-classroom-fixture.js'
 
 const internalText = /\b(?:school_year|teacher_name|exempt_rules|seat_number|enrollment_status|group_key|class_id|class\.update_info|student\.\w+|group\.\w+|announcement\.\w+|seating\.save|STALE_STATE|NOT_UNDOABLE|CLASS_ARCHIVED|enrolled|home_study|transferred|archived|active|white|pale-blue|apricot|mint|cream|light-blue|green|unassigned|door|bookshelf|teacherdesk|\d+_\d+|OP-[\w-]+|obj_\w+|v2:[\w:-]+|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|taskTypes|semesterPeriods|ruleCategories|shopMeta|currency|correctionOverdueGraceDays|currentSemester|dutyJobId|schoolCommentClass|agentLimits|assignee_ids|student_ids|assignees|roster|duty_job|skipped_counts|already_paid|legacy_period|salary|cycle|category|kind|event|cadre|cleaning|other|daily|weekly|monthly|semester|once|submission\.(?:late|missing)|daily_quest\.complete|correction\.(?:confirmed|overdue)|manual|midterm|final|tier1|tier2|\d{4}-W\d{2}|null|true|false|payroll\.run|duty\.(?:set|pay)|job\.\w+|rule\.\w+|setting\.set)\b|#[\da-f]{3,8}\b/i
 
 const inputSelector = 'button, input:not([type="hidden"]), select, summary, textarea'
+const hitSelector = 'button, input:not([type="hidden"]):not(.ppt-look-check__input), select, summary, textarea, label.ppt-look-check'
 
 async function check(page, root, stage, width) {
   await expect(root).toBeVisible()
@@ -36,7 +37,7 @@ async function check(page, root, stage, width) {
       pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     }
   }, inputSelector)
-  const short = await root.locator(inputSelector).evaluateAll(undersizedControls)
+  const short = await root.locator(hitSelector).evaluateAll(undersizedControls)
   expect.soft(short, stage + ' 可點範圍').toEqual([])
   expect.soft(metrics.overflow, stage + ' 容器橫向溢出').toEqual([])
   expect.soft(metrics.pageOverflow, stage + ' 頁面橫向溢出').toBe(false)
@@ -64,10 +65,15 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844
 
     test('管理摘要、薪資明細及更正落點符合尺寸基準', async ({ page }) => {
       test.setTimeout(90_000)
-      const { root } = await enterManagementHistory(page, { batches: [
-        managementBatch('合成管理批次', [payroll, dutyPay, ...managementCases, eventEdit]),
-        managementBatch('合成沒有發放', [noPayroll]),
-      ] })
+      const rows = managementRows().map(row => row.entity === 'job' && row.key.job_id === thirdJob.id ? {
+        ...row, value: { ...row.value, assignee_ids: ['10000000-0000-4000-8000-000000000029'] },
+      } : row)
+      const { root } = await enterManagementHistory(page, {
+        rows, batches: [
+          managementBatch('合成管理批次', [payroll, dutyPay, ...managementCases, eventEdit]),
+          managementBatch('合成沒有發放', [noPayroll]),
+        ],
+      })
       await check(page, root, '摘要', width)
       const card = await expand(root, '合成管理批次')
       for (const [action, stage] of [
@@ -92,12 +98,13 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844
         if (width === 1830) {
           await expect.poll(() => destination.evaluate(node => {
             const focused = document.activeElement
-            if (!node.contains(focused)) return false
+            if (!node.contains(focused)) return { focused: focused.getAttribute('aria-label') || focused.className }
             const box = focused.getBoundingClientRect()
             const panel = focused.closest('[role="tabpanel"]').getBoundingClientRect()
             return box.left >= 0 && box.right <= innerWidth && box.top >= Math.max(0, panel.top) &&
-              box.bottom <= Math.min(innerHeight, panel.bottom)
-          }), { message: stage + '焦點位於第一屏' }).toBe(true)
+              box.bottom <= Math.min(innerHeight, panel.bottom) ? null :
+                { top: box.top, bottom: box.bottom, panelTop: panel.top, panelBottom: panel.bottom }
+          }), { message: stage + '焦點位於第一屏' }).toBeNull()
         }
         await check(page, dialog, '落點-' + stage, width)
         await button(dialog, '回到小野摘要').click()

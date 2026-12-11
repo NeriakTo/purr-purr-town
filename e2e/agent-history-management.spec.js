@@ -1,4 +1,6 @@
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { readE2eSettings } from '../scripts/e2e/settings.js'
 import {
   actionRow, agentRows, button, details, dutyPay, enterManagementHistory, expand, managementBatch, managementCases,
   noPayroll, payroll, student,
@@ -119,11 +121,34 @@ test('薪資期別顯示日期、月份、學期並略過不認得的代號', as
   ])
 })
 
-test('展開薪資後的單筆撤銷送出原操作編號', async ({ page }) => {
+test('展開薪資後的單筆撤銷保留收據目標並送出原操作編號', async ({ page }) => {
   const { root, sent } = await enterManagementHistory(page, { records: [payroll] })
   const card = await expand(root, '合成管理批次')
+  const { apiOrigin } = readE2eSettings(process.env)
+  let targets
+  await page.route(apiOrigin + '/api/v2/ops', async route => {
+    const [{ op_id: opId }] = route.request().postDataJSON().ops
+    targets = await page.evaluate(async opId => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('ppt-revamp')
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      try {
+        return await new Promise((resolve, reject) => {
+          const request = db.transaction('queuedTargets').objectStore('queuedTargets').index('byOperation').getAll(opId)
+          request.onsuccess = () => resolve(request.result.map(({ entity, entityKey }) => [entity, entityKey]))
+          request.onerror = () => reject(request.error)
+        })
+      } finally {
+        db.close()
+      }
+    }, opId)
+    await route.fallback()
+  })
   await button(agentRows(card).first(), '撤銷這筆').click()
   await expect.poll(() => sent.map(({ type, payload }) => [type, payload])).toEqual([
     ['op.undo', { target_op_id: '合成管理批次0' }],
   ])
+  expect(targets).toEqual([['account', JSON.stringify({ student_id: student(1).id })]])
 })
