@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { startCheckin } from './classroom-fixture.js'
+import { openClassroomPassport, startCheckin } from './classroom-fixture.js'
+import { button, passport, tab } from './passport-fixture.js'
 
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' })
 
@@ -19,4 +20,36 @@ test('老師點收的小隊色點沿用一般廣場的顏色', async ({ page }) 
     expect.soft(color, name).not.toBe('rgba(0, 0, 0, 0)')
     expect.soft(color, name).toBe(normal)
   }
+})
+
+const disabledLook = locator => locator.evaluate(node => {
+  const style = getComputedStyle(node)
+  return { border: style.border, face: style.backgroundColor, color: style.color, opacity: style.opacity }
+})
+
+test('護照停用的儲存及送出按鈕只降低不透明度，小隊欄位維持實線', async ({ page }) => {
+  await openClassroomPassport(page)
+  const dialog = passport(page)
+  await tab(page, '編輯資料').click()
+  const save = button(dialog, '儲存變更')
+  const group = dialog.getByLabel('所屬小隊')
+  await expect(save).toBeDisabled()
+  await expect(group).toBeDisabled()
+  await expect.soft(group).toHaveCSS('border-top-style', 'solid')
+  const disabledSave = await disabledLook(save)
+  await dialog.getByLabel('村民姓名').fill('合成測試村民')
+  await expect(save).toBeEnabled()
+  expect.soft(disabledSave).toEqual({ ...await disabledLook(save), opacity: '0.45' })
+  expect.soft(disabledSave.border).not.toContain('dashed')
+  await button(dialog, '取消').click()
+
+  await tab(page, '存摺與操作').click()
+  const send = button(dialog, '送出')
+  await expect(send).toBeDisabled()
+  const disabledSend = await disabledLook(send)
+  await dialog.getByLabel('金額', { exact: true }).fill('1')
+  await dialog.getByLabel('原因', { exact: true }).fill('合成測試原因')
+  await expect(send).toBeEnabled()
+  expect.soft(disabledSend).toEqual({ ...await disabledLook(send), opacity: '0.45' })
+  expect.soft(disabledSend.border).not.toContain('dashed')
 })
