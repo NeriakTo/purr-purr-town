@@ -89,7 +89,7 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
                 {!model.types.includes(rule.taskType) && <option>{rule.taskType}</option>}
                 {model.types.map(type => <option key={type}>{type}</option>)}
               </select></label>
-              <button type="button" className="ppt-button"
+              <button type="button" className="ppt-button ppt-look-btn"
                 onClick={() => set('rules', draft.rules.filter((_, position) => index !== position))}>移除</button>
             </div>
           ))}
