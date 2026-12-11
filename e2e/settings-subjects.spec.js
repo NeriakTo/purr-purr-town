@@ -44,7 +44,7 @@ test('一般設定可新增和刪除科目，首存用零版次並更新開著�
   await expect(chips).toHaveText([...defaults, '合成科目'])
 
   await remove('自然').click()
-  const confirmation = page.getByRole('dialog', { name: '刪除科目「自然」？', exact: true })
+  const confirmation = page.getByRole('alertdialog', { name: '刪除科目「自然」？', exact: true })
   await expect(confirmation.locator('p')).toHaveText('已發布的作業不受影響')
   await button(confirmation, '取消').click()
   await expect(remove('自然')).toBeFocused()
@@ -53,7 +53,7 @@ test('一般設定可新增和刪除科目，首存用零版次並更新開著�
   await expect(input).toBeFocused()
   for (const name of ['數學', '英語', '社會', '合成科目']) {
     await remove(name).click()
-    await button(page.getByRole('dialog', { name: '刪除科目「' + name + '」？', exact: true }), '刪除').click()
+    await button(page.getByRole('alertdialog', { name: '刪除科目「' + name + '」？', exact: true }), '刪除').click()
   }
   await remove('國語').click()
   await expect(section.getByRole('alert')).toHaveText('至少保留一個科目')
