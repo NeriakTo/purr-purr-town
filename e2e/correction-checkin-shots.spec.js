@@ -107,10 +107,17 @@ for (const [width, height] of sizes) {
       await expect(button(dialog, '送出 18 人')).toBeEnabled()
       await measure(page, info, states[1], dialog, button(dialog, '送出 18 人'))
       await button(dialog, '取消').click()
+      if (width === 1180) {
+        await page.evaluate(() => window.__pptTest.plaza.updateStudent(15, { group_key: 'F' }))
+      }
       const root = await openCheckin(page)
-      await expect(checkinCard(page, 7)).toHaveAttribute('data-status', 'exempt')
-      await expect(button(checkinCard(page, 21), '21號 測試21，在家自學')).toBeDisabled()
-      if (width === 1180) await checkinCard(page, 21).scrollIntoViewIfNeeded()
+      const exempt = button(checkinCard(page, 15), '15號 測試15，免交')
+      const home = button(checkinCard(page, 21), '21號 測試21，在家自學')
+      await expect(exempt).toBeDisabled()
+      await expect(home).toBeDisabled()
+      if (width === 1180) await home.scrollIntoViewIfNeeded()
+      await expect(exempt).toBeInViewport()
+      await expect(home).toBeInViewport()
       await measure(page, info, states[2], root, button(root, '完成點收'))
     })
 
