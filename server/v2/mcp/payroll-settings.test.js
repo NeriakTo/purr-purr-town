@@ -70,7 +70,13 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
       return ops.flatMap(({ op_id }) => rows.filter(row => row.op_id === op_id))
     }
 
-    return { ...target, client, pool, token, call, write, sql, stored }
+    async function read(name, args) {
+      const result = await call(name, args)
+      expect(result?.isError, result?.content[0].text).toBeUndefined()
+      return result.structuredContent
+    }
+
+    return { ...target, client, pool, token, call, read, write, sql, stored }
   }
 
   function operations(studentId) {
@@ -137,5 +143,83 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
     const expected = [salary, dutySalary].map(operation => outcome(operation, 'INVALID_PAYLOAD'))
     expect(outcomes(await f.sql([salary, dutySalary]))).toEqual(expected)
     expect(await f.stored([salary, dutySalary])).toEqual(expected)
+  })
+
+  test('四支讀取保留版本、原值及陣列順序，游標續頁後可用現行值再送', async () => {
+    const f = await fixture()
+    const rule_id = '10000000-0000-4000-8000-000000000001'
+    const eventId = '20000000-0000-4000-8000-000000000001'
+    const job_id = '合成匯入職務編號'
+    const student_ids = f.studentIds.toReversed()
+    await f.client.query(
+      "INSERT INTO ppt.jobs (class_id, job_id, title, salary, cycle, origin, assignee_ids) VALUES ($1, $2, '合成匯入職務', 15, 'daily', 'migration', $3)",
+      [f.classId, job_id, JSON.stringify(student_ids)],
+    )
+    const rule = op('rule.save', { rule_id, kind: 'manual', name: '合成手動規則', amount: 2 }, 0)
+    const event = op('rule.save', {
+      rule_id: eventId, kind: 'event', event: 'submission.late', name: '合成事件規則', amount: -2,
+      icon: '合成圖示', category: '合成類別',
+    }, 0)
+    const retired = op('rule.retire', { rule_id: eventId }, 1)
+    const previousDate = '2026-12-06'
+    const duties = [op('duty.set', { date, student_ids }, 0), op('duty.set', { date: previousDate, student_ids: [] }, 0)]
+    const settings = {
+      currency: { base: {}, tier1: { rate: 10 }, tier2: { rate: 20 } }, correctionOverdueGraceDays: 4,
+      currentSemester: null, taskTypes: ['合成任務'], ruleCategories: [],
+      semesterPeriods: { '115-1': { start: date } }, shopMeta: { name: '合成商店' },
+      dutyJobId: job_id, schoolCommentClass: { grade: 1, classNum: 2 },
+    }
+    const settingOps = Object.entries(settings).map(([key, value]) => op('setting.set', { key, value }, 0))
+    const seed = [rule, event, retired, ...duties, ...settingOps]
+    expect(outcomes(await f.write(seed))).toEqual(seed.map(operation => outcome(operation)))
+    await setAgentLimits(f.client, f.classId)
+
+    const rulesPage = await f.read('get_rules', { limit: 1 })
+    expect(rulesPage).toEqual({
+      rules: [{ ...rule.payload, amount: '2', event: null, icon: null, category: null, enabled: true, rev: 1, last_op_id: rule.op_id }],
+      next_cursor: expect.any(String),
+    })
+    const eventsPage = await f.read('get_rules', { cursor: rulesPage.next_cursor })
+    expect(eventsPage).toEqual({
+      rules: [{ ...event.payload, amount: '-2', enabled: false, rev: 2, last_op_id: retired.op_id }], next_cursor: null,
+    })
+    const jobsPage = await f.read('get_jobs')
+    expect(jobsPage).toEqual({
+      jobs: [{ job_id, title: '合成匯入職務', salary: '15', cycle: 'daily', icon: null, category: null,
+        enabled: true, assignee_ids: student_ids, is_duty_job: true, rev: 1, last_op_id: null }],
+      next_cursor: null,
+    })
+    const dutiesPage = await f.read('get_duties', { limit: 1 })
+    const expectedDuties = duties.map(({ payload, op_id }) => ({ ...payload, rev: 1, last_op_id: op_id }))
+    expect(dutiesPage).toEqual({ duties: [expectedDuties[0]], next_cursor: expect.any(String) })
+    expect(await f.read('get_duties', { cursor: dutiesPage.next_cursor })).toEqual({
+      duties: [expectedDuties[1]], next_cursor: null,
+    })
+    expect(await f.read('get_duties', { date: previousDate })).toEqual({ duties: [expectedDuties[1]], next_cursor: null })
+    const settingsPage = await f.read('get_settings')
+    expect({
+      ...settingsPage, settings: settingsPage.settings.toSorted((left, right) => left.key.localeCompare(right.key)),
+    }).toEqual({
+      settings: settingOps.map(({ payload, op_id }) => ({ ...payload, rev: 1, last_op_id: op_id }))
+        .sort((left, right) => left.key.localeCompare(right.key)),
+      next_cursor: null,
+    })
+
+    const roundTripRules = [...rulesPage.rules, ...eventsPage.rules].map(
+      ({ rule_id, kind, event, name, amount, icon, category, rev }) => op('rule.save', {
+        rule_id, kind, name, amount: Number(amount), ...(event !== null && { event }),
+        ...(icon !== null && { icon }), ...(category !== null && { category }),
+      }, rev),
+    )
+    const [{ title, salary, cycle, rev }] = jobsPage.jobs
+    const roundTrip = [
+      ...roundTripRules, op('job.save', { job_id, title, salary: Number(salary), cycle }, rev),
+      ...dutiesPage.duties.map(({ date, student_ids, rev }) => op('duty.set', { date, student_ids }, rev)),
+      ...settingsPage.settings.map(({ key, value, rev }) => op('setting.set', { key, value }, rev)),
+    ]
+    const receipts = await f.sql(roundTrip)
+    expect(outcomes(receipts)).toEqual(roundTrip.map(operation => outcome(operation)))
+    expect(receipts.map(receipt => receipt.result.noop)).toEqual([true, false, ...Array(roundTrip.length - 2).fill(true)])
+    expect((await f.read('get_rules')).rules[1].enabled).toBe(true)
   })
 })
