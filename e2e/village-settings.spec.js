@@ -265,7 +265,7 @@ test.describe('發薪日期文字', () => {
     await tabs(dialog, '職務設定').click()
     await button(dialog, '發放薪資').click()
     const pay = page.getByRole('dialog', { name: '發放薪資', exact: true })
-    const value = pay.locator('.ppt-settings__pair', { has: pay.getByText('發薪日', { exact: true }) })
+    const value = pay.locator('.ppt-settings__pair', { has: page.getByText('發薪日', { exact: true }) })
       .locator('strong').nth(1)
     await expect.soft(value).toHaveText('2026/11/15（今天）')
     await expect.soft(pay.getByText('1號 測試01 · 2026/11/13 發過', { exact: true })).toBeVisible()
@@ -273,7 +273,7 @@ test.describe('發薪日期文字', () => {
       ['值日職務：值日生', '期別：2026/11/15'],
       ['跨切換日：班長', '期別：2026 年 11 月'],
     ]) {
-      const row = pay.locator('.ppt-settings__pay-row', { has: pay.getByText(title, { exact: true }) })
+      const row = pay.locator('.ppt-settings__pay-row', { has: page.getByText(title, { exact: true }) })
       await expect.soft(row.getByText(period, { exact: true })).toBeVisible()
     }
     await button(pay, '確認發放').click()
