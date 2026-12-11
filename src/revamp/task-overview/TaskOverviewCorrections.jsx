@@ -23,7 +23,7 @@ export default function TaskOverviewCorrections({ data, ended }) {
       {taskIds.map(id => <div key={id}>
         <CorrectionTracking taskId={id} rows={trackingRows} hideEnded />
         {overview.ongoing.filter(round => round.taskId === id && round.overdue && round.person).map(round =>
-          <small key={round.id}>{round.person.seat} 號 {round.person.name} · 逾期</small>)}
+          <small key={round.id}>{round.person.seat != null && `${round.person.seat} 號 `}{round.person.name} · 逾期</small>)}
       </div>)}
     </div>
     : <p>目前沒有訂正</p>
