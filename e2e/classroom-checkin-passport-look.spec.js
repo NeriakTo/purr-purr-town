@@ -144,3 +144,21 @@ test('存摺快速操作使用線條箭頭，滑鼠及 Enter 都能展開收合'
   await summary.press('Enter')
   await expect(category).toHaveJSProperty('open', false)
 })
+
+test('護照在學狀態與分段同列，分段維持內容寬度', async ({ page }) => {
+  await openClassroomPassport(page)
+  await tab(page, '編輯資料').click()
+  const dialog = passport(page)
+  const enrollment = dialog.getByRole('group', { name: '在學狀態', exact: true })
+  const label = await enrollment.getByText('在學狀態', { exact: true }).boundingBox()
+  const segment = await enrollment.locator('.ppt-look-seg').boundingBox()
+  const column = await dialog.locator('.ppt-passport-main').boundingBox()
+  expect.soft(Math.abs(segment.y - label.y)).toBeLessThanOrEqual(8)
+  expect.soft(segment.x).toBeGreaterThanOrEqual(label.x + label.width)
+  expect.soft(segment.width).toBeLessThan(column.width / 2)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(enrollment.getByRole('radio')).toHaveCount(4)
+  const overflow = await enrollment.evaluate(node => node.scrollWidth - node.clientWidth)
+  expect(overflow).toBe(0)
+})
