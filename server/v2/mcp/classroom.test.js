@@ -161,7 +161,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野村莊讀寫', () => 
     const roster = await read('get_students', { limit: 1 })
     expect(roster.students).toEqual([{
       student_id, seat_number: 1, name: '測試01', enrollment_status: 'enrolled', group_key: null,
-      exempt_rules: rules, rev: 2, last_op_id: expect.any(String),
+      exempt_rules: rules, exempt_subjects: [], rev: 2, last_op_id: expect.any(String),
     }])
     expect((await read('get_students', { cursor: roster.next_cursor })).students)
       .toMatchObject([{ student_id: f.studentIds[1], seat_number: 2 }])

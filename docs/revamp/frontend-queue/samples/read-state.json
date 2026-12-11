@@ -566,6 +566,7 @@
         "group_key": null,
         "seat_number": 1,
         "exempt_rules": [],
+        "exempt_subjects": [],
         "enrollment_status": "enrolled"
       }
     },
@@ -581,6 +582,7 @@
         "group_key": null,
         "seat_number": 2,
         "exempt_rules": [],
+        "exempt_subjects": [],
         "enrollment_status": "enrolled"
       }
     },
@@ -596,6 +598,7 @@
         "group_key": null,
         "seat_number": 3,
         "exempt_rules": [],
+        "exempt_subjects": [],
         "enrollment_status": "enrolled"
       }
     },
@@ -611,6 +614,7 @@
         "group_key": null,
         "seat_number": 4,
         "exempt_rules": [],
+        "exempt_subjects": [],
         "enrollment_status": "enrolled"
       }
     },
@@ -626,6 +630,7 @@
         "group_key": null,
         "seat_number": 5,
         "exempt_rules": [],
+        "exempt_subjects": [],
         "enrollment_status": "enrolled"
       }
     },
@@ -641,6 +646,7 @@
         "group_key": null,
         "seat_number": 6,
         "exempt_rules": [],
+        "exempt_subjects": [],
         "enrollment_status": "enrolled"
       }
     },

@@ -127,7 +127,6 @@ OP-31 檢查新物品編號、價格、庫存與餘額後，在同一交易扣�
 | OP-05 `student.update_profile` | 必帶 | `student_id`，另帶 `name`、`seat_number`、`avatar` 至少一項。姓名、座號同 OP-04，頭像為 0 至 200 字或 JSON null。 | 驗輸入、查學生、驗版本，再查在學學生的新座號是否重複。只寫提供的欄位，JSON null 清除頭像。 |
 | OP-06 `student.set_enrollment` | 必帶 | `student_id`、`enrollment_status`，狀態為 `enrolled`、`home_study`、`transferred` 或 `archived`。 | 驗輸入、查學生、檢查復學座號、驗版本。只改在學狀態，保留帳戶及既有紀錄。 |
 | OP-07 `student.set_exempt_rules` | 必帶 | `student_id`、`rules` 陣列，至多 50 項，各項只含 `keyword` 與 `taskType`，各 1 至 50 字。 | 驗輸入、查學生、驗版本。照輸入順序整份取代 `exempt_rules`，舊規則仍可讀，發布新作業時不套用。 |
-| OP-56 `student.set_exempt_subjects` | 必帶 | `student_id`、`subjects` 陣列，至多 50 項，不重複，每項為 1 至 50 字。 | 驗輸入、查學生、驗版本。整份取代 `exempt_subjects`，空陣列清空，只影響之後新發的作業。版本不符回 `STALE_STATE`，可用新版本再存一次。 |
 | OP-08 `group.assign_students` | 頂層禁帶、每項必帶 | `items` 陣列 1 至 200 項，每項只含 `student_id`、`group_key`（1 至 50 字）及 `expect`，學生編號不可重複。 | 先驗所有輸入，再確認所有學生存在，逐位比對操作前的版本。全部通過才寫入，`unassigned` 清為空值。依輸入順序回每位學生的小組前後值。 |
 | OP-09 `group.save` | 必帶，新建用 `rev: 0` | `group_key` 1 至 50 字且不得為 `unassigned`，`name` 1 至 100 字。選填 `leader_student_id` 為非空字串或 JSON null。 | 驗輸入、有指定組長就查本班學生，再驗小組版本。新建省略組長時為空值，更新省略時保留原值，帶 JSON null 時清除。 |
 
@@ -136,6 +135,14 @@ OP-31 檢查新物品編號、價格、庫存與餘額後，在同一交易扣�
 OP-02 與 OP-03 共用班級列版本。過期時 `current.value` 含 `name`、`alias`、`teacher_name`、`school_year` 與 `status`。OP-05 至 OP-08 共用學生列版本。OP-05 至 OP-07 的過期現值含 `name`、`seat_number`、`avatar`、`group_key`、`enrollment_status` 與 `exempt_rules`。OP-08 使用 `per_item` 模式，項目可帶 `rev` 或 `after_op` 擇一，`rev: 0` 對既有學生一律不相符。過期時 `current` 為 `{ "items": [...] }`，只列不符項目，順序與輸入相同。各項有 `student_id`、`value`（只含 `group_key`）、`rev`、`last_op_id`、`actor`、`committed_at`。學生的分組可先於小組命名，組長可由本班其他組學生擔任。
 
 設定型操作的同值提交照常取得序號，收據的 `prev_rev` 等於 `rev`，資料列保留原版本與最後改動編號。OP-08 只更新有變動的學生，所有項目都沒變時整筆為 `noop`。新建的 `group` 收據以 `{group_key}` 為鍵，值含 `name` 和 `leader_student_id`，更新時列出送來的欄位。班級與學生各以 `{class_id}` 和 `{student_id}` 為鍵。
+
+## 不用交的科目 OP-56
+
+OP-56 與 OP-05 至 OP-08 共用學生列版本。老師與小野可提交 OP-56。
+
+| 操作 | `expect` | `payload` | 檢查與成立結果 |
+|---|---|---|---|
+| OP-56 `student.set_exempt_subjects` | 必帶 | `student_id`、`subjects` 陣列，至多 50 項，不重複，每項為 1 至 50 字。 | 驗輸入、查學生、驗版本。整份取代 `exempt_subjects`，空陣列清空，只影響之後新發的作業。版本不符回 `STALE_STATE`，可用新版本再存一次。 |
 
 ## 公告與座位
 
