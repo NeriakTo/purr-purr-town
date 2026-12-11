@@ -179,5 +179,19 @@ for (const [width, height] of sizes) {
         await check(page, name, width)
       })
     }
+
+    test('發布表單免交名單收起與展開', async ({ page }) => {
+      await enter(page, width, height)
+      await page.evaluate(() => window.__pptTest.plaza.updateStudent(7, { exempt_subjects: ['國語'] }))
+      await button(page, '發布新任務').click()
+      const form = page.locator('.ppt-today-form')
+      await form.getByRole('radio', { name: '國語', exact: true }).click()
+      const fold = button(form, '不用交 1 人')
+      await expect(fold).toHaveAttribute('aria-expanded', 'false')
+      await check(page, '發布表單 免交收起', width)
+      await fold.click()
+      await expect(fold).toHaveAttribute('aria-expanded', 'true')
+      await check(page, '發布表單 免交展開', width)
+    })
   })
 }

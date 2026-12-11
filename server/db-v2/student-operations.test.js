@@ -41,7 +41,7 @@ describeDatabase('學生資料與在學狀態', () => {
     const receipt = await commitOperation(client, op)
     const value = {
       name: '2號村民', seat_number: 2, avatar: null, group_key: groupKey ?? null,
-      enrollment_status: 'enrolled', exempt_rules: [],
+      enrollment_status: 'enrolled', exempt_rules: [], exempt_subjects: [],
     }
     expect(await studentRow(client, target)).toMatchObject({ ...value, rev: 1, last_op_id: op.op_id })
     const { rows: [account] } = await client.query(
@@ -156,6 +156,7 @@ describeDatabase('學生資料與在學狀態', () => {
     )
     expect(stale.current.value).toEqual({
       name: '1號村民', seat_number: 1, avatar: null, group_key: null, enrollment_status: 'enrolled', exempt_rules: [],
+      exempt_subjects: [],
     })
     await expectStudentRejection(
       client, updateStudentProfile({ ...target, studentId: randomUUID() }, { name: '2號村民' }), 'NOT_FOUND',
@@ -268,16 +269,17 @@ describeDatabase('學生資料與在學狀態', () => {
     })
   })
 
-  it('OP-07 的免交規則只套用於之後建立的作業', async () => {
+  it('OP-07 的免交規則仍存得進、讀得到，但不再讓新作業免交', async () => {
     const { client } = database()
     const target = await addClass(client)
     const first = createTask(target.classId)
     const second = createTask(target.classId)
     await commitOperation(client, first)
     await commitOperation(client, setStudentExemptRules(target, [homeworkRule]))
+    expect((await studentRow(client, target)).exempt_rules).toEqual([homeworkRule])
     await commitOperation(client, second)
     expect(await submissionRow(client, { ...target, taskId: first.payload.task_id })).toMatchObject({ status: 'pending' })
-    expect(await submissionRow(client, { ...target, taskId: second.payload.task_id })).toMatchObject({ status: 'exempt' })
+    expect(await submissionRow(client, { ...target, taskId: second.payload.task_id })).toMatchObject({ status: 'pending' })
   })
 
   it.each([

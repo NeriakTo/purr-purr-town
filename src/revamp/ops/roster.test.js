@@ -253,7 +253,10 @@ it.each([undefined, 'unassigned'])('新增村民以組別 %s 預估學生與零�
   expect((await projected()).rows).toEqual([
     expect.objectContaining({
       ...studentTarget(student_id), rev: null, pendingOperations: [marker(operation)],
-      value: { ...inputs[add], group_key: group_key ?? null, enrollment_status: 'enrolled', avatar: null, exempt_rules: [] },
+      value: {
+        ...inputs[add], group_key: group_key ?? null, enrollment_status: 'enrolled', avatar: null,
+        exempt_rules: [], exempt_subjects: [],
+      },
     }),
     expect.objectContaining({
       entity: 'account', key: { student_id }, rev: null, pendingOperations: [marker(operation)],

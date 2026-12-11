@@ -32,8 +32,12 @@ function taskFields({ title, task_type, page_text, due_on }, required) {
 }
 
 function prepareCreate(input, { randomUUID }) {
-  const { published_on, assignee_ids } = input
+  const { published_on, assignee_ids, subject } = input
   const fields = taskFields(input, true)
+  if (subject !== undefined) {
+    requireText(subject, 'subject', 1, 50)
+    fields.subject = subject
+  }
   requireCalendarDay(published_on, 'published_on')
   if (assignee_ids !== undefined && !Array.isArray(assignee_ids)) {
     throw new InvalidOperationInput('assignee_ids', '指派名單須為學生編號陣列')
@@ -101,29 +105,24 @@ function semesterAt(publishedOn) {
   return schoolYear + (month >= 2 && month <= 7 ? '-2' : '-1')
 }
 
-function isExempt(exemptRules, taskType, title) {
-  return exemptRules?.some(rule =>
-    typeof rule?.keyword === 'string' && rule.keyword !== '' && rule.taskType === taskType
-      && title.includes(rule.keyword.toLowerCase()),
-  ) ?? false
-}
-
 function projectCreate({ payload }, readValue) {
-  const { task_id, title, task_type, page_text = null, published_on, due_on, assignee_ids } = payload
+  const { task_id, title, task_type, page_text = null, published_on, due_on, assignee_ids, subject } = payload
   const task = taskTarget(task_id)
   const rows = []
   if (readValue(task.entity, task.key) === undefined) {
     rows.push({
       ...task,
-      value: { title, task_type, page_text, published_on, due_on, semester: semesterAt(published_on), voided: false },
+      value: {
+        title, task_type, page_text, published_on, due_on, semester: semesterAt(published_on), voided: false,
+        ...(subject != null && { subject }),
+      },
     })
   }
-  const lowerTitle = title.toLowerCase()
   for (const student_id of assignee_ids) {
     const submission = submissionTarget(task_id, student_id)
     if (readValue(submission.entity, submission.key) !== undefined) continue
     const student = readValue('student', { student_id })
-    const status = isExempt(student?.exempt_rules, task_type, lowerTitle) ? 'exempt' : 'pending'
+    const status = subject != null && student?.exempt_subjects?.includes(subject) ? 'exempt' : 'pending'
     rows.push({ ...submission, value: { assignment_active: true, status } })
   }
   return rows

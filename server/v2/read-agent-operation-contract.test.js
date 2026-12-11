@@ -7,14 +7,14 @@ import * as read from './read/agent-batches.js'
 describeDatabase('小野寫入與摘要類型', () => {
   const db = useTestDatabase()
 
-  test('SQL、MCP 公告及前後端摘要皆為同一組四十種類型', async () => {
+  test('SQL、MCP 公告及前後端摘要皆為同一組四十一種類型', async () => {
     const expected = new Set([
       'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
       'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
       'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
       'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
       'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
-      'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
+      'student.set_exempt_rules', 'student.set_exempt_subjects', 'group.assign_students', 'group.save', 'announcement.save',
       'announcement.remove', 'seating.save',
       'payroll.run', 'duty.set', 'duty.pay', 'job.save', 'job.retire', 'job.set_assignees',
       'rule.save', 'rule.retire', 'setting.set',
@@ -29,10 +29,10 @@ describeDatabase('小野寫入與摘要類型', () => {
   })
 })
 
-test('伺服器摘要的可更正類型恰為指定的 34 種', () => {
+test('伺服器摘要的可更正類型恰為指定的 35 種', () => {
   const expected = new Set([
     'class.create', 'class.update_info', 'class.set_status',
-    'student.add', 'student.update_profile', 'student.set_enrollment', 'student.set_exempt_rules',
+    'student.add', 'student.update_profile', 'student.set_enrollment', 'student.set_exempt_rules', 'student.set_exempt_subjects',
     'group.assign_students', 'group.save', 'task.create', 'task.update', 'task.void', 'task.restore',
     'submission.propose', 'correction.set_due', 'duty.set', 'product.save', 'product.retire',
     'job.save', 'job.retire', 'job.set_assignees', 'rule.save', 'rule.retire',

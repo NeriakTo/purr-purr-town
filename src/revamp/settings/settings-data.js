@@ -8,12 +8,12 @@ import {
   getClassStateInTransaction, getLocalLoginInTransaction, listNeedsAttentionInTransaction,
   listOperationsInTransaction, requestResult, runStorageTransaction,
 } from '../storage/queue-storage.js'
-import { taskTypesOf } from '../today/today-model.js'
+import { subjectsOf, taskTypesOf } from '../today/today-model.js'
 
 export const jobCategories = { cadre: '幹部', cleaning: '打掃', other: '其他' }
 export const jobCategoryKeys = { 幹部: 'cadre', 打掃: 'cleaning', 其他: 'other' }
 export const jobAddress = id => 'job:' + id
-export const generalKeys = ['class', 'taskTypes', 'semesterPeriods']
+export const generalKeys = ['class', 'taskTypes', 'subjects', 'semesterPeriods']
 export const ruleAddress = id => 'rule:' + id
 export const productAddress = id => 'product:' + id
 const prefixes = { rule: ruleAddress, product: productAddress }
@@ -82,6 +82,7 @@ export function settingsSnapshot(rows) {
       name: info.name ?? '', alias: info.alias ?? '', teacher_name: info.teacher_name ?? '', school_year: info.school_year,
     })],
     ['taskTypes', entry(settings.get('taskTypes'), taskTypesOf(rows))],
+    ['subjects', entry(settings.get('subjects'), subjectsOf(rows))],
     ['semesterPeriods', entry(settings.get('semesterPeriods'), settings.get('semesterPeriods')?.value?.value ?? {})],
   ])
   for (const key of newSettingKeys) {

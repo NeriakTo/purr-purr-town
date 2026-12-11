@@ -15,7 +15,7 @@ export function queryTaskRows(client, classId, sinceSeq) {
     value: `jsonb_build_object(
       'title', e.title, 'task_type', e.task_type, 'page_text', e.page_text,
       'published_on', e.published_on, 'due_on', e.due_on, 'semester', e.semester, 'voided', e.voided
-    )`,
+    ) || CASE WHEN e.subject IS NOT NULL THEN jsonb_build_object('subject', e.subject) ELSE '{}'::jsonb END`,
   })
 }
 

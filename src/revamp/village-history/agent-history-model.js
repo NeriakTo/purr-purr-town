@@ -42,7 +42,7 @@ export const agentHistorySummaryTypes = new Set([
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
   'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
-  'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
+  'student.set_exempt_rules', 'student.set_exempt_subjects', 'group.assign_students', 'group.save', 'announcement.save',
   'announcement.remove', 'seating.save',
   'payroll.run', 'duty.set', 'duty.pay', 'job.save', 'job.retire', 'job.set_assignees',
   'rule.save', 'rule.retire', 'setting.set',
@@ -94,7 +94,7 @@ const schoolworkFields = {
   'task.update': {
     title: TASK_EDIT_LABELS.title, task_type: TASK_EDIT_LABELS.task_type,
     due_on: TASK_EDIT_LABELS.due_on, page_text: TASK_EDIT_LABELS.page_text,
-    published_on: '發布日', assignee_ids: '指派對象',
+    published_on: '發布日', assignee_ids: '指派對象', subject: '科目',
   },
   'task.void': { voided: '狀態' },
   'task.restore': { voided: '狀態' },
@@ -117,10 +117,14 @@ export function schoolworkChanges(member) {
     const values = new Map(member.changes?.map(({ field, after }) => [field, after]))
     const due = values.get('due_on')
     const assignees = values.get('assignee_ids')
+    const subject = values.get('subject')
     const parts = [values.get('title') || schoolworkSubject(member)]
     if (due) parts.push('截止 ' + shortDay.format(new Date(due + 'T00:00:00+08:00')))
     if (Array.isArray(assignees) && assignees.length) parts.push(assignmentLabel(assignees))
-    return [{ label: '作業', before: '尚未建立', after: parts.join(' · ') }]
+    return [
+      { label: '作業', before: '尚未建立', after: parts.join(' · ') },
+      ...(subject ? [{ label: '科目', before: '尚未建立', after: subject }] : []),
+    ]
   }
   const fields = schoolworkFields[member.type] ?? {}
   return Object.entries(fields).flatMap(([field, label]) => {
@@ -142,6 +146,7 @@ const classroomActions = {
   'student.update_profile': '改村民資料',
   'student.set_enrollment': '改在學狀態',
   'student.set_exempt_rules': '改自動免交規則',
+  'student.set_exempt_subjects': '改不用交的科目',
   'group.assign_students': '小隊分配',
   'announcement.remove': '移除公告',
   'seating.save': '調整座位表',
@@ -153,7 +158,7 @@ const managementActions = {
   'rule.retire': '停用規則',
 }
 const villageSettingLabels = {
-  taskTypes: '任務類型', semesterPeriods: '學期區間', ruleCategories: '類別管理',
+  taskTypes: '任務類型', subjects: '科目', semesterPeriods: '學期區間', ruleCategories: '類別管理',
   shopMeta: '商店資訊', currency: '貨幣設定', correctionOverdueGraceDays: '逾期寬限天數',
   currentSemester: '當前學期', dutyJobId: '值日職務', schoolCommentClass: '年級和班序',
 }
@@ -304,7 +309,7 @@ export function changeDescription(member) {
 
 const classroomSummaryUnits = {
   '改村莊基本資訊': '', '封存這個班': '', '取消封存': '',
-  '新增村民': '人', '改村民資料': '人', '改在學狀態': '人', '改自動免交規則': '人', '小隊分配': '人',
+  '新增村民': '人', '改村民資料': '人', '改在學狀態': '人', '改自動免交規則': '人', '改不用交的科目': '人', '小隊分配': '人',
   '新增小隊': '隊', '改小隊名稱與組長': '隊',
   '新增公告': '則', '改公告': '則', '移除公告': '則', '調整座位表': '',
 }
@@ -321,7 +326,7 @@ const managementSummaryUnits = {
   '發放薪資': '人', '發放值日薪資': '人', '設定值日生': '天',
   '新增職務': '項', '改職務': '項', '停用職務': '項', '指派村民': '人',
   '新增規則': '條', '改規則': '條', '停用規則': '條',
-  '改任務類型': '', '改學期區間': '', '改當前學期': '', '改年級和班序': '',
+  '改任務類型': '', '改科目': '', '改學期區間': '', '改當前學期': '', '改年級和班序': '',
   '改類別管理': '', '改商店資訊': '', '改貨幣設定': '', '改逾期寬限天數': '', '改值日職務': '',
 }
 

@@ -216,7 +216,7 @@ describeDatabase('舊班匯入', () => {
       SELECT *, avatar IS NULL AS avatar_is_null
       FROM ppt.students WHERE class_id = $1 ORDER BY seat_number NULLS LAST
     `, [result.class_id])
-    const common = { class_id: result.class_id, name: '【虛構學生】', rev: 1, last_op_id: null }
+    const common = { class_id: result.class_id, name: '【虛構學生】', rev: 1, last_op_id: null, exempt_subjects: [] }
     expect(students).toEqual([
       {
         ...common, student_id: converted.rows.students[0].id, seat_number: 5, avatar: '🐈',

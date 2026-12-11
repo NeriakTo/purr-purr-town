@@ -147,7 +147,14 @@ async function checkRequire(tx, scope, { correction_id, task_id, student_id }, e
   }
   if (earlier.some(item => item.type === 'correction.require' && item.payload.task_id === task_id &&
       item.payload.student_id === student_id)) return { kind: 'correction_open' }
-  const { rows } = await correctionSnapshot(tx, scope)
+  const [{ rows }, submissions] = await Promise.all([
+    correctionSnapshot(tx, scope),
+    listConfirmedRowsByEntityInTransaction(tx, scope, 'submission'),
+  ])
+  const submission = submissions.find(row => sameAssignment(row.key, { task_id, student_id }))?.value
+  if (submission && (submission.assignment_active === false || ['exempt', 'leave'].includes(submission.status))) {
+    return { kind: 'correction_submission_ineligible' }
+  }
   if (rows.some(row => row.key.correction_id === correction_id)) return { kind: 'correction_id_used' }
   if (rows.some(row => row.value?.task_id === task_id && row.value.student_id === student_id &&
       blocksNewCorrection(row))) return { kind: 'correction_open' }

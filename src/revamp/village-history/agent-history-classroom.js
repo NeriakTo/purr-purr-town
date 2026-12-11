@@ -17,7 +17,9 @@ const destinations = {
   'group.assign_students': '小隊分配',
   'seating.save': '座位表',
 }
-const studentTypes = new Set(['student.add', 'student.update_profile', 'student.set_enrollment', 'student.set_exempt_rules'])
+const studentTypes = new Set([
+  'student.add', 'student.update_profile', 'student.set_enrollment', 'student.set_exempt_rules', 'student.set_exempt_subjects',
+])
 const announcementTypes = new Set(['announcement.save', 'announcement.remove'])
 
 export function isClassroom(member) {
@@ -57,6 +59,7 @@ const fieldsByType = {
   'student.update_profile': profileFields,
   'student.set_enrollment': { enrollment_status: '在學狀態' },
   'student.set_exempt_rules': { exempt_rules: '自動免交規則' },
+  'student.set_exempt_subjects': { exempt_subjects: '不用交的科目' },
   'group.save': groupFields,
   'announcement.save': announcementFields,
   'announcement.remove': { removed: '狀態' },
@@ -75,6 +78,7 @@ const valueFormats = {
   rotation: value => !Number.isFinite(value) || value === 0 ? '不傾斜' : value > 0 ? '向右傾斜' : '向左傾斜',
   removed: value => value ? '已移除' : '公告中',
   exempt_rules: ruleCount,
+  exempt_subjects: value => value.join('、') || '尚未設定',
 }
 
 function sameRules(before, after) {
@@ -154,6 +158,7 @@ function openPassportCorrection(member, rows, options) {
   const field = {
     'student.set_enrollment': 'enrollment_status',
     'student.set_exempt_rules': 'exempt_rules',
+    'student.set_exempt_subjects': 'exempt_subjects',
   }[member.type] ?? changes[0]?.field ?? 'name'
   void openVillagerPassport({ studentId, title: studentLabel(member.student) }, options.returnFocus, {
     tab: 'edit', field, backLabel: options.backLabel, originalText: originalText(changes),

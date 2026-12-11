@@ -12,6 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 // 沒有任務類型設定時的選項：同新班預設（server/db-v2/sql/377-class-create-defaults.sql 的 taskTypes）。
 export const DEFAULT_TASK_TYPES = Object.freeze(['作業', '訂正', '攜帶物品', '考試', '通知單', '回條'])
+export const DEFAULT_SUBJECTS = Object.freeze(['國語', '數學', '英語', '社會', '自然'])
 
 const collator = new Intl.Collator('zh-Hant-TW')
 const pairKey = (taskId, studentId) => JSON.stringify([taskId, studentId])
@@ -39,6 +40,20 @@ export function taskTypesOf(rows) {
   const value = rows.find(row => row.entity === 'setting' && row.key?.key === 'taskTypes')?.value?.value
   const types = Array.isArray(value) ? [...new Set(value.filter(type => typeof type === 'string' && type.trim() !== ''))] : []
   return types.length > 0 ? types : [...DEFAULT_TASK_TYPES]
+}
+
+export function subjectsOf(rows) {
+  const value = rows.find(row => row.entity === 'setting' && row.key?.key === 'subjects')?.value?.value
+  const subjects = Array.isArray(value) ? [...new Set(value.filter(subject => typeof subject === 'string' && subject.trim() !== ''))] : []
+  return subjects.length > 0 ? subjects : [...DEFAULT_SUBJECTS]
+}
+
+export function exemptStudentsOf(roster, subject) {
+  return roster.flatMap(({ id, seat, name, status, subjects }) => {
+    if (status === 'home_study') return [{ id, seat, name, reason: '在家自學' }]
+    if (status === 'enrolled' && subject && subjects.includes(subject)) return [{ id, seat, name, reason: subject }]
+    return []
+  }).sort((left, right) => left.seat - right.seat)
 }
 
 // 一份作業在在學村民之間的人數：待收、完成、分母（扣掉請假、免交、不參與）。
@@ -121,8 +136,13 @@ export function buildTodayTasks({ rows, date, today = date }) {
     const { seat_number: seat, name } = studentsById.get(id)
     return { id, seat, name }
   })
+  const exemptionRoster = students.map(({ key, value }) => ({
+    id: key.student_id, seat: value.seat_number, name: value.name,
+    status: value.enrollment_status, subjects: value.exempt_subjects ?? [],
+  }))
   return {
     cards,
-    form: { taskTypes, taskType: taskTypes[0], dueOn: nextDay(today), roster, assigneeCount: roster.length },
+    form: { taskTypes, taskType: taskTypes[0], dueOn: nextDay(today), roster, assigneeCount: roster.length,
+      subjects: subjectsOf(rows), exemptionRoster },
   }
 }

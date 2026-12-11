@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer'
 import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import ExcelJS from 'exceljs'
+import { readE2eSettings } from '../scripts/e2e/settings.js'
 import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
@@ -86,7 +87,6 @@ test('空白、無效日期、未讀取及空名冊都不建立操作', async ({
   if (!(await form(page).count())) await opener(page).click()
   await expect(field(page, '任務名稱')).toHaveValue('')
   await field(page, '任務名稱').fill('測試作業')
-  await expect(form(page)).toContainText('全班 0 人')
   await expect(submit(page)).toBeDisabled()
   expect((await inspect(page, empty)).queue).toEqual([])
 })
@@ -98,12 +98,13 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
     const { rows } = await window.__pptTest.studentMode.inspect()
     const student = rows.find(row => row.entity === 'student' && row.key.student_id === studentId)
     await window.__pptTest.studentMode.writeRows([{ ...student, rev: student.rev + 1, value: {
-      ...student.value, exempt_rules: [{ keyword: '測試', taskType: '作業' }],
+      ...student.value, exempt_subjects: ['國語'],
     } }])
   }, studentIdOf(25))
   await context.setOffline(true)
   await fillForm(page, '測試習作', '2026-11-28', 'p.14')
-  await expect(form(page)).toContainText('全班 24 人')
+  await form(page).getByRole('radio', { name: '國語', exact: true }).click()
+  await expect(form(page).getByRole('button', { name: '不用交 2 人', exact: true })).toHaveAttribute('aria-expanded', 'false')
   await form(page).evaluate(node => {
     node.addEventListener('submit', () => node.requestSubmit(), { once: true })
   })
@@ -115,7 +116,7 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   const { queue: [operation] } = await inspect(page)
   expect((await inspect(page)).queue).toHaveLength(1)
   expect(operation).toMatchObject({ type: 'task.create', payload: {
-    title: '測試習作', task_type: '作業', page_text: 'p.14', published_on: '2026-11-28', due_on: '2026-11-28',
+    title: '測試習作', task_type: '作業', page_text: 'p.14', subject: '國語', published_on: '2026-11-28', due_on: '2026-11-28',
     assignee_ids: [...Array.from({ length: 23 }, (_, index) => studentIdOf(index + 1)), studentIdOf(25)],
   } })
 
@@ -325,7 +326,7 @@ async function capture(page, testInfo, state) {
 
 for (const [width, height] of [[1180, 820], [1440, 900], [390, 844]]) {
   test(`受控發布在 ${width} 寬先待送、收據成立後改播報，保留關掉與跳到`, async ({ page, context }, testInfo) => {
-    const origin = process.env.PPT_BACKEND_ORIGIN
+    const origin = readE2eSettings(process.env).apiOrigin
     test.skip(!origin, '需要指定本機受控收據位址')
     expect(new URL(origin).hostname).toBe('127.0.0.1')
     const backend = await controlled(context, origin)
@@ -364,7 +365,7 @@ for (const [width, height] of [[1180, 820], [1440, 900], [390, 844]]) {
 }
 
 test('受控拒絕只留下同筆需要處理，撤掉預估卡片', async ({ page, context }, testInfo) => {
-  const origin = process.env.PPT_BACKEND_ORIGIN
+  const origin = readE2eSettings(process.env).apiOrigin
   test.skip(!origin, '需要指定本機受控收據位址')
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const backend = await controlled(context, origin, { reject: true })
@@ -390,7 +391,7 @@ test('受控拒絕只留下同筆需要處理，撤掉預估卡片', async ({ pa
 })
 
 test('受控收據由另一分頁寫回，發布頁重讀成立，開著的同內容表單擋下重複發布', async ({ page, context }) => {
-  const origin = process.env.PPT_BACKEND_ORIGIN
+  const origin = readE2eSettings(process.env).apiOrigin
   test.skip(!origin, '需要指定本機受控收據位址')
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const backend = await controlled(context, origin)
@@ -425,107 +426,20 @@ test('受控收據由另一分頁寫回，發布頁重讀成立，開著的同�
 
 
 const button = (root, name) => root.getByRole('button', { name, exact: true })
-const audience = page => form(page).getByRole('group', { name: '指派對象' })
-const seatButton = (page, seat, name = '測試' + String(seat).padStart(2, '0')) =>
-  button(audience(page), seat + ' 號 ' + name)
+const subject = (page, name) => form(page).getByRole('radio', { name, exact: true })
 const connection = page => page.getByRole('dialog', { name: '連線與待送' })
 const studentSeat = (page, seat) => page.locator('.ppt-student-mode [data-seat="' + seat + '"]')
+const fullRoster = () => Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1))
 
-async function chooseSeats(page, seats) {
-  await button(audience(page), '選部分').click()
-  for (const seat of seats) await seatButton(page, seat).click()
-}
-
-test('全班一次發布，部分清空由表單與送出入口共同擋下', async ({ page }) => {
-  await prepare(page)
-  await fillForm(page, '測試全班', '2026-11-28', 'p.1')
-  await expect(audience(page)).toContainText('全班 25 人')
-  await chooseSeats(page, [1])
-  await seatButton(page, 1).press('Space')
-  await expect(audience(page)).toContainText('選了 0 人')
-  await expect(submit(page)).toBeDisabled()
-  await field(page, '任務名稱').press('Enter')
-  await form(page).evaluate(node => node.requestSubmit())
-  expect((await inspect(page)).queue).toEqual([])
-  await button(audience(page), '改回全班').click()
-  await expect(audience(page)).toContainText('全班 25 人')
-  await expect(field(page, '頁碼')).toHaveValue('p.1')
-  await submit(page).click()
-  await expect(task(page, '測試全班')).toContainText('待收 25 完成 0/25')
-  const { queue } = await inspect(page)
-  expect(queue).toHaveLength(1)
-  expect(queue[0].payload.assignee_ids).toEqual(Array.from({ length: 25 }, (_, index) => studentIdOf(index + 1)))
-})
-
-for (const [width, height] of [[1180, 820], [820, 820], [390, 844]]) {
-  test('部分名冊可用鍵盤走完整入口、保留欄位與回焦，寬度 ' + width, async ({ page }, info) => {
-    await prepare(page, { width, height })
-    await page.evaluate(() => window.__pptTest.plaza.updateStudent(2, { name: '測試01' }))
-    const villager = page.locator('.ppt-plaza-card').first()
-    await expect(villager).toBeAttached()
-    const rect = () => villager.evaluate(node => {
-      const { width, height, left } = node.getBoundingClientRect()
-      return { width, height, left }
-    })
-    const thirdBefore = await rect()
-    await fillForm(page, '測試鍵盤', '2026-11-28', 'p.2')
-    const choose = button(audience(page), '選部分')
-    await choose.press('Enter')
-    const first = seatButton(page, 1)
-    const second = seatButton(page, 2, '測試01')
-    const seats = audience(page).locator('[aria-pressed]')
-    await expect(seats).toHaveText(Array.from({ length: 25 }, (_, index) => String(index + 1).padStart(2, '0')))
-    await expect(first).toBeFocused()
-    const initialColor = await first.evaluate(node => getComputedStyle(node).backgroundColor)
-    await page.keyboard.press('Enter')
-    await expect(first).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(() => first.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(initialColor)
-    await expect(first).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(second).toBeFocused()
-    await page.keyboard.press('Space')
-    await expect(second).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
-    await expect(first).toBeFocused()
-    await expect(audience(page)).toContainText('選了 2 人')
-    await expect.poll(() => form(page).evaluate(node => ({
-      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      form: node.scrollWidth - node.clientWidth,
-    }))).toEqual({ page: 0, form: 0 })
-    await seatButton(page, 25).scrollIntoViewIfNeeded()
-    await expect(seatButton(page, 25)).toBeInViewport()
-    expect(await seatButton(page, 25).evaluate(node => {
-      const rect = node.getBoundingClientRect()
-      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
-    })).toBe(true)
-    await audience(page).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: info.outputPath('選人-' + width + '.png'), animations: 'disabled' })
-    await button(audience(page), '改回全班').click()
-    await expect(choose).toBeFocused()
-    await expect(field(page, '頁碼')).toHaveValue('p.2')
-    await choose.click()
-    await button(form(page), '取消').click()
-    await expect(opener(page)).toBeFocused()
-    expect(await rect()).toEqual(thirdBefore)
-    await fillForm(page, '測試關閉')
-    await choose.click()
-    await opener(page).click()
-    await expect(opener(page)).toBeFocused()
-    await fillForm(page, '測試送出', '2026-11-28')
-    await choose.click()
-    await second.click()
-    await first.click()
-    await submit(page).press('Enter')
-    await expect(opener(page)).toBeFocused()
-    await expect(task(page, '測試送出')).toContainText('待收 2 完成 0/2')
-    expect((await inspect(page)).queue[0].payload.assignee_ids).toEqual([studentIdOf(1), studentIdOf(2)])
-    await result(page).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: info.outputPath('發布-' + width + '.png'), animations: 'disabled' })
+function pendPartial(page, title, seats, { dueOn = '2026-11-28', pageText = null } = {}) {
+  return page.evaluate(input => window.__pptTest.today.pendTaskCreate(input), {
+    title, task_type: '作業', page_text: pageText, due_on: dueOn, published_on: '2026-11-28',
+    assignee_ids: seats.map(studentIdOf),
   })
 }
 
 test('部分指派預覽、確認及學生正式繳交，讀取端使用同一批學生', async ({ page, context }) => {
-  const origin = process.env.PPT_BACKEND_ORIGIN
+  const origin = readE2eSettings(process.env).apiOrigin
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const backend = await controlled(context, origin, { exemptSeats: [7] })
   try {
@@ -537,10 +451,8 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
         value: { ...row.value, exempt_rules: [{ keyword: '測試指定', taskType: '作業' }] } }])
     }, studentIdOf(7))
     await page.evaluate(() => window.__pptTest.workPage.seedTodayTasks([{ title: '測試指定 p.2' }]))
-    await fillForm(page, '測試指定', '2026-11-28', 'p.1')
-    await chooseSeats(page, [1, 3, 7])
-    await submit(page).click()
-    await expect(task(page, '測試指定 p.1')).toContainText('待收 2 完成 0/2')
+    await pendPartial(page, '測試指定', [1, 3, 7], { pageText: 'p.1' })
+    await expect(task(page, '測試指定 p.1')).toContainText('待收 3 完成 0/3')
     await expect.poll(() => backend.operations.length).toBe(1)
     const publish = backend.operations[0]
     expect(publish.payload.assignee_ids).toEqual([1, 3, 7].map(studentIdOf))
@@ -630,16 +542,14 @@ async function villagerPassport(page, card, absentTitle) {
   await page.keyboard.press('Escape')
 }
 
-test('離線部分發布重整原筆，失效名冊保持原輸入且整筆拒寫', async ({ page, context }) => {
-  const origin = process.env.PPT_BACKEND_ORIGIN
+test('離線部分發布重整保留原筆且重送同一操作', async ({ page, context }) => {
+  const origin = readE2eSettings(process.env).apiOrigin
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const backend = await controlled(context, origin, { loseFirst: true })
   try {
     await startControlled(page)
     await context.setOffline(true)
-    await fillForm(page, '測試重送', undefined, 'p.3')
-    await chooseSeats(page, [1, 3])
-    await submit(page).click()
+    await pendPartial(page, '測試重送', [1, 3], { dueOn: '2026-11-29', pageText: 'p.3' })
     await expect(result(page)).toContainText('發布待送：測試重送 p.3')
     await button(result(page), '跳到 11/29').click()
     await expect(task(page, '測試重送 p.3')).toContainText('待收 2 完成 0/2')
@@ -658,15 +568,6 @@ test('離線部分發布重整原筆，失效名冊保持原輸入且整筆拒�
     await expect.poll(async () => (await inspect(page)).queue.length).toBe(0)
     expect((await inspect(page)).rows.filter(row => row.entity === 'submission' && row.key.task_id === original.payload.task_id)).toHaveLength(2)
     await page.keyboard.press('Escape')
-    await context.setOffline(true)
-    await fillForm(page, '測試失效', '2026-11-28', 'p.4')
-    await chooseSeats(page, [1, 3])
-    await page.evaluate(() => window.__pptTest.plaza.updateStudent(3, { enrollment_status: 'archived' }))
-    await submit(page).click()
-    await expect(form(page).getByRole('alert')).toHaveText('班級資料已更新')
-    await expect(field(page, '任務名稱')).toHaveValue('測試失效')
-    await expect(field(page, '頁碼')).toHaveValue('p.4')
-    expect((await inspect(page)).queue).toEqual([])
   } finally {
     backend.release()
   }
@@ -674,14 +575,12 @@ test('離線部分發布重整原筆，失效名冊保持原輸入且整筆拒�
 
 for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INACTIVE', '這筆資料已停用']]) {
   test('部分指派整筆拒收後撤除預覽並保留證據 ' + code, async ({ page, context }) => {
-    const origin = process.env.PPT_BACKEND_ORIGIN
+    const origin = readE2eSettings(process.env).apiOrigin
     expect(new URL(origin).hostname).toBe('127.0.0.1')
     const backend = await controlled(context, origin, { reject: code, rejectFirstOnly: true })
     try {
       await startControlled(page)
-      await fillForm(page, '測試部分拒收', '2026-11-28')
-      await chooseSeats(page, [1, 3])
-      await submit(page).click()
+      await pendPartial(page, '測試部分拒收', [1, 3])
       await expect(task(page, '測試部分拒收')).toContainText('待收 2')
       const assignedCard = page.locator(`[data-ppt-student="${studentIdOf(1)}"]`).first()
       await expect(assignedCard).toHaveAccessibleName(/作業完成數 0\/1/)
@@ -709,9 +608,7 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
       await page.getByRole('button', { name: '過期任務', exact: true }).click()
       await expect(page.getByRole('dialog', { name: '村莊歷史' })).not.toContainText('測試部分拒收')
       await page.keyboard.press('Escape')
-      await fillForm(page, '測試部分重發', '2026-11-28')
-      await chooseSeats(page, [2])
-      await submit(page).click()
+      await pendPartial(page, '測試部分重發', [2])
       await expect(result(page)).toContainText('已發布：測試部分重發')
       const after = await inspect(page)
       expect(after.attention).toEqual(attention)
@@ -724,8 +621,8 @@ for (const [code, reason] of [['NOT_FOUND', '找不到原資料'], ['ENTITY_INAC
   })
 }
 
-test('示範班冷開選部分發布，連線面板重整保留原操作，零後端請求', async ({ page, context }, info) => {
-  const origin = process.env.PPT_BACKEND_ORIGIN
+test('示範班冷開部分發布，連線面板重整保留原操作，零後端請求', async ({ page, context }, info) => {
+  const origin = readE2eSettings(process.env).apiOrigin
   expect(new URL(origin).hostname).toBe('127.0.0.1')
   const calls = []
   await context.route(origin + '/api/v2/**', route => { calls.push(new URL(route.request().url()).pathname); return route.abort() })
@@ -734,9 +631,7 @@ test('示範班冷開選部分發布，連線面板重整保留原操作，零�
   await page.goto('./?demo=1')
   await button(page.locator('.ppt-map-topbar'), '進入小鎮').click()
   await expect(opener(page)).toBeEnabled()
-  await fillForm(page, '測試部分示範', '2026-11-28')
-  await chooseSeats(page, [1, 3])
-  await submit(page).click()
+  await pendPartial(page, '測試部分示範', [1, 3])
   await expect(result(page)).toContainText('發布待送：測試部分示範')
   await expect(task(page, '測試部分示範')).toContainText('待收 2 完成 0/2')
   await expect(page.locator('[data-ppt-student="' + studentIdOf(2) + '"]').first()).toHaveAccessibleName(/作業完成數 0\/2/)
@@ -756,11 +651,11 @@ test('示範班冷開選部分發布，連線面板重整保留原操作，零�
   await writeFile(info.outputPath('示範待送證據.json'), JSON.stringify({ operations: snapshot.queue, backendRequests: calls }, null, 2))
 })
 
-test('選人不改防重條件，整份名冊手選仍是部分模式，寫失敗可重試', async ({ page }) => {
+test('選科目不改防重條件，全班寫失敗可重試', async ({ page }) => {
   await prepare(page)
   await fillForm(page, '測試同名部分', '2026-11-28', 'p.1')
-  await chooseSeats(page, Array.from({ length: 25 }, (_, index) => index + 1))
-  await expect(audience(page)).toContainText('選了 25 人')
+  await subject(page, '國語').click()
+  await expect(subject(page, '國語')).toHaveAttribute('aria-checked', 'true')
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put = function (value) {
@@ -772,18 +667,20 @@ test('選人不改防重條件，整份名冊手選仍是部分模式，寫失�
   await submit(page).click()
   await expect(form(page).getByRole('alert')).toHaveText('存不進這台裝置')
   expect((await inspect(page)).queue).toEqual([])
-  await expect(audience(page)).toContainText('選了 25 人')
+  await expect(subject(page, '國語')).toHaveAttribute('aria-checked', 'true')
   await page.evaluate(() => { window.failPartial = false })
   await submit(page).click()
   await expect(task(page, '測試同名部分 p.1')).toContainText('待收 25')
   await fillForm(page, '測試同名部分', '2026-11-28', 'p.1')
-  await chooseSeats(page, [1])
+  await subject(page, '數學').click()
   await submit(page).click()
   await expect(form(page).getByRole('alert')).toHaveText('這份任務已有發布紀錄')
   await field(page, '頁碼').fill('p.2')
   await submit(page).click()
-  await expect(task(page, '測試同名部分 p.2')).toContainText('待收 1')
-  expect((await inspect(page)).queue.map(op => op.payload.assignee_ids.length)).toEqual([25, 1])
+  await expect(task(page, '測試同名部分 p.2')).toContainText('待收 25')
+  expect((await inspect(page)).queue.map(op => [op.payload.subject, op.payload.assignee_ids])).toEqual([
+    ['國語', fullRoster()], ['數學', fullRoster()],
+  ])
 })
 
 

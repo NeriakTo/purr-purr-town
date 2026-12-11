@@ -72,20 +72,29 @@ test('護照資產總額用主要文字色，拆分用杏色，兩處都用等�
   }
 })
 
-test('自動免交規則的移除鈕與新增規則使用相同外觀', async ({ page }) => {
+test('不用交的科目未選時與更換頭像同一外觀，選中時套共用選取樣式', async ({ page }) => {
   await openClassroomPassport(page)
   const dialog = passport(page)
   await tab(page, '編輯資料').click()
-  const add = button(dialog, '新增規則')
-  await add.click()
-  const remove = button(dialog, '移除')
-  await expect(remove).toBeVisible()
+  const subject = button(dialog, '國語')
+  const avatar = button(dialog, '更換頭像')
+  await expect(subject).toBeVisible()
   await page.mouse.move(0, 0)
   const face = locator => locator.evaluate(node => {
     const style = getComputedStyle(node)
     return { border: style.border, face: style.backgroundColor, radius: style.borderRadius, shadow: style.boxShadow }
   })
-  expect(await face(remove)).toEqual(await face(add))
+  const normal = await face(avatar)
+  expect(await face(subject)).toEqual(normal)
+  await subject.click()
+  await page.mouse.move(0, 0)
+  await expect(subject).toHaveAttribute('aria-pressed', 'true')
+  await expect(subject).toHaveClass(/ppt-look-is-selected/)
+  const selected = await face(subject)
+  expect(selected.radius).toBe(normal.radius)
+  expect(selected.border).not.toBe(normal.border)
+  expect(selected.face).not.toBe(normal.face)
+  expect(selected.shadow).not.toBe(normal.shadow)
 })
 
 test('退出學生點收有四位數提示及分隔線，關閉鈕和 Esc 都會還焦', async ({ page }) => {

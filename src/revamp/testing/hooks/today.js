@@ -1,7 +1,10 @@
 import { appStore } from '../../app/app-store.js'
+import { getSyncRuntime } from '../../app/sync-runtime-browser.js'
 import { applyReadRowsInTransaction, listConfirmedRowsByEntity } from '../../data/confirmed-data.js'
 import { createOperation } from '../../ops/index.js'
 import { runStorageTransaction } from '../../storage/queue-storage.js'
+import { setPublishResult } from '../../today/publish-result.js'
+import { taskName } from '../../today/today-model.js'
 import { DEMO_SCOPE } from '../demo/demo-class.js'
 import { updatedRow } from './plaza.js'
 
@@ -61,29 +64,37 @@ async function setTaskTypes(list) {
   await write([current ? updatedRow(current, { value: list }) : taskTypesRow(list)])
 }
 
-async function pend(type, input) {
-  const result = await createOperation(await database(), DEMO_SCOPE, type, input, {
+async function pend(type, input, db) {
+  const result = await createOperation(db ?? await database(), DEMO_SCOPE, type, input, {
     randomUUID: () => globalThis.crypto.randomUUID(),
     now: () => Date.now(),
   })
   if (result.kind !== 'created') throw new Error(`建不出 ${type} 的待送：${result.kind}`)
   appStore.notifyDataChanged()
-  return result.operation.op_id
+  return result.operation
+}
+
+async function pendTaskCreate(input) {
+  const db = await database()
+  const { op_id: opId, payload } = await pend('task.create', input, db)
+  setPublishResult(db, DEMO_SCOPE, { opId, taskId: payload.task_id, name: taskName(payload), dueOn: payload.due_on, status: 'pending' })
+  getSyncRuntime()?.wake()
+  return opId
 }
 
 // 改作業（標題、類型、頁碼、截止日）的待送。回傳操作編號。
 async function pendTaskUpdate({ taskId, changes }) {
   if (!changes || typeof changes !== 'object') throw new TypeError('changes 要是物件')
   await taskRow(taskId)
-  return pend('task.update', { ...changes, task_id: taskId })
+  return (await pend('task.update', { ...changes, task_id: taskId })).op_id
 }
 
 // 作廢作業的待送（已扣的分不退）。回傳操作編號。
 async function pendTaskVoid({ taskId }) {
   await taskRow(taskId)
-  return pend('task.void', { task_id: taskId, reverse_effects: false })
+  return (await pend('task.void', { task_id: taskId, reverse_effects: false })).op_id
 }
 
 export function create() {
-  return Object.freeze({ setTaskFields, setTaskTypes, pendTaskUpdate, pendTaskVoid })
+  return Object.freeze({ setTaskFields, setTaskTypes, pendTaskCreate, pendTaskUpdate, pendTaskVoid })
 }

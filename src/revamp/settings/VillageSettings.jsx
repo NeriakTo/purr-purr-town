@@ -365,10 +365,11 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
     backup={<ClassBackup db={db} scope={scope} metadata={data?.backup} isActive={isActive} readFailed={readFailed} />}
     clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
     general: {
-      info: valueOf('class'), taskTypes: valueOf('taskTypes'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
+      info: valueOf('class'), taskTypes: valueOf('taskTypes'), subjects: valueOf('subjects'), periods: valueOf('semesterPeriods'), classId: scope.classId, affected,
       schoolClass: valueOf(schoolCommentClassKey), schoolClassLocked: entryOf(schoolCommentClassKey)?.incomplete,
       onSchoolClass: value => update(schoolCommentClassKey, () => value),
       onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
+      onSubjects: value => update('subjects', () => value),
       onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed, classField, originalText,
     },
     jobs: {

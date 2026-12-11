@@ -4,12 +4,13 @@ import { JOB_CYCLES } from '../ops/job.definitions.js'
 import { RULE_EVENTS } from '../ops/rules.definitions.js'
 import { schoolCommentClassFields } from '../ops/settings.definitions.js'
 import { jobCategories } from '../settings/settings-data.js'
+import { DEFAULT_SUBJECTS } from '../today/today-model.js'
 import { signed, studentLabel } from './agent-history-model.js'
 
 const jobTypes = new Set(['job.save', 'job.retire', 'job.set_assignees'])
 const ruleTypes = new Set(['rule.save', 'rule.retire'])
 const settingLabels = {
-  taskTypes: '任務類型', semesterPeriods: '學期區間', currentSemester: '當前學期',
+  taskTypes: '任務類型', subjects: '科目', semesterPeriods: '學期區間', currentSemester: '當前學期',
   schoolCommentClass: '年級和班序', ruleCategories: '類別管理', shopMeta: '商店資訊',
   currency: '貨幣設定', correctionOverdueGraceDays: '逾期寬限天數', dutyJobId: '值日職務',
 }
@@ -119,6 +120,13 @@ function settingChanges(member) {
         sameValue([...before].sort(), [...after].sort())
       return valueRow(key, settingLabel(key), beforeValue(list), list(after) + (reordered ? '（順序有改）' : ''))
     }
+    case 'subjects': {
+      const original = before ?? DEFAULT_SUBJECTS
+      const list = value => value?.join('、') || '未設定'
+      const reordered = Array.isArray(original) && Array.isArray(after) &&
+        !sameValue(original, after) && sameValue([...original].sort(), [...after].sort())
+      return valueRow(key, settingLabel(key), list(original), list(after) + (reordered ? '（順序有改）' : ''))
+    }
     case 'semesterPeriods': {
       const remaining = value => Object.fromEntries(Object.entries(value ?? {}).flatMap(([period, range]) => {
         if (period !== 'midterm' && period !== 'final') return [[period, range]]
@@ -178,7 +186,7 @@ export function managementChanges(member, rows, currencyNames) {
 }
 
 const settingTabs = {
-  taskTypes: 'general', semesterPeriods: 'general', schoolCommentClass: 'general',
+  taskTypes: 'general', subjects: 'general', semesterPeriods: 'general', schoolCommentClass: 'general',
   ruleCategories: 'rules', shopMeta: 'shop', currency: 'currency',
   correctionOverdueGraceDays: 'automation', currentSemester: 'comments',
 }
@@ -207,6 +215,7 @@ function managementDestination(member, rows, changes) {
   if (!Object.hasOwn(settingTabs, key)) return {}
   const field = {
     taskTypes: 'newType',
+    subjects: 'newSubject',
     semesterPeriods: dateFields.map(([path]) => path).find(includes),
     schoolCommentClass: ['grade', 'classNum'].find(includes) ?? 'grade',
     ruleCategories: 'addCategory',

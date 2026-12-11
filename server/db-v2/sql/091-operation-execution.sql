@@ -17,7 +17,7 @@ AS $$
          ('product.save', true), ('product.retire', true),
          ('class.update_info', true), ('class.set_status', true), ('student.add', true),
          ('student.update_profile', true), ('student.set_enrollment', true), ('student.set_exempt_rules', true),
-         ('group.assign_students', true), ('group.save', true), ('announcement.save', true),
+         ('student.set_exempt_subjects', true), ('group.assign_students', true), ('group.save', true), ('announcement.save', true),
          ('announcement.remove', true), ('seating.save', true),
          ('payroll.run', true), ('duty.set', true), ('duty.pay', true),
          ('job.save', true), ('job.retire', true), ('job.set_assignees', true),

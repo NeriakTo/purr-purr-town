@@ -98,6 +98,7 @@ BEGIN
             'status_value', CASE WHEN op.payload->>'status' IN ('active', 'archived') THEN op.payload->'status' END))
           WHEN 'student.add' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
           WHEN 'student.update_profile' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
+          WHEN 'student.set_exempt_subjects' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
           WHEN 'student.set_exempt_rules' THEN jsonb_strip_nulls(jsonb_build_object('student_id', fields.student_id))
           WHEN 'student.set_enrollment' THEN jsonb_strip_nulls(jsonb_build_object(
             'student_id', fields.student_id,

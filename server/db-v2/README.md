@@ -11,7 +11,7 @@
 | `class_authorizations` | 以班級與身分種類為鍵，保存小野與排程授權。測試由 SQL 建立授權列。 |
 | `operations` | 以全庫唯一的 `op_id` 保存操作者、輸入、內容雜湊、狀態和收據。`recorded_at` 記登記時間。只有成立的操作有 `class_seq` 與 `committed_at`。`class_id` 無班級外鍵，讓建班輸入被定案拒絕時仍能保存收據。`operations_one_committed_undo` 是部分唯一索引，只收成立的 `op.undo`，鍵是 `class_id` 與 `payload->>'target_op_id'`。`operations_one_committed_batch_undo` 只收成立的 `batch.undo`，鍵是 `class_id` 與 `payload->>'batch_id'`。 |
 | `agent_calls` | 以全庫唯一的 `call_id` 保存班級、選填的 `note`、輸入順序的 `entries` 及呼叫時間 `created_at`。只有暫緩的呼叫會填 `held_inputs`，依原順序保存帶入外層班級與批次的完整新操作 JSONB。 |
-| `students` | 以班級與學生編號為鍵，保存座號、姓名、可空的 JSONB 頭像 `avatar`、小組、在學狀態及版本。`exempt_rules` 預設為空陣列，每項有 `keyword` 與 `taskType`。 |
+| `students` | 以班級與學生編號為鍵，保存座號、姓名、可空的 JSONB 頭像 `avatar`、小組、在學狀態及版本。`exempt_subjects` 以字串陣列保存不用交的科目，預設為空陣列。舊 `exempt_rules` 仍可讀寫，每項有 `keyword` 與 `taskType`。發布新作業時不套用舊規則。 |
 | `groups` | 以班級與 `group_key` 為鍵，保存組名、可空的本班組長 `leader_student_id` 及版本。 |
 | `announcements` | 以班級與 `announcement_id` 為鍵，保存文字、選填的顏色與角度、移除旗標及版本。 |
 | `seating` | 每班一列，保存列行數、視角、JSONB 座位及物件對照、自訂物件陣列與版本。 |
@@ -20,7 +20,7 @@
 | `transactions` | 以班級與交易編號為鍵的存摺。來源與操作／轉換批次的關係由資料庫檢查，每筆根交易至多沖回一次。觸發程序擋下更新、刪除及清空。規則產生的交易記 `rule_id` 與 `rule_rev`。程序依 `effective_at` 的臺灣日期填 `semester`，無歸屬時間時留空。撤銷補回的根交易另記 `restored_from_transaction_id`，指向快照記下的原根交易。 |
 | `rules`、`rule_versions` | 規則的 `rev` 指向現行版本。每班每個事件至多一條啟用規則，已發行的版本只能新增。建立規則與首版、調整現行版本與新增版本均須在同一交易完成。 |
 | `effects` | 記學生、事件、對象、規則版本、根交易、來源、接替鏈及產生／沖回的操作。未裁決和裁決為未扣分的歷史效果，事件與根交易為空。候選交易可另記在 `suggested_transaction_id`，供畫面排序。同一班內，同一學生同一事件同一對象、同一接替鏈，各至多一筆有效效果。`payroll` 與 `duty_pay` 只供效果使用，規則編號及版本皆空。 |
-| `tasks`、`submissions` | 作業列存標題、類型、可空的頁碼文字 `page_text`、發布日、截止日、學期及作廢狀態。繳交以班級、作業、學生為鍵，含狀態、版本、基準、是否參與及匯入時的狀態。 |
+| `tasks`、`submissions` | 作業列存標題、類型、可空的科目 `subject` 與頁碼文字 `page_text`、發布日、截止日、學期及作廢狀態。繳交以班級、作業、學生為鍵，含狀態、版本、基準、是否參與及匯入時的狀態。 |
 | `confirmations` | 保存 `leader_proposal` 與 `agent_held`。學生提議帶作業、學生、提議狀態。小野暫緩批次帶 `batch_id` 與 `held_reason`。兩者都保存建立及處理操作與時間，以及 `rev`、`last_op_id`。狀態是 `pending`、`confirmed`、`rejected` 或 `superseded`。部分唯一索引限制同班同一筆繳交最多一筆尚未處理的學生提議，`confirmations_one_agent_held_batch` 限制同班同批最多一筆小野暫緩項目。 |
 | `corrections` | 每輪一列，以班級與 `correction_id` 為主鍵，外鍵指向本班作業及學生。保存 `round`、`status`、可空的 `due_on`、`note`、`overdue_on` 及版本欄位。同班、同作業、同學生的輪次唯一，另有部分唯一索引保證至多一列為 `required` 或 `returned`。`basis_rev` 介於 0 和 `rev` 之間，基準為 0 時狀態須為 `cancelled`。 |
 | `products`、`inventory_items` | 商品列存價格、單位、庫存、可空的 `description` 及停用狀態。背包物品記購買時的名稱、圖示、購買交易編號及物品狀態。 |
@@ -117,22 +117,23 @@ OP-31 檢查新物品編號、價格、庫存與餘額後，在同一交易扣�
 
 ## 班級、學生與小組
 
-這八種操作只接受老師，皆不可撤銷。封存班只接受 OP-03，包括把已封存的班再設為 `archived`。封存與解除封存僅改班級狀態及其版本欄位，不處理待確認項目、學生提議或訂正。放棄操作照常可用。
+這九種操作只接受老師，皆不可撤銷。封存班只接受 OP-03，包括把已封存的班再設為 `archived`。封存與解除封存僅改班級狀態及其版本欄位，不處理待確認項目、學生提議或訂正。放棄操作照常可用。
 
 | 操作 | `expect` | `payload` | 檢查與成立結果 |
 |---|---|---|---|
 | OP-02 `class.update_info` | 必帶 | `name` 1 至 100 字、`alias` 與 `teacher_name` 各 0 至 100 字、`school_year` 1 至 20 字。四項都必帶。 | 先驗輸入，再驗班級版本。整份取代資訊，收據列四欄前後值。 |
 | OP-03 `class.set_status` | 必帶 | `status` 為 `active` 或 `archived`。 | 先驗輸入，再驗班級版本。收據只列狀態的前後值。 |
-| OP-04 `student.add` | 禁帶 | `student_id` 為小寫 UUID v4、`seat_number` 為 1 至 999 的整數、`name` 1 至 100 字。選填 `group_key` 1 至 50 字或 JSON null。 | 驗輸入後，本班已有編號優先回 `ID_CONFLICT`，再驗新編號及座號。建在學學生及零餘額帳戶，依序回 `student` 與 `account` 兩項新建變更。省略組別或帶 JSON null 時未分組。 |
+| OP-04 `student.add` | 禁帶 | `student_id` 為小寫 UUID v4、`seat_number` 為 1 至 999 的整數、`name` 1 至 100 字。選填 `group_key` 1 至 50 字或 JSON null。 | 驗輸入後，本班已有編號優先回 `ID_CONFLICT`，再驗新編號及座號。建在學學生及零餘額帳戶，依序回 `student` 與 `account` 兩項新建變更。學生的 `exempt_subjects` 為空陣列。省略組別或帶 JSON null 時未分組。 |
 | OP-05 `student.update_profile` | 必帶 | `student_id`，另帶 `name`、`seat_number`、`avatar` 至少一項。姓名、座號同 OP-04，頭像為 0 至 200 字或 JSON null。 | 驗輸入、查學生、驗版本，再查在學學生的新座號是否重複。只寫提供的欄位，JSON null 清除頭像。 |
 | OP-06 `student.set_enrollment` | 必帶 | `student_id`、`enrollment_status`，狀態為 `enrolled`、`home_study`、`transferred` 或 `archived`。 | 驗輸入、查學生、檢查復學座號、驗版本。只改在學狀態，保留帳戶及既有紀錄。 |
-| OP-07 `student.set_exempt_rules` | 必帶 | `student_id`、`rules` 陣列，至多 50 項；各項只含 `keyword` 與 `taskType`，各 1 至 50 字。 | 驗輸入、查學生、驗版本。照輸入順序整份取代 `exempt_rules`，只影響日後建立的作業。 |
+| OP-07 `student.set_exempt_rules` | 必帶 | `student_id`、`rules` 陣列，至多 50 項，各項只含 `keyword` 與 `taskType`，各 1 至 50 字。 | 驗輸入、查學生、驗版本。照輸入順序整份取代 `exempt_rules`，舊規則仍可讀，發布新作業時不套用。 |
 | OP-08 `group.assign_students` | 頂層禁帶、每項必帶 | `items` 陣列 1 至 200 項，每項只含 `student_id`、`group_key`（1 至 50 字）及 `expect`，學生編號不可重複。 | 先驗所有輸入，再確認所有學生存在，逐位比對操作前的版本。全部通過才寫入，`unassigned` 清為空值。依輸入順序回每位學生的小組前後值。 |
 | OP-09 `group.save` | 必帶，新建用 `rev: 0` | `group_key` 1 至 50 字且不得為 `unassigned`，`name` 1 至 100 字。選填 `leader_student_id` 為非空字串或 JSON null。 | 驗輸入、有指定組長就查本班學生，再驗小組版本。新建省略組長時為空值，更新省略時保留原值，帶 JSON null 時清除。 |
+| OP-56 `student.set_exempt_subjects` | 必帶 | `student_id`、`subjects` 陣列，至多 50 項，不重複，每項為 1 至 50 字。 | 驗輸入、查學生、驗版本。整份取代 `exempt_subjects`，空陣列清空，只影響之後新發的作業。版本不符回 `STALE_STATE`，可用新版本再存一次。 |
 
 引用既有學生的編號接受非空文字，包含匯入編號。OP-04 不補既有作業的指派，後續可用 OP-14 帶 `rev: 0` 補上。座號重複只查本班 `enrolled` 或 `home_study` 的其他學生。OP-04、OP-05 的座號重複回 `INVALID_PAYLOAD`。原為 `transferred` 或 `archived` 的學生要改回這兩種在學狀態時，座號被占用會在版本檢查前回 `INVALID_TRANSITION`，可先用 OP-05 改座號。
 
-OP-02 與 OP-03 共用班級列版本。過期時 `current.value` 含 `name`、`alias`、`teacher_name`、`school_year` 與 `status`。OP-05 至 OP-08 共用學生列版本。OP-05 至 OP-07 的過期現值含 `name`、`seat_number`、`avatar`、`group_key`、`enrollment_status` 與 `exempt_rules`。OP-08 使用 `per_item` 模式，項目可帶 `rev` 或 `after_op` 擇一，`rev: 0` 對既有學生一律不相符。過期時 `current` 為 `{ "items": [...] }`，只列不符項目，順序與輸入相同。各項有 `student_id`、`value`（只含 `group_key`）、`rev`、`last_op_id`、`actor`、`committed_at`。學生的分組可先於小組命名，組長可由本班其他組學生擔任。
+OP-02 與 OP-03 共用班級列版本。過期時 `current.value` 含 `name`、`alias`、`teacher_name`、`school_year` 與 `status`。OP-05 至 OP-08 與 OP-56 共用學生列版本。OP-05 至 OP-07 與 OP-56 的過期現值含 `name`、`seat_number`、`avatar`、`group_key`、`enrollment_status`、`exempt_rules` 與 `exempt_subjects`。OP-08 使用 `per_item` 模式，項目可帶 `rev` 或 `after_op` 擇一，`rev: 0` 對既有學生一律不相符。過期時 `current` 為 `{ "items": [...] }`，只列不符項目，順序與輸入相同。各項有 `student_id`、`value`（只含 `group_key`）、`rev`、`last_op_id`、`actor`、`committed_at`。學生的分組可先於小組命名，組長可由本班其他組學生擔任。
 
 設定型操作的同值提交照常取得序號，收據的 `prev_rev` 等於 `rev`，資料列保留原版本與最後改動編號。OP-08 只更新有變動的學生，所有項目都沒變時整筆為 `noop`。新建的 `group` 收據以 `{group_key}` 為鍵，值含 `name` 和 `leader_student_id`，更新時列出送來的欄位。班級與學生各以 `{class_id}` 和 `{student_id}` 為鍵。
 
@@ -170,7 +171,7 @@ OP-47 以 OP-46 的成立收據版本比對現值。相符時，只將生成文�
 
 | 操作 | `expect` | 輸入 | 目標檢查與成立結果 |
 |---|---|---|---|
-| OP-10 `task.create` | 禁帶 | `task_id`、`title`、`task_type`、`published_on`、`due_on`，選填 `page_text`、`assignee_ids` | 檢查名單中查不到的學生、轉出或封存學生，再檢查作業編號是否已用過。依發布日計算學期，建立作業及名單上的繳交。符合自動免交規則的設為 `exempt`，其餘為 `pending`。兩種的版本與基準都從 1 起算。 |
+| OP-10 `task.create` | 禁帶 | `task_id`、`title`、`task_type`、`published_on`、`due_on`，選填 `page_text`、`assignee_ids`、`subject` | 檢查名單中查不到的學生、轉出或封存學生，再檢查作業編號是否已用過。依發布日計算學期，建立作業及名單上的繳交。不用交該科的學生記為 `exempt`，其餘為 `pending`。沒有科目的作業全為 `pending`。兩種的版本與基準都從 1 起算。 |
 | OP-11 `task.update` | 必帶 | `task_id`，以及 `title`、`task_type`、`page_text`、`due_on` 中至少一項 | 依序檢查作業存在、未作廢、版本相符。更新作業列，繳交、點數及效果原樣保留。 |
 | OP-12 `task.void` | 必帶 | `task_id`、布林 `reverse_effects` | 檢查作業存在與版本。作業改成作廢。選沖回時逐筆結束有效效果，把根交易的有效金額取反寫入存摺，含零元。沖回也涵蓋這份作業底下各輪訂正仍有效的效果（確認獎勵與逾期扣分），依效果狀態挑選，不論輪次狀態。略過未裁決歷史效果並列在收據。繳交資料與版本原樣保留。第一次作廢會取代該作業尚未處理的全部學生提議。 |
 | OP-13 `task.restore` | 必帶 | `task_id` | 檢查作業存在、目前作廢、版本相符，依序回 `NOT_FOUND`、`INVALID_TRANSITION`、`STALE_STATE`。恢復作業，繳交和點數原樣保留。 |
@@ -331,14 +332,14 @@ OP-14 與 OP-16 真的改動繳交時，在同一交易判定這位學生於作�
 
 | 操作 | `expect` | `payload` | 來源狀態與成立結果 |
 |---|---|---|---|
-| OP-18 `correction.require` | 禁帶 | `correction_id`、`task_id`、`student_id`，選填 `due_on`、`note` | 作業與學生有效，且同一組尚無未結束輪次。建立 `required`，版本與基準都是 1。這位學生可以沒有該作業的繳交。 |
+| OP-18 `correction.require` | 禁帶 | `correction_id`、`task_id`、`student_id`，選填 `due_on`、`note` | 作業與學生有效，且同一組尚無未結束輪次。已有繳交列且為免交、請假或未指派時回 `INVALID_TRANSITION` 並保存收據。沒有繳交列仍可記訂正。成立時建立 `required`，版本與基準都是 1。 |
 | OP-19 `correction.mark_returned` | 必帶 | `correction_id` | `required` → `returned`。 |
 | OP-20 `correction.confirm` | 必帶 | `correction_id` | `required` 或 `returned` → `confirmed`。依現行 `correction.confirmed` 事件規則發獎勵，規則缺少、停用或金額為 0 時只更新訂正。 |
 | OP-21 `correction.redo` | 必帶 | `correction_id`、`next_correction_id`，選填 `next_due_on` | `returned` → `redo`，再建立下一輪 `required`，版本與基準都是 1，備註空白。收據依序列舊輪、新輪。更新下一輪時可用這筆操作的 `after_op`。 |
 | OP-22 `correction.cancel` | 必帶 | `correction_id`、布林 `reverse_effects` | `required` 或 `returned` → `cancelled`。選沖回時，依事件排序，把這一輪仍有效的效果按各根交易有效金額沖回，包含 0 元，並保存快照。選保留時，效果和餘額照原值保留。 |
 | OP-23 `correction.set_due` | 必帶 | `correction_id`、可為 JSON null 的 `due_on` | `required` 或 `returned` 可改期限，逾期日期與效果保留。新舊值相同時成立並取得序號，`result.noop` 為 true，收據列當時的版本與同值的期限。 |
 
-OP-18 先驗輸入，再查作業與學生，並依序擋下無效目標、已有未結束的一輪、本班已使用的新編號。OP-19 至 OP-23 先驗輸入，再查本班輪次。OP-20、OP-21 接著驗作業未作廢且學生未轉出或封存。這五種最後依序檢查來源狀態、版本條件，以及 OP-21 的新編號衝突。老師查不到回 `NOT_FOUND`，小野回 `SCOPE_FORBIDDEN`。來源狀態不符回 `INVALID_TRANSITION`，包含狀態已是目標值。
+OP-18 先驗輸入，再查作業與學生，並依序擋下無效目標、繳交資格不符、已有未結束的一輪、本班已使用的新編號。OP-19 至 OP-23 先驗輸入，再查本班輪次。OP-20、OP-21 接著驗作業未作廢且學生未轉出或封存。這五種最後依序檢查來源狀態、版本條件，以及 OP-21 的新編號衝突。老師查不到回 `NOT_FOUND`，小野回 `SCOPE_FORBIDDEN`。來源狀態不符回 `INVALID_TRANSITION`，包含狀態已是目標值。
 
 `changes` 以 `entity: correction`、`key: {correction_id}` 識別資料列，含 `prev_basis_rev`、`basis_rev`。新增列的 `prev_rev` 與 `prev_basis_rev` 為 0，`prev_value` 為 null，`value` 有 `task_id`、`student_id`、`round`、`status`、`due_on`、`note`、`overdue_on`。既有列只回本次欄位的前後值，OP-19 至 OP-22 更新 `status`，OP-23 更新 `due_on`。有交易時，帳戶變更列在訂正變更之後，交易及效果沿用既有 `result` 欄位。
 
@@ -530,7 +531,7 @@ OP-01 的來源班存取拒絕回 `CLASS_FORBIDDEN`，不登記操作。其餘�
 | 操作 | 說明節 | 測試檔 |
 |---|---|---|
 | OP-01 | 建班 OP-01 | `class-create.test.js`、`class-inherit.test.js`、`acceptance-locks.test.js` |
-| OP-02 至 OP-09 | 班級、學生與小組 | `class-operations.test.js`、`student-operations.test.js`、`group-operations.test.js`、`class-student-group-acceptance.test.js` |
+| OP-02 至 OP-09、OP-56 | 班級、學生與小組 | `class-operations.test.js`、`student-operations.test.js`、`group-operations.test.js`、`class-student-group-acceptance.test.js` |
 | OP-10 至 OP-14 | 作業與規則操作 | `tasks.test.js`、`task-void.test.js`、`submission-matrix.test.js`、`schoolwork-acceptance.test.js` |
 | OP-15 至 OP-17 | 學生點收與每日任務、小野的呼叫、上限與暫緩 | `submission-proposal.test.js`、`confirmation-operations.test.js`、`confirmation-acceptance.test.js`、`agent-held-confirmation.test.js` |
 | OP-18 至 OP-23 | 訂正輪次 | `correction-round-start.test.js`、`correction-round-operations.test.js`、`correction-round-contract.test.js` |
@@ -556,7 +557,7 @@ OP-01 的來源班存取拒絕回 `CLASS_FORBIDDEN`，不登記操作。其餘�
 - 小野身分集中在 `ppt.agent_actor()` 取得。若 `call_id` 或任何一筆 `op_id` 不合格式，整批回 `INVALID_OP_ID`，不保存。
 
 - 新建作業與規則的實體編號使用小寫 UUID v4。既有目標查找採本班的非空文字編號，OP-38 可存檔與重新啟用匯入的規則。日期必須是有效的 `YYYY-MM-DD`，截止日可早於發布日。學期依發布日，8 月到隔年 1 月是上學期，2 至 7 月是下學期。
-- 省略指派名單時，只取 `enrolled`。明列名單可含 `home_study`，名單不可空或重複。自動免交以非空關鍵字比對標題子字串，忽略大小寫，類型須完全相同。指派名單在建立時固定，類型接受非空字串。
+- 省略指派名單時，只取 `enrolled`。明列名單可含 `home_study`，名單不可空或重複。科目為 1 至 50 字，省略時為不分科。自動免交比對作業科目與學生不用交的科目，文字須完全相同。作業發布後，科目及指派名單固定，任務類型接受非空字串。
 - `page_text` 可傳 JSON null 以清除頁碼，其他選填欄位以省略表示未提供。規則存檔每次帶完整內容。規則名稱為 1 至 100 字，金額為絕對值不超過 100000 的整數，允許 0。手動規則禁止傳 `event`，事件規則的代號固定為 `submission.late`、`submission.missing`、`daily_quest.complete`、`correction.confirmed`、`correction.overdue`。
 - 規則的新建版本條件不符時，`current.rev` 是 0。改種類、改事件或與另一條啟用事件規則重複時，版本檢查後回 `INVALID_PAYLOAD`。同內容且仍啟用的規則存檔、重複停用、重複作廢及同值更新在版本相符時回 `noop`。用現行版本存檔停用規則會重啟並新增版本。
 - 作廢沖回依學生編號及事件排序，包含轉出或封存學生的有效效果。作廢與恢復保留繳交的版本及基準，也不觸發每日任務判定。作廢選沖回時，略過未裁決的歷史效果，在收據列出這些效果並帶提示。
@@ -678,6 +679,30 @@ PostgreSQL 的 `pg_advisory_lock` 仍維持 PUBLIC 的預設執行權。小野�
 既有庫升級點收輪次時，在已完成原資料庫安裝的庫中，以 `ppt_owner` 執行 `sql/995-checkin-rounds.sql`。檔內以單一交易語句建立表、索引、受限函式及授權。新庫會由安裝器套用同一份 SQL。先套用 SQL，再更新 API，最後更新 GAS 白名單。
 
 座位表同格防護由安裝器套用 `sql/999-zg-seating-overlap.sql`。既有庫可由 `ppt_owner` 直接執行或重套該檔，保留函式權限與既存座位表。升級後新送出的座位表若有學生與物件共用位置鍵，會以 `INVALID_PAYLOAD` 拒絕。
+
+### 從 `f0c7979` 換版
+
+由 `ppt_owner` 依序套用 `server/db-v2/sql/` 下列檔案，再更新網站與小野工具。
+
+1. `091-operation-execution.sql`
+2. `999-teacher-comment-tags.sql`
+3. `999-zc-mcp-agent-batches.sql`
+4. `999-zh-mcp-payroll-settings-reads.sql`
+5. `999-zi-subject-exemptions.sql`
+
+### 換版前盤點舊關鍵字免交規則
+
+在本機將目標資料庫連線字串設為 `PPT_EXEMPT_RULE_REPORT_DATABASE_URL`。使用能讀取 `ppt` 班級、設定、學生、作業、繳交與操作表，且可呼叫 `ppt.semester_at(date)` 的維運帳號，從儲存庫根目錄執行下列指令。
+
+```sh
+node server/db-v2/exempt-rule-report.js --class '<班級 ID>' --output '.nx-out/交件/轉換報表.md'
+```
+
+先建好輸出目錄。可指定儲存庫外或根目錄的 `.nx-out/`，並使用尚未存在的檔名。指令在同一筆唯讀交易取得資料，只輸出 Markdown。請先核對連線目標與班級 ID，再依報表逐條確認，最後由老師在護照設定科目。
+
+學期採班級的 `currentSemester`，未設定時依臺北日期與資料庫既有學期算法推算。報表用已成立的 `task.create` 定位建立操作。繳交列後來變更時，改查建立收據的初始狀態。表格顯示目前的作業名稱與類型，規則分組則依發布當時的標題和類型對照現存舊規則。自動免交只統計有建立操作證據的紀錄，舊站匯入的繳交快照只保留匯入當時的狀態。
+
+### 驗證
 
 輪次隨作業保存，硬刪作業會連帶清除輪次。輪次表與序列的直接存取限資料庫擁有者，網站角色經受限函式查寫，物理備份沿用既有維運權限。
 

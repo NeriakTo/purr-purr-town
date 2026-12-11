@@ -41,7 +41,7 @@ describeDatabase('舊班作業與繳交寫入', () => {
       const { tasks, submissions } = await schoolworkRows(other, classId)
       const [task, correction] = converted.rows.tasks
       const [explicit, pending] = converted.rows.students
-      const baseTask = { class_id: classId, page_text: null, voided: false, rev: 1, last_op_id: null }
+      const baseTask = { class_id: classId, page_text: null, voided: false, rev: 1, last_op_id: null, subject: null }
       expect(tasks).toHaveLength(result.counts.tasks)
       expect(tasks).toEqual(expect.arrayContaining([
         {

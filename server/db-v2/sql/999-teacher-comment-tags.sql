@@ -17,13 +17,12 @@ DECLARE
   assessment_calls text[] := ARRAY[
     'operation_definition_before_assessment(', 'check_operation_before_assessment(', 'apply_operation_before_assessment('
   ];
-  tag_calls text[] := ARRAY[
-    'operation_definition_before_comment_quick_tags(',
-    'check_operation_input_and_target_before_comment_quick_tags(',
-    'apply_operation_before_comment_quick_tags('
-  ];
   current_oid regprocedure;
   tag_oid regprocedure;
+  previous_oids regprocedure[];
+  visited_oids regprocedure[];
+  signature_suffix text;
+  previous_call_pattern text;
   current_body text;
   tag_body text;
 BEGIN
@@ -36,8 +35,24 @@ BEGIN
     END IF;
     SELECT prosrc INTO STRICT current_body FROM pg_proc WHERE oid = current_oid;
     IF installed THEN
+      signature_suffix := substring(current_names[i] FROM '\(.*$');
+      previous_call_pattern := '\m(?:ppt\.)?(' || split_part(current_names[i], '(', 1)
+        || '_before_[a-z0-9_]+)[[:space:]]*\(';
+      visited_oids := ARRAY[]::regprocedure[];
+      -- 每層只沿實際呼叫的同名舊入口往下走，避免旁路或循環通過檢查。
+      WHILE current_oid <> tag_oid LOOP
+        visited_oids := array_append(visited_oids, current_oid);
+        SELECT array_agg(DISTINCT to_regprocedure('ppt.' || call[1] || signature_suffix))
+        INTO previous_oids FROM regexp_matches(current_body, previous_call_pattern, 'g') AS call;
+        IF cardinality(previous_oids) IS DISTINCT FROM 1 OR previous_oids[1] IS NULL
+           OR previous_oids[1] = ANY(visited_oids) THEN
+          RAISE EXCEPTION '共用快速標籤遷移的分派鏈不一致';
+        END IF;
+        current_oid := previous_oids[1];
+        SELECT prosrc INTO STRICT current_body FROM pg_proc WHERE oid = current_oid;
+      END LOOP;
       SELECT prosrc INTO STRICT tag_body FROM pg_proc WHERE oid = tag_oid;
-      IF strpos(current_body, tag_calls[i]) = 0 OR strpos(tag_body, assessment_calls[i]) = 0 THEN
+      IF strpos(tag_body, assessment_calls[i]) = 0 THEN
         RAISE EXCEPTION '共用快速標籤遷移的分派鏈不一致';
       END IF;
     ELSIF strpos(current_body, assessment_calls[i]) = 0 THEN

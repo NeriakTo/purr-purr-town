@@ -31,6 +31,10 @@ export function setStudentExemptRules({ classId, studentId }, rules, version = {
   return operation(classId, 'student.set_exempt_rules', { student_id: studentId, rules }, version)
 }
 
+export function setStudentExemptSubjects({ classId, studentId }, subjects, version = { rev: 1 }) {
+  return operation(classId, 'student.set_exempt_subjects', { student_id: studentId, subjects }, version)
+}
+
 export function assignStudentGroups(classId, items) {
   return operation(classId, 'group.assign_students', { items })
 }

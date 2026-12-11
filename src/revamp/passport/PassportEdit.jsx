@@ -1,14 +1,15 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { avatarName, parseAvatarKey } from '../avatar/catalog.js'
+import LookChoice from '../ui/LookChoice.jsx'
 import PassportAvatarPicker from './PassportAvatarPicker.jsx'
 import { ENROLLMENT } from './passport-model.js'
 
-const FIELD_LABELS = { name: '村民姓名', seat_number: '座號', avatar: '頭像', enrollment_status: '在學狀態', rules: '自動免交規則' }
+const FIELD_LABELS = { name: '村民姓名', seat_number: '座號', avatar: '頭像', enrollment_status: '在學狀態', exempt_subjects: '不用交的科目' }
 
 function formatField(value, key) {
   if (key === 'avatar') return avatarName(parseAvatarKey(value)) ?? '沒有頭像'
   if (key === 'enrollment_status') return ENROLLMENT[value]
-  if (key === 'rules') return value.map(rule => rule.keyword + '（' + rule.taskType + '）').join('、') || '尚未設定任何規則'
+  if (key === 'exempt_subjects') return value.join('、') || '尚未設定'
   return value
 }
 
@@ -17,6 +18,8 @@ const destinationSelectors = {
   seat_number: '.ppt-passport-seat',
   avatar: '.ppt-passport-avatar-edit button',
   enrollment_status: 'input[name="enrollment"]:checked',
+  exempt_rules: '[data-exempt-subject]',
+  exempt_subjects: '[data-exempt-subject]',
 }
 
 export default function PassportEdit({ model, draft, setDraft, disabled, conflictFields, latest, onReview, onRestore, canSave, onSave, onCancel, studentId, cancelAvatarPicker, editSavedId,
@@ -26,16 +29,21 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
   useLayoutEffect(() => {
     if (!destination) return
     const frame = requestAnimationFrame(() => {
-      const target = destination === 'exempt_rules' ?
-        form.current?.querySelector('.ppt-passport-rule input') ?? form.current?.querySelector('[data-add-exempt-rule]') :
-        form.current?.querySelector(destinationSelectors[destination])
+      const target = form.current?.querySelector(destinationSelectors[destination])
       if (target && !target.matches(':disabled')) target.focus()
     })
     return () => cancelAnimationFrame(frame)
   }, [destination])
   const set = (name, value) => setDraft({ ...draft, [name]: value })
-  const setRule = (index, key, value) => set('rules', draft.rules.map((rule, position) =>
-    position === index ? { ...rule, [key]: value } : rule))
+  const [retainedSubjects, setRetainedSubjects] = useState([])
+  const subjects = [...new Set([...model.subjects, ...(model.student.exempt_subjects ?? []),
+    ...retainedSubjects, ...draft.exempt_subjects])]
+  const selectedSubjects = new Set(draft.exempt_subjects)
+
+  function toggleSubject(subject) {
+    setRetainedSubjects(subjects.filter(name => !model.subjects.includes(name)))
+    set('exempt_subjects', subjects.filter(name => selectedSubjects.has(name) !== (name === subject)))
+  }
 
   return (
     <form className="ppt-passport-edit" ref={form}
@@ -77,23 +85,13 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
           </div>
         </div>
         <section className="ppt-passport-card">
-          <div className="ppt-passport-line">
-            <h3>自動免交規則</h3>
-            <button type="button" className="ppt-button ppt-look-btn" data-add-exempt-rule disabled={draft.rules.length >= 50}
-              onClick={() => set('rules', [...draft.rules, { keyword: '', taskType: model.types[0] }])}>新增規則</button>
+          <div className="ppt-passport-line"><h3>不用交的科目</h3></div>
+          <div className="ppt-passport-subjects">
+            {subjects.map(subject => <LookChoice key={subject} type="button" className="ppt-button"
+              data-exempt-subject aria-pressed={selectedSubjects.has(subject)}
+              disabled={!selectedSubjects.has(subject) && selectedSubjects.size >= 50}
+              onClick={() => toggleSubject(subject)}><span>{subject}</span></LookChoice>)}
           </div>
-          {draft.rules.length === 0 && <p>尚未設定任何規則</p>}
-          {draft.rules.map((rule, index) => (
-            <div className="ppt-passport-fields ppt-passport-rule" key={index}>
-              <label>關鍵字<input value={rule.keyword} onChange={event => setRule(index, 'keyword', event.target.value)} /></label>
-              <label>任務類型<select value={rule.taskType} onChange={event => setRule(index, 'taskType', event.target.value)}>
-                {!model.types.includes(rule.taskType) && <option>{rule.taskType}</option>}
-                {model.types.map(type => <option key={type}>{type}</option>)}
-              </select></label>
-              <button type="button" className="ppt-button ppt-look-btn"
-                onClick={() => set('rules', draft.rules.filter((_, position) => index !== position))}>移除</button>
-            </div>
-          ))}
         </section>
       </fieldset>
       <div className="ppt-passport-actions ppt-passport-footer">

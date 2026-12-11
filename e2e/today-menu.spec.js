@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { DEFAULT_TASK_TYPES } from '../src/revamp/today/today-model.js'
+import { DEFAULT_SUBJECTS, DEFAULT_TASK_TYPES } from '../src/revamp/today/today-model.js'
 
 // 今日任務的「更多」選單、六個入口、鍵盤焦點與畫面文字。
 // 沒有點收紀錄時，更多保留三個既有入口。有紀錄的任務另由點收結果測試驗證。
@@ -352,10 +352,10 @@ test('焦點：用 Tab 從頁首往下，第二欄依序是投影模式、發布
 
 // 畫面文字的封閉清單：看得到的字、提示文字、按鈕名稱與替身視窗標題只能是這些，加上資料本身（作業名、任務類型、數字）。
 const FIXED = [
-  '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '指派對象', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
-  '選部分', '改回全班', '取消', '發布', '更多', '標記要訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
+  '今日任務', '發布新任務', '任務名稱', '任務類型', '頁碼', '截止日', '科目（選填）', '在家自學', '寫座號，不寫姓名或綽號', '今日發布，可調整截止日期',
+  '取消', '發布', '更多', '標記要訂正', '編輯', '作廢', '訂正追蹤', '目前沒有訂正',
 ]
-const TITLES = ['投影模式', '待送', '改成只指派部分學生']
+const TITLES = ['投影模式', '待送']
 const DETAIL = /^(截止今天|待收|完成|\d+\/\d+)$/
 
 test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與替身視窗標題都在封閉清單裡（加上作業名、任務類型、數字），沒有說明句、預留字樣、圖例、版本名稱、規劃用語', async ({ page }) => {
@@ -380,10 +380,12 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   })
   const full = await collect()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: '選部分', exact: true })).toHaveAttribute('title', '改成只指派部分學生')
-  await page.getByRole('button', { name: '選部分', exact: true }).click()
+  await page.evaluate(() => window.__pptTest.plaza.updateStudent(7, { exempt_subjects: ['國語'] }))
+  await page.getByRole('radio', { name: '國語', exact: true }).click()
+  const exemptions = page.getByRole('button', { name: '不用交 1 人', exact: true })
+  await exemptions.click()
   const partial = await collect()
-  await page.getByRole('button', { name: '改回全班', exact: true }).click()
+  await exemptions.click()
   const collected = {
     ...full,
     texts: [...full.texts, ...partial.texts],
@@ -392,7 +394,7 @@ test('畫面文字：第二欄看得到的字、提示文字、按鈕名稱與�
   }
   const names = new Set(collected.names)
   expect(names).toEqual(new Set(['數學習作 p.12', '國語習作 第 3 課', '社會習作 第 2 課']))
-  const allowed = text => FIXED.includes(text) || names.has(text) || DEFAULT_TASK_TYPES.includes(text) || DETAIL.test(text) || /^(全班 \d+ 人|選了 \d+ 人|\d+)$/.test(text)
+  const allowed = text => FIXED.includes(text) || names.has(text) || DEFAULT_TASK_TYPES.includes(text) || DETAIL.test(text) || DEFAULT_SUBJECTS.includes(text) || /^(不用交 \d+ 人|測試\d{2}|\d+)$/.test(text)
   expect(collected.texts.filter(text => !allowed(text))).toEqual([])
   expect(collected.titles.filter(({ title, more }) => more ? title !== '更多' : !TITLES.includes(title) && !/^測試\d+$/.test(title))).toEqual([])
   for (const label of collected.labels) {

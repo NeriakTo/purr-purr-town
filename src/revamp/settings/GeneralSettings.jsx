@@ -5,6 +5,7 @@ import { schoolCommentClassFields, schoolCommentClassKey } from '../ops/settings
 import { taskTypeCardTones } from '../ui/task-type-tone.js'
 import { SettingsHistoryOriginal } from './settings-history-destination.jsx'
 import { useSettingsHistoryDestination } from './settings-history-destination.js'
+import SubjectsSettings from './SubjectsSettings.jsx'
 
 import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 
@@ -65,7 +66,7 @@ function MaintenanceCode({ value }) {
   </div>
 }
 
-export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onPeriods,
+export function GeneralSettings({ info, taskTypes, subjects, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onSubjects, onPeriods,
   entryPage, onEntry, entryFailed, disabled, affected, classField, originalText, destination: historyDestination }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
@@ -176,6 +177,8 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
           </label>)}
         </div>
       </section>
+      <SubjectsSettings subjects={subjects} onSubjects={onSubjects} disabled={disabled} affected={affected.has('subjects')}
+        destination={historyDestination?.key === 'subjects' ? historyDestination : undefined} />
     </>}
     <section className="ppt-settings__section ppt-settings__entry">
       <h3>選班後先到</h3>

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { controlHitArea } from './appearance-hit-area.js'
 import process from 'node:process'
 import { join } from 'node:path'
-import { DEFAULT_TASK_TYPES, nextDay } from '../src/revamp/today/today-model.js'
+import { DEFAULT_SUBJECTS, DEFAULT_TASK_TYPES, nextDay } from '../src/revamp/today/today-model.js'
 
 // 今日任務的「發布新任務」與就地展開的表單：鈕的外觀、三種按法展開、五個欄位與提示、預設值、「發布」停用、
 // 「取消」收起與焦點、展開與收起時第三欄不動；全程不產生待送。表單展開時欄位結構與欄內捲動照舊成立。
@@ -88,10 +88,11 @@ const columnInner = page => page.locator(COL).evaluate(element => {
 // 表單現在的樣子：每一欄的標籤、輸入元件的種類與值、提示。
 const formFields = page => page.locator(`${FORM} .ppt-today-form__field`).evaluateAll(fields => fields.map(field => {
   const control = field.querySelector('input, select')
+  const group = field.getAttribute('role') === 'radiogroup'
   return {
     label: field.querySelector('.ppt-today-form__label').textContent,
-    kind: control ? (control.tagName === 'SELECT' ? 'select' : control.type) : null,
-    value: control ? control.value : field.querySelector('.ppt-today-form__value').textContent,
+    kind: control ? (control.tagName === 'SELECT' ? 'select' : control.type) : (group ? 'radiogroup' : null),
+    value: control ? control.value : field.querySelector('[role=radio][aria-checked=true]')?.textContent ?? '',
     hint: field.querySelector('.ppt-today-form__hint')?.textContent ?? null,
     name: control ? control.labels[0]?.querySelector('.ppt-today-form__label').textContent : null,
     described: control?.getAttribute('aria-describedby') ? document.getElementById(control.getAttribute('aria-describedby'))?.textContent : null,
@@ -158,13 +159,12 @@ for (const width of [1180, 1440, 390]) {
       { label: '任務類型', kind: 'select', value: '作業', hint: null, name: '任務類型', described: null },
       { label: '頁碼', kind: 'text', value: '', hint: null, name: '頁碼', described: null },
       { label: '截止日', kind: 'date', value: nextDay(today), hint: null, name: '截止日', described: null },
-      { label: '指派對象', kind: null, value: '全班 25 人', hint: null, name: null, described: null },
+      { label: '科目（選填）', kind: 'radiogroup', value: '', hint: null, name: null, described: null },
     ])
-    const assignment = page.getByRole('group', { name: '指派對象' })
-    const choose = assignment.getByRole('button', { name: '選部分', exact: true })
-    await expect(assignment.getByRole('button')).toHaveCount(1)
-    await expect(choose).toHaveAttribute('title', '改成只指派部分學生')
-    await expect(assignment.locator('[aria-pressed]')).toHaveCount(0)
+    const subjects = page.getByRole('radiogroup', { name: '科目（選填）', exact: true })
+    await expect(subjects.getByRole('radio')).toHaveText([...DEFAULT_SUBJECTS])
+    await expect(subjects.getByRole('radio', { checked: false })).toHaveCount(5)
+    await expect(subjects.locator('[title]')).toHaveCount(0)
     await expect(page.locator(`${FORM} select option`)).toHaveText([...DEFAULT_TASK_TYPES])
     await expect(page.locator(`${FORM} [placeholder]`)).toHaveCount(0)
     const formInner = await page.locator(FORM).evaluate(element => {
@@ -232,7 +232,8 @@ for (const width of [1180, 1440, 390]) {
     await expect(page.locator(`${FORM} select option`)).toHaveText(['考試', '作業', '通知單'])
     await expect(page.locator(`${FORM} select`)).toHaveValue('考試')
     await page.evaluate(() => window.__pptTest.plaza.updateStudent(25, { enrollment_status: 'home_study' }))
-    await expect(page.locator(`${FORM} .ppt-today-form__value`)).toHaveText('全班 24 人')
+    const exemptions = page.locator(FORM).getByRole('button', { name: '不用交 1 人', exact: true })
+    await expect(exemptions).toHaveAttribute('aria-expanded', 'false')
 
     // 改過之後按「取消」：收起、焦點回到鈕；再展開時欄位是預設值
     await page.locator(`${FORM} select`).selectOption('通知單')
@@ -244,9 +245,9 @@ for (const width of [1180, 1440, 390]) {
     await expect(publish).toHaveAttribute('aria-expanded', 'false')
     expect(await firstVillager(), '取消後第三欄第一張村民卡').toEqual(villagerBefore)
     await publish.click()
-    expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', nextDay(today), '全班 24 人'])
-    await expect(assignment.getByRole('button')).toHaveCount(1)
-    await expect(choose).toBeVisible()
+    expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', nextDay(today), ''])
+    await expect(exemptions).toHaveAttribute('aria-expanded', 'false')
+    await expect(subjects.getByRole('radio', { checked: false })).toHaveCount(5)
 
     expect(await sync.evaluateAll(markers => markers.map(marker => [marker.dataset.syncKind, marker.textContent])), '頁首同步指示不變（沒有產生待送）').toEqual(syncBefore)
     expect(pageErrors).toEqual([])

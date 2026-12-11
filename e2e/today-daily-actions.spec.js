@@ -3,7 +3,7 @@ import { button, commentRow, enter, expand, inspect, open } from './comments-fix
 import { schoolSetting } from './comment-school-fixture.js'
 
 const seed = (page, tasks) => page.evaluate(tasks => window.__pptTest.workPage.seedTodayTasks(tasks), tasks)
-const publish = page => page.locator('.ppt-today-form').filter({ has: button(page, '發布') })
+import { studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
 const card = (page, title) => page.locator('.ppt-today-card').filter({ hasText: title })
 
 async function prepare(page, width = 1180) {
@@ -23,25 +23,18 @@ async function chooseFromMenu(page, title, action) {
   return page.getByRole('dialog', { name: action, exact: true })
 }
 
-async function openPartial(page) {
-  await button(page, '發布新任務').click()
-  await button(publish(page), '選部分').click()
-}
-
 test.use({ timezoneId: 'Asia/Taipei' })
 
 test('投影標明部分指派人數，且不露出名單', async ({ page }) => {
   await prepare(page)
   await seed(page, [{ title: '測試全班作業', dueOn: '2026-12-03' }])
-  await openPartial(page)
-  const form = publish(page)
-  await form.getByLabel('任務名稱', { exact: true }).fill('測試部分作業')
-  await button(form, '7 號 測試07').click()
-  await button(form, '8 號 測試08').click()
-  await button(form, '發布').click()
+  await page.evaluate(assignee_ids => window.__pptTest.today.pendTaskCreate({
+    title: '合成部分作業', task_type: '作業', page_text: null,
+    published_on: '2026-12-02', due_on: '2026-12-03', assignee_ids,
+  }), [7, 8].map(studentIdOf))
   await button(page, '投影模式').click()
   const projection = page.getByRole('dialog', { name: '投影模式' })
-  const task = button(projection, /測試部分作業/)
+  const task = button(projection, /合成部分作業/)
   await expect(task).toContainText('只派給部分同學（2 位）')
   await expect(task).not.toContainText(/測試07|測試08|\b0[78]\b/)
   await expect(button(projection, '測試全班作業')).toBeVisible()

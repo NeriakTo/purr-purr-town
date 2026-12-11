@@ -177,8 +177,9 @@ export function draftOperations(draft, classId) {
       if (typeof result === 'string') return { problem: result }
       if (base.value && Object.keys(base.value).every(field => base.value[field] === result.input[field])) continue
       changes = [result]
-    } else if (key === 'taskTypes' || key === 'semesterPeriods') {
+    } else if (key === 'taskTypes' || key === 'subjects' || key === 'semesterPeriods') {
       if (key === 'taskTypes' && !value.length) return { problem: '至少保留一個任務類型' }
+      if (key === 'subjects' && !value.length) return { problem: '至少保留一個科目' }
       if (key === 'semesterPeriods' && ['midterm', 'final'].some(period => {
         const { start, end } = value[period] ?? {}
         return start && end && start > end
