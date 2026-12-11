@@ -664,7 +664,7 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
         if ('seat_number' in payload) restored.seat_number = savedEdit.seat_number
         if ('avatar' in payload) restored.avatar = savedEdit.avatar
       } else if (type === 'student.set_enrollment') restored.enrollment_status = savedEdit.enrollment_status
-      else if (type === 'student.set_exempt_rules') restored.rules = savedEdit.rules
+      else if (type === 'student.set_exempt_subjects') restored.exempt_subjects = savedEdit.exempt_subjects
     }
     setEdit({ base: latestEdit, draft: restored })
     setSavedEdit(null)

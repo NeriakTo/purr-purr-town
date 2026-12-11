@@ -1,7 +1,7 @@
 import { parseAvatarKey } from '../avatar/catalog.js'
 import { currencyOf } from '../plaza/plaza-model.js'
 import { assignmentStatus, hasAssignedStatus } from '../read/task-assignments.js'
-import { taskName, taskTypesOf } from '../today/today-model.js'
+import { subjectsOf, taskName, taskTypesOf } from '../today/today-model.js'
 import { correctionRoundNumber } from '../ops/correction.definitions.js'
 import { overviewVersion } from '../task-overview/task-overview-model.js'
 
@@ -14,6 +14,7 @@ export const EDIT_LABELS = {
   'student.update_profile': '村民姓名、座號',
   'student.set_enrollment': '在學狀態',
   'student.set_exempt_rules': '自動免交規則',
+  'student.set_exempt_subjects': '不用交的科目',
 }
 export function editOperationLabel({ type, payload }) {
   if (type === 'student.update_profile' && 'avatar' in payload) {
@@ -117,6 +118,7 @@ export function passportModel({ rows, confirmed, effects, transactions = [], ope
     currency: currencyOf(rows),
     currencyNames: settings.find(row => row.key.key === 'currency')?.value.value,
     types: taskTypesOf(rows),
+    subjects: subjectsOf(rows),
     done: current.filter(task => DONE.has(task.status)).length,
     total: current.filter(task => !EXCUSED.has(task.status)).length,
   }
@@ -128,15 +130,16 @@ export function editFields(student) {
     seat_number: String(student.seat_number ?? ''),
     avatar: student.avatar ?? null,
     enrollment_status: student.enrollment_status,
-    rules: student.exempt_rules ?? [],
+    exempt_subjects: student.exempt_subjects ?? [],
   }
 }
 
 function sameField(left, right, key) {
   if (key === 'avatar') return JSON.stringify(left.avatar) === JSON.stringify(right.avatar)
-  if (key !== 'rules') return left[key] === right[key]
-  return left.rules.length === right.rules.length && left.rules.every((rule, index) =>
-    rule.keyword === right.rules[index].keyword && rule.taskType === right.rules[index].taskType)
+  if (key !== 'exempt_subjects') return left[key] === right[key]
+  const leftSubjects = new Set(left.exempt_subjects)
+  const rightSubjects = new Set(right.exempt_subjects)
+  return leftSubjects.size === rightSubjects.size && [...leftSubjects].every(subject => rightSubjects.has(subject))
 }
 
 export function changedEditFields(base, draft) {
@@ -173,7 +176,9 @@ export function editPlan(studentId, base, draft, latest, students) {
   const items = []
   if (Object.keys(profile).length) items.push({ type: 'student.update_profile', input: { ...input, ...profile } })
   if (changed.includes('enrollment_status')) items.push({ type: 'student.set_enrollment', input: { ...input, enrollment_status: targetEnrollment } })
-  if (changed.includes('rules')) items.push({ type: 'student.set_exempt_rules', input: { ...input, rules: draft.rules } })
+  if (changed.includes('exempt_subjects')) items.push({
+    type: 'student.set_exempt_subjects', input: { ...input, subjects: draft.exempt_subjects },
+  })
   return { kind: 'ready', items }
 }
 
