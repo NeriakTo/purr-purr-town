@@ -17,8 +17,11 @@ import { openCorrectionRoundForm } from './correction-round-dialogs.js'
 import './correction.css'
 
 function seatOf(person) {
-  return String(person.seat).padStart(2, '0')
+  return person.seat != null ? String(person.seat).padStart(2, '0') : ''
 }
+
+const paddedSeatName = person => person.seat != null ? `${seatOf(person)} ${person.name}` : person.name
+const numberedName = person => person.seat != null ? `${person.seat} 號 ${person.name}` : person.name
 
 function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
   const reason = useClassWritePolicy(scope)?.reason
@@ -76,7 +79,7 @@ function TrackingGroup({ group, db, scope, chosenIds, setChosenIds }) {
           return (
             <li key={id} className="ppt-correction-round" data-tracking-round={id} tabIndex={-1}>
               <button type="button" className="ppt-button ppt-button--status ppt-correction-select"
-                aria-label={`${seatOf(person)} ${person.name} ${status}`} aria-describedby={detailId}
+                aria-label={`${paddedSeatName(person)} ${status}`} aria-describedby={detailId}
                 aria-pressed={pressed} disabled={Boolean(reason) || busy || disabled} onClick={() => toggle(id)}>
                 <span className="ppt-correction-seat">{seatOf(person)}</span>
                 <span className="ppt-correction-name">{person.name} <small>第 {entry.round} 輪</small></span>
@@ -181,7 +184,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
         ? original.id !== batch?.id && !undone.has(item.operation.op_id) && !['pending', 'committed'].includes(item.undo?.kind) &&
           { local: true, operation: item.operation }
         : remoteOperation && { operation: remoteOperation })
-      const name = `${entry.person.seat} 號 ${entry.person.name}`
+      const name = numberedName(entry.person)
       return <article className="ppt-correction-round ppt-correction-ended" key={entry.id}
         data-tracking-round={entry.id} tabIndex={-1}>
         <div>
@@ -189,7 +192,7 @@ function EndedRounds({ group, batch, batches, db, scope, operations, queue, elig
           {entry.status === 'confirmed' && eligibleIds || ['redo', 'cancelled'].includes(entry.status) ?
             <button type="button" className="ppt-button" onClick={event => openVillagerPassport(
               { studentId: entry.person.id, title: name }, event.currentTarget, { correctionId: entry.id },
-            )}>{name}</button> : <span>{seatOf(entry.person)} {entry.person.name}</span>}
+            )}>{name}</button> : <span>{paddedSeatName(entry.person)}</span>}
           <span>第 {entry.round} 輪</span>
           <span>{labels[entry.status]}</span>
           {entry.dueOn && <span>{entry.dueOn}</span>}
@@ -267,7 +270,7 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
           const person = peopleByRound.get(row.operation.payload.correction_id)
           return <button type="button" className="ppt-button ppt-correction-conflict" key={row.operation.op_id}
             onClick={event => correctionConflict(row, batch, peopleByRound, event.currentTarget, group, db, scope)}>
-            {person && `${seatOf(person)} ${person.name}｜`}這一筆撤不了
+            {person && `${paddedSeatName(person)}｜`}這一筆撤不了
           </button>
         })}
         <div className="ppt-correction-actions">
@@ -281,8 +284,8 @@ function CorrectionResult({ batch, db, scope, peopleByRound, group }) {
       </div>
       {destinations.length > 0 && <nav className="ppt-correction-actions" aria-labelledby={headingId}>
         {destinations.map(({ id, person }) => <button key={id} type="button" className="ppt-button"
-          onClick={event => openVillagerPassport({ studentId: person.id, title: `${person.seat} 號 ${person.name}` },
-            event.currentTarget, { correctionId: id })}>{seatOf(person)} {person.name}｜訂正完成</button>)}
+          onClick={event => openVillagerPassport({ studentId: person.id, title: numberedName(person) },
+            event.currentTarget, { correctionId: id })}>{paddedSeatName(person)}｜訂正完成</button>)}
       </nav>}
     </>
   )
