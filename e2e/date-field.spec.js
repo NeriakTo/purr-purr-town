@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openCorrection, seat } from './correction-checkin-fixture.js'
 import {
   button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
   openEdit, openPublish, shownDate,
@@ -94,9 +95,8 @@ test('滑鼠留在截止日文字框，換月、補日、外點與離焦都照�
   await date.press('Tab')
   await expect(popup).toHaveCount(0)
   await date.click()
-  const title = field(form, '任務名稱')
-  await title.click()
-  await expect(title).toBeFocused()
+  await page.mouse.click(2, 2)
+  await expect(date).not.toBeFocused()
   await expect(popup).toHaveCount(0)
   await expect(date).toHaveValue('2026/01/05')
 })
@@ -168,4 +168,72 @@ test('編輯截止日擋下不合法文字並保留視窗，最後送出資料�
   await expect(root).toHaveCount(0)
   const { queue } = await inspect(page)
   expect(queue.map(op => [op.type, op.payload.due_on])).toEqual([['task.update', isoDate]])
+})
+
+for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844]]) {
+  test(`${width} 寬記訂正的期限與備註符合欄寬、間距及輸入框樣式`, async ({ page }) => {
+    await enterDatePage(page, { width, height })
+    const root = await openCorrection(page)
+    const date = field(root, '期限（選填）')
+    const note = field(root, '備註（選填）')
+    await expect(date).toHaveAttribute('type', 'text')
+    const [left, right] = await Promise.all([date.boundingBox(), note.boundingBox()])
+    expect(left.height).toBe(44)
+    expect(right.height).toBe(44)
+    expect(left.width).toBeCloseTo(right.width, 1)
+    if (width > 760) {
+      expect(left.y).toBeCloseTo(right.y, 1)
+      expect(right.x - left.x - left.width).toBeCloseTo(12, 1)
+    } else {
+      expect(left.x).toBe(right.x)
+      expect(right.y).toBeGreaterThan(left.y + left.height)
+    }
+    await expect(date).toHaveCSS('padding', '0px 38px 0px 12px')
+    await expect(note).toHaveCSS('padding', '0px 12px')
+    for (const input of [date, note]) {
+      await expect(input).toHaveCSS('border-radius', '10px')
+      await expect(input).toHaveCSS('border-top-width', '1px')
+    }
+  })
+}
+
+test('記訂正期限攔下未完成日期，送出值為資料日期或空值', async ({ page, context }) => {
+  await enterDatePage(page)
+  const root = await openCorrection(page)
+  const date = field(root, '期限（選填）')
+  const note = field(root, '備註（選填）')
+  const submit = button(root, /^送出 \d+ 人$/)
+  if (await submit.isDisabled()) await seat(root, 1).click()
+  await expect(date).toHaveAccessibleName('期限（選填）')
+  for (const input of invalidDates) {
+    await date.fill(input)
+    await submit.click()
+    await expect(date).toHaveValue(input)
+    await expect(date).toHaveJSProperty('validationMessage', '請輸入有效日期。')
+    expect((await inspect(page)).queue).toEqual([])
+  }
+  await date.fill('2026/12/20')
+  await date.press('ArrowDown')
+  await expect.poll(() => calendarCorners(calendar(page))).toEqual({ inside: true, corners: [true, true, true, true] })
+  await page.keyboard.press('Escape')
+  await expect(root).toBeVisible()
+  await expect(date).toBeFocused()
+  await note.fill('合成訂正備註')
+  await context.setOffline(true)
+  await submit.click()
+  await expect(root).toHaveCount(0)
+  const { queue } = await inspect(page)
+  expect(queue.length).toBeGreaterThan(0)
+  expect(queue.map(op => [op.type, op.payload.due_on, op.payload.note]))
+    .toEqual(Array.from({ length: queue.length }, () => ['correction.require', isoDate, '合成訂正備註']))
+
+  const second = await openCorrection(page)
+  const secondDate = field(second, '期限（選填）')
+  await secondDate.fill(isoDate)
+  await secondDate.fill('')
+  await seat(second, 3).click()
+  await button(second, /^送出 \d+ 人$/).click()
+  await expect(second).toHaveCount(0)
+  const next = (await inspect(page)).queue.slice(queue.length)
+  expect(next.map(op => [op.type, op.payload.due_on])).toEqual([['correction.require', null]])
 })
