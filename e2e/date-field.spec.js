@@ -377,6 +377,8 @@ for (const [width, height] of [[1180, 820], [390, 844]]) {
     await expect(calendar(page)).toHaveCount(0)
     await expect(date).toHaveAttribute('data-correction-date', 'true')
     await expect(date).toHaveCSS('padding', '0px 10px')
+    await expect(date).toHaveCSS('display', 'block')
+    await expect(date).toHaveCSS('cursor', 'default')
     await expect(root.locator('[data-date-field] svg')).toHaveCount(0)
     await date.press('ArrowDown')
     await expect(calendar(page).locator('[data-day="2026-12-11"]')).toBeFocused()
