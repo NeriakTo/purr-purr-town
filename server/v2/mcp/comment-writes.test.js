@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { addAgentClass } from '../../db-v2/test-support/agent-fixtures.js'
 import { withViewRole } from '../../db-v2/test-support/agent-views.js'
+import { commentRow } from '../../db-v2/test-support/comments.js'
+import { submit } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp } from './endpoint.js'
@@ -99,5 +101,62 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
     expect(await f.stored(ops)).toEqual(ops.map(({ op_id }) => ({
       op_id, code: 'FORBIDDEN_ROLE', status: 'rejected',
     })))
+  })
+
+  test('工具拒絕修改鎖定欄位的整筆操作，原值與同批解鎖續寫可成立', async () => {
+    const f = await fixture()
+    const target = { classId: f.classId, studentId: f.key.student_id }
+    const save = f.op('comment.save', { comment: '合成原評語', observation: '合成原觀察', motto: '合成原箴言' })
+    const lock = f.op('comment.set_lock', { comment_locked: true, motto_locked: true }, 1)
+    await f.write([save, lock])
+    const before = await commentRow(f.client, target)
+
+    const rejected = [
+      f.op('comment.save', { comment: '合成鎖定拒絕' }, 2),
+      f.op('comment.save', { observation: '合成同行拒絕', comment: '合成鎖定拒絕' }, 2),
+      f.op('comment.save', { motto: '' }, 2),
+    ]
+    const call_id = randomUUID()
+    expect(await f.write(rejected, { call_id })).toEqual({
+      call_id, receipts: rejected.map(op => receipt(op, 'COMMENT_LOCKED')),
+    })
+    expect(await f.stored(rejected)).toEqual(rejected.map(({ op_id }) => ({
+      op_id, code: 'COMMENT_LOCKED', status: 'rejected',
+    })))
+    expect(await commentRow(f.client, target)).toEqual(before)
+
+    const same = f.op('comment.save', { comment: '合成原評語', observation: '合成新觀察' }, 2)
+    const unlock = f.op('comment.set_lock', { comment_locked: false, motto_locked: true }, 3)
+    const change = f.op('comment.save', { comment: '合成新評語' }, { after_op: unlock.op_id })
+    const ops = [same, unlock, change]
+    const followup = randomUUID()
+    expect(await f.write(ops, { call_id: followup })).toEqual({
+      call_id: followup, receipts: ops.map((op, index) => receipt(op, 'OK', index + 3)),
+    })
+    const { comment, observation, motto, locked_comment, locked_motto, rev } = await commentRow(f.client, target)
+    expect({ comment, observation, motto, locked_comment, locked_motto, rev }).toEqual({
+      comment: '合成新評語', observation: '合成新觀察', motto: '合成原箴言',
+      locked_comment: false, locked_motto: true, rev: 5,
+    })
+  })
+
+  test('SQL 僅在 MCP 路徑擋鎖定變更，手動存檔保留另一欄的鎖定', async () => {
+    const f = await fixture()
+    const target = { classId: f.classId, studentId: f.key.student_id }
+    const lock = f.op('comment.set_lock', { comment_locked: true, motto_locked: true })
+    expect((await f.sql([lock])).map(({ code }) => code)).toEqual(['OK'])
+    const edit = f.op('comment.save', { comment: '合成評語', observation: '合成觀察' }, 1)
+    expect((await f.sql([edit])).map(({ code }) => code)).toEqual(['COMMENT_LOCKED'])
+    expect(await f.stored([edit])).toEqual([{ op_id: edit.op_id, status: 'rejected', code: 'COMMENT_LOCKED' }])
+    const teacherEdit = { ...edit, op_id: randomUUID(), class_id: f.classId }
+    expect((await submit(f.client, teacherEdit)).code).toBe('OK')
+    const { comment, observation, locked_comment, locked_motto } = await commentRow(f.client, target)
+    expect({ comment, observation, locked_comment, locked_motto }).toEqual({
+      comment: '合成評語', observation: '合成觀察', locked_comment: true, locked_motto: true,
+    })
+
+    const invalid = f.op('comment.save', { comment_locked: false }, 2)
+    expect(await f.call('submit_operations', { call_id: randomUUID(), ops: [invalid] })).toEqual(invalidTool)
+    expect((await f.sql([invalid])).map(({ code }) => code)).toEqual(['INVALID_PAYLOAD'])
   })
 })
