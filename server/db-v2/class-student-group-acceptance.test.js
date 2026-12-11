@@ -4,7 +4,7 @@ import { agentSubmit, authorizeAgent } from './test-support/agent.js'
 import { classSnapshot } from './test-support/checks.js'
 import {
   addStudentOperation, assignStudentGroups, saveGroup, setClassStatus, setStudentEnrollment,
-  setStudentExemptRules, studentRow, updateClassInfo, updateStudentProfile,
+  setStudentExemptRules, setStudentExemptSubjects, studentRow, updateClassInfo, updateStudentProfile,
 } from './test-support/class-student-group.js'
 import { addClass, classSequence, operationCount, submit } from './test-support/operations.js'
 import { authorizeScheduler, scheduledId, scheduler } from './test-support/scheduler.js'
@@ -24,6 +24,7 @@ const cases = [
   ['OP-07', (target) => setStudentExemptRules(target, [])],
   ['OP-08', groupAssignment],
   ['OP-09', ({ classId }) => saveGroup(classId)],
+  ['OP-56', target => setStudentExemptSubjects(target, [])],
 ]
 
 async function expectFinalRejection(client, op, code, send) {
@@ -41,7 +42,7 @@ async function expectFinalRejection(client, op, code, send) {
   expect(await classSnapshot(client, op.class_id)).toEqual(before)
 }
 
-it('README 的班級、學生與小組表逐一列出八種操作', () => {
+it('README 的班級、學生與小組表逐一列出九種操作', () => {
   const readme = readFileSync(new URL('./README.md', import.meta.url), 'utf8')
   const section = readme.split('## 班級、學生與小組\n')[1]?.split('\n## ')[0] ?? ''
   const documented = [...section.matchAll(/^\| (OP-\d+) `([^`]+)`/gm)].map(([, id, type]) => [id, type])
