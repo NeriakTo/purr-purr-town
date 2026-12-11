@@ -155,7 +155,7 @@ const managementActions = {
 const villageSettingLabels = {
   taskTypes: '任務類型', semesterPeriods: '學期區間', ruleCategories: '類別管理',
   shopMeta: '商店資訊', currency: '貨幣設定', correctionOverdueGraceDays: '逾期寬限天數',
-  currentSemester: '當前學期', dutyJobId: '值日職務', schoolCommentClass: '評語設定',
+  currentSemester: '當前學期', dutyJobId: '值日職務', schoolCommentClass: '年級和班序',
 }
 
 function action(member) {
@@ -197,6 +197,8 @@ export const resultLabels = {
 
 export function actionLabel(member, reversal = false) {
   if (isLedger(member) || isProduct(member)) return action(member)
+  if (Object.hasOwn(managementActions, member.type) ||
+      member.type === 'job.save' || member.type === 'rule.save' || member.type === 'setting.set') return action(member)
   if (reversal) {
     if (Object.hasOwn(teacherUndoActions, member.type)) return action(member)
     if (isCheckIn(member)) return STATUS[member.status] ? '點收：' + STATUS[member.status] : '點收'
@@ -335,8 +337,7 @@ function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
     if (!member.committed) continue
-    const key = !reversal && member.type === 'setting.set' && member.setting?.key === 'schoolCommentClass' ?
-      '改年級和班序' : action(member)
+    const key = action(member)
     if (!reversal && Object.hasOwn(managementSummaryUnits, key)) {
       const targets = groups.get(key) ?? new Set()
       for (const id of managementSummaryTargets(member, managementSummaryUnits[key])) {

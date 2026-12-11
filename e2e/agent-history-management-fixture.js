@@ -15,13 +15,13 @@ export const event = 'submission.late'
 export const today = '2026-12-08'
 export const yesterday = '2026-12-07'
 export const payrollTime = '2026-12-07T12:00:00+08:00'
-const priorSemester = { midterm: { start: '2026-12-07', end: '2026-12-08' }, final: {} }
-const latestSemester = { ...priorSemester, midterm: { ...priorSemester.midterm, start: '2026-12-08' } }
+const priorSemester = { midterm: { start: '2026-12-07', end: '2026-12-08' }, final: {}, '114-2': {} }
+const latestSemester = { midterm: { ...priorSemester.midterm, start: '2026-12-08' }, final: {} }
 const currency = rate => ({ base: { name: '積分' }, tier1: { name: '合成貨幣', rate }, tier2: { name: '貓餅乾', rate: 1000 } })
 
 export const settingsValues = {
   taskTypes: [['合成甲', '合成乙'], ['合成乙', '合成甲']],
-  semesterPeriods: [{ '115-1': priorSemester, '114-2': {} }, { '115-1': latestSemester }],
+  semesterPeriods: [priorSemester, latestSemester],
   currentSemester: [undefined, '115-1'],
   schoolCommentClass: [{ grade: null, classNum: 2 }, { grade: 5, classNum: 3 }],
   ruleCategories: [[{ name: '合成類別', icon: '🐾' }], [{ name: '合成類別', icon: '🍀' }]],

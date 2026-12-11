@@ -29,7 +29,12 @@ test('既有摘要可展開職務規則設定值日與薪資成員並顯示動�
     const canUndo = index < 2
     return {
       op_id: '合成操作' + index, type, changes, student: null,
-      ...(canUndo && { students: [student], paid: [{ student, job: null, amount: 5 }] }),
+      ...(canUndo && { students: [student], paid: [{ student, job: null, amount: 5 }],
+        skipped_counts: { already_paid: 0, legacy_period: 0, duty_job: 0 } }),
+      ...((type === 'duty.set' || type === 'duty.pay') && { date: '2026-12-06' }),
+      ...(type === 'payroll.run' && { jobs: [{ id: '合成職務編號', title: '合成職務' }] }),
+      ...(type.startsWith('job.') && { job: { id: '合成職務編號', title: '合成職務' } }),
+      ...(type.startsWith('rule.') && { rule: { id: '合成規則編號', name: '合成規則' } }),
       ...(type === 'setting.set' && { setting: { key: 'taskTypes' } }),
       is_new: true, committed: true, result: canUndo ? 'committed' : 'correctable', can_undo: canUndo, point_changes: [],
     }
@@ -65,7 +70,7 @@ test('既有摘要可展開職務規則設定值日與薪資成員並顯示動�
   const card = page.getByRole('dialog', { name: '村莊歷史', exact: true }).locator('[data-agent-batch="合成村莊批次"]')
   await card.getByRole('button', { name: /展開/ }).click()
   const table = card.getByRole('table', { name: '逐筆明細' })
-  await expect(table.locator(':scope > tbody > tr[data-agent-result] > td:nth-child(2)'))
+  await expect(table.locator(':scope > tbody > tr[data-agent-result] > td:nth-child(2) > span:first-child'))
     .toHaveText(cases.map(([, label]) => label))
   await expect(table.getByText('記錄', { exact: true })).toHaveCount(0)
   expect(errors).toEqual([])

@@ -20,7 +20,7 @@ test.each([
   ['setting.set', { setting: { key: 'correctionOverdueGraceDays' } }, '改逾期寬限天數'],
   ['setting.set', { setting: { key: 'currentSemester' } }, '改當前學期'],
   ['setting.set', { setting: { key: 'dutyJobId' } }, '改值日職務'],
-  ['setting.set', { setting: { key: 'schoolCommentClass' } }, '改評語設定'],
+  ['setting.set', { setting: { key: 'schoolCommentClass' } }, '改年級和班序'],
 ])('%s 顯示對應的產品動作（案例 %#）', (type, fields, label) => {
   expect(actionLabel({ type, ...fields })).toBe(label)
 })
