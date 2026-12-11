@@ -185,7 +185,14 @@ describeDatabase('共用快速標籤 SQL', () => {
         for (const operation of old) receipts.push(await submit(client, operation, actor))
         expect(receipts.map(r => r.code)).toEqual(['OK', 'OK', 'OK'])
         const seq = await classSequence(client, target.classId)
-        if (upgrade) await migrate(client)
+        if (upgrade) {
+          await migrate(client)
+          const later = (await readdir(sql)).filter(file => file.endsWith('.sql') && file > migration).sort()
+          await client.query('SET ROLE ppt_owner')
+          try {
+            for (const file of later) await client.query(await readFile(new URL(file, sql), 'utf8'))
+          } finally { await client.query('RESET ROLE') }
+        }
         expect(await classSequence(client, target.classId)).toBe(seq)
         for (const [index, operation] of old.entries()) {
           expect(await submit(client, operation, actor)).toEqual({ ...receipts[index], replayed: true })

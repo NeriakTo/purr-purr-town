@@ -6,7 +6,7 @@ const contract = new URL('../../docs/revamp/operation-contract/02-操作規格-v
 
 function readOperations(document) {
   const rows = document.split('\n').filter(line => /^\| OP-\d{2} \| `/.test(line))
-  expect(rows).toHaveLength(55)
+  expect(rows).toHaveLength(56)
   const operations = rows.map(line => {
     const columns = line.split('|').slice(1, -1).map(column => column.trim())
     expect(columns).toHaveLength(9)
@@ -53,22 +53,25 @@ function assessmentFunctionBody(sql, name) {
   return body.trim().replace(/\s+/g, ' ')
 }
 
-test('53 種操作與規格的角色、版本條件、分派及撤銷白名單逐項一致', async () => {
-  const [document, definitions, submit, undo, assessmentSql, tagsSql] = await Promise.all([
+test('54 種操作與規格的角色、版本條件、分派及撤銷白名單逐項一致', async () => {
+  const [document, definitions, submit, undo, assessmentSql, tagsSql, subjectsSql] = await Promise.all([
     readFile(contract, 'utf8'),
     readFile(new URL('sql/045-operation-input.sql', root), 'utf8'),
     readFile(new URL('sql/090-submit.sql', root), 'utf8'),
     readFile(new URL('sql/340-undo-operation.sql', root), 'utf8'),
     readFile(new URL('sql/998-comment-assessments.sql', root), 'utf8'),
     readFile(new URL('sql/999-teacher-comment-tags.sql', root), 'utf8'),
+    readFile(new URL('sql/999-zi-subject-exemptions.sql', root), 'utf8'),
   ])
   const operations = readOperations(document)
-  expect(operations).toHaveLength(53)
+  expect(operations).toHaveLength(54)
   const assessment = operations.find(({ id }) => id === 'OP-54')
   expect(assessment).toMatchObject({ type: 'comment_assessment.save', undo: '否（再改一次）' })
   const tags = operations.find(({ id }) => id === 'OP-55')
   expect(tags).toMatchObject({ type: 'comment_quick_tags.save', undo: '否（再改一次）' })
-  const originalOperations = operations.filter(({ id }) => !['OP-54', 'OP-55'].includes(id))
+  const subjects = operations.find(({ id }) => id === 'OP-56')
+  expect(subjects).toMatchObject({ type: 'student.set_exempt_subjects', undo: '否（再存一次）' })
+  const originalOperations = operations.filter(({ id }) => !['OP-54', 'OP-55', 'OP-56'].includes(id))
   expect(originalOperations).toHaveLength(51)
   const byType = (left, right) => left.type.localeCompare(right.type)
   const originalDefinitions = parseDefinitions(definitions).sort(byType)
@@ -93,7 +96,15 @@ test('53 種操作與規格的角色、版本條件、分派及撤銷白名單�
   expect(tagsExcept).toBe(tagsType)
   const quickTagsDefinition = { type: tagsType, roles: quotedValues(tagsRoles).sort(), expectMode: tagsExpect }
   expect(quickTagsDefinition).toEqual(expectedDefinition(tags))
-  expect([...originalDefinitions, assessmentDefinition, quickTagsDefinition].sort(byType))
+  const subjectsDefinition = assessmentFunctionBody(subjectsSql, 'operation_definition').match(
+    /^SELECT ARRAY\[([^\]]+)\], '([^']+)'::text WHERE p_type = '"([a-z_.]+)"'::jsonb UNION ALL SELECT \* FROM operation_definition_before_exempt_subjects\(p_type\) WHERE p_type IS DISTINCT FROM '"([a-z_.]+)"'::jsonb;$/,
+  )
+  expect(subjectsDefinition).not.toBeNull()
+  const [, subjectsRoles, subjectsExpect, subjectsType, subjectsExcept] = subjectsDefinition
+  expect(subjectsExcept).toBe(subjectsType)
+  const exemptSubjectsDefinition = { type: subjectsType, roles: quotedValues(subjectsRoles).sort(), expectMode: subjectsExpect }
+  expect(exemptSubjectsDefinition).toEqual(expectedDefinition(subjects))
+  expect([...originalDefinitions, assessmentDefinition, quickTagsDefinition, exemptSubjectsDefinition].sort(byType))
     .toEqual(operations.map(expectedDefinition).sort(byType))
 
   const originalTypes = originalOperations.map(({ type }) => type).sort()
@@ -126,7 +137,14 @@ test('53 種操作與規格的角色、版本條件、分派及撤銷白名單�
     const ownTagsDispatch = tagsWrapper.match(tagsDispatch)
     expect(ownTagsDispatch).not.toBeNull()
     expect(ownTagsDispatch[1]).toBe(tags.type)
-    expect([...cases, ownDispatch[1], ownTagsDispatch[1]].sort()).toEqual(types)
+    const subjectsWrapper = assessmentFunctionBody(subjectsSql, name)
+    const subjectsDispatch = name === 'apply_operation'
+      ? /^BEGIN IF p_op->>'type' = '([a-z_.]+)' THEN RETURN apply_student_change\(p_op\); END IF; RETURN apply_operation_before_exempt_subjects\(p_op, p_actor, p_time\); END;$/
+      : /^BEGIN IF p_op->>'type' = '([a-z_.]+)' THEN IF EXISTS \([^;]+\) THEN PERFORM reject_operation\('[^']+'\); END IF; PERFORM validate_operation_expect\(p_op\); PERFORM check_student_change\(p_op\); ELSE PERFORM check_operation_input_and_target_before_exempt_subjects\(p_op, p_actor\); END IF; END;$/
+    const ownSubjectsDispatch = subjectsWrapper.match(subjectsDispatch)
+    expect(ownSubjectsDispatch).not.toBeNull()
+    expect(ownSubjectsDispatch[1]).toBe(subjects.type)
+    expect([...cases, ownDispatch[1], ownTagsDispatch[1], ownSubjectsDispatch[1]].sort()).toEqual(types)
   }
   const undoable = operations.filter(({ id, undo: cell }) => id === 'OP-16' || cell.startsWith('可'))
     .map(({ type }) => type).sort()

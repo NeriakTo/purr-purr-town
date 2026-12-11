@@ -139,7 +139,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -227,6 +227,9 @@ const submitTool = {
               items: objectSchema({ keyword: boundedText(50), taskType: boundedText(50) }, ['keyword', 'taskType']),
             },
           }, ['student_id', 'rules']), expectSchema),
+          operationSchema('student.set_exempt_subjects', objectSchema({
+            student_id: text, subjects: { type: 'array', minItems: 0, maxItems: 50, uniqueItems: true, items: boundedText(50) },
+          }, ['student_id', 'subjects']), expectSchema),
           operationSchema('group.assign_students', objectSchema({
             items: {
               type: 'array', minItems: 1, maxItems: 200,

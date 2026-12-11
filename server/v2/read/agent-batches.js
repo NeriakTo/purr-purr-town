@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 const undoTypes = new Set(['op.undo', 'batch.undo'])
 const classroomTypes = new Set([
   'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
-  'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
+  'student.set_exempt_rules', 'student.set_exempt_subjects', 'group.assign_students', 'group.save', 'announcement.save',
   'announcement.remove', 'seating.save',
 ])
 const managementFields = {
@@ -33,7 +33,7 @@ const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes
 // 其他成員仍保留結果，供老師查閱批次撤銷。
 export const agentBatchCorrectableTypes = new Set([
   'class.create', 'class.update_info', 'student.add', 'student.update_profile', 'student.set_enrollment',
-  'student.set_exempt_rules', 'group.assign_students', 'group.save', 'task.create', 'task.update',
+  'student.set_exempt_rules', 'student.set_exempt_subjects', 'group.assign_students', 'group.save', 'task.create', 'task.update',
   'task.restore', 'submission.propose', 'correction.set_due', 'duty.set', 'product.save', 'product.retire',
   'job.save', 'job.retire', 'job.set_assignees', 'rule.save', 'rule.retire', 'announcement.save',
   'seating.save', 'setting.set', 'comment.save', 'comment.apply_generated', 'op.undo', 'batch.undo',
@@ -55,7 +55,7 @@ function memberResult(member, supported, pointChanges) {
   return 'committed'
 }
 
-const taskChangeFields = ['title', 'task_type', 'page_text', 'due_on', 'published_on', 'assignee_ids']
+const taskChangeFields = ['title', 'task_type', 'subject', 'page_text', 'due_on', 'published_on', 'assignee_ids']
 
 function projectSchoolworkChanges(type, changes) {
   const correction = type === 'correction.set_due'
@@ -100,6 +100,7 @@ const classroomFields = {
   'student.update_profile': ['name', 'seat_number', 'avatar'],
   'student.set_enrollment': ['enrollment_status'],
   'student.set_exempt_rules': ['exempt_rules'],
+  'student.set_exempt_subjects': ['exempt_subjects'],
   'group.save': ['name'],
   'announcement.save': ['text', 'color', 'rotation', 'removed'],
   'announcement.remove': ['removed'],

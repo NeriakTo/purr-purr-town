@@ -113,6 +113,15 @@ function prepareStudentExemptions({ student_id, rules }) {
   return { payload: { student_id, rules: validatedRules }, expect: 'auto' }
 }
 
+function prepareStudentExemptSubjects({ student_id, subjects }) {
+  requireId(student_id, 'student_id')
+  if (!Array.isArray(subjects) || subjects.length > 50 || new Set(subjects).size !== subjects.length) {
+    throw new InvalidOperationInput('subjects', '不用交的科目須為最多 50 項且不重複的陣列')
+  }
+  for (const subject of subjects) requireText(subject, 'subjects', 1, 50)
+  return { payload: { student_id, subjects: [...subjects] }, expect: 'auto' }
+}
+
 function describeClassChange({ classId }) {
   if (typeof classId !== 'string' || !classId.length) return noTargets()
   const target = classTarget(classId)
@@ -158,6 +167,10 @@ function projectStudentChange({ payload: { student_id, ...fields } }, readValue)
 
 function projectStudentExemptions({ payload: { student_id, rules } }, readValue) {
   return projectChange(studentTarget(student_id), { exempt_rules: rules }, readValue)
+}
+
+function projectStudentExemptSubjects({ payload: { student_id, subjects } }, readValue) {
+  return projectChange(studentTarget(student_id), { exempt_subjects: subjects }, readValue)
 }
 
 async function checkSeat(tx, scope, { student_id, seat_number }, editing) {
@@ -213,6 +226,12 @@ export const definitions = [{
   type: 'student.set_exempt_rules',
   prepare: prepareStudentExemptions,
   project: projectStudentExemptions,
+  describeTargets: describeStudentChange,
+  requiresConnection: false,
+}, {
+  type: 'student.set_exempt_subjects',
+  prepare: prepareStudentExemptSubjects,
+  project: projectStudentExemptSubjects,
   describeTargets: describeStudentChange,
   requiresConnection: false,
 }]
