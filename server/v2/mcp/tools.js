@@ -112,6 +112,14 @@ const seatingFields = {
   objects: { type: 'object', additionalProperties: true },
   custom_objects: { type: 'array', minItems: 0, items: true },
 }
+const studentIds = { type: 'array', minItems: 0, uniqueItems: true, items: text }
+const includeLegacyPeriods = { type: 'boolean' }
+const jobTarget = { job_id: text }
+const ruleTarget = { rule_id: text }
+const businessSettingKeys = [
+  'currency', 'correctionOverdueGraceDays', 'currentSemester', 'taskTypes', 'ruleCategories',
+  'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass',
+]
 function operationSchema(type, payload, expect) {
   const properties = { type: { const: type }, op_id: uuidV4, payload }
   if (expect) properties.expect = expect
@@ -119,7 +127,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -226,6 +234,35 @@ const submitTool = {
             announcement_id: text,
           }, ['announcement_id']), expectSchema),
           operationSchema('seating.save', objectSchema(seatingFields, Object.keys(seatingFields)), expectSchema),
+          operationSchema('payroll.run', objectSchema({
+            job_ids: { ...studentIds, minItems: 1 }, pay_date: calendarDay, include_legacy_periods: includeLegacyPeriods,
+          }, ['job_ids'])),
+          operationSchema('duty.set', objectSchema({
+            date: calendarDay, student_ids: studentIds,
+          }, ['date', 'student_ids']), expectSchema),
+          operationSchema('duty.pay', objectSchema({
+            date: calendarDay, include_legacy_periods: includeLegacyPeriods,
+          }, ['date'])),
+          operationSchema('job.save', objectSchema({
+            ...jobTarget, title: boundedText(100), salary: productQuantity,
+            cycle: { enum: ['daily', 'weekly', 'monthly', 'semester', 'once'] },
+            icon: optionalText(), category: optionalText(),
+          }, ['job_id', 'title', 'salary', 'cycle']), expectSchema),
+          operationSchema('job.retire', objectSchema(jobTarget, ['job_id']), expectSchema),
+          operationSchema('job.set_assignees', objectSchema({
+            ...jobTarget, student_ids: studentIds,
+          }, ['job_id', 'student_ids']), expectSchema),
+          operationSchema('rule.save', objectSchema({
+            ...ruleTarget, kind: { enum: ['manual', 'event'] },
+            event: { enum: ['submission.late', 'submission.missing', 'daily_quest.complete',
+              'correction.confirmed', 'correction.overdue'] },
+            name: boundedText(100), amount: { type: 'integer', minimum: -100000, maximum: 100000 },
+            icon: optionalText(), category: optionalText(),
+          }, ['rule_id', 'kind', 'name', 'amount']), expectSchema),
+          operationSchema('rule.retire', objectSchema(ruleTarget, ['rule_id']), expectSchema),
+          operationSchema('setting.set', objectSchema({
+            key: { enum: businessSettingKeys }, value: true,
+          }, ['key', 'value']), expectSchema),
         ],
       },
     },
