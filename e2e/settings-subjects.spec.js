@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openCard, passport, tab } from './passport-fixture.js'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 
 const button = (root, name) => root.getByRole('button', { name, exact: true })
@@ -68,4 +69,8 @@ test('一般設定可新增和刪除科目，首存用零版次並更新開著�
   await expect(settings).toHaveCount(0)
   await expect(radios).toHaveText(['國語', '合成科目'])
   await expect(form.getByRole('radio', { checked: true })).toHaveCount(0)
+  await openCard(page, 7)
+  await tab(page, '編輯資料').click()
+  await expect(passport(page).locator('[data-exempt-subject]')).toHaveText(['國語', '合成科目', '自然'])
+  await expect(button(passport(page), '自然')).toHaveAttribute('aria-pressed', 'true')
 })
