@@ -698,8 +698,9 @@ test.describe('總覽訂正逾期逐人分行', () => {
   test.use({ deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
   for (const [width, height] of [[1920, 1080], [1180, 820]]) {
-    test(width + ' 寬兩位逾期學生分行、切齊並保留順序與文字', async ({ page }) => {
+    test(width + ' 寬兩位逾期學生分行、切齊並保留順序與文字', async ({ page }, info) => {
       const { enterCorrectionCheckin } = await import('./correction-checkin-fixture.js')
+      const { measureVoidNotice } = await import('./void-notice-measure.js')
       await page.setViewportSize({ width, height })
       const { taskId: sampleTaskId } = await enterCorrectionCheckin(page)
       const overdue = [3, 7].map(number => {
@@ -723,7 +724,9 @@ test.describe('總覽訂正逾期逐人分行', () => {
       }))
       expect(layout[1].top).toBeGreaterThanOrEqual(layout[0].bottom)
       expect(layout[1].left).toBe(layout[0].left)
-      expect((await group.innerText()).split('\n').slice(-2)).toEqual(names)
+      const lines = (await group.innerText()).split('\n').slice(-2)
+      expect(lines).toEqual(names)
+      await measureVoidNotice(page, info, '總覽訂正逾期', root, { overdue: { layout, lines } })
     })
   }
 })

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { button, correctionDialog, correctionMenu, enterCorrectionCheckin, openCorrection } from './correction-checkin-fixture.js'
+import { measureVoidNotice } from './void-notice-measure.js'
 
 test.use({ deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
@@ -23,7 +24,7 @@ async function expectVoidedSeats(dialog) {
 }
 
 for (const [width, height] of [[1920, 1080], [1180, 820]]) {
-  test(width + ' 寬開著記訂正作廢再恢復，保留手動選取且零寫入', async ({ page }) => {
+  test(width + ' 寬開著記訂正作廢再恢復，保留手動選取且零寫入', async ({ page }, info) => {
     await page.setViewportSize({ width, height })
     const { taskId } = await enterCorrectionCheckin(page)
     const dialog = await openCorrection(page)
@@ -40,6 +41,7 @@ for (const [width, height] of [[1920, 1080], [1180, 820]]) {
     await expect(noticeOf(dialog)).toHaveText(voidNotice)
     expect(await queue(page)).toEqual([])
 
+    await measureVoidNotice(page, info, '記訂正作廢', dialog, { notice: noticeOf(dialog) })
     await setVoided(page, taskId, false)
     await expect(alertsOf(dialog)).toHaveCount(0)
     await expect(first).toHaveAttribute('aria-pressed', 'false')
