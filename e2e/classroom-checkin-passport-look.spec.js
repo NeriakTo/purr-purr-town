@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { openClassroomPassport, openStudentCheckin, startCheckin } from './classroom-fixture.js'
-import { button, passport, tab } from './passport-fixture.js'
+import { button, enter, openCard, passport, tab, taskRow } from './passport-fixture.js'
 
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' })
 
@@ -102,4 +102,21 @@ test('退出學生點收有四位數提示及分隔線，關閉鈕和 Esc 都會
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(exit).toBeFocused()
+})
+
+test('護照截止日與狀態緊接作業名稱，歷史任務件數用灰色膠囊', async ({ page }) => {
+  await enter(page, { effects: [], operations: [] })
+  await openCard(page)
+  const task = taskRow(page, 'math')
+  await expect(task).toBeVisible()
+  const title = await task.getByRole('heading').boundingBox()
+  const date = await task.getByText('截止 11/15', { exact: true }).boundingBox()
+  const status = await task.locator('.ppt-passport-line .ppt-passport-tag').boundingBox()
+  expect.soft(date.x - (title.x + title.width)).toBeLessThanOrEqual(16)
+  expect.soft(Math.abs(date.y - title.y)).toBeLessThanOrEqual(4)
+  expect.soft(status.x - (date.x + date.width)).toBeLessThanOrEqual(16)
+  expect.soft(Math.abs(status.y - date.y)).toBeLessThanOrEqual(4)
+  const count = passport(page).getByText(/^\d+ 項$/)
+  await expect.soft(count).toHaveCSS('background-color', 'rgb(241, 238, 232)')
+  await expect.soft(count).toHaveCSS('border-radius', '999px')
 })
