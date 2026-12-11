@@ -51,7 +51,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   return (
     <aside className="ppt-passport-side" data-expanded={expanded}>
       <div className="ppt-passport-identity">
-        <Avatar value={student.avatar} displaySize={64} />
+        <Avatar value={student.avatar} displaySize={64} preferHighDensity />
         <div>
           <strong>{student.name}</strong>
           <div className="ppt-passport-tags">

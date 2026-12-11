@@ -63,7 +63,7 @@ function MemberCard({ member, status, onActivate }) {
     >
       <span className="ppt-student-mode__identity">
         {member.seat != null && <span>{member.seat}</span>}
-        <Avatar value={member.avatar} displaySize={64} />
+        <Avatar value={member.avatar} displaySize={64} preferHighDensity />
       </span>
       <strong>{member.name}</strong>
       <span className="ppt-student-mode__status"><LineIcon name={status.icon} /><span>{status.text}</span></span>
