@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import {
-  button, calendar, enterPublish, field, inspect, isoDate, openPublish, shownDate,
+  button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
+  openEdit, openPublish, shownDate,
 } from './date-field-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
@@ -140,4 +141,31 @@ test.describe('觸控日期欄', () => {
     await expect(popup).toHaveCount(0)
     await expect(date).toHaveValue('2026/12/21')
   })
+})
+
+test('編輯截止日擋下不合法文字並保留視窗，最後送出資料日期', async ({ page, context }) => {
+  await enterDatePage(page, { width: 390, height: 450 })
+  const root = await openEdit(page)
+  const date = field(root, '截止日')
+  const save = button(root, '儲存變更')
+  await expect(date).toHaveAccessibleName('截止日')
+  await expect(date).toHaveCSS('padding-right', '38px')
+  for (const input of [...invalidDates, '']) {
+    await date.fill(input)
+    await expect(save).toBeDisabled()
+  }
+  await date.fill('20261220')
+  await expect(date).toHaveValue('2026/12/20')
+  await date.press('ArrowDown')
+  await expect(calendar(page).locator('[data-day="2026-12-20"]')).toBeFocused()
+  await expect.poll(() => calendarCorners(calendar(page))).toEqual({ inside: true, corners: [true, true, true, true] })
+  await page.keyboard.press('Escape')
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(root).toBeVisible()
+  await expect(date).toBeFocused()
+  await context.setOffline(true)
+  await save.click()
+  await expect(root).toHaveCount(0)
+  const { queue } = await inspect(page)
+  expect(queue.map(op => [op.type, op.payload.due_on])).toEqual([['task.update', isoDate]])
 })
