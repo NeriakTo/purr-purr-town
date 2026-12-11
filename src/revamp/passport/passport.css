@@ -103,6 +103,10 @@
 .ppt-passport-details h3 { margin-bottom: 6px; }
 
 .ppt-passport-line > :is(h3, h4) { margin-inline-end: auto; }
+.ppt-passport-card[data-task-id] > .ppt-passport-line > h4 { margin-inline-end: 0; }
+.ppt-passport-task-date { color: var(--ppt-look-text-2); white-space: nowrap; }
+.ppt-passport-history-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ppt-passport-history-head .ppt-look-pill { height: 20px; padding-inline: 6px; }
 .ppt-passport-line + .ppt-passport-actions { margin-top: 12px; gap: 8px; }
 
 .ppt-passport-assets__total { display: flex; align-items: baseline; gap: .25em; }

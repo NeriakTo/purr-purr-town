@@ -15,7 +15,7 @@ function TaskRows({ tasks, history, disabled, onStatus, canAsk }) {
     <section className="ppt-passport-card" data-task-id={task.id} aria-label={task.title} key={task.id}>
       <div className="ppt-passport-line">
         <h4 tabIndex={-1}>{task.title}</h4>
-        <span>截止 {monthDay(task.date)}</span>
+        <span className="ppt-passport-task-date">截止 {monthDay(task.date)}</span>
         {task.restricted && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--gray">舊資料</span>}
         <span className={`ppt-passport-tag ppt-look-tag ppt-look-tag--${TONES[task.status]}`}>{STATUS[task.status]}</span>
         {task.pending && <span>待送</span>}
@@ -94,7 +94,9 @@ export default function PassportTasks({ model, date, today, supplement, disabled
       {supplement}
       {history.length > 0 && (
         <>
-          <h3>尚有未完成的歷史任務 <small>{history.length} 項</small></h3>
+          <h3 className="ppt-passport-history-head">尚有未完成的歷史任務{' '}
+            <span className="ppt-look-pill ppt-look-pill--gray">{history.length} 項</span>
+          </h3>
           <TaskRows tasks={history} history disabled={disabled} onStatus={onStatus} canAsk={canAsk} />
         </>
       )}
