@@ -7,6 +7,7 @@ import { readSettings, settingsJobs } from './settings-data.js'
 import { payrollSource, writePayroll } from './settings-write.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { JOB_CYCLES } from '../ops/job.definitions.js'
+import { shownDate } from '../ui/date-text.js'
 import { buildPayrollPreview, periodLabel, villagerLabel } from './payroll-preview.js'
 
 const reasons = {
@@ -17,14 +18,14 @@ const reasons = {
 
 function PaidPeople({ people }) {
   return people.map(({ student, paid_on }) => <span key={student.id}>
-    {villagerLabel(student)} · {paid_on} 發過
+    {villagerLabel(student)} · {shownDate(paid_on)} 發過
   </span>)
 }
 
 function PayrollReceipt({ receipt, today, close }) {
   return <div className="ppt-settings-child ppt-settings-pay">
     <div className="ppt-settings__scroll">
-      <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{receipt.date}{receipt.date === today && '（今天）'}</strong></p>
+      <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{shownDate(receipt.date)}{receipt.date === today && '（今天）'}</strong></p>
       <div role="status">
         <p className="ppt-settings__pair"><strong>已發放 {receipt.count} 人</strong><strong>+{receipt.total}</strong></p>
         {receipt.paid.map(({ id, title, period, first_day, people, amount }) => <section className="ppt-settings__pay-row" key={id}>
@@ -66,7 +67,7 @@ export function PayrollPreview({ source, today, operation, close, submit, pendin
 
   return <div className="ppt-settings-child ppt-settings-pay">
     <div className="ppt-settings__scroll">
-      <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{payDate}{payDate === today && '（今天）'}</strong></p>
+      <p className="ppt-settings__pair"><strong>發薪日</strong><strong>{shownDate(payDate)}{payDate === today && '（今天）'}</strong></p>
       <h3>週期</h3>
       <div className="ppt-settings__actions">
         {Object.entries(JOB_CYCLES).map(([key, label]) => <button type="button" className="ppt-button" key={key}
@@ -98,7 +99,7 @@ export function PayrollPreview({ source, today, operation, close, submit, pendin
           <p>期別：{periodLabel(row)}</p>
           {row.reason === 'duty_job' && <p>從布告欄發</p>}
           {row.reason === 'legacy_period' && row.first_day && source.cutoverDate &&
-            <p>從 {row.first_day} 起，早於切換日 {source.cutoverDate}</p>}
+            <p>從 {shownDate(row.first_day)} 起，早於切換日 {shownDate(source.cutoverDate)}</p>}
           {row.paid.length > 0 && <div className="ppt-settings__people"><PaidPeople people={row.paid} /></div>}
         </section>)}
       </>}
