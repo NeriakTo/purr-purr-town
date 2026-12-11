@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { STATUS } from '../passport/passport-model.js'
 import { digits, taipeiDate } from '../passport/passbook-model.js'
+import { shownDate } from '../ui/date-text.js'
 import { historyCandidates } from './history-model.js'
 import './legacy-effect-question.css'
 
@@ -53,7 +54,7 @@ export default function LegacyEffectQuestion({ card, person, status, effect, sco
           <input type="radio" name={id} checked={selectedCandidate === candidate} disabled={saving || Boolean(reason)}
             onChange={() => choose(candidate)} />
           <span className="ppt-history__choice-text">
-            <time dateTime={taipeiDate(candidate.effective_at)}>{taipeiDate(candidate.effective_at)}</time>
+            <time dateTime={taipeiDate(candidate.effective_at)}>{shownDate(taipeiDate(candidate.effective_at))}</time>
             {' '}{candidate.reason}
             {candidate.suggested && <small>轉換時推薦</small>}
           </span>
