@@ -53,9 +53,8 @@
 
 .ppt-passbook input:disabled {
   color: var(--ppt-dis-fg);
-  background: var(--ppt-dis-bg);
-  border-color: var(--ppt-dis-line);
-  border-style: dashed;
+  background: var(--ppt-look-squad-bg);
+  border-color: var(--ppt-look-line-strong);
   opacity: 1;
   -webkit-text-fill-color: var(--ppt-dis-fg);
 }
