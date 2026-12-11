@@ -6,9 +6,9 @@
 |---|---|
 | `list_classes` | 無參數。列出授權班、名稱、學年、班級狀態、當期與可用學期。 |
 | `get_comments` | `class_id`、`semester`，可指定 `student_id`。回傳已同步評語及版控欄位。 |
-| `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態、分組、免交規則 `exempt_rules`、`rev` 與 `last_op_id`。 |
+| `get_students` | `class_id`。按座號、學生 ID 列出原名、在籍狀態、分組、不用交的科目 `exempt_subjects`、舊免交規則 `exempt_rules`、`rev` 與 `last_op_id`。 |
 | `get_rules` | `class_id`。按 `rule_id` 續頁列出手動與事件規則，含停用。各列包含 `kind`、`event`、現行 `name` 與 `amount`、`icon`、`category`、`enabled`、`rev`、`last_op_id`。 |
-| `get_tasks_and_submissions` | `class_id`。按作業、學生及訂正 ID 續頁。作業帶名稱原值 `title`、頁碼原值 `page_text`（可為 `null`）、類型、狀態、發布與截止日、`task_rev`、`task_last_op_id` 及 `assignee_ids`，並保留 `has_page_text` 表示頁碼是否為非空字串。已知全班指派回 `assignee_ids: null`。匯入作業回有效指派的學生 ID。繳交帶既有狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。`correction` 有單輪的鍵、狀態、輪次、期限及版本。多輪訂正逐列回傳，同生的作業與繳交欄位會重複。沒有學生繳交或訂正的作業仍有一列。 |
+| `get_tasks_and_submissions` | `class_id`。按作業、學生及訂正 ID 續頁。作業帶名稱原值 `title`、科目 `subject`、頁碼原值 `page_text`、類型、狀態、發布與截止日、`task_rev`、`task_last_op_id` 及 `assignee_ids`。科目與頁碼可為 `null`，`has_page_text` 表示頁碼是否為非空字串。已知全班指派回 `assignee_ids: null`。匯入作業回有效指派的學生 ID。繳交帶既有狀態、`rev`、`last_op_id`、待審提議及未裁決舊效果。`correction` 有單輪的鍵、狀態、輪次、期限及版本。多輪訂正逐列回傳，同生的作業與繳交欄位會重複。沒有學生繳交或訂正的作業仍有一列。 |
 | `get_agent_batches` | `class_id`。回傳近七天成立及仍待確認的 `batches`，依 `effective_at` 由新到舊。各批提供 `batch_id`、`effective_at`、`op_count`、`undone`、`pending_held` 及逐筆 `members`。 |
 | `get_transactions` | `class_id`，可指定 `student_id`。按發生時間由新到舊回傳根交易的 ID、學生 ID、類型、原始金額 `amount`、時間、事由、規則及操作 ID，以及 `effective_amount`、`reversed`、`can_correct`。 |
 | `get_products` | `class_id`。按商品 ID 回傳商品名稱、圖示、說明、價格與單位、庫存與初始庫存、停用狀態、`rev`、`last_op_id` 及換算點數 `price_points`。 |
@@ -20,7 +20,7 @@
 | `get_jobs` | `class_id`。按 `job_id` 續頁回傳 `jobs`，含 `title`、`salary`、`icon`、`cycle`、`category`、`enabled`、`assignee_ids`、`is_duty_job`、`rev`、`last_op_id`。村民指派保留原順序。 |
 | `get_duties` | `class_id`，可指定 `date`。從新到舊回傳 `duties`，各列含 `date`、`student_ids`、`rev`、`last_op_id`。指定日期時只回該日。 |
 | `get_settings` | `class_id`。回傳 `settings`，每個已設定的業務鍵各一列，帶 `key`、完整 JSON `value`、`rev`、`last_op_id`。未設定的鍵與 `agentLimits` 省略。 |
-| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`。各操作的版本條件見逐項說明。`payroll.run`、`duty.pay` 省略 `expect`。 |
+| `submit_operations` | `class_id`、UUID v4 `call_id`、選填 `note`（最多 1000 字）及依序排列的 1～50 筆 `ops`。每筆有 UUID v4 `op_id`、`type`、`payload`。支援 `student.set_exempt_subjects` 設定不用交的科目。各操作的版本條件見逐項說明。`payroll.run`、`duty.pay` 省略 `expect`。 |
 
 分頁讀取可帶 `limit`（1～100，預設 30）與上頁的 `next_cursor` 作為 `cursor`。每次續頁都重驗權。本文上限 64 KiB，工具資料回應上限 256 KiB，每權杖滾動一分鐘最多 60 次。程序有驗證失敗上限，日誌只留權杖編號、方法或工具、結果與耗時。
 
@@ -34,7 +34,7 @@
 
 `get_transactions` 與老師存摺一樣保留舊資料作廢或斷鏈的根交易。這些交易的 `can_correct` 為 `false`。有效金額包含根交易與其更正、沖回差額。`amount`、`effective_amount`、`price`、`price_points` 及 `balance` 為十進位字串。將 `effective_amount` 或 `price_points` 帶回寫入工具時，轉成 JSON 數字。
 
-有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、小隊、公告與座位表。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
+有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。可帶 `only_if_no_proposal: true`，有待確認提議時回 `STALE_STATE`。同值點收保留待確認提議，改動狀態會取代提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
@@ -42,9 +42,9 @@
 
 - `op.undo` 帶 `target_op_id`。可撤銷本班任何操作者的可撤銷操作。在本班查不到目標時回 `SCOPE_FORBIDDEN`，省略 `current`。
 - `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班由小野成立的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
-- `task.create` 帶作業 ID、名稱、類型、發布日及截止日，可帶頁碼範圍與指派學生。省略 `expect`。
-- `task.update`、`task.void`、`task.restore` 帶作業 ID 及 `expect`。改作業另帶至少一項要改的欄位。作廢另帶 `reverse_effects`。
-- `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。
+- `task.create` 帶作業 ID、名稱、類型、發布日及截止日，可帶頁碼範圍、指派學生與科目 `subject`（1～50 字）。作業帶科目時，不用交這一科的學生記成免交。省略科目就是不分科。省略 `expect`。
+- `task.update`、`task.void`、`task.restore` 帶作業 ID 及 `expect`。改作業另帶至少一項要改的欄位。作業發布後不能改科目。作廢另帶 `reverse_effects`。
+- `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。已有繳交列且為免交、請假或沒被指派的學生，記訂正會被拒。沒有繳交列仍可記訂正。
 - `correction.mark_returned`、`correction.confirm`、`correction.redo`、`correction.cancel`、`correction.set_due` 帶訂正 ID 及 `expect`。退回重訂另帶新訂正 ID，可帶新期限。取消另帶 `reverse_effects`。改期限另帶 `due_on`。
 - `tx.correct` 帶 `transaction_id`、`expect_effective_amount`、整數 `new_amount`（−100000～100000），可帶 `reason`（最多 100 字）。省略 `expect`。要把一筆交易歸零，帶 `new_amount: 0`。`tx.reverse` 回 `FORBIDDEN_ROLE`。
 - `shop.purchase` 帶 `student_id`、`product_id`、新 UUID v4 `item_id`、非負的 `expect_price_points`。省略 `expect`。
@@ -56,14 +56,15 @@
 - `student.add` 帶新 UUID v4 `student_id`、`seat_number`、`name`，可帶 `group_key`。省略 `expect`。
 - `student.update_profile` 帶 `student_id`、`expect`，及 `name`、`seat_number`、`avatar` 中至少一欄。只改有帶的欄位，頭像帶 `null` 會清空。
 - `student.set_enrollment` 帶 `student_id`、`enrollment_status`（`enrolled`、`home_study`、`transferred` 或 `archived`）與 `expect`。
-- `student.set_exempt_rules` 帶 `student_id`、`rules` 與 `expect`。自動免交規則整份取代，沒列的規則會被移除，空陣列就是全部清掉。
+- `student.set_exempt_rules` 帶 `student_id`、`rules` 與 `expect`。舊的關鍵字免交規則仍可讀寫，發布新作業時不套用。整份取代，空陣列清空。
+- `student.set_exempt_subjects` 帶 `student_id`、`subjects` 陣列與 `expect`。科目最多 50 項，每項 1～50 字且不重複。不用交的科目整份取代，空陣列就是清空，只影響之後新發的作業。
 - `group.assign_students` 帶 `items`，每筆有 `student_id`、`group_key` 及自己的 `expect`，操作本身省略 `expect`。送 `unassigned` 會變成未分組。
 - `group.save` 帶 `group_key`、`name` 與 `expect`，新小隊用 `rev: 0`。沒帶 `leader_student_id` 會保留原組長，帶 `null` 會清空。
 - `announcement.save` 帶 `announcement_id`、`text` 與 `expect`，新公告用新 UUID v4 與 `rev: 0`。公告整份覆寫，沒帶的 `color` 或 `rotation` 會存成空白。對已移除的公告存檔會重新貼回。`rotation` 這類數字讀到的是十進位字串，送回時轉成 JSON 數字。
 - `announcement.remove` 帶 `announcement_id` 與 `expect`。移除後仍可由 `get_announcements` 讀到原內容及版本。
 - `seating.save` 帶 `rows`、`cols`、`view`、`seats`、`objects`、`custom_objects` 六欄與 `expect`，沒有座位表時用 `rev: 0`。六欄整份取代，沒列進 `seats` 的學生會離開座位表，沒帶到的物件會被清掉。
 
-上述十一種村莊操作只能更正。單筆撤銷回 `NOT_UNDOABLE`，整批撤銷會逐筆跳過。封存後以同一操作取消封存，移除公告後以存檔重新貼回。
+上述十二種村莊操作只能更正。單筆撤銷回 `NOT_UNDOABLE`，整批撤銷會逐筆跳過。封存後以同一操作取消封存，移除公告後以存檔重新貼回。
 
 - `job.save` 帶 `job_id`、`title`（1～100 字）、整數 `salary`（0～100000）、`cycle`（`daily`、`weekly`、`monthly`、`semester`、`once`）及 `expect`。新增用新 UUID v4 和 `rev: 0`。圖示 `icon` 與類別 `category` 可帶字串。職務存檔整份覆寫，省略圖示或類別會清空該欄，讀到 `null` 就省略。存檔保留原村民指派，停用職務存檔後會重新啟用。
 - `job.retire` 帶 `job_id` 與 `expect`。停用值日職務會一併清空值日職務設定。要恢復值日職務，先用 `job.save` 重新啟用，再用 `setting.set` 補回原設定。
@@ -71,7 +72,7 @@
 - `duty.set` 帶日期 `date`、不重複的 `student_ids` 與 `expect`，當日尚無名單用 `rev: 0`。新名單整份取代原名單，空陣列會全部清掉。
 - `rule.save` 帶 `rule_id`、`kind`（`manual` 或 `event`）、`name`（1～100 字）、整數 `amount`（−100000～100000）及 `expect`。新增用新 UUID v4 和 `rev: 0`。事件規則帶 `event`（`submission.late`、`submission.missing`、`daily_quest.complete`、`correction.confirmed` 或 `correction.overdue`），手動規則讀到 `event: null` 時省略該欄。規則存檔整份覆寫，可帶字串 `icon` 與 `category`。省略圖示或類別會清空該欄，讀到 `null` 就省略。停用規則存檔後會重新啟用。同一種事件只能有一條啟用中的事件規則，既有規則的種類和事件固定。改事件規則的點數後，後續自動產生的加扣分用新點數。
 - `rule.retire` 帶 `rule_id` 與 `expect`。停用後仍能讀到現行資料及版本。
-- `setting.set` 帶 `key`、`value` 與 `expect`，尚未設定的鍵用 `rev: 0`。一次換掉整個鍵的值。可改 `currency`、`correctionOverdueGraceDays`、`currentSemester`、`taskTypes`、`ruleCategories`、`semesterPeriods`、`shopMeta`、`dutyJobId`、`schoolCommentClass`。小野自動操作上限 `agentLimits` 不在可改的鍵。改小逾期寬限天數後，排程會更早記訂正逾期。
+- `setting.set` 帶 `key`、`value` 與 `expect`，尚未設定的鍵用 `rev: 0`。一次換掉整個鍵的值。可改 `currency`、`correctionOverdueGraceDays`、`currentSemester`、`taskTypes`、`ruleCategories`、`semesterPeriods`、`shopMeta`、`dutyJobId`、`schoolCommentClass`、`subjects`。科目清單沒設定時是國語、數學、英語、社會、自然。小野自動操作上限 `agentLimits` 不在可改的鍵。改小逾期寬限天數後，排程會更早記訂正逾期。
 - `payroll.run` 帶至少一筆且不重複的 `job_ids`，可帶 `pay_date` 與布林 `include_legacy_periods`。省略 `expect`。`pay_date` 決定發哪一期，省略時用送出當下的臺灣日期。停用職務、薪資為 0 的一般職務不發也不列。啟用的值日職務回 `duty_job` 跳過。
 - `duty.pay` 帶日期 `date`，可帶布林 `include_legacy_periods`。省略 `expect`。沒有值日職務或當日名單空白時回 `INVALID_TRANSITION`。值日職務薪資為 0 時不發也不列。
 
@@ -157,3 +158,13 @@ SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更�
 1. `091-operation-execution.sql`
 2. `999-zc-mcp-agent-batches.sql`
 3. `999-zh-mcp-payroll-settings-reads.sql`
+
+### 從 `f0c7979` 換版
+
+由 `ppt_owner` 依序套用 `server/db-v2/sql/` 下列檔案，再更新網站並重新載入小野工具。
+
+1. `091-operation-execution.sql`
+2. `999-teacher-comment-tags.sql`
+3. `999-zc-mcp-agent-batches.sql`
+4. `999-zh-mcp-payroll-settings-reads.sql`
+5. `999-zi-subject-exemptions.sql`
