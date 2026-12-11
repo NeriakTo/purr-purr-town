@@ -8,9 +8,10 @@ const DATE_ERROR = '請輸入有效日期。'
 const COMPLETE_DATE = /^(?:\d{8}|\d{4}[/-]\d{2}[/-]\d{2})$/
 
 export default function DateField({
-  value, onChange, icon = true, onInvalidChange, className = '', disabled,
+  value: inputValue, onChange, icon = true, onInvalidChange, className = '', disabled,
   'aria-invalid': ariaInvalid, onInvalid, ...attributes
 }) {
+  const value = inputValue ?? ''
   const input = useRef(null)
   const lastSent = useRef(value)
   const wasInvalid = useRef(false)
