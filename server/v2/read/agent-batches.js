@@ -6,18 +6,29 @@ const classroomTypes = new Set([
   'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
   'announcement.remove', 'seating.save',
 ])
+const managementFields = {
+  'job.save': ['title', 'salary', 'icon', 'cycle', 'category', 'disabled'],
+  'job.retire': ['disabled'],
+  'job.set_assignees': ['assignee_ids'],
+  'rule.save': ['name', 'amount', 'icon', 'category', 'disabled'],
+  'rule.retire': ['disabled'],
+  'duty.set': ['student_ids'],
+  'setting.set': ['value'],
+}
+const managementTypes = Object.keys(managementFields)
+const payrollTypes = new Set(['payroll.run', 'duty.pay'])
 
 export const agentBatchSummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
   'correction.mark_returned', 'correction.confirm', 'correction.redo', 'correction.cancel', 'correction.set_due',
   'tx.correct', 'shop.purchase', 'inventory.use', 'product.save', 'product.retire',
-  ...classroomTypes,
+  ...classroomTypes, ...managementTypes, ...payrollTypes,
 ])
 
 const correctableSchoolworkTypes = new Set(['task.create', 'task.update', 'task.void', 'task.restore', 'correction.set_due'])
 const productTypes = new Set(['product.save', 'product.retire'])
-const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes, ...classroomTypes])
+const correctableTypes = new Set([...correctableSchoolworkTypes, ...productTypes, ...classroomTypes, ...managementTypes])
 
 // 其他成員仍保留結果，供老師查閱批次撤銷。
 export const agentBatchCorrectableTypes = new Set([
@@ -151,12 +162,100 @@ function projectClassroomMember(member, references) {
   return projected
 }
 
-async function queryClassroomReferences(client, classId, rows) {
+const lookupReference = (records, id) => Object.hasOwn(records, id) ? records[id] : null
+const managementStudent = (references, id) => lookupReference(references.students, id) ?? { id, seat: null, name: null }
+const managementJob = (references, id) => typeof id === 'string' ?
+  { id, title: lookupReference(references.jobs, id) } : null
+
+function projectManagementMember({ type, payload, changes }, references) {
+  const { prev_value: before, value: after } = changes?.[0] ?? {}
+  const projected = { changes: [] }
+  if (type.startsWith('job.')) projected.job = managementJob(references, payload.job_id)
+  if (type.startsWith('rule.')) {
+    projected.rule = { id: payload.rule_id, name: lookupReference(references.rules, payload.rule_id) }
+  }
+  if (type === 'duty.set') projected.date = payload.date
+  if (type === 'setting.set') projected.setting = { key: payload.key }
+  if (!after) return projected
+
+  if (type === 'job.set_assignees' || type === 'duty.set') {
+    const [key] = managementFields[type]
+    const field = type === 'duty.set' ? 'roster' : 'assignees'
+    const student = id => managementStudent(references, id)
+    const previous = new Set(before?.[key])
+    const next = new Set(after[key])
+    projected.students = [
+      ...[...previous].filter(id => !next.has(id)), ...[...next].filter(id => !previous.has(id)),
+    ].map(student)
+    projected.changes = changedFields(before, after, [key]).map(change => ({
+      field, ...(Object.hasOwn(change, 'before') && { before: change.before.map(student) }), after: change.after.map(student),
+    }))
+    return projected
+  }
+  if (type === 'setting.set') {
+    const job = value => payload.key === 'dutyJobId' ? managementJob(references, value) : value
+    projected.changes = changedFields(before, after, ['value']).map(change => ({
+      field: payload.key, ...(Object.hasOwn(change, 'before') && { before: job(change.before) }), after: job(change.after),
+    }))
+    return projected
+  }
+  const fields = managementFields[type]
+  projected.changes = changedFields(before, after, type === 'rule.save' && !before ? [...fields, 'kind', 'event'] : fields)
+  if (type === 'job.retire') {
+    const clear = changes.find(({ entity, key }) => entity === 'setting' && key.key === 'dutyJobId')
+    if (clear) projected.changes.push({
+      field: 'duty_job', before: managementJob(references, clear.prev_value.value), after: null,
+    })
+  }
+  return projected
+}
+
+function projectPayrollMember({ type, payload, payroll }, references) {
+  const paid = (payroll?.paid ?? []).map(({ student_id, job_id, period, date, amount }) => ({
+    student: managementStudent(references, student_id), job: managementJob(references, job_id),
+    ...(period !== undefined ? { period } : { date }), amount,
+  }))
+  const skipped_counts = { already_paid: 0, legacy_period: 0, duty_job: 0 }
+  for (const { reason } of payroll?.skipped ?? []) {
+    if (Object.hasOwn(skipped_counts, reason)) skipped_counts[reason]++
+  }
+  return {
+    ...(type === 'duty.pay' ? { date: payload.date } :
+      { jobs: (Array.isArray(payload.job_ids) ? payload.job_ids : []).map(id => managementJob(references, id)).filter(Boolean) }),
+    paid, skipped_counts, amount: null,
+    students: [...new Map(paid.map(({ student }) => [student.id, student])).values()],
+  }
+}
+
+async function queryReferences(client, classId, rows) {
   const studentIds = new Set()
   const groupKeys = new Set()
   const announcementIds = new Set()
+  const jobIds = new Set()
+  const ruleIds = new Set()
   for (const { members } of rows) {
-    for (const { type, payload, changes } of members) {
+    for (const { type, payload, changes, payroll } of members) {
+      if (Object.hasOwn(managementFields, type)) {
+        if (type.startsWith('job.')) jobIds.add(payload.job_id)
+        if (type.startsWith('rule.')) ruleIds.add(payload.rule_id)
+        for (const { key, prev_value: before, value: after } of changes ?? []) {
+          if (key.key === 'dutyJobId') {
+            jobIds.add(before?.value)
+            jobIds.add(after?.value)
+          }
+          if (type === 'duty.set' || type === 'job.set_assignees') {
+            const [field] = managementFields[type]
+            for (const id of [...(before?.[field] ?? []), ...(after?.[field] ?? [])]) studentIds.add(id)
+          }
+        }
+      }
+      if (payrollTypes.has(type)) {
+        for (const id of Array.isArray(payload.job_ids) ? payload.job_ids : []) jobIds.add(id)
+        for (const { student_id, job_id } of payroll?.paid ?? []) {
+          studentIds.add(student_id)
+          jobIds.add(job_id)
+        }
+      }
       if (!classroomTypes.has(type)) continue
       if (type === 'group.save') groupKeys.add(payload.group_key)
       if (type === 'announcement.save' || type === 'announcement.remove') announcementIds.add(payload.announcement_id)
@@ -177,8 +276,9 @@ async function queryClassroomReferences(client, classId, rows) {
       }
     }
   }
-  const params = [studentIds, groupKeys, announcementIds].map(keys => [...keys].filter(key => typeof key === 'string'))
-  if (params.every(keys => keys.length === 0)) return { students: {}, groups: {}, announcements: {} }
+  const params = [studentIds, groupKeys, announcementIds, jobIds, ruleIds]
+    .map(keys => [...keys].filter(key => typeof key === 'string'))
+  if (params.every(keys => keys.length === 0)) return { students: {}, groups: {}, announcements: {}, jobs: {}, rules: {} }
   const { rows: [references] } = await client.query(`
     SELECT
       coalesce((SELECT jsonb_object_agg(student_id, jsonb_build_object('id', student_id, 'seat', seat_number, 'name', name))
@@ -186,7 +286,12 @@ async function queryClassroomReferences(client, classId, rows) {
       coalesce((SELECT jsonb_object_agg(group_key, name)
         FROM ppt.groups WHERE class_id = $1 AND group_key = ANY($3)), '{}'::jsonb) AS groups,
       coalesce((SELECT jsonb_object_agg(announcement_id, text)
-        FROM ppt.announcements WHERE class_id = $1 AND announcement_id = ANY($4)), '{}'::jsonb) AS announcements
+        FROM ppt.announcements WHERE class_id = $1 AND announcement_id = ANY($4)), '{}'::jsonb) AS announcements,
+      coalesce((SELECT jsonb_object_agg(job_id, title)
+        FROM ppt.jobs WHERE class_id = $1 AND job_id = ANY($5)), '{}'::jsonb) AS jobs,
+      coalesce((SELECT jsonb_object_agg(r.rule_id, v.name)
+        FROM ppt.rules AS r JOIN ppt.rule_versions AS v USING (class_id, rule_id, rev)
+        WHERE r.class_id = $1 AND r.rule_id = ANY($6)), '{}'::jsonb) AS rules
   `, [classId, ...params])
   return references
 }
@@ -221,6 +326,8 @@ function projectMember(member, references) {
     ...((type === 'shop.purchase' || type === 'inventory.use') && { item_id: payload.item_id, product: member.item_product }),
     ...(productTypes.has(type) && { product: { id: payload.product_id, name: productChange?.value?.name ?? member.product_name } }),
     ...(classroomTypes.has(type) ? projectClassroomMember(member, references) : { changes: projectChanges(member, productChange) }),
+    ...(Object.hasOwn(managementFields, type) && projectManagementMember(member, references)),
+    ...(payrollTypes.has(type) && projectPayrollMember(member, references)),
   }
 }
 
@@ -251,7 +358,8 @@ export async function queryAgentBatches(client, classId, readTime) {
       WHERE call.class_id = $1
     ), members AS (
       SELECT call.call_id, call.class_id, op.op_id, op.committed_at,
-        CASE WHEN original.type IN ('payroll.run', 'duty.pay') THEN op.receipt->'changes' END AS salary_changes,
+        CASE WHEN original.type IN ('payroll.run', 'duty.pay') OR op.type IN ('payroll.run', 'duty.pay')
+          THEN op.receipt->'changes' END AS salary_changes,
         CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.type
              WHEN op.type = 'op.undo' THEN original.type ELSE op.type END AS type,
         CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload
@@ -323,6 +431,7 @@ export async function queryAgentBatches(client, classId, readTime) {
           WHEN op.type = 'inventory.use' THEN jsonb_build_object('id', owned_item.product_id, 'name', owned_item.product_name)
         END,
         'changes', op.receipt->'changes', 'amount', transaction.amount, 'item', undo_item.item,
+        'payroll', CASE WHEN op.type IN ('payroll.run', 'duty.pay') THEN op.receipt->'result' END,
         'cancelled_proposal_count', op.receipt->'result'->'cancelled_proposal_count',
         'undo_targets', coalesce(undo_targets.items, '[]'::jsonb),
         'undo_id', undo.op_id, 'undo_batch', undo.batch_id, 'batch_undo_id', batch_undo.op_id,
@@ -446,7 +555,7 @@ export async function queryAgentBatches(client, classId, readTime) {
     ) AS detail
     ORDER BY call.effective_at DESC, call.call_id COLLATE "C"
   `, [classId, readTime])
-  const references = await queryClassroomReferences(client, classId, rows)
+  const references = await queryReferences(client, classId, rows)
   return rows.map(row => {
     const members = row.members.map(member => projectMember(member, references))
     const additionalSeats = members.filter(member => member.committed)
