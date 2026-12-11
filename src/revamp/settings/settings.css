@@ -260,6 +260,8 @@
   display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 16px 0 24px;
   background: var(--ppt-look-card); border: 0;
 }
+/* 內容超過可用高度時由內文捲動，標頭維持 72px 不被擠壓（加科目區後 1180×820 曾縮到 41px，關閉鈕可點範圍超出標頭）。 */
+.ppt-dialog.ppt-look-dialog-frame:has(.ppt-settings) > .ppt-dialog__header { flex: none; }
 .ppt-look-dialog-frame .ppt-dialog__title { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--ppt-look-text); }
 .ppt-look-dialog-frame .ppt-dialog__close {
   margin-left: auto; width: 32px; height: 32px; min-width: 0; min-height: 0;
