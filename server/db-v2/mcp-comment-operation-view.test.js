@@ -42,7 +42,7 @@ test.skipIf(!process.env.PPT_TEST_DATABASE_URL)('代理檢視不含 MCP 評語�
     await withViewRole(db, 'ppt_agent', async agent => {
       for (const view of await listAgentViews(agent)) {
         if (view === 'comments') continue
-        const { rows } = await agent.query('SELECT * FROM ppt_agent.' + quoteViewName(view))
+        const { rows } = await agent.query('SELECT * FROM ' + quoteViewName(view))
         const serialized = JSON.stringify(rows)
         for (const marker of markers) expect(serialized, view).not.toContain(marker)
       }
