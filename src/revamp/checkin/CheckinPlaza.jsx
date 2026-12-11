@@ -4,9 +4,10 @@ import Avatar from '../avatar/Avatar.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import { PLAZA_ICON } from '../plaza/plaza-icons.js'
 import Icon from '../ui/Icon.jsx'
+import LookChoice from '../ui/LookChoice.jsx'
 import LineIcon from '../plaza/LineIcon.jsx'
 import SquadFlag from '../plaza/SquadFlag.jsx'
-import { MARKS, planCheckin, STATUSES } from './checkin-model.js'
+import { checkinDeductionText, MARKS, planCheckin, STATUSES } from './checkin-model.js'
 import './checkin.css'
 
 function CheckinCard({ person, taskId, mark, changed, disabled, onMark }) {
@@ -20,7 +21,10 @@ function CheckinCard({ person, taskId, mark, changed, disabled, onMark }) {
         aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onMark(person) }}>
         <span className="ppt-checkin-card__row">
           {person.seat != null && <span className="ppt-checkin-card__seat">{String(person.seat).padStart(2, '0')}</span>}
-          <span className="ppt-checkin-card__status"><LineIcon name={icon} />{!unmarked && text}</span>
+          <span className="ppt-checkin-card__status">
+            <span className="ppt-checkin-card__dot"><LineIcon name={icon} /></span>
+            {!unmarked && <span className="ppt-checkin-card__status-text">{text}</span>}
+          </span>
         </span>
         {changed && <span className="ppt-checkin-card__tag">剛被改過</span>}
         {person.queued && <span className="ppt-checkin-card__queued"><LineIcon name="up" />待送</span>}
@@ -28,7 +32,7 @@ function CheckinCard({ person, taskId, mark, changed, disabled, onMark }) {
       </button>
       <button type="button" className="ppt-button ppt-checkin-card__passport" aria-label={`${person.title}，護照`}
         onClick={event => openVillagerPassport({ studentId: person.id, title: person.title }, event.currentTarget, { taskId })}>
-        <Avatar value={person.avatar} size={40} />護照
+        <Avatar value={person.avatar} size={40} displaySize={32} />護照
       </button>
     </div>
   )
@@ -40,7 +44,7 @@ function CheckinArea({ name, code, squad, people, taskId, draft, disabled, onMar
   const heading = useId()
   const included = !draft.excludedGroups.has(code)
   return (
-    <section className="ppt-checkin-area" aria-labelledby={heading}>
+    <section className={`ppt-checkin-area${code === null ? ' ppt-checkin-area--unassigned' : ''}`} aria-labelledby={heading}>
       <div className="ppt-checkin-area__head">
         <h3 id={heading}>{squad && <SquadFlag flag={squad.flag} />}{name}</h3>
         {squad?.leaderName && <span className="ppt-checkin-area__leader">組長 {squad.leaderName}</span>}
@@ -96,6 +100,7 @@ function useFooterSpace(section, footer, hidden) {
 function Footer({ controller, plan, disabled, footer, hidden }) {
   const { active, model, draft, busy, blocked, writeReason, unavailable, notice } = controller
   const discardDisabled = busy || !active.saved.generation || active.stale?.code === 'CHECKIN_DRAFT_CHANGED'
+  const deduction = checkinDeductionText(model, plan)
   return (
     <div ref={footer} className="ppt-checkin-footer" hidden={hidden}>
       {(notice || blocked || unavailable) && <p className="ppt-checkin-message" role="status">
@@ -104,23 +109,23 @@ function Footer({ controller, plan, disabled, footer, hidden }) {
       {model.availability === 'voided' ? <>
         <p>這份作業已作廢，草稿只能捨棄</p>
         <p>草稿裡標了 {draft.marks.size} 人，捨棄後不會送出任何東西</p>
-        <button type="button" className="ppt-button ppt-button--caution" disabled={discardDisabled} onClick={controller.discard}>捨棄草稿</button>
+        <button type="button" className="ppt-button ppt-button--caution ppt-look-btn ppt-look-btn--danger" disabled={discardDisabled} onClick={controller.discard}>捨棄草稿</button>
       </> : <>
         <div className="ppt-checkin-footer__summary">
           <p><strong>{model.title || active.title}</strong>｜已標 {draft.marks.size} 人</p>
           <p>其餘 <b>{plan.automatic}</b> 人會記準時
-            {plan.estimatedDeduction > 0 && <span>預估扣 <b>{plan.estimatedDeduction}</b> 分</span>}
+            {deduction && <span>{deduction}</span>}
           </p>
         </div>
         <div className="ppt-checkin-controls">
           <div className="ppt-checkin-choice" role="group" aria-label="點一下記成">
             <span>點一下記成</span>
-            {MARKS.map(choice => <button key={choice} type="button" className="ppt-button ppt-button--status" data-ppt-status={choice}
+            {MARKS.map(choice => <LookChoice key={choice} type="button" className="ppt-button ppt-button--status" data-ppt-status={choice}
               disabled={disabled} aria-pressed={draft.choice === choice} onClick={() => controller.choose(choice)}>
               <LineIcon name={STATUSES[choice][1]} />{STATUSES[choice][0]}
-            </button>)}
+            </LookChoice>)}
           </div>
-          <button type="button" className="ppt-button ppt-button--primary" disabled={disabled} onClick={controller.complete}>
+          <button type="button" className="ppt-button ppt-button--primary ppt-look-btn ppt-look-btn--primary" disabled={disabled} onClick={controller.complete}>
             <LineIcon name="ok" />完成點收
           </button>
         </div>
@@ -146,7 +151,7 @@ export default function CheckinPlaza({ controller }) {
   const disabled = blocked || unavailable || busy || Boolean(active.stale) || model.availability !== 'open'
   const [, month, day] = active.date.split('-').map(Number)
   return (
-    <section className="ppt-checkin" ref={section}>
+    <section className="ppt-checkin ppt-look-panel" ref={section}>
       <header className="ppt-checkin-head">
         <div className="ppt-checkin-head__identity">
           <span className="ppt-checkin-head__plaza"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</span>
@@ -154,11 +159,15 @@ export default function CheckinPlaza({ controller }) {
           <p>{model.availability === 'voided' ? '已作廢｜草稿只能捨棄' :
             [`截止 ${month}/${day}`, model.assignment].filter(Boolean).join('｜')}</p></div>
         </div>
-        <button type="button" className="ppt-button ppt-checkin-button" disabled={busy} onClick={controller.leave}>離開</button>
+        <button type="button" className="ppt-button ppt-checkin-button ppt-look-btn" disabled={busy} onClick={controller.leave}>離開</button>
       </header>
-      {model.availability === 'open' && groups.map(code =>
-        <CheckinArea key={code ?? ''} code={code} name={areaName(model, code)} squad={model.groups.get(code)} people={areas.get(code)} draft={draft}
-          taskId={active.taskId} disabled={disabled} onMark={controller.mark} />)}
+      <div className="ppt-work-scroll ppt-checkin-people">
+        <div className="ppt-checkin-areas">
+          {model.availability === 'open' && groups.map(code =>
+            <CheckinArea key={code ?? ''} code={code} name={areaName(model, code)} squad={model.groups.get(code)} people={areas.get(code)} draft={draft}
+              taskId={active.taskId} disabled={disabled} onMark={controller.mark} />)}
+        </div>
+      </div>
       <div className="ppt-checkin-live" role="status" aria-live="polite" aria-atomic="false" aria-relevant="additions">
         {announcements.map(({ id, text }) => <span key={id}>{text}</span>)}
       </div>

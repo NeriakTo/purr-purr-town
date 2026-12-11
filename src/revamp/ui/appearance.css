@@ -137,14 +137,30 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 .ppt-look-tag--purple  { background: var(--ppt-look-purple-tint);  color: var(--ppt-look-purple-deep); }
 .ppt-look-tag--teal    { background: var(--ppt-look-teal-tint);    color: var(--ppt-look-teal-deep); }
 
-.ppt-button.ppt-look-choice {
-  min-width: 0; min-height: 0;
-  border: 1px solid var(--ppt-look-line-strong); border-radius: 10px;
-  background: var(--ppt-look-card); color: var(--ppt-look-text);
+.ppt-button.ppt-look-btn {
+  min-width: 0; min-height: 0; border-radius: 10px;
+  border: 1px solid var(--look-btn-edge, var(--ppt-look-line-strong));
+  background: var(--look-btn-face, var(--ppt-look-card)); color: var(--look-btn-ink, var(--ppt-look-text));
   font: 600 14px/20px var(--ppt-look-font); box-shadow: var(--ppt-look-shadow-1);
   --button-travel: 0px;
 }
-.ppt-button.ppt-look-choice:enabled:hover:not(.ppt-look-is-selected) { background: var(--ppt-look-hover); }
+.ppt-button.ppt-look-btn:enabled:hover:not(.ppt-look-is-selected) {
+  background: var(--look-btn-hover, var(--ppt-look-hover));
+}
+.ppt-button.ppt-look-btn--primary {
+  --look-btn-face: var(--ppt-look-mint-deep); --look-btn-edge: var(--ppt-look-mint-deep);
+  --look-btn-ink: var(--ppt-look-white); --look-btn-hover: var(--ppt-look-mint-press);
+  box-shadow: none;
+}
+.ppt-button.ppt-look-btn--danger {
+  --look-btn-ink: var(--ppt-look-pink-deep); --look-btn-edge: var(--ppt-look-danger-line);
+  --look-btn-hover: var(--ppt-look-pink-tint);
+}
+.ppt-button.ppt-look-btn--danger-solid {
+  --look-btn-face: var(--ppt-look-pink-deep); --look-btn-edge: var(--ppt-look-pink-deep);
+  --look-btn-ink: var(--ppt-look-white); --look-btn-hover: var(--ppt-look-pink-deep);
+  box-shadow: none;
+}
 
 /* 選取：淡綠底＋2px 深綠框＋右上 16px 實心勾＋淡光暈；遠看靠框色、光暈與勾分辨 */
 .ppt-look-is-selected, .ppt-button.ppt-look-choice.ppt-look-is-selected {
@@ -159,7 +175,7 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
   display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
   background: var(--ppt-look-mint-deep); color: var(--ppt-look-white); box-shadow: 0 0 0 2px var(--ppt-look-white);
 }
-.ppt-look-sel-check .ppt-look-ico { width: 11px; height: 11px; }
+.ppt-look-sel-check .ppt-look-ico { width: 11px; height: 11px; color: inherit; }
 
 /* ---------- 6. 面板 ---------- */
 .ppt-look-panel {

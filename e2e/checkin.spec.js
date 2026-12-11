@@ -275,8 +275,8 @@ test('未能寫入草稿時不能離開，復原後重按可保存，未建成�
 })
 
 const layout = [
-  { width: 1180, height: 820, columns: 3 },
-  { width: 1440, height: 900, columns: 5 },
+  { width: 1180, height: 820, columns: 4 },
+  { width: 1440, height: 900, columns: 4 },
   { width: 390, height: 844, columns: 3 },
 ]
 const positions = page => page.evaluate(() => Object.fromEntries([
@@ -368,8 +368,8 @@ for (const { width, height, columns } of layout) {
         motion: getComputedStyle(cards[0]).animationName,
       }
     })
-    const avatarSize = width === 390 ? 29 : 40
-    const cardHeight = width === 390 ? 67 : 62
+    const avatarSize = width === 390 ? 29 : 32
+    const cardHeight = width === 390 ? 67 : 106
     expect(measures).toMatchObject({ overflow: 0, card: { height: cardHeight }, avatar: { width: avatarSize, height: avatarSize }, columns, motion: 'none' })
     expect(measures.minimumTarget).toBeGreaterThanOrEqual(44)
     expect(parseFloat(measures.reserved)).toBe(measures.bar.height + 16)
@@ -429,7 +429,7 @@ for (const { width, height, columns } of layout) {
     await screenshot(page, testInfo, '07-待分配也可點收')
     const beforeSummary = await positions(page)
     await expect(page.locator(bar)).toContainText('已標 3 人')
-    await expect(page.locator(bar)).toContainText('預估扣 69 分')
+    await expect(page.locator(bar).getByText(/^預估扣：/u)).toHaveText('預估扣：缺交 3 人 共 69 積分')
     expect(await positions(page)).toEqual(beforeSummary)
     await screenshot(page, testInfo, '08-完成列摘要')
     await expect(action(page, '完成點收')).toBeEnabled()
@@ -585,21 +585,23 @@ test('受控送出器逐人收據：自動準時遇學生先成立進需要處�
   await writeFile(testInfo.outputPath('送出及收據.json'), JSON.stringify({ operations, receipts, attention: state.attention }, null, 2))
 })
 
-test('常駐捲軸保留 17 像素後兩桌面寬仍可放足三、五張卡', async ({ page }) => {
+test('常駐捲軸保留 17 像素後兩桌面寬每隊一列四張，四字姓名完整', async ({ page }) => {
   await prepare(page)
   await seed(page)
-  await page.evaluate(() => window.__pptTest.plaza.updateStudent(5, { group_key: 'A' }))
+  await page.evaluate(() => window.__pptTest.plaza.updateStudent(5, { group_key: 'A', name: '晨曦松果' }))
   await open(page)
   await page.addStyleTag({ content: 'html { overflow-y: scroll; scrollbar-gutter: stable } html::-webkit-scrollbar { width: 17px }' })
-  for (const [width, expected] of [[1180, 3], [1440, 5]]) {
+  for (const width of [1180, 1440]) {
     await page.setViewportSize({ width, height: 820 })
     await expect.poll(() => page.evaluate(() => {
       const first = document.querySelector('.ppt-checkin-grid')
       const y = first.children[0].getBoundingClientRect().top
+      const name = [...first.querySelectorAll('.ppt-checkin-card__name')].find(node => node.textContent === '晨曦松果')
       return [window.innerWidth - document.documentElement.clientWidth,
         [...first.children].filter(node => node.getBoundingClientRect().top === y).length,
-        document.documentElement.scrollWidth - document.documentElement.clientWidth]
-    })).toEqual([17, expected, 0])
+        document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        Boolean(name && name.scrollWidth <= name.clientWidth)]
+    })).toEqual([17, 4, 0, true])
   }
 })
 
