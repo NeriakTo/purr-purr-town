@@ -78,7 +78,7 @@
 .ppt-passbook-period .ppt-look-seg { gap: 2px; }
 .ppt-passbook-period .ppt-look-seg__item.ppt-button {
   min-height: 30px; min-width: 0; padding: 0 14px; border: 0; box-shadow: none;
-  background: transparent; color: var(--ppt-look-text-2); font: 600 14px/20px var(--ppt-look-font);
+  background: transparent; color: var(--ppt-look-text); font: 600 14px/20px var(--ppt-look-font);
 }
 .ppt-passbook-period .ppt-look-seg__item[aria-pressed="true"] {
   background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1);

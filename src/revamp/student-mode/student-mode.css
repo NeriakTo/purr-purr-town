@@ -28,11 +28,20 @@
 .ppt-student-mode__class time { display: block; font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
 .ppt-student-mode__send.ppt-look-pill { height: 32px; padding: 0 12px; font: 700 14px/20px var(--ppt-look-font); }
 .ppt-student-mode__send svg { flex: none; width: 16px; height: 16px; }
-.ppt-student-mode__exit { margin-inline-start: auto; --ppt-hit-start: 6px; --ppt-hit-end: 6px; }
+.ppt-student-mode__exit.ppt-look-btn {
+  position: relative; isolation: isolate; height: 44px; margin-inline-start: auto; box-shadow: none;
+  --look-btn-face: transparent; --look-btn-hover: transparent; --look-btn-edge: transparent;
+  --ppt-hit-start: 6px; --ppt-hit-end: 6px;
+}
+.ppt-student-mode__exit::before {
+  content: ""; position: absolute; z-index: -1; inset: 3px -1px; border: 1px solid var(--ppt-look-line-strong);
+  border-radius: inherit; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
+}
+.ppt-student-mode__exit:hover::before { background: var(--ppt-look-hover); }
 .ppt-student-mode__pick { gap: 12px 32px; padding: 14px 20px; border-radius: 16px; }
 .ppt-student-mode__choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .ppt-student-mode__choices > span { font: var(--ppt-look-label); color: var(--ppt-look-text-2); }
-.ppt-student-mode__choices .ppt-look-seg { flex-wrap: wrap; max-width: 100%; }
+.ppt-student-mode__choices .ppt-look-seg { flex-wrap: wrap; row-gap: 14px; max-width: 100%; }
 .ppt-student-mode__choice {
   position: relative; max-width: 100%; text-align: center; white-space: normal; overflow-wrap: anywhere;
 }
@@ -44,6 +53,9 @@
 .ppt-student-mode__choice.ppt-look-seg__item {
   height: auto; min-height: 30px; min-width: 0; border: 0; box-shadow: none; background: transparent;
   font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); padding-block: 5px; white-space: normal;
+}
+.ppt-student-mode__choice.ppt-look-seg__item input {
+  inset-block: 50% auto; min-height: 44px; transform: translateY(-50%);
 }
 .ppt-student-mode__choice > span:not(.ppt-look-sel-check) { min-width: 0; overflow-wrap: anywhere; }
 .ppt-student-mode__choice.ppt-look-seg__item:has(input:checked) {

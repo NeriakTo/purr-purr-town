@@ -282,7 +282,7 @@
     border: 0; border-left: 1px solid var(--ppt-look-line-strong); border-radius: 0 13px 13px 0;
     --button-face: color-mix(in srgb, var(--ppt-look-bg) 85%, transparent);
     --button-hover: var(--ppt-look-hover); --button-travel: 0px;
-    color: var(--ppt-look-text-2); font: var(--ppt-look-label);
+    color: var(--ppt-look-text); font: var(--ppt-look-label);
   }
   .ppt-checkin-card__passport .ppt-avatar { border-radius: 50%; overflow: hidden; }
   .ppt-checkin-card__row { width: 100%; }

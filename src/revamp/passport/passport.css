@@ -172,7 +172,12 @@
 .ppt-passport-enrollment .ppt-look-seg { gap: 2px; }
 .ppt-passport-enrollment .ppt-look-seg__item.ppt-button {
   min-height: 30px; padding: 0 14px; border: 0; background: transparent; box-shadow: none;
-  font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2);
+  font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text);
+}
+.ppt-passport-enrollment .ppt-look-seg__item::after {
+  content: ""; position: absolute;
+  inset-block: calc(-1 * var(--ppt-hit-top)) calc(-1 * var(--ppt-hit-bottom));
+  inset-inline: calc(-1 * var(--ppt-hit-start)) calc(-1 * var(--ppt-hit-end));
 }
 .ppt-passport-enrollment .ppt-look-seg__item:has(input:checked) {
   background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1);
@@ -180,6 +185,7 @@
 .ppt-passport-enrollment input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
 .ppt-passport-enrollment label:has(input:focus-visible) { outline: 2px solid var(--ppt-look-mint-deep); outline-offset: 1px; }
 .ppt-passport-enrollment label:has(input:disabled) { cursor: not-allowed; opacity: .45; }
+.ppt-passport-enrollment label:has(input:disabled)::after { pointer-events: none; }
 
 .ppt-passport-edit fieldset {
   border: 0;
