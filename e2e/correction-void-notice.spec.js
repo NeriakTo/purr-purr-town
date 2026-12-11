@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { button, correctionDialog, correctionMenu, enterCorrectionCheckin, openCorrection } from './correction-checkin-fixture.js'
-import { measureVoidNotice } from './void-notice-measure.js'
+import { measureVoidNotice, nameSyntheticClassAndGroups } from './void-notice-measure.js'
 
 test.use({ deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
@@ -27,6 +27,7 @@ for (const [width, height] of [[1920, 1080], [1180, 820]]) {
   test(width + ' 寬開著記訂正作廢再恢復，保留手動選取且零寫入', async ({ page }, info) => {
     await page.setViewportSize({ width, height })
     const { taskId } = await enterCorrectionCheckin(page)
+    await nameSyntheticClassAndGroups(page)
     const dialog = await openCorrection(page)
     const seats = seatsOf(dialog)
     const first = button(dialog, '1 號 測試01，未交')
@@ -54,6 +55,7 @@ for (const [width, height] of [[1920, 1080], [1180, 820]]) {
 test('開窗當下作業已作廢，恢復可用才預選全班且零寫入', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
   const { taskId } = await enterCorrectionCheckin(page)
+  await nameSyntheticClassAndGroups(page)
   const command = await correctionMenu(page)
   await expect(command).toBeEnabled()
   // 同一個事件處理程序裡先寫作廢狀態，再觸發已開啟的選單項目。

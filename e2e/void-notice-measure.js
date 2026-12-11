@@ -2,13 +2,23 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { expect } from '@playwright/test'
+import { DEMO_ROWS } from '../src/revamp/testing/demo/demo-class.js'
 import { inspectHitAreas, undersizedControls } from './appearance-hit-area.js'
 
+export async function nameSyntheticClassAndGroups(page) {
+  const rows = DEMO_ROWS.filter(row => row.entity === 'class' || row.entity === 'group')
+    .map(row => ({ ...row, rev: row.rev + 1, value: row.entity === 'class'
+      ? { ...row.value, name: '合成班級', teacher_name: '合成教師' }
+      : { ...row.value, name: '合成' + row.value.name } }))
+  await page.evaluate(rows => window.__pptTest.studentMode.writeRows(rows), rows)
+  await expect(page.locator('.ppt-class-name')).toHaveText('合成班級')
+}
+
 function smallVisibleText(root) {
-  const entries = []
+  const entries = new Map()
   function collect(element, text, rectangles) {
     const size = parseFloat(getComputedStyle(element).fontSize)
-    if (!text || size >= 13 || !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return
+    if (!text?.trim() || size >= 13 || !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return
     const visible = Array.from(rectangles).some(box => {
       const left = Math.max(0, box.left)
       const right = Math.min(innerWidth, box.right)
@@ -20,20 +30,23 @@ function smallVisibleText(root) {
         return hit?.contains(element) || element.contains(hit)
       })
     })
-    if (visible) entries.push({ text, element: element.localName, className: element.getAttribute('class') ?? '', size })
+    if (!visible) return
+    const entry = entries.get(element)
+    if (entry) entry.text += text
+    else entries.set(element, { text, element: element.localName, className: element.getAttribute('class') ?? '', size })
   }
 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const range = new Range()
     range.selectNodeContents(node)
-    collect(node.parentElement, node.textContent.trim(), range.getClientRects())
+    collect(node.parentElement, node.textContent, range.getClientRects())
   }
   for (const field of root.querySelectorAll('input:not([type="password"]), textarea, select')) {
     const text = field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent : field.value || field.placeholder
     collect(field, text, field.getClientRects())
   }
-  return entries
+  return [...entries.values()].map(entry => ({ ...entry, text: entry.text.trim() }))
 }
 
 function noticeGeometry(notice) {

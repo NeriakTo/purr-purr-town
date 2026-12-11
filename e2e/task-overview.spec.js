@@ -700,9 +700,10 @@ test.describe('總覽訂正逾期逐人分行', () => {
   for (const [width, height] of [[1920, 1080], [1180, 820]]) {
     test(width + ' 寬兩位逾期學生分行、切齊並保留順序與文字', async ({ page }, info) => {
       const { enterCorrectionCheckin } = await import('./correction-checkin-fixture.js')
-      const { measureVoidNotice } = await import('./void-notice-measure.js')
+      const { measureVoidNotice, nameSyntheticClassAndGroups } = await import('./void-notice-measure.js')
       await page.setViewportSize({ width, height })
       const { taskId: sampleTaskId } = await enterCorrectionCheckin(page)
+      await nameSyntheticClassAndGroups(page)
       const overdue = [3, 7].map(number => {
         const row = correctionRow('synthetic-overdue-' + number, number, 'required', 1)
         return { ...row, value: { ...row.value, task_id: sampleTaskId, overdue_on: '2026-12-10' } }
