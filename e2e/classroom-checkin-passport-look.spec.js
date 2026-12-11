@@ -56,3 +56,17 @@ test('護照停用的儲存及送出按鈕只降低不透明度，小隊欄位�
   expect.soft(disabledSend).toEqual({ ...await disabledLook(send), opacity: '0.45' })
   expect.soft(disabledSend.border).not.toContain('dashed')
 })
+
+test('護照資產總額用主要文字色，拆分用杏色，兩處都用等寬數字', async ({ page }) => {
+  await openClassroomPassport(page)
+  const assets = passport(page).locator('.ppt-passport-assets')
+  const total = assets.locator('.ppt-passport-assets__total b')
+  const breakdown = assets.locator('.ppt-passport-assets__breakdown dd')
+  await expect(breakdown).toHaveCount(3)
+  await expect.soft(total).toHaveCSS('color', 'rgb(62, 74, 82)')
+  await expect.soft(total).toHaveCSS('font-variant-numeric', 'tabular-nums')
+  for (const amount of await breakdown.all()) {
+    await expect.soft(amount).toHaveCSS('color', 'rgb(166, 95, 18)')
+    await expect.soft(amount).toHaveCSS('font-variant-numeric', 'tabular-nums')
+  }
+})
