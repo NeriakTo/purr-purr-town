@@ -56,6 +56,18 @@ test('學期區間不把輸入到一半的日期存成空值，修正後儲存�
   ])
 })
 
+test('發布免交名單的空座號列只顯示姓名和原因', async ({ page }) => {
+  await enterPublish(page)
+  await page.evaluate(() => window.__pptTest.plaza.updateStudent(24, {
+    enrollment_status: 'home_study', seat_number: null,
+  }))
+  const form = await openPublish(page)
+  await button(form, '不用交 1 人').click()
+  const row = form.getByRole('listitem')
+  await expect(row).toHaveText('測試24在家自學')
+  await expect(row.locator('b')).toHaveCount(0)
+})
+
 test('發布截止日整理打字，保留不合法文字並停用發布', async ({ page }) => {
   await enterPublish(page)
   const form = await openPublish(page)
