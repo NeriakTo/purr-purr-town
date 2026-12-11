@@ -354,28 +354,28 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
       }
     })
     const assertLayout = (value, columns) => {
-      expect(value).toMatchObject({ columns, minCardHeight: 112, avatar: 40, horizontalOverflow: 0, footerBottom: height })
-      expect(value.minCardWidth).toBeGreaterThanOrEqual(137)
+      expect(value).toMatchObject({ columns, minCardHeight: 148, avatar: 64, horizontalOverflow: 0, footerBottom: height })
+      expect(value.minCardWidth).toBeGreaterThanOrEqual(104)
       expect(value.minControlWidth).toBeGreaterThanOrEqual(44)
       expect(value.minControlHeight).toBeGreaterThanOrEqual(44)
       expect(value.minFont).toBeGreaterThanOrEqual(12)
     }
     const normal = await measure()
-    assertLayout(normal, width === 820 ? 4 : 6)
+    assertLayout(normal, 4)
     const scrollStyle = await page.addStyleTag({
       content: '.ppt-student-mode__scroll { overflow-y: scroll; scrollbar-gutter: stable } .ppt-student-mode__scroll::-webkit-scrollbar { width: 17px }',
     })
     const withScrollbar = await measure()
-    assertLayout(withScrollbar, width === 820 ? 4 : 6)
+    assertLayout(withScrollbar, 4)
     expect(withScrollbar.width).toBe(width - 17)
     const edges = []
     for (const gutter of [17, 0]) {
       if (gutter === 0) await scrollStyle.evaluate(node => { node.textContent = '.ppt-student-mode__scroll { scrollbar-width: none }' })
-      for (const [containerWidth, columns] of [[1023, 4], [1024, 6], [621, 2], [622, 4], [390, 2]]) {
+      for (const [containerWidth, columns] of [[1023, 4], [1024, 4], [621, 4], [622, 4], [390, 2]]) {
         await screen(page).evaluate((node, size) => { node.style.width = `${size}px` }, containerWidth + gutter)
         const measured = await measure()
         expect(measured).toMatchObject({ width: containerWidth, columns, horizontalOverflow: 0 })
-        expect(measured.minCardWidth).toBeGreaterThanOrEqual(137)
+        expect(measured.minCardWidth).toBeGreaterThanOrEqual(104)
         edges.push({ gutter, ...measured })
       }
     }
@@ -435,7 +435,7 @@ test('窄容器、長姓名與班名會換行，頭像高像素與缺圖保留�
   expect(await card(page, 1).evaluate(node => getComputedStyle(node).animationName)).toBe('none')
 })
 
-test('高像素密度實際載入兩倍頭像，顯示尺寸維持四十', async ({ browser, baseURL }) => {
+test('高像素密度實際載入兩倍頭像，顯示尺寸維持五十六', async ({ browser, baseURL }) => {
   const page = await browser.newPage({ baseURL, deviceScaleFactor: 2, timezoneId: 'Asia/Taipei' })
   try {
     await prepare(page)
@@ -444,7 +444,7 @@ test('高像素密度實際載入兩倍頭像，顯示尺寸維持四十', async
     const image = card(page, 1).locator('img')
     await expect.poll(() => image.evaluate(node => ({ url: node.currentSrc, natural: node.naturalWidth })))
       .toMatchObject({ url: /-80-[^/]+\.webp$/, natural: 80 })
-    expect((await image.boundingBox()).width).toBe(40)
+    expect((await image.boundingBox()).width).toBe(56)
   } finally {
     await page.close()
   }

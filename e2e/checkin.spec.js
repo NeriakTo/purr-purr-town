@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import { expectCheckinReturn } from './checkin-fixture.js'
 import process from 'node:process'
 import { writeFile } from 'node:fs/promises'
@@ -374,7 +375,13 @@ for (const { width, height, columns } of layout) {
       overflow: measures.overflow, cardHeight: measures.card.height,
       avatar: [measures.avatar.width, measures.avatar.height], columns: measures.columns, motion: measures.motion,
     }).toEqual({ overflow: 0, cardHeight, avatar: [avatarSize, avatarSize], columns, motion: 'none' })
-    expect(measures.minimumTarget).toBeGreaterThanOrEqual(44)
+    if (width === 390) {
+      expect(measures.minimumTarget).toBeGreaterThanOrEqual(44)
+    } else {
+      const targets = page.locator(right).locator('button:visible')
+      expect(await targets.evaluateAll(undersizedControls)).toEqual([])
+      expect(await targets.evaluateAll(buttons => Math.min(...buttons.map(node => node.offsetHeight)))).toBe(36)
+    }
     expect(parseFloat(measures.reserved)).toBe(width === 390 ? measures.bar.height + 16 : 0)
     if (width === 390) expect(measures.firstScreen).toBeGreaterThanOrEqual(3)
     else expect(measures.firstScreen).toBe(12)
@@ -632,12 +639,14 @@ for (const width of [1180, 390]) {
     const geometry = await page.locator(bar).evaluate(element => {
       const buttons = [...element.querySelectorAll('button')].map(button => button.getBoundingClientRect())
       return {
-        minimum: Math.min(...buttons.map(({ width, height }) => Math.min(width, height))),
+        heights: buttons.map(({ height }) => height),
         rows: new Set(buttons.map(({ top }) => Math.round(top))).size,
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
     })
-    expect(geometry.minimum).toBeGreaterThanOrEqual(44)
+    expect(await page.locator(bar).getByRole('button').evaluateAll(undersizedControls)).toEqual([])
+    const buttonHeight = width === 390 ? 44 : 36
+    expect(geometry.heights).toEqual(Array(4).fill(buttonHeight))
     expect(geometry.rows).toBe(1)
     expect(geometry.overflow).toBe(0)
     await action(page, '完成點收').click()

@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import { button, compact, DEMO_SCOPE, enter, FIRST, NOW, openCard, passport, queue, SIZE, tab, taskRow } from './passport-fixture.js'
 import { bank, captureRequest, itemRow, loadPassbook, ruleName, rules, seed, transactions, wallet } from './passbook-fixture.js'
 
@@ -135,6 +136,7 @@ for (const [width, height] of SIZE) {
             const { width, height } = element.getBoundingClientRect()
             const ratio = [luminance(background), luminance(css.color)].sort((a, b) => b - a)
             return { label: element.textContent.trim() || element.getAttribute('aria-label') || element.placeholder,
+              quickAction: element.matches('section[aria-label="快速操作"] button'),
               width, height, font: parseFloat(css.fontSize), contrast: (ratio[0] + 0.05) / (ratio[1] + 0.05) }
           })
           const main = panel.closest('.ppt-passport-main')
@@ -148,9 +150,11 @@ for (const [width, height] of SIZE) {
         })
         expect(data.columns).toBe(data.shellWidth < 600 ? 'block' : 'grid')
         for (const [client, scroll] of data.scroll) expect(scroll).toBeLessThanOrEqual(client + 1)
+        expect(await book(page).locator('button, input, summary').evaluateAll(undersizedControls)).toEqual([])
+        const quickActions = data.controls.filter(control => control.quickAction)
+        expect(quickActions.length).toBeGreaterThan(0)
+        for (const control of quickActions) expect(control.height, control.label).toBe(36)
         for (const control of data.controls) {
-          expect(control.width, control.label).toBeGreaterThanOrEqual(44)
-          expect(control.height, control.label).toBeGreaterThanOrEqual(44)
           expect(control.font, control.label).toBeGreaterThanOrEqual(12)
           expect(control.contrast, control.label).toBeGreaterThanOrEqual(4.5)
         }

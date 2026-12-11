@@ -94,6 +94,9 @@ async function measure(page, selector) {
   return page.evaluate(selector => {
     const bar = document.querySelector(selector)
     const plaza = document.querySelector('.ppt-work-col--plaza').getBoundingClientRect()
+    const panel = bar.closest('.ppt-plaza') ?? bar.closest('.ppt-look-panel')
+    const bounds = panel.getBoundingClientRect()
+    const panelStyle = getComputedStyle(panel)
     const rect = bar.getBoundingClientRect()
     const inputs = [...bar.querySelectorAll('button:not([disabled])')].map(node => {
       const { width, height } = node.getBoundingClientRect()
@@ -109,7 +112,11 @@ async function measure(page, selector) {
       viewport: [innerWidth, innerHeight],
       shellWidth: document.querySelector('.ppt-shell').getBoundingClientRect().width,
       clientWidth: document.documentElement.clientWidth,
-      height: rect.height, width: rect.width, left: rect.left, bottom: innerHeight - rect.bottom,
+      height: rect.height, width: rect.width, left: rect.left,
+      withinPanel: rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
+        rect.left >= bounds.left && rect.right <= bounds.right,
+      bottomGap: bounds.bottom - parseFloat(panelStyle.paddingBottom) - parseFloat(panelStyle.borderBottomWidth) - rect.bottom,
+      withinViewport: rect.top >= 0 && rect.bottom <= innerHeight,
       plazaWidth: plaza.width, plazaLeft: plaza.left,
       columnDirection: getComputedStyle(document.querySelector('.ppt-work-page')).flexDirection,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -132,7 +139,9 @@ function expectGeometry(value, width) {
   expect(value.overflow).toBe(0)
   expect(value.width).toBeCloseTo(value.plazaWidth, 1)
   expect(value.left).toBeCloseTo(value.plazaLeft, 1)
-  expect(value.bottom).toBe(0)
+  expect(value.withinPanel).toBe(true)
+  expect(Math.abs(value.bottomGap)).toBeLessThanOrEqual(0.5)
+  expect(value.withinViewport).toBe(true)
   expect(value.minText).toBeGreaterThanOrEqual(12)
   for (const input of value.inputs) {
     expect(Math.min(input.width, input.height), input.name).toBeGreaterThanOrEqual(44)
