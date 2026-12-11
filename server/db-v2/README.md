@@ -117,7 +117,7 @@ OP-31 檢查新物品編號、價格、庫存與餘額後，在同一交易扣�
 
 ## 班級、學生與小組
 
-這八種操作只接受老師，皆不可撤銷。封存班只接受 OP-03，包括把已封存的班再設為 `archived`。封存與解除封存僅改班級狀態及其版本欄位，不處理待確認項目、學生提議或訂正。放棄操作照常可用。
+這九種操作只接受老師，皆不可撤銷。封存班只接受 OP-03，包括把已封存的班再設為 `archived`。封存與解除封存僅改班級狀態及其版本欄位，不處理待確認項目、學生提議或訂正。放棄操作照常可用。
 
 | 操作 | `expect` | `payload` | 檢查與成立結果 |
 |---|---|---|---|
@@ -129,20 +129,13 @@ OP-31 檢查新物品編號、價格、庫存與餘額後，在同一交易扣�
 | OP-07 `student.set_exempt_rules` | 必帶 | `student_id`、`rules` 陣列，至多 50 項，各項只含 `keyword` 與 `taskType`，各 1 至 50 字。 | 驗輸入、查學生、驗版本。照輸入順序整份取代 `exempt_rules`，舊規則仍可讀，發布新作業時不套用。 |
 | OP-08 `group.assign_students` | 頂層禁帶、每項必帶 | `items` 陣列 1 至 200 項，每項只含 `student_id`、`group_key`（1 至 50 字）及 `expect`，學生編號不可重複。 | 先驗所有輸入，再確認所有學生存在，逐位比對操作前的版本。全部通過才寫入，`unassigned` 清為空值。依輸入順序回每位學生的小組前後值。 |
 | OP-09 `group.save` | 必帶，新建用 `rev: 0` | `group_key` 1 至 50 字且不得為 `unassigned`，`name` 1 至 100 字。選填 `leader_student_id` 為非空字串或 JSON null。 | 驗輸入、有指定組長就查本班學生，再驗小組版本。新建省略組長時為空值，更新省略時保留原值，帶 JSON null 時清除。 |
+| OP-56 `student.set_exempt_subjects` | 必帶 | `student_id`、`subjects` 陣列，至多 50 項，不重複，每項為 1 至 50 字。 | 驗輸入、查學生、驗版本。整份取代 `exempt_subjects`，空陣列清空，只影響之後新發的作業。版本不符回 `STALE_STATE`，可用新版本再存一次。 |
 
 引用既有學生的編號接受非空文字，包含匯入編號。OP-04 不補既有作業的指派，後續可用 OP-14 帶 `rev: 0` 補上。座號重複只查本班 `enrolled` 或 `home_study` 的其他學生。OP-04、OP-05 的座號重複回 `INVALID_PAYLOAD`。原為 `transferred` 或 `archived` 的學生要改回這兩種在學狀態時，座號被占用會在版本檢查前回 `INVALID_TRANSITION`，可先用 OP-05 改座號。
 
-OP-02 與 OP-03 共用班級列版本。過期時 `current.value` 含 `name`、`alias`、`teacher_name`、`school_year` 與 `status`。OP-05 至 OP-08 共用學生列版本。OP-05 至 OP-07 的過期現值含 `name`、`seat_number`、`avatar`、`group_key`、`enrollment_status` 與 `exempt_rules`。OP-08 使用 `per_item` 模式，項目可帶 `rev` 或 `after_op` 擇一，`rev: 0` 對既有學生一律不相符。過期時 `current` 為 `{ "items": [...] }`，只列不符項目，順序與輸入相同。各項有 `student_id`、`value`（只含 `group_key`）、`rev`、`last_op_id`、`actor`、`committed_at`。學生的分組可先於小組命名，組長可由本班其他組學生擔任。
+OP-02 與 OP-03 共用班級列版本。過期時 `current.value` 含 `name`、`alias`、`teacher_name`、`school_year` 與 `status`。OP-05 至 OP-08 與 OP-56 共用學生列版本。OP-05 至 OP-07 與 OP-56 的過期現值含 `name`、`seat_number`、`avatar`、`group_key`、`enrollment_status`、`exempt_rules` 與 `exempt_subjects`。OP-08 使用 `per_item` 模式，項目可帶 `rev` 或 `after_op` 擇一，`rev: 0` 對既有學生一律不相符。過期時 `current` 為 `{ "items": [...] }`，只列不符項目，順序與輸入相同。各項有 `student_id`、`value`（只含 `group_key`）、`rev`、`last_op_id`、`actor`、`committed_at`。學生的分組可先於小組命名，組長可由本班其他組學生擔任。
 
 設定型操作的同值提交照常取得序號，收據的 `prev_rev` 等於 `rev`，資料列保留原版本與最後改動編號。OP-08 只更新有變動的學生，所有項目都沒變時整筆為 `noop`。新建的 `group` 收據以 `{group_key}` 為鍵，值含 `name` 和 `leader_student_id`，更新時列出送來的欄位。班級與學生各以 `{class_id}` 和 `{student_id}` 為鍵。
-
-## 不用交的科目 OP-56
-
-OP-56 與 OP-05 至 OP-08 共用學生列版本。老師與小野可提交 OP-56。
-
-| 操作 | `expect` | `payload` | 檢查與成立結果 |
-|---|---|---|---|
-| OP-56 `student.set_exempt_subjects` | 必帶 | `student_id`、`subjects` 陣列，至多 50 項，不重複，每項為 1 至 50 字。 | 驗輸入、查學生、驗版本。整份取代 `exempt_subjects`，空陣列清空，只影響之後新發的作業。版本不符回 `STALE_STATE`，可用新版本再存一次。 |
 
 ## 公告與座位
 
@@ -538,7 +531,7 @@ OP-01 的來源班存取拒絕回 `CLASS_FORBIDDEN`，不登記操作。其餘�
 | 操作 | 說明節 | 測試檔 |
 |---|---|---|
 | OP-01 | 建班 OP-01 | `class-create.test.js`、`class-inherit.test.js`、`acceptance-locks.test.js` |
-| OP-02 至 OP-09 | 班級、學生與小組 | `class-operations.test.js`、`student-operations.test.js`、`group-operations.test.js`、`class-student-group-acceptance.test.js` |
+| OP-02 至 OP-09、OP-56 | 班級、學生與小組 | `class-operations.test.js`、`student-operations.test.js`、`group-operations.test.js`、`class-student-group-acceptance.test.js` |
 | OP-10 至 OP-14 | 作業與規則操作 | `tasks.test.js`、`task-void.test.js`、`submission-matrix.test.js`、`schoolwork-acceptance.test.js` |
 | OP-15 至 OP-17 | 學生點收與每日任務、小野的呼叫、上限與暫緩 | `submission-proposal.test.js`、`confirmation-operations.test.js`、`confirmation-acceptance.test.js`、`agent-held-confirmation.test.js` |
 | OP-18 至 OP-23 | 訂正輪次 | `correction-round-start.test.js`、`correction-round-operations.test.js`、`correction-round-contract.test.js` |
