@@ -29,6 +29,33 @@ for (const locale of ['en-US', 'zh-TW']) {
   })
 }
 
+test('學期區間不把輸入到一半的日期存成空值，修正後儲存資料日期', async ({ page, context }) => {
+  await enterDatePage(page)
+  const root = await openFunction(page, 'settings', '村莊設定')
+  const start = field(root, '期中 起')
+  const end = field(root, '期中 迄')
+  const save = button(root, '儲存設定')
+  await end.fill('2026/12')
+  await save.click()
+  await expect(root.locator('.ppt-settings__footer').getByRole('alert')).toHaveText('請輸入有效日期。')
+  await expect(end).toHaveValue('2026/12')
+  expect((await inspect(page)).queue).toEqual([])
+  await end.fill('')
+  await start.fill('2026/1/5')
+  await expect(start).toHaveValue('2026/1/5')
+  await end.fill('合成')
+  await expect(start).toHaveValue('2026/01/05')
+  await save.click()
+  await expect(root.locator('.ppt-settings__footer').getByRole('alert')).toHaveText('請輸入有效日期。')
+  expect((await inspect(page)).queue).toEqual([])
+  await end.fill('')
+  await context.setOffline(true)
+  await save.click()
+  await expect.poll(async () => (await inspect(page)).queue.map(op => [op.type, op.payload])).toEqual([
+    ['setting.set', { key: 'semesterPeriods', value: { midterm: { start: '2026-01-05', end: null }, final: { start: null, end: null } } }],
+  ])
+})
+
 test('發布截止日整理打字，保留不合法文字並停用發布', async ({ page }) => {
   await enterPublish(page)
   const form = await openPublish(page)
