@@ -14,7 +14,7 @@ const studentId = 'test-student'
 const studentKey = { student_id: studentId }
 const student = {
   entity: 'student', key: studentKey, rev: 3,
-  value: { name: '測試原名', seat_number: 9, enrollment_status: 'enrolled', exempt_rules: [{ keyword: '船', taskType: '舊任務類型' }] },
+  value: { name: '測試原名', seat_number: 9, enrollment_status: 'enrolled', exempt_subjects: ['國語'], exempt_rules: [{ keyword: '船', taskType: '舊任務類型' }] },
 }
 const task = id => ({ entity: 'task', key: { task_id: id }, rev: 1, value: { due_on: '2026-11-11', title: id } })
 const base = editFields(student.value)
@@ -44,18 +44,18 @@ const edit = draft => snapshot => {
   return editPlan(studentId, base, draft, editFields(model.student), model.students)
 }
 
-it('編輯批次以確認版次起算，後筆以同一學生操作編號串接並預估，清空規則', async () => {
-  const draft = { ...base, name: '測試新名', seat_number: '12', enrollment_status: 'home_study', rules: [] }
+it('編輯批次以確認版次起算，後筆以同一學生操作編號串接並預估，清空不用交的科目', async () => {
+  const draft = { ...base, name: '測試新名', seat_number: '12', enrollment_status: 'home_study', exempt_subjects: [] }
   const result = await write(edit(draft))
   expect(result.kind).toBe('created')
   const [profile, enrollment, rules] = result.operations
   expect(profile).toMatchObject({ expect: { rev: 3 }, payload: { student_id: studentId, name: draft.name, seat_number: 12 } })
   expect(enrollment).toMatchObject({ expect: { after_op: profile.op_id }, payload: { student_id: studentId, enrollment_status: 'home_study' } })
-  expect(rules).toMatchObject({ expect: { after_op: enrollment.op_id }, payload: { student_id: studentId, rules: [] } })
+  expect(rules).toMatchObject({ expect: { after_op: enrollment.op_id }, type: 'student.set_exempt_subjects', payload: { student_id: studentId, subjects: [] } })
   const { confirmed, rows } = await read()
   expect(confirmed.find(row => row.entity === 'student').value).toEqual(student.value)
   expect(rows.find(row => row.entity === 'student').value).toEqual({ ...student.value, name: draft.name,
-    seat_number: 12, enrollment_status: 'home_study', exempt_rules: [] })
+    seat_number: 12, enrollment_status: 'home_study', exempt_subjects: [] })
   expect(changes).toHaveBeenCalledTimes(1)
 })
 
@@ -78,8 +78,8 @@ it('空白、座號不合法、他台同欄異動及座號占用都不建單', a
 })
 
 it('批次本機寫到第二個欄位失敗時全部回滾，沒有待送通知', async () => {
-  const input = [{ keyword: '', taskType: '作業' }]
-  const result = await write(edit({ ...base, name: '測試未存', rules: input }))
+  const input = ['']
+  const result = await write(edit({ ...base, name: '測試未存', exempt_subjects: input }))
   expect(result.kind).toBe('invalid_input')
   expect(await listOperations(db, scope)).toEqual([])
   let checks = 0

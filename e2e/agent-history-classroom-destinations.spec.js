@@ -78,7 +78,7 @@ test('護照四種落點聚焦指定欄位，免交規則過 PIN 才顯示', asy
   await expect(root).not.toContainText(privateRule.taskType)
   const rules = await openAndRemember(root, card, '改自動免交規則')
   await typeTestPin(page)
-  await expect(button(passport, '新增規則')).toBeFocused()
+  await expect(passport.locator('[data-exempt-subject]').first()).toBeFocused()
   await expect(passport.getByText('小野修改前：自動免交規則 合成私密關鍵字（合成私密類型）')).toBeVisible()
   await returnAndCheck(root, card, passport, rules)
   for (const [action, label, original] of [

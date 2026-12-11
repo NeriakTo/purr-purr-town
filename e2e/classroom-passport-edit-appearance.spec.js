@@ -13,13 +13,13 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820]]) {
 
     const dialog = passport(page)
     const changeAvatar = button(dialog, '更換頭像')
-    const addRule = button(dialog, '新增規則')
-    for (const action of [changeAvatar, addRule]) {
+    const subject = button(dialog, '國語')
+    for (const action of [changeAvatar, subject]) {
       await expect(action).toBeVisible()
       expect.soft(await action.evaluate(node => node.matches('.ppt-look-btn')), await action.innerText()).toBe(true)
       expect.soft(await action.evaluate(node => node.getBoundingClientRect().height), await action.innerText()).toBe(36)
     }
-    expect.soft(await changeAvatar.or(addRule).evaluateAll(undersizedControls)).toEqual([])
+    expect.soft(await changeAvatar.or(subject).evaluateAll(undersizedControls)).toEqual([])
 
     const image = dialog.locator('[aria-label="目前頭像"] img')
     await expect(image).toBeVisible()
