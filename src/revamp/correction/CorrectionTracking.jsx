@@ -1,6 +1,7 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState } from '../app/use-app.js'
+import { actorTime } from '../attention/connection-model.js'
 import { CANCEL_CORRECTION, correctionRoundActions, isOpenCorrection, REDO_CORRECTION, SET_CORRECTION_DUE } from '../ops/correction.definitions.js'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import LineIcon from '../plaza/LineIcon.jsx'
@@ -120,8 +121,7 @@ function correctionConflict(row, batch, peopleByRound, trigger, group, db, scope
       .filter(path => path.closesOnly || targets[path.pathKey])
     openUndoBlocked({
       card, subject: [person?.name, batch.title].filter(Boolean).join('｜'), now: description,
-      who: [who, Number.isFinite(Date.parse(current?.committed_at)) &&
-        new Date(current.committed_at).toLocaleString('zh-TW')].filter(Boolean).join(' ') || null,
+      who: actorTime(current) || null,
       paths, note: Object.values(targets).some(Boolean) ? undefined : '目前不能回復', returnFocus: trigger,
       onPath(path, { close }) {
         const entry = targets[path]
