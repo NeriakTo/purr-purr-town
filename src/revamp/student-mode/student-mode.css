@@ -1,236 +1,185 @@
 .ppt-student-mode {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  height: 100vh;
   height: 100dvh;
-  min-inline-size: 0;
-  background: var(--ppt-v4-ice) var(--ppt-v4-page-image) repeat;
-  background-size: var(--ppt-v4-page-image-size);
+  min-width: 0;
+  background: var(--ppt-look-bg);
+  color: var(--ppt-look-text);
+  font: var(--ppt-look-body);
 }
-
-.ppt-student-mode__scroll {
-  min-inline-size: 0;
-  overflow: auto;
+.ppt-student-mode__scroll { min-width: 0; overflow: auto; }
+.ppt-student-mode__content { container: ppt-student-mode / inline-size; }
+.ppt-student-mode__content, .ppt-student-mode__footer { width: min(1512px, calc(100% - 40px)); margin-inline: auto; }
+.ppt-student-mode__top, .ppt-student-mode__pick {
+  display: flex; align-items: center; flex-wrap: wrap; min-width: 0;
+  margin-top: 16px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-2);
 }
-
-.ppt-student-mode__content {
-  container: ppt-student-mode / inline-size;
+.ppt-student-mode__top { gap: 8px 12px; min-height: 72px; padding: 10px 16px; border-radius: 18px; }
+.ppt-student-mode__top h1 { margin: 0; font: var(--ppt-look-page); white-space: nowrap; }
+.ppt-student-mode__top-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none;
+  border-radius: 12px; background: var(--ppt-look-mint-tint);
 }
-
-.ppt-student-mode__top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 12px 16px;
-  background: linear-gradient(var(--ppt-scrim), var(--ppt-scrim)),
-    var(--ppt-v4-band-image) center / 100% 100% no-repeat var(--ppt-v4-band);
-  box-shadow: var(--ppt-v4-band-shadow);
-  color: var(--ppt-v4-on-band-line);
-}
-
-.ppt-student-mode__top h1 {
-  margin: 0;
-  font-size: 20px;
-  white-space: nowrap;
-}
-
 .ppt-student-mode__class {
-  flex: 1 1 120px;
-  min-inline-size: 0;
+  flex: 1 1 120px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--ppt-look-line);
   overflow-wrap: anywhere;
 }
-
-.ppt-student-mode__class time {
-  display: block;
-  font-size: 13px;
-}
-
-.ppt-student-mode__send,
-.ppt-student-mode__status {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.ppt-student-mode__send {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.ppt-student-mode__send svg,
-.ppt-student-mode__status svg {
-  flex-shrink: 0;
-}
-
-.ppt-student-mode__exit {
-  margin-inline-start: auto;
-  font-weight: 700;
-  --button-focus: var(--ppt-focus-band-outer);
-}
-
-.ppt-student-mode__body {
-  padding: 12px 16px 16px;
-}
-
-.ppt-student-mode__choices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.ppt-student-mode__choices + .ppt-student-mode__choices {
-  margin-block-start: 10px;
-}
-
+.ppt-student-mode__class strong { font: var(--ppt-look-strong); }
+.ppt-student-mode__class time { display: block; font: 400 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-student-mode__send.ppt-look-pill { height: 32px; padding: 0 12px; font: 700 14px/20px var(--ppt-look-font); }
+.ppt-student-mode__send svg { flex: none; width: 16px; height: 16px; }
+.ppt-student-mode__exit { margin-inline-start: auto; --ppt-hit-start: 6px; --ppt-hit-end: 6px; }
+.ppt-student-mode__pick { gap: 12px 32px; padding: 14px 20px; border-radius: 16px; }
+.ppt-student-mode__choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.ppt-student-mode__choices > span { font: var(--ppt-look-label); color: var(--ppt-look-text-2); }
+.ppt-student-mode__choices .ppt-look-seg { flex-wrap: wrap; max-width: 100%; }
 .ppt-student-mode__choice {
-  position: relative;
-  max-inline-size: 100%;
-  padding-block: 4px;
-  font-weight: 700;
-  text-align: center;
-  overflow-wrap: anywhere;
+  position: relative; max-width: 100%; text-align: center; white-space: normal; overflow-wrap: anywhere;
 }
-
 .ppt-student-mode__choice input {
-  position: absolute;
-  /* 絕對定位以標籤內框為準，讓原生單選覆蓋兩側各 1 px 的邊框。 */
-  inset: -1px;
-  margin: 0;
-  inline-size: calc(100% + 2px);
-  block-size: calc(100% + 2px);
-  opacity: 0;
-  cursor: pointer;
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit;
 }
-
+.ppt-student-mode__choice:has(input:focus-visible) { outline: 2px solid var(--ppt-look-mint-deep); outline-offset: 2px; }
+.ppt-student-mode__choice:has(input:disabled) { cursor: not-allowed; opacity: .45; }
+.ppt-student-mode__choice.ppt-look-seg__item {
+  height: auto; min-height: 30px; min-width: 0; border: 0; box-shadow: none; background: transparent;
+  font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); padding-block: 5px; white-space: normal;
+}
+.ppt-student-mode__choice > span:not(.ppt-look-sel-check) { min-width: 0; overflow-wrap: anywhere; }
+.ppt-student-mode__choice.ppt-look-seg__item:has(input:checked) {
+  background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1);
+}
 .ppt-student-mode__empty {
-  margin: 0;
-  padding: 16px;
-  border: 1px dashed var(--ppt-pend-line);
-  border-radius: var(--ppt-v4-r-col);
-  background: var(--ppt-card);
-  text-align: center;
+  margin: 0; padding: 16px; border: 1px dashed var(--ppt-look-line-strong); border-radius: 14px;
+  background: var(--ppt-look-card); text-align: center;
 }
 
+.ppt-student-mode__teams { display: grid; gap: 12px; margin-block: 16px; }
+@container ppt-student-mode (width >= 1004px) {
+  .ppt-student-mode__teams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container ppt-student-mode (width >= 1512px) {
+  .ppt-student-mode__teams { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .ppt-student-mode__team {
-  margin-block-start: 12px;
-  border: 1px solid var(--ppt-v4-line);
-  border-radius: var(--ppt-v4-r-col);
-  background: var(--ppt-card);
-  box-shadow: var(--ppt-v4-sh-col);
+  --sq: var(--ppt-look-mint);
+  container-type: inline-size; min-width: 0; padding: 12px; border: 1px solid var(--ppt-look-line);
+  border-radius: 14px; background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
 }
-
+.ppt-student-mode__team[data-team="A"] { --sq: var(--ppt-look-flag-a); }
+.ppt-student-mode__team[data-team="B"] { --sq: var(--ppt-look-flag-b); }
+.ppt-student-mode__team[data-team="C"] { --sq: var(--ppt-look-flag-c); }
+.ppt-student-mode__team[data-team="D"] { --sq: var(--ppt-look-flag-d); }
+.ppt-student-mode__team[data-team="E"] { --sq: var(--ppt-look-flag-e); }
+.ppt-student-mode__team[data-team="F"] { --sq: var(--ppt-look-flag-f); }
+.ppt-student-mode__team[data-team=""] { border-style: dashed; border-color: var(--ppt-look-line-strong); box-shadow: none; background: transparent; }
 .ppt-student-mode__team h2 {
-  margin: 0;
-  padding: 7px 10px;
-  border-radius: var(--ppt-v4-r-col) var(--ppt-v4-r-col) 0 0;
-  border-block-end: 1px solid var(--ppt-v4-divider);
-  background: var(--ppt-v4-tint);
-  font-size: 16px;
-  overflow-wrap: anywhere;
+  display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0 0 10px;
+  font: var(--ppt-look-strong); overflow-wrap: anywhere;
 }
-
+.ppt-student-mode__team:not([data-team=""]) h2::before {
+  content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--sq);
+}
 .ppt-student-mode__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 8px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center;
+  gap: 8px clamp(6px, calc((100% - 448px) / 3), 8px);
 }
-
-/* 四欄的最低寬度是 4 × 137，加上三個欄距及外框留白。 */
-@container ppt-student-mode (width >= 622px) {
-  .ppt-student-mode__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (width < 440px) {
+  .ppt-student-mode__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-
-@container ppt-student-mode (width >= 1024px) {
-  .ppt-student-mode__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@container (width < 328px) {
+  .ppt-student-mode__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-@container ppt-student-mode (width < 332px) {
+@container (width < 184px) {
   .ppt-student-mode__grid { grid-template-columns: minmax(0, 1fr); }
 }
-
-.ppt-student-mode__card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 4px;
-  min-block-size: 112px;
-  min-inline-size: 0;
-  padding: 7px;
-  font: 15px/1.35 var(--ppt-font);
-  text-align: start;
-  overflow-wrap: anywhere;
+.ppt-student-mode__card.ppt-button {
+  --button-travel: 0px;
+  --button-hover: var(--ppt-look-hover);
+  --student-status-text: var(--ppt-look-text-2);
+  display: flex; position: relative; flex-direction: column; justify-content: flex-start; gap: 4px;
+  width: min(112px, 100%); min-width: 0; min-height: 148px; padding: 14px 4px 10px;
+  border: 1px solid var(--ppt-look-line); border-radius: 14px;
+  background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1);
+  font: var(--ppt-look-strong); text-align: center; overflow-wrap: anywhere;
 }
-
+.ppt-student-mode__card > strong { font-weight: 700; }
 .ppt-student-mode__identity {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 40px;
-  font-size: 13px;
-  font-weight: 700;
+  display: grid; place-items: center; width: 64px; height: 64px; flex: none;
+  border-radius: 50%; background: color-mix(in srgb, var(--sq) 18%, var(--ppt-look-card));
 }
-
-.ppt-student-mode__identity .ppt-avatar { flex: none; }
-
-.ppt-student-mode__status { font-size: 13px; font-weight: 700; }
-
-.ppt-student-mode__card[data-card-state="waiting"]:not([aria-disabled="true"]) {
-  --button-edge: var(--ppt-button-pending-edge);
-  --button-base: var(--button-edge);
-  border-style: dashed;
+.ppt-student-mode__identity > span:first-child:not(.ppt-avatar) {
+  display: grid; place-items: center; position: absolute; top: 6px; left: 6px;
+  width: 20px; height: 20px; border-radius: 50%; background: var(--ppt-look-mint-tint);
+  color: var(--ppt-look-mint-deep); font: 700 12px/16px var(--ppt-look-font);
 }
-
-.ppt-student-mode__card[data-card-state="queued"]:not([aria-disabled="true"]) {
-  --button-face: var(--ppt-ocean-tint);
-  --button-edge: var(--ppt-ocean);
-  --button-base: var(--button-edge);
-  --button-ink: var(--ppt-ocean-press);
-  border-style: dashed;
+.ppt-student-mode__identity .ppt-avatar {
+  display: grid; place-items: center; border-radius: 50%; background: transparent;
 }
-
+.ppt-student-mode__identity picture { width: 56px; height: 56px; border-radius: 50%; overflow: hidden; }
+.ppt-student-mode__status {
+  display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: auto;
+  color: var(--student-status-text); font: 700 13px/18px var(--ppt-look-font);
+}
+.ppt-student-mode__status svg { flex: none; width: 15px; height: 15px; }
+.ppt-student-mode__card[data-card-state="waiting"] { border: 1px dashed var(--ppt-look-line-strong); box-shadow: none; }
+.ppt-student-mode__card[data-card-state="queued"] {
+  --student-status-text: var(--ppt-look-sky-deep);
+  border: 1px dashed var(--student-status-text); background: var(--ppt-look-sky-tint);
+}
+.ppt-student-mode__card[data-card-status="on_time"] {
+  --student-status-text: var(--ppt-look-mint-deep); --student-status-bg: var(--ppt-look-mint-tint);
+}
+.ppt-student-mode__card[data-card-status="late"] {
+  --student-status-text: var(--ppt-look-apricot-deep); --student-status-bg: var(--ppt-look-apricot-tint);
+}
+.ppt-student-mode__card[data-card-status="missing"] {
+  --student-status-text: var(--ppt-look-pink-deep); --student-status-bg: var(--ppt-look-pink-tint);
+}
+.ppt-student-mode__card[data-card-status="makeup"] {
+  --student-status-text: var(--ppt-look-teal-deep); --student-status-bg: var(--ppt-look-teal-tint);
+}
+.ppt-student-mode__card[data-card-state="queued"][data-card-status] { --student-status-text: var(--ppt-look-sky-deep); }
+.ppt-student-mode__card[data-card-state="fixed"] {
+  background: var(--student-status-bg, var(--ppt-look-gray-tint));
+  border-color: color-mix(in srgb, var(--student-status-text) 30%, var(--ppt-look-card));
+}
 .ppt-student-mode__card:is([data-card-state="recorded"], [data-card-state="rejected"]) {
-  /* 提示期間暫停操作，卡面保留警示樣式。 */
-  --button-floor: 0 var(--button-travel) 0 var(--ppt-miss-fg);
-  border: 3px double var(--ppt-miss-fg);
-  background: var(--ppt-warn-tint);
-  color: var(--ppt-miss-fg);
+  --student-status-text: var(--ppt-look-pink-deep);
+  border-color: var(--ppt-look-danger-line); background: var(--ppt-look-pink-tint);
 }
+.ppt-student-mode__card[aria-disabled="true"] { cursor: default; opacity: 1; }
 
 .ppt-student-mode__footer {
-  display: grid;
-  gap: 4px;
-  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
-  border-block-start: 2px solid var(--ppt-v4-line);
-  background: var(--ppt-card);
+  display: flex; align-items: center; gap: 16px; padding: 14px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 18px 18px 0 0; background: var(--ppt-look-card); box-shadow: 0 -1px 2px color-mix(in srgb, var(--ppt-look-text) 6%, transparent), var(--ppt-look-shadow-2);
 }
+.ppt-student-mode__footer > span { flex: none; font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); }
+.ppt-student-mode__intents { display: block; flex: 1; }
+.ppt-student-mode__intent-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ppt-student-mode__intents .ppt-button.ppt-look-btn { height: 56px; padding: 0 4px; border-radius: 12px; font: 700 18px/24px var(--ppt-look-font); }
+.ppt-student-mode__intents .ppt-look-sel-check { pointer-events: none; }
+.ppt-student-mode__announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.ppt-student-mode__intents {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(44px, 1fr));
+.ppt-look-dialog-compact:has(.ppt-student-exit) { padding: 0; }
+.ppt-look-dialog-compact:has(.ppt-student-exit) .ppt-dialog--compact__title {
+  display: flex; align-items: center; min-height: 64px; margin: 0; padding: 0 24px;
 }
+.ppt-student-exit.ppt-entry-form { padding: 4px 24px 22px; gap: 16px; }
+.ppt-student-exit .ppt-look-input { font: 700 20px/22px var(--ppt-look-font); letter-spacing: .5em; }
+.ppt-student-exit > .ppt-look-btn { justify-self: start; }
+.ppt-student-exit .ppt-entry-form-actions { justify-content: end; gap: 12px; }
+.ppt-student-exit .ppt-entry-form-actions > button { flex: none; }
+.ppt-student-exit .ppt-look-btn { --ppt-hit-start: 6px; --ppt-hit-end: 6px; }
 
-.ppt-student-mode__intents .ppt-student-mode__choice:has(input:checked):not(:active) {
-  --button-floor: inset 0 0 0 2px var(--ppt-button-focus), 0 var(--button-travel) 0 var(--button-base);
+@media (max-width: 1599px) { .ppt-student-mode__top h1 { font-size: 20px; } }
+@media (max-width: 1279px) {
+  .ppt-student-mode__content, .ppt-student-mode__footer { width: calc(100% - 32px); }
+  .ppt-student-mode__top { min-height: 64px; }
+  .ppt-student-mode__pick { margin-top: 12px; gap: 10px 24px; }
+  .ppt-student-mode__teams { margin-top: 12px; }
 }
-
-.ppt-student-mode__intents .ppt-student-mode__choice > span {
-  display: grid;
-  place-items: center;
-  min-block-size: 56px;
-  padding-inline: 4px;
-  font-size: 18px;
-}
-
-.ppt-student-mode__announcement {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+@media (max-width: 760px) {
+  .ppt-student-mode__top { margin-top: 8px; padding-inline: 12px; }
+  .ppt-student-mode__footer { display: grid; gap: 8px; padding-inline: 12px; }
 }

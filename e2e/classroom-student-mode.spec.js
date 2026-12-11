@@ -1,17 +1,25 @@
 import { expect, test } from '@playwright/test'
-import { enter } from './passport-fixture.js'
+import { NOW } from './passport-fixture.js'
 
 const title = '合成自然觀察記錄練習作業'
 const screen = page => page.locator('.ppt-student-mode')
 
-export async function openStudentCheckin(page) {
-  await enter(page, { rows: [], effects: [], operations: [] })
+export async function openStudentCheckin(page, { useEntry = false } = {}) {
+  await page.clock.setFixedTime(new Date(NOW))
+  await page.goto('./?demo=1')
+  await page.locator('.ppt-map-topbar').getByRole('button', { name: '進入小鎮', exact: true }).click()
   await page.evaluate(async title => {
-    const { plaza, studentMode, workPage } = window.__pptTest
+    const { plaza, workPage } = window.__pptTest
     await plaza.updateStudent(1, { name: '晨曦松果' })
     await workPage.seedTodayTasks([{ title }])
-    await studentMode.enter()
   }, title)
+  if (useEntry) {
+    await page.getByRole('button', { name: '學生點收', exact: true }).click()
+    const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼', exact: true })
+    await setup.getByLabel('老師密碼', { exact: true }).fill('2468')
+    await setup.getByLabel('再輸入一次', { exact: true }).fill('2468')
+    await setup.getByRole('button', { name: '設好並進入', exact: true }).click()
+  } else await page.evaluate(() => window.__pptTest.studentMode.enter())
   await expect(screen(page).getByRole('heading', { name: '學生點收', exact: true })).toBeVisible()
 }
 
@@ -45,6 +53,7 @@ for (const [width, height, teams] of [[1920, 1080, 3], [1180, 820, 2]]) {
     const intents = root.locator('.ppt-student-mode__intents')
     for (const label of ['缺交', '準時', '遲交', '收回']) {
       await intents.getByRole('radio', { name: label, exact: true }).check()
+      await expect(intents.locator('.ppt-look-is-selected')).toHaveCSS('background-color', 'rgb(234, 246, 238)')
       const choices = await intents.locator('label').evaluateAll(nodes => nodes.map(node => {
         const css = getComputedStyle(node)
         const check = node.querySelector('.ppt-look-sel-check')?.getBoundingClientRect()
@@ -68,7 +77,7 @@ for (const [width, height, teams] of [[1920, 1080, 3], [1180, 820, 2]]) {
 
 test('退出用 440 寬小框，保留老師密碼、取消與還焦', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
-  await openStudentCheckin(page)
+  await openStudentCheckin(page, { useEntry: true })
   const exit = screen(page).getByRole('button', { name: '退出', exact: true })
   await expect(exit).toHaveAttribute('title', '退出要輸入老師密碼')
   await exit.click()

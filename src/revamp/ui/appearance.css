@@ -164,6 +164,10 @@ button.ppt-look-pill:hover { filter: brightness(.97); }
 
 /* 選取：淡綠底＋2px 深綠框＋右上 16px 實心勾＋淡光暈；遠看靠框色、光暈與勾分辨 */
 .ppt-look-is-selected, .ppt-button.ppt-look-choice.ppt-look-is-selected {
+  --look-btn-face: var(--ppt-look-mint-tint);
+  --look-btn-edge: var(--ppt-look-mint-deep);
+  --button-hover: var(--ppt-look-mint-tint);
+  --button-pressed: var(--ppt-look-mint-tint);
   position: relative;
   background-color: var(--ppt-look-mint-tint) ;
   border: 2px solid var(--ppt-look-mint-deep) ;

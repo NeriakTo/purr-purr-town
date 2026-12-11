@@ -5,6 +5,7 @@ import { useAppState } from '../app/use-app.js'
 import { storeTeacherPin } from '../pin/pin-gate.js'
 import AuthForm from '../teacher-entry/AuthForm.jsx'
 import { useOnline } from '../teacher-entry/use-online.js'
+import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 import {
   checkStudentExit, commitStudentAccountExit, readExitAttempts, startStudentMode, STUDENT_STORAGE_ERROR,
 } from './student-mode-session.js'
@@ -14,10 +15,11 @@ const PIN_PATTERN = /^[0-9]{4}$/
 const HANDOFF = '只防誤觸，請在看得到的地方交給學生，用完收回'
 const SAVE_FAILED = '儲存 PIN 失敗，請稍後再試。'
 
-function Actions({ close, submit, disabled }) {
+function Actions({ close, submit, disabled, look }) {
   return <div className="ppt-entry-form-actions">
-    <button type="button" className="ppt-button" onClick={close}>取消</button>
-    <button type="submit" className="ppt-button ppt-entry-primary" disabled={disabled}>{submit}</button>
+    <button type="button" className={`ppt-button${look ? ' ppt-look-btn' : ''}`} onClick={close}>取消</button>
+    <button type="submit" className={`ppt-button ppt-entry-primary${look ? ' ppt-look-btn ppt-look-btn--primary' : ''}`}
+      disabled={disabled}>{submit}</button>
   </div>
 }
 
@@ -124,17 +126,19 @@ export function ExitDialog({ mode, signal, close, id, onOpenAccount }) {
   }
 
   const disabled = busy || remaining > 0 || deadline === null
-  return <form className="ppt-entry-form" onSubmit={submit} noValidate aria-busy={busy}>
-    <p>請輸入老師密碼</p>
-    <label>老師密碼<input name="pin" type="password" inputMode="numeric" maxLength={4} autoComplete="off"
+  return <form className="ppt-entry-form ppt-student-exit" onSubmit={submit} noValidate aria-busy={busy}>
+    <label className="ppt-look-field"><span className="ppt-look-field__label">老師密碼</span>
+      <input className="ppt-look-input" name="pin" type="password" inputMode="numeric" maxLength={4} autoComplete="off"
       value={digits} onChange={event => setDigits(event.target.value)} disabled={disabled} /></label>
     {(remaining > 0 || error) && <p className="ppt-entry-message" role="alert">
       {remaining ? `連錯 5 次，請等 ${remaining} 秒再試` : error}
     </p>}
-    <button className="ppt-button" type="button" disabled={!online || busy} title="忘記密碼時，用老師帳號登入後退出"
-      onClick={event => onOpenAccount(event.currentTarget, id())}>老師帳號退出</button>
+    <button className="ppt-button ppt-look-btn" type="button" disabled={!online || busy} title="忘記密碼時，用老師帳號登入後退出"
+      onClick={event => onOpenAccount(event.currentTarget, id())}>
+      <AppearanceIcon><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5a7 7 0 0 1 14 0" /></AppearanceIcon>老師帳號退出
+    </button>
     {!online && <p>連線後可以用老師帳號登入退出</p>}
-    <Actions close={close} disabled={disabled || !PIN_PATTERN.test(digits)} submit="確認" />
+    <Actions close={close} disabled={disabled || !PIN_PATTERN.test(digits)} submit="確認" look />
   </form>
 }
 
