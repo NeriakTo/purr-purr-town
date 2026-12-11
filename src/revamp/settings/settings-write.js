@@ -180,6 +180,7 @@ export function draftOperations(draft, classId) {
     } else if (key === 'taskTypes' || key === 'subjects' || key === 'semesterPeriods') {
       if (key === 'taskTypes' && !value.length) return { problem: '至少保留一個任務類型' }
       if (key === 'subjects' && !value.length) return { problem: '至少保留一個科目' }
+      if (key === 'subjects' && value.length > 50) return { problem: '科目最多 50 個' }
       if (key === 'semesterPeriods' && ['midterm', 'final'].some(period => {
         const { start, end } = value[period] ?? {}
         return start && end && start > end

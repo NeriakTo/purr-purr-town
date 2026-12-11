@@ -19,7 +19,16 @@ LANGUAGE sql
 SET search_path = pg_catalog, ppt, pg_temp
 AS $$
   SELECT CASE WHEN p_key = 'subjects' THEN
-    valid_setting_array(p_value, 'string') AND p_value <> '[]'::jsonb
+    CASE WHEN jsonb_typeof(p_value) = 'array' THEN
+      valid_setting_array(p_value, 'string') AND p_value <> '[]'::jsonb
+      AND jsonb_array_length(p_value) <= 50
+      AND NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p_value) AS item(value)
+        WHERE NOT class_bounded_text(value, 1, 50)
+          OR btrim(value #>> '{}',
+            U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF') COLLATE "C" = ''
+      )
+    ELSE false END
   ELSE valid_setting_value_before_subjects(p_key, p_value)
   END;
 $$;

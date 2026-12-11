@@ -56,7 +56,11 @@ function prepare({ key, value }) {
       const label = key === 'taskTypes' ? '任務類型' : '科目'
       throw new InvalidOperationInput('value', label + '須為不重複的非空文字')
     }
-    for (const type of value) requireText(type, 'value', 1, Infinity)
+    if (key === 'subjects' && value.length > 50) {
+      throw new InvalidOperationInput('value', '科目最多 50 個')
+    }
+    const maxLength = key === 'subjects' ? 50 : Infinity
+    for (const type of value) requireText(type, 'value', 1, maxLength)
   } else if (key === 'semesterPeriods') {
     if (!isObject(value) || !Object.values(value).every(isObject)) {
       throw new InvalidOperationInput('value', '學期區間須為物件')
