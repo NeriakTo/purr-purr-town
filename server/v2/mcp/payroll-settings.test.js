@@ -6,7 +6,7 @@ import { createUndoOperation } from '../../../src/revamp/ops/undo.js'
 import { openQueueDatabase, saveLocalLogin } from '../../../src/revamp/storage/queue-storage.js'
 import { addAgentClass, setAgentLimits } from '../../db-v2/test-support/agent-fixtures.js'
 import { withViewRole } from '../../db-v2/test-support/agent-views.js'
-import { teacher } from '../../db-v2/test-support/operations.js'
+import { addClass, submit, teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { queryAgentBatches } from '../read/agent-batches.js'
 import { createTestApp } from '../test-support/app.js'
@@ -38,7 +38,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
   beforeAll(async () => { db = await openWebTestDatabase() }, 15000)
   afterAll(async () => { await db?.close() }, 15000)
 
-  async function fixture() {
+  async function fixture(http = false) {
     const { client } = db
     const target = await addAgentClass(client, 2)
     const { classId } = target
@@ -51,16 +51,17 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
     await runTokenCommand(pool, ['issue', '--label', '合成權杖', '--class', classId], value => { token = value })
     const app = buildMcpApp({ pool })
     onTestFinished(() => app.close())
+    const origin = http ? await app.listen({ host: '127.0.0.1', port: 0 }) : null
 
     async function call(name, args) {
-      const response = await app.inject({
-        method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token },
-        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-          name, arguments: { class_id: classId, ...args },
-        } },
-      })
-      expect(response.statusCode).toBe(200)
-      return response.json().result
+      const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+      const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name, arguments: { class_id: classId, ...args },
+      } }
+      const response = origin ? await fetch(origin + '/mcp', { method: 'POST', headers, body: JSON.stringify(payload) })
+        : await app.inject({ method: 'POST', url: '/mcp', headers, payload })
+      expect(response.status ?? response.statusCode).toBe(200)
+      return (await response.json()).result
     }
 
     async function write(ops) {
@@ -165,6 +166,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
     const rule_id = '10000000-0000-4000-8000-000000000001'
     const eventId = '20000000-0000-4000-8000-000000000001'
     const job_id = '合成匯入職務編號'
+    const retiredJobId = randomUUID()
     const student_ids = f.studentIds.toReversed()
     await f.client.query(
       "INSERT INTO ppt.jobs (class_id, job_id, title, salary, cycle, origin, assignee_ids) VALUES ($1, $2, '合成匯入職務', 15, 'daily', 'migration', $3)",
@@ -185,7 +187,11 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
       dutyJobId: job_id, schoolCommentClass: { grade: 1, classNum: 2 },
     }
     const settingOps = Object.entries(settings).map(([key, value]) => op('setting.set', { key, value }, 0))
-    const seed = [rule, event, retired, ...duties, ...settingOps]
+    const retiredJob = op('job.save', {
+      job_id: retiredJobId, title: '合成停用職務', salary: 3, cycle: 'daily', icon: '合成圖示', category: '合成類別',
+    }, 0)
+    const retireJob = op('job.retire', { job_id: retiredJobId }, 1)
+    const seed = [rule, event, retired, retiredJob, retireJob, ...duties, ...settingOps]
     expect(outcomes(await f.write(seed))).toEqual(seed.map(operation => outcome(operation)))
     await setAgentLimits(f.client, f.classId)
 
@@ -198,8 +204,14 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
     expect(eventsPage).toEqual({
       rules: [{ ...event.payload, amount: '-2', enabled: false, rev: 2, last_op_id: retired.op_id }], next_cursor: null,
     })
-    const jobsPage = await f.read('get_jobs')
+    const jobsPage = await f.read('get_jobs', { limit: 1 })
     expect(jobsPage).toEqual({
+      jobs: [{ ...retiredJob.payload, salary: '3', enabled: false, assignee_ids: [], is_duty_job: false,
+        rev: 2, last_op_id: retireJob.op_id }],
+      next_cursor: expect.any(String),
+    })
+    const migrationJobsPage = await f.read('get_jobs', { cursor: jobsPage.next_cursor })
+    expect(migrationJobsPage).toEqual({
       jobs: [{ job_id, title: '合成匯入職務', salary: '15', cycle: 'daily', icon: null, category: null,
         enabled: true, assignee_ids: student_ids, is_duty_job: true, rev: 1, last_op_id: null }],
       next_cursor: null,
@@ -226,16 +238,25 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
         ...(icon !== null && { icon }), ...(category !== null && { category }),
       }, rev),
     )
-    const [{ title, salary, cycle, rev }] = jobsPage.jobs
+    const roundTripJobs = [...jobsPage.jobs, ...migrationJobsPage.jobs].map(
+      ({ job_id, title, salary, cycle, icon, category, rev }) => op('job.save', {
+        job_id, title, salary: Number(salary), cycle, ...(icon !== null && { icon }), ...(category !== null && { category }),
+      }, rev),
+    )
     const roundTrip = [
-      ...roundTripRules, op('job.save', { job_id, title, salary: Number(salary), cycle }, rev),
+      ...roundTripRules, ...roundTripJobs,
       ...dutiesPage.duties.map(({ date, student_ids, rev }) => op('duty.set', { date, student_ids }, rev)),
       ...settingsPage.settings.map(({ key, value, rev }) => op('setting.set', { key, value }, rev)),
     ]
-    const receipts = await f.sql(roundTrip)
+    const receipts = await f.write(roundTrip)
     expect(outcomes(receipts)).toEqual(roundTrip.map(operation => outcome(operation)))
-    expect(receipts.map(receipt => receipt.result.noop)).toEqual([true, false, ...Array(roundTrip.length - 2).fill(true)])
+    const { rows } = await f.client.query(`
+      SELECT receipt->'result'->'noop' AS noop FROM unnest($1::text[]) WITH ORDINALITY AS ids(op_id, position)
+      JOIN ppt.operations USING (op_id) WHERE class_id = $2 ORDER BY position
+    `, [roundTrip.map(operation => operation.op_id), f.classId])
+    expect(rows.map(({ noop }) => noop)).toEqual([true, false, false, ...Array(roundTrip.length - 3).fill(true)])
     expect((await f.read('get_rules')).rules[1].enabled).toBe(true)
+    expect((await f.read('get_jobs')).jobs[0].enabled).toBe(true)
   })
 
   test('七種更正操作的過期收據只回指定的版本與狀態欄位', async () => {
@@ -380,6 +401,27 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
       paid: [{ student, job: jobRef, period: date, amount: 11 }],
       skipped_counts: { already_paid: 0, legacy_period: 0, duty_job: 0 }, students: [student], jobs: [jobRef],
     })
+    const restore = [
+      op('job.save', job, 5),
+      op('job.set_assignees', seed[1].payload, 6),
+      op('rule.save', rule, 3),
+      op('duty.set', seed[5].payload, 2),
+      ...[seed[4], seed[8], seed[7]].map(({ payload }) => op('setting.set', payload, 2)),
+    ]
+    expect(outcomes(await f.write(restore))).toEqual(restore.map(operation => outcome(operation)))
+    expect(await f.read('get_jobs')).toEqual({
+      jobs: [{ ...job, salary: '11', assignee_ids: [student.id], is_duty_job: true, enabled: true, rev: 7,
+        last_op_id: restore[1].op_id }], next_cursor: null,
+    })
+    expect(await f.read('get_rules')).toEqual({
+      rules: [{ ...rule, amount: '3', event: null, enabled: true, rev: 4, last_op_id: restore[2].op_id }], next_cursor: null,
+    })
+    expect(await f.read('get_duties')).toEqual({
+      duties: [{ ...seed[5].payload, rev: 3, last_op_id: restore[3].op_id }], next_cursor: null,
+    })
+    expect(await f.read('get_settings')).toEqual({
+      settings: restore.slice(4).map(({ payload, op_id }) => ({ ...payload, rev: 3, last_op_id: op_id })), next_cursor: null,
+    })
   })
 
   test.each(['payroll.run', 'duty.pay'])('網站用摘要的 %s 收據建立單筆撤銷並還原帳戶', async type => {
@@ -460,5 +502,316 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
       const batch = batches.find(batch => batch.batch_id === batch_id)
       expect(batch.members.map(({ result }) => result)).toEqual(['correctable', 'undone', 'undone'])
     }
+  })
+
+  test('四支 SQL 讀取都檢查權杖與班級交集，分頁上限由 SQL 執行', async () => {
+    const f = await fixture()
+    const classOnly = (await addAgentClass(f.client, 0)).classId
+    const tokenOnly = (await addClass(f.client, { students: [] })).classId
+    const seed = async (classes, state) => {
+      const hash = hashMcpToken(randomUUID())
+      await f.client.query(`
+        INSERT INTO ppt_web_state.mcp_tokens(token_id, token_hash, label, class_ids, expires_at, revoked_at)
+        VALUES ($1, $2, '合成讀取權杖', $3,
+          CASE WHEN $4 = 'expired' THEN now() ELSE NULL END,
+          CASE WHEN $4 = 'revoked' THEN now() ELSE NULL END)
+      `, [randomUUID(), hash, classes, state])
+      return hash
+    }
+    const valid = await seed([f.classId, tokenOnly], 'valid')
+    const expired = await seed([f.classId], 'expired')
+    const revoked = await seed([f.classId], 'revoked')
+    const functions = [
+      ['mcp_get_rule_catalog', ['$1', '$2', 'NULL', '$3']],
+      ['mcp_get_jobs', ['$1', '$2', 'NULL', '$3']],
+      ['mcp_get_duties', ['$1', '$2', 'NULL', 'NULL', '$3']],
+      ['mcp_get_settings', ['$1', '$2']],
+    ]
+    for (const [name, params] of functions) {
+      const query = (hash, classId, limit = 1) => f.pool.query(
+        'SELECT * FROM ppt_agent.' + name + '(' + params.join(', ') + ')',
+        [hash, classId, ...(params.includes('$3') ? [limit] : [])],
+      )
+      expect((await query(valid, f.classId)).rows).toEqual([])
+      for (const [hash, classId] of [
+        [expired, f.classId], [revoked, f.classId], ['0'.repeat(64), f.classId],
+        [valid, classOnly], [valid, tokenOnly],
+      ]) {
+        await expect(query(hash, classId)).rejects.toHaveProperty('code', '42501')
+      }
+      if (params.includes('$3')) await expect(query(valid, f.classId, 101)).rejects.toHaveProperty('code', '22023')
+    }
+  })
+
+  test('規則與值日的既有業務拒絕、跨班和封存各留正式收據', async () => {
+    const f = await fixture()
+    const foreign = await fixture()
+    const setup = operations(f.studentId)
+    const foreignSetup = operations(foreign.studentId)
+    expect(outcomes(await f.sql(setup))).toEqual(setup.map(operation => outcome(operation)))
+    expect(outcomes(await foreign.sql(foreignSetup))).toEqual(foreignSetup.map(operation => outcome(operation)))
+    const disabledJob = setup[0].payload.job_id
+    const activeJob = setup[5].payload.job_id
+    const eventRule = setup[10].payload
+    const manualRule = setup[9].payload
+    const secondEvent = { ...eventRule, rule_id: randomUUID() }
+    const prepare = [
+      op('rule.retire', { rule_id: eventRule.rule_id }, 1), op('rule.save', secondEvent, 0),
+      op('duty.set', { date, student_ids: [] }, 1),
+    ]
+    expect(outcomes(await f.sql(prepare))).toEqual(prepare.map(operation => outcome(operation)))
+    const invalid = [
+      op('rule.save', { ...eventRule, rule_id: randomUUID() }, 0),
+      op('rule.save', eventRule, 2),
+      op('rule.save', { ...manualRule, kind: 'event', event: 'correction.overdue' }, 3),
+      op('rule.save', { ...secondEvent, event: 'correction.overdue' }, 1),
+      op('rule.save', { ...manualRule, event: 'submission.late' }, 3),
+      op('rule.save', { ...manualRule, kind: 'event' }, 3),
+      op('rule.save', { ...manualRule, rule_id: '合成非第四版規則編號' }, 0),
+      op('job.save', { ...setup[0].payload, job_id: '合成非第四版職務編號' }, 0),
+    ]
+    const foreignJob = foreignSetup[5].payload.job_id
+    const missing = [
+      op('job.set_assignees', { job_id: activeJob, student_ids: [foreign.studentId] }, 1),
+      op('duty.set', { date, student_ids: [foreign.studentId] }, 2),
+      op('payroll.run', { job_ids: [foreignJob], pay_date: date }),
+      op('setting.set', { key: 'dutyJobId', value: foreignJob }, 1),
+      op('setting.set', { key: 'dutyJobId', value: randomUUID() }, 1),
+      op('rule.retire', { rule_id: foreignSetup[9].payload.rule_id }, 3),
+      op('job.retire', { job_id: foreignJob }, 1),
+    ]
+    const inactive = [
+      op('job.set_assignees', { job_id: disabledJob, student_ids: [] }, 4),
+      op('setting.set', { key: 'dutyJobId', value: disabledJob }, 1),
+    ]
+    const empty = op('duty.pay', { date })
+    const rules = [
+      ...invalid.map(operation => [operation, 'INVALID_PAYLOAD']),
+      ...missing.map(operation => [operation, 'NOT_FOUND']),
+      ...inactive.map(operation => [operation, 'ENTITY_INACTIVE']),
+      [empty, 'INVALID_TRANSITION'],
+    ]
+    const ops = rules.map(([operation]) => operation)
+    const expected = rules.map(([operation, code]) => outcome(operation, code))
+    expect(await f.write(ops)).toEqual(expected.map(result => ({ ...result, class_seq: null, replayed: false })))
+    expect(await f.stored(ops)).toEqual(expected)
+    expect((await foreign.read('get_jobs')).jobs.find(({ job_id }) => job_id === foreignJob).rev).toBe(1)
+    expect((await foreign.read('get_rules')).rules.find(
+      ({ rule_id }) => rule_id === foreignSetup[9].payload.rule_id,
+    ).rev).toBe(3)
+
+    const { rows: before } = await f.client.query('SELECT count(*)::int FROM ppt.operations')
+    const callId = randomUUID()
+    const wrongClass = await f.pool.query(
+      'SELECT ppt_agent.mcp_submit_operations($1, $2, $3, NULL, $4::jsonb) AS receipt',
+      [hashMcpToken(f.token), foreign.classId, callId, JSON.stringify([op('duty.pay', { date })])],
+    )
+    expect(wrongClass.rows).toEqual([{ receipt: { call_id: callId, status: 'retry', code: 'CLASS_FORBIDDEN' } }])
+    expect((await f.client.query('SELECT count(*)::int FROM ppt.operations')).rows).toEqual(before)
+
+    const shared = [
+      op('job.save', foreignSetup[5].payload, 0), op('rule.save', foreignSetup[9].payload, 0),
+    ]
+    expect(outcomes(await f.write(shared))).toEqual(shared.map(operation => outcome(operation)))
+    expect((await f.read('get_jobs')).jobs.find(({ job_id }) => job_id === foreignJob).rev).toBe(1)
+
+    expect(outcomes(await f.write([op('class.set_status', { status: 'archived' }, 1)]))).toEqual([
+      { op_id: expect.any(String), status: 'committed', code: 'OK' },
+    ])
+    const closed = [...new Map(operations(f.studentId).map(operation => [operation.type, operation])).values()]
+    const closedExpected = closed.map(operation => outcome(operation, 'CLASS_ARCHIVED'))
+    expect(await f.write(closed)).toEqual(closedExpected.map(result => ({ ...result, class_seq: null, replayed: false })))
+    expect(await f.stored(closed)).toEqual(closedExpected)
+  })
+
+  test.each(['payroll.run', 'duty.pay'])('%s 的舊期別、重發、歸零與撤銷沿用既有薪資行為', async type => {
+    const f = await fixture()
+    const duty = type === 'duty.pay'
+    const prior = '2026-11-30'
+    const job_id = randomUUID()
+    const student_id = f.studentId
+    const setup = [
+      op('job.save', { job_id, title: '合成發薪職務', salary: 7, cycle: 'daily' }, 0),
+      ...(duty ? [
+        op('setting.set', { key: 'dutyJobId', value: job_id }, 0),
+        op('duty.set', { date: prior, student_ids: [student_id] }, 0),
+        op('duty.set', { date, student_ids: [student_id] }, 0),
+      ] : [op('job.set_assignees', { job_id, student_ids: [student_id] }, 1)]),
+    ]
+    expect(outcomes(await f.write(setup))).toEqual(setup.map(operation => outcome(operation)))
+    const pay = (day, options) => op(type, duty ? { date: day, ...options } : { job_ids: [job_id], pay_date: day, ...options })
+    const key = day => duty ? { date: day, student_id } : { job_id, period: day, student_id }
+    const balance = async () => Number((await f.client.query(
+      'SELECT balance FROM ppt.accounts WHERE class_id = $1 AND student_id = $2', [f.classId, student_id],
+    )).rows[0].balance)
+    const write = async operation => (await f.write([operation]))[0]
+    const skipped = async (operation, reason, entry) => {
+      const receipt = await write(operation)
+      expect(receipt).toEqual(committed(operation, expect.any(Number), { paid: [], skipped: [{ ...entry, reason }] }))
+      const batches = await queryAgentBatches(f.client, f.classId, new Date())
+      const member = batches.flatMap(batch => batch.members).find(candidate => candidate.op_id === operation.op_id)
+      expect(member.skipped_counts).toEqual({ already_paid: 0, legacy_period: 0, duty_job: 0, [reason]: 1 })
+    }
+    const payOne = async (operation, day) => {
+      const receipt = await write(operation)
+      expect(receipt).toEqual(committed(operation, expect.any(Number), {
+        paid: [{ ...key(day), transaction_id: expect.any(String), amount: 7 }], skipped: [],
+      }))
+      return receipt.result.paid[0].transaction_id
+    }
+    const undo = async target => {
+      const reversal = op('op.undo', { target_op_id: target.op_id })
+      expect(outcomes([await write(reversal)])).toEqual([outcome(reversal)])
+    }
+
+    await skipped(pay(prior), 'legacy_period', { ...key(prior), ...(!duty && { student_id: null }) })
+    expect(await balance()).toBe(0)
+    const legacy = pay(prior, { include_legacy_periods: true })
+    await payOne(legacy, prior)
+    expect(await balance()).toBe(7)
+    await undo(legacy)
+    expect(await balance()).toBe(0)
+
+    const initial = pay(date)
+    await payOne(initial, date)
+    await skipped(pay(date), 'already_paid', key(date))
+    expect(await balance()).toBe(7)
+    await undo(initial)
+    expect(await balance()).toBe(0)
+    const teacherPay = pay(date)
+    expect(outcomes([await submit(f.client, { ...teacherPay, class_id: f.classId })])).toEqual([outcome(teacherPay)])
+    await undo(teacherPay)
+    const transaction_id = await payOne(pay(date), date)
+    const correction = op('tx.correct', { transaction_id, expect_effective_amount: 7, new_amount: 0 })
+    expect(outcomes([await write(correction)])).toEqual([outcome(correction)])
+    expect(await balance()).toBe(0)
+    await skipped(pay(date), 'already_paid', key(date))
+    expect(await balance()).toBe(0)
+  })
+
+  test('經本機 MCP 讀寫與回復，批次換對話找得到更正目標且回覆無私有內容', async () => {
+    const f = await fixture(true)
+    const [student, second] = f.studentIds
+    const rule_id = randomUUID()
+    const job_id = randomUUID()
+    const names = {
+      student: '測試01', teacher: '合成村長記號', alias: '合成班級別名記號',
+      rule: '合成規則原名稱記號', job: '合成職務原名稱記號', newJob: '合成職務新名稱記號',
+      task: '合成任務原類型記號', shop: '合成商店名稱記號', note: '合成呼叫備註記號',
+      newRule: '合成規則新名稱記號', newTask: '合成任務新類型記號',
+    }
+    const originalRule = { rule_id, kind: 'manual', name: names.rule, amount: 4, icon: '合成規則原圖示' }
+    const originalJob = { job_id, title: names.job, salary: 8, cycle: 'daily' }
+    const seed = [
+      op('class.update_info', { name: '合成村莊', alias: names.alias, teacher_name: names.teacher, school_year: '115' }, 1),
+      op('rule.save', originalRule, 0), op('job.save', originalJob, 0),
+      op('job.set_assignees', { job_id, student_ids: [student] }, 1), op('duty.set', { date, student_ids: [student] }, 0),
+      op('setting.set', { key: 'taskTypes', value: [names.task] }, 0),
+      op('setting.set', { key: 'shopMeta', value: { name: names.shop } }, 0),
+    ]
+    const write = async (operations, call_id = randomUUID()) => {
+      const response = await f.call('submit_operations', { call_id, note: names.note, ops: operations })
+      expect(response.isError).toBeUndefined()
+      noMarkers(response)
+      return response.structuredContent.receipts
+    }
+    function noMarkers(value, visible = []) {
+      const wire = JSON.stringify(value)
+      for (const [key, marker] of Object.entries(names)) {
+        if (visible.includes(key)) expect(wire).toContain(marker)
+        else expect(wire).not.toContain(marker)
+      }
+    }
+    const read = async (tool, visible) => {
+      const response = await f.call(tool)
+      expect(response.isError).toBeUndefined()
+      noMarkers(response, visible)
+      return response.structuredContent
+    }
+    const state = async (markers = ['rule', 'job', 'task']) => {
+      const { rules: [rule] } = await read('get_rules', [markers[0]])
+      const { jobs: [job] } = await read('get_jobs', [markers[1]])
+      const { duties: [duty] } = await read('get_duties')
+      const { settings } = await read('get_settings', [markers[2], 'shop'])
+      return { rule, job, duty, settings, task: settings.find(({ key }) => key === 'taskTypes') }
+    }
+    expect(outcomes(await write(seed.slice(1)))).toEqual(seed.slice(1).map(operation => outcome(operation)))
+    expect(outcomes(await f.write([seed[0]]))).toEqual([outcome(seed[0])])
+    const before = await state()
+
+    const changeBatch = randomUUID()
+    const changes = [
+      op('rule.save', { ...originalRule, icon: undefined, name: names.newRule }, before.rule.rev),
+      op('job.set_assignees', { job_id, student_ids: [second] }, before.job.rev),
+      op('duty.set', { date, student_ids: [second] }, before.duty.rev),
+      op('setting.set', { key: 'taskTypes', value: [names.newTask] }, before.task.rev),
+      op('payroll.run', { job_ids: [job_id], pay_date: date }),
+    ]
+    const receipts = await write(changes, changeBatch)
+    expect(outcomes(receipts)).toEqual(changes.map(operation => outcome(operation)))
+    expect(receipts[4].result).toEqual({
+      paid: [{ job_id, period: date, student_id: second, amount: 8, transaction_id: expect.any(String) }], skipped: [],
+    })
+    const after = await state(['newRule', 'job', 'newTask'])
+    expect(after.rule.icon).toBeNull()
+    expect([after.job.assignee_ids, after.duty.student_ids, after.task.value]).toEqual([[second], [second], [names.newTask]])
+    const teacherBatch = (await queryAgentBatches(f.client, f.classId, new Date())).find(batch => batch.batch_id === changeBatch)
+    expect(teacherBatch.seats).toEqual([1, 2])
+    expect(teacherBatch.members[0].changes).toEqual([
+      { field: 'name', before: names.rule, after: names.newRule }, { field: 'icon', before: originalRule.icon, after: null },
+    ])
+    expect(teacherBatch.members[4].paid).toEqual([
+      { student: { id: second, seat: 2, name: '測試02' }, job: { id: job_id, title: names.job }, period: date, amount: 8 },
+    ])
+
+    const batch = (await read('get_agent_batches')).batches.find(({ batch_id }) => batch_id === changeBatch)
+    const ruleTarget = batch.members.find(({ type }) => type === 'rule.save')
+    const restore = [
+      op('op.undo', { target_op_id: batch.members.find(({ type }) => type === 'payroll.run').op_id }),
+      op('rule.save', {
+        rule_id: ruleTarget.rule_id, kind: before.rule.kind, name: before.rule.name,
+        amount: Number(before.rule.amount), icon: before.rule.icon,
+      }, after.rule.rev),
+      op('job.set_assignees', { job_id, student_ids: before.job.assignee_ids }, after.job.rev),
+      op('duty.set', { date, student_ids: before.duty.student_ids }, after.duty.rev),
+      op('setting.set', { key: before.task.key, value: before.task.value }, after.task.rev),
+    ]
+    expect(outcomes(await write(restore))).toEqual(restore.map(operation => outcome(operation)))
+    const restored = await state()
+    expect([restored.rule.icon, restored.job.assignee_ids, restored.duty.student_ids, restored.task.value]).toEqual([
+      before.rule.icon, before.job.assignee_ids, before.duty.student_ids, before.task.value,
+    ])
+
+    const dutyJob = op('setting.set', { key: 'dutyJobId', value: job_id }, 0)
+    const retire = op('job.retire', { job_id }, restored.job.rev)
+    expect((await write([dutyJob, retire]))[1].result).toEqual({ duty_job_cleared: true })
+    const dutySalary = op('duty.pay', { date })
+    expect(await write([dutySalary])).toEqual([
+      { ...outcome(dutySalary, 'INVALID_TRANSITION'), class_seq: null, replayed: false },
+    ])
+    const stopped = (await read('get_agent_batches')).batches.flatMap(({ members }) => members)
+      .find(({ type }) => type === 'job.retire')
+    expect(stopped).toEqual({ ...outcome(retire), type: 'job.retire', can_undo: false, job_id, duty_job_cleared: true })
+    const { jobs: [retired] } = await read('get_jobs', ['job'])
+    const { settings } = await read('get_settings', ['task', 'shop'])
+    const emptyDuty = settings.find(({ key }) => key === 'dutyJobId')
+    expect(emptyDuty.value).toBeNull()
+    const revive = op('job.save', {
+      job_id: stopped.job_id, title: names.newJob, salary: Number(retired.salary), cycle: retired.cycle,
+    }, retired.rev)
+    const restoreDuty = op('setting.set', { key: emptyDuty.key, value: stopped.job_id }, emptyDuty.rev)
+    expect(outcomes(await write([revive, restoreDuty]))).toEqual([outcome(revive), outcome(restoreDuty)])
+    const staleJob = op('job.save', originalJob, retired.rev)
+    expect(await write([staleJob])).toEqual([
+      stale(staleJob, { job_id, rev: retired.rev + 1, last_op_id: revive.op_id, value: { disabled: false } }),
+    ])
+    await state(['rule', 'newJob', 'task'])
+    const resumed = op('duty.pay', { date })
+    expect((await write([resumed]))[0].result).toEqual({
+      paid: [{ date, student_id: student, transaction_id: expect.any(String), amount: 8 }], skipped: [],
+    })
+    const undoMixed = op('batch.undo', { batch_id: changeBatch, expect_op_count: 5 })
+    expect(outcomes(await write([undoMixed]))).toEqual([outcome(undoMixed)])
+    await read('get_agent_batches')
   })
 })
