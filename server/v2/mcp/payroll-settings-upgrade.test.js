@@ -26,7 +26,11 @@ describeDatabase('規則職務值日與設定換版', () => {
       '091-operation-execution.sql', '999-zc-mcp-agent-batches.sql', '999-zh-mcp-payroll-settings-reads.sql',
     ])
     const installed = (await client.query(signatures)).rows
-    expect(installed).toHaveLength(10)
+    expect(installed.map(({ proname }) => proname)).toEqual([
+      'execute_claimed_operation', 'execute_claimed_operation', 'mcp_can_undo_member',
+      'mcp_operation_allowed', 'mcp_operation_registry', 'submit_locked_operation', 'submit_locked_operation',
+      'mcp_get_agent_batches', 'mcp_get_duties', 'mcp_get_jobs', 'mcp_get_rule_catalog', 'mcp_get_settings',
+    ])
     await client.query('BEGIN')
     try {
       await client.query(`
@@ -40,7 +44,8 @@ describeDatabase('規則職務值日與設定換版', () => {
         execute_claimed_operation: 'BEGIN RETURN NULL; END;',
         mcp_get_agent_batches: 'BEGIN RETURN; END;',
       }
-      for (const { proname, definition } of installed) {
+      for (const { proname, definition, arguments: args } of installed) {
+        if (proname === 'execute_claimed_operation' && !args.includes('p_mcp boolean')) continue
         if (Object.hasOwn(previous, proname)) {
           await client.query(definition.replace(/(\$function\$)[\s\S]*\1/, (_, tag) => tag + previous[proname] + tag))
         }
