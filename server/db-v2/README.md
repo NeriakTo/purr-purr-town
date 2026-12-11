@@ -272,6 +272,7 @@ OP-14 與 OP-16 真的改動繳交時，在同一交易判定這位學生於作�
 | `dutyJobId` | JSON null 或本班未停用的職務編號。職務查找及有效性檢查排在設定版本之前。停用目前的值日職務會將這個設定清成 JSON null。OP-28 跳過這個職務，OP-30 取用它的現行薪資。 |
 | `currentSemester` | JSON null，或兩至三位數年份加 `-1` 或 `-2`。 |
 | `taskTypes` | 不重複的非空字串陣列。 |
+| `subjects` | 1 至 50 項不重複的字串陣列，每項 1 至 50 字，不能整項只有空白。 |
 | `ruleCategories` | 物件陣列。 |
 | `semesterPeriods` | 各值皆為物件。有 `start` 或 `end` 時，各值須為 JSON null 或有效的 `YYYY-MM-DD` 日期。 |
 | `shopMeta` | 物件。 |

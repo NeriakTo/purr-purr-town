@@ -72,7 +72,7 @@
 - `duty.set` 帶日期 `date`、不重複的 `student_ids` 與 `expect`，當日尚無名單用 `rev: 0`。新名單整份取代原名單，空陣列會全部清掉。
 - `rule.save` 帶 `rule_id`、`kind`（`manual` 或 `event`）、`name`（1～100 字）、整數 `amount`（−100000～100000）及 `expect`。新增用新 UUID v4 和 `rev: 0`。事件規則帶 `event`（`submission.late`、`submission.missing`、`daily_quest.complete`、`correction.confirmed` 或 `correction.overdue`），手動規則讀到 `event: null` 時省略該欄。規則存檔整份覆寫，可帶字串 `icon` 與 `category`。省略圖示或類別會清空該欄，讀到 `null` 就省略。停用規則存檔後會重新啟用。同一種事件只能有一條啟用中的事件規則，既有規則的種類和事件固定。改事件規則的點數後，後續自動產生的加扣分用新點數。
 - `rule.retire` 帶 `rule_id` 與 `expect`。停用後仍能讀到現行資料及版本。
-- `setting.set` 帶 `key`、`value` 與 `expect`，尚未設定的鍵用 `rev: 0`。一次換掉整個鍵的值。可改 `currency`、`correctionOverdueGraceDays`、`currentSemester`、`taskTypes`、`ruleCategories`、`semesterPeriods`、`shopMeta`、`dutyJobId`、`schoolCommentClass`、`subjects`。科目清單沒設定時是國語、數學、英語、社會、自然。小野自動操作上限 `agentLimits` 不在可改的鍵。改小逾期寬限天數後，排程會更早記訂正逾期。
+- `setting.set` 帶 `key`、`value` 與 `expect`，尚未設定的鍵用 `rev: 0`。一次換掉整個鍵的值。可改 `currency`、`correctionOverdueGraceDays`、`currentSemester`、`taskTypes`、`ruleCategories`、`semesterPeriods`、`shopMeta`、`dutyJobId`、`schoolCommentClass`、`subjects`。科目清單沒設定時是國語、數學、英語、社會、自然。科目清單最多 50 項，每項 1～50 字且不重複，不能只有空白。小野自動操作上限 `agentLimits` 不在可改的鍵。改小逾期寬限天數後，排程會更早記訂正逾期。
 - `payroll.run` 帶至少一筆且不重複的 `job_ids`，可帶 `pay_date` 與布林 `include_legacy_periods`。省略 `expect`。`pay_date` 決定發哪一期，省略時用送出當下的臺灣日期。停用職務、薪資為 0 的一般職務不發也不列。啟用的值日職務回 `duty_job` 跳過。
 - `duty.pay` 帶日期 `date`，可帶布林 `include_legacy_periods`。省略 `expect`。沒有值日職務或當日名單空白時回 `INVALID_TRANSITION`。值日職務薪資為 0 時不發也不列。
 
