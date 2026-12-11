@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { splitSubmitBatches } from '../../../src/revamp/net/batches.js'
 import { createUndoOperation } from '../../../src/revamp/ops/undo.js'
 import { openQueueDatabase, saveLocalLogin } from '../../../src/revamp/storage/queue-storage.js'
 import { addAgentClass, setAgentLimits } from '../../db-v2/test-support/agent-fixtures.js'
 import { withViewRole } from '../../db-v2/test-support/agent-views.js'
-import { submit } from '../../db-v2/test-support/operations.js'
+import { teacher } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
 import { queryAgentBatches } from '../read/agent-batches.js'
+import { createTestApp } from '../test-support/app.js'
 import { openWebTestDatabase } from '../test-support/database.js'
+import { createTestSession } from '../test-support/fixtures.js'
+import { sendOps } from '../test-support/ops.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
 import { hashMcpToken } from './tokens.js'
@@ -351,8 +355,7 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
     const modified = (field, before, after) => ({ field, before, after })
     const cleared = [modified('icon', '合成圖示', null), modified('category', '合成類別', null)]
     expect(first.members[0].changes).toEqual([
-      ...['title', 'salary', 'icon', 'cycle', 'category', 'disabled'].filter(field => field !== 'disabled')
-        .map(field => added(field, job[field])), added('disabled', false),
+      ...['title', 'salary', 'icon', 'cycle', 'category'].map(field => added(field, job[field])), added('disabled', false),
     ])
     expect(first.members[3].changes).toEqual([
       ...['name', 'amount', 'icon', 'category'].map(field => added(field, rule[field])), added('disabled', false),
@@ -400,7 +403,14 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
       status: 'committed', changes: original.changes,
     })
     expect(reversal.kind).toBe('created')
-    expect(outcomes([await submit(f.client, reversal.operation)])).toEqual([outcome(reversal.operation)])
+    const { bodies, blocked } = splitSubmitBatches({ classId: f.classId, operations: [reversal.operation] })
+    expect(blocked).toBeNull()
+    const app = createTestApp(db, { pool: f.pool })
+    onTestFinished(() => app.close())
+    const token = await createTestSession(f.client, teacher.id)
+    const response = await sendOps({ app, token }, bodies[0])
+    expect(response.statusCode).toBe(200)
+    expect(outcomes(response.json().receipts)).toEqual([outcome(reversal.operation)])
     const { rows } = await f.client.query(
       'SELECT balance FROM ppt.accounts WHERE class_id = $1 AND student_id = $2', [f.classId, f.studentId],
     )

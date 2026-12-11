@@ -21,6 +21,6 @@ test.each([
   ['setting.set', { setting: { key: 'currentSemester' } }, '改當前學期'],
   ['setting.set', { setting: { key: 'dutyJobId' } }, '改值日職務'],
   ['setting.set', { setting: { key: 'schoolCommentClass' } }, '改評語設定'],
-])('%s 顯示「%s」對應的產品動作', (type, fields, label) => {
+])('%s 顯示對應的產品動作（案例 %#）', (type, fields, label) => {
   expect(actionLabel({ type, ...fields })).toBe(label)
 })
