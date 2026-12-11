@@ -1107,4 +1107,27 @@ test.describe('空座號學生的訂正畫面', () => {
       await button(result(page), '關掉').click()
     }
   })
+
+  test('共同期限、個別期限與已結束期限顯示斜線日期', async ({ page, context }) => {
+    const { server } = await openSeatTracking(page, context, taskId => {
+      const active = duo(taskId, 'required').map(row => ({
+        ...row, value: { ...row.value, due_on: '2026-12-09', note: '測試備註' },
+      }))
+      const ended = sampleRound(taskId, 7, 'cancelled')
+      return [...active, { ...ended, value: { ...ended.value, due_on: '2026-12-20' } }]
+    })
+    const root = tracking(page)
+    await expect.soft(root.locator('.ppt-correction-group > .ppt-correction-meta')).toHaveText('2026/12/09｜測試備註')
+    await expect(root.locator('.ppt-correction-select .ppt-correction-meta')).toHaveCount(0)
+    await expect.soft(root.locator('.ppt-correction-ended > div:first-child > span').last()).toHaveText('2026/12/20')
+
+    const form = await seatRoundAction(seatRows(page).last(), '改期限')
+    await form.getByLabel('期限（可空白）', { exact: true }).fill('2026/12/10')
+    await button(form, '儲存變更').click()
+    await expect(result(page).getByText('已成立 1 筆', { exact: true })).toBeVisible()
+    expect(server.operations.map(op => op.payload.due_on)).toEqual(['2026-12-10'])
+    await expect(root.locator('.ppt-correction-group > .ppt-correction-meta')).toHaveCount(0)
+    await expect.soft(root.locator('.ppt-correction-select .ppt-correction-meta'))
+      .toHaveText(['2026/12/09｜測試備註', '2026/12/10｜測試備註'])
+  })
 })
