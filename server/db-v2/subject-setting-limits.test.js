@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { definitions } from '../../src/revamp/ops/index.js'
+import { InvalidOperationInput } from '../../src/revamp/ops/validation.js'
 import { addClass, submit } from './test-support/operations.js'
 import { operation } from './test-support/schoolwork.js'
 import { describeDatabase, useTestDatabase } from './test-support/suite.js'
@@ -17,6 +19,7 @@ const invalidValues = [
 ]
 const validValues = [fiftySubjects, ['科'.repeat(50)], ['科'], [' 合成科目 ']]
 const taskTypes = [...fiftySubjects, longSubject]
+const setting = definitions.find(({ type }) => type === 'setting.set')
 const setSetting = (classId, key, value, rev = 0) => operation(classId, 'setting.set', { key, value }, { rev })
 const rejectedReceipt = op => ({
   op_id: op.op_id, status: 'rejected', code: 'INVALID_PAYLOAD', replayed: false,
@@ -47,6 +50,28 @@ async function expectSavedSetting(client, op) {
   })
   expect(await settingRows(client, class_id, key)).toEqual([{ value, rev: 1, last_op_id: op_id }])
 }
+
+test.each(invalidValues)('操作層拒絕科目清單：%s', (_, value) => {
+  expect(() => setting.prepare({ key: 'subjects', value })).toThrow(InvalidOperationInput)
+})
+
+test('操作層對超過 50 項的科目顯示專用訊息', () => {
+  expect(() => setting.prepare({ key: 'subjects', value: invalidValues[0][1] })).toThrow('科目最多 50 個')
+})
+
+test('操作層接受 50 項、50 字、1 字及前後有空白的科目', () => {
+  for (const value of validValues) {
+    expect(setting.prepare({ key: 'subjects', value })).toEqual({
+      payload: { key: 'subjects', value }, expect: 'auto',
+    })
+  }
+})
+
+test('操作層接受 51 項且含 51 字的任務類型', () => {
+  expect(setting.prepare({ key: 'taskTypes', value: taskTypes })).toEqual({
+    payload: { key: 'taskTypes', value: taskTypes }, expect: 'auto',
+  })
+})
 
 describeDatabase('班級科目清單限制', () => {
   const database = useTestDatabase()
