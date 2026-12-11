@@ -65,7 +65,7 @@ test('既有摘要可展開職務規則設定值日與薪資成員並顯示動�
   const card = page.getByRole('dialog', { name: '村莊歷史', exact: true }).locator('[data-agent-batch="合成村莊批次"]')
   await card.getByRole('button', { name: /展開/ }).click()
   const table = card.getByRole('table', { name: '逐筆明細' })
-  await expect(table.locator(':scope > tbody > tr[data-agent-result] > td:nth-child(2) > :first-child'))
+  await expect(table.locator(':scope > tbody > tr[data-agent-result] > td:nth-child(2)'))
     .toHaveText(cases.map(([, label]) => label))
   await expect(table.getByText('記錄', { exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
