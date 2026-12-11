@@ -418,7 +418,11 @@ test('窄容器、長姓名與班名會換行，頭像高像素與缺圖保留�
       name: '很長的測試學生姓名'.repeat(5), seat_number: 1, avatar: 'v2:cat', group_key: 'A', enrollment_status: 'enrolled',
     } },
   ])
-  await page.route('**/cat-40*', route => route.abort())
+  let blockedAvatarRequests = 0
+  await page.route(url => /\/cat-\d+(?:-[\w-]+)?\.webp$/.test(url.pathname), route => {
+    blockedAvatarRequests += 1
+    return route.abort()
+  })
   await open(page)
   await screen(page).evaluate(node => { node.style.width = '390px' })
   await expect(choose(page, longTask)).toBeVisible()
@@ -431,6 +435,7 @@ test('窄容器、長姓名與班名會換行，頭像高像素與缺圖保留�
   await expect(tiny.locator('img')).toHaveAttribute('alt', '')
   await expect(card(page, 1).locator('img')).toHaveCount(0)
   await expect(card(page, 1).locator('.ppt-avatar')).toBeVisible()
+  expect(blockedAvatarRequests).toBeGreaterThan(0)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await card(page, 1).evaluate(node => getComputedStyle(node).animationName)).toBe('none')
 })
