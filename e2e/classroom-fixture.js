@@ -82,4 +82,3 @@ export async function openClassroomPassport(page, seat = 1, { forScreenshots = f
   await loadPassbook(page, { rows, transactions })
   await openCard(page, seat)
 }
-
