@@ -62,6 +62,9 @@
 - `announcement.save` 帶 `announcement_id`、`text` 與 `expect`，新公告用新 UUID v4 與 `rev: 0`。公告整份覆寫，沒帶的 `color` 或 `rotation` 會存成空白。對已移除的公告存檔會重新貼回。`rotation` 這類數字讀到的是十進位字串，送回時轉成 JSON 數字。
 - `announcement.remove` 帶 `announcement_id` 與 `expect`。移除後仍可由 `get_announcements` 讀到原內容及版本。
 - `seating.save` 帶 `rows`、`cols`、`view`、`seats`、`objects`、`custom_objects` 六欄與 `expect`，沒有座位表時用 `rev: 0`。六欄整份取代，沒列進 `seats` 的學生會離開座位表，沒帶到的物件會被清掉。
+
+上述十一種村莊操作只能更正。單筆撤銷回 `NOT_UNDOABLE`，整批撤銷會逐筆跳過。封存後以同一操作取消封存，移除公告後以存檔重新貼回。
+
 - `job.save` 帶 `job_id`、`title`（1～100 字）、整數 `salary`（0～100000）、`cycle`（`daily`、`weekly`、`monthly`、`semester`、`once`）及 `expect`。新增用新 UUID v4 和 `rev: 0`。圖示 `icon` 與類別 `category` 可帶字串。職務存檔整份覆寫，省略圖示或類別會清空該欄，讀到 `null` 就省略。存檔保留原村民指派，停用職務存檔後會重新啟用。
 - `job.retire` 帶 `job_id` 與 `expect`。停用值日職務會一併清空值日職務設定。要恢復值日職務，先用 `job.save` 重新啟用，再用 `setting.set` 補回原設定。
 - `job.set_assignees` 帶 `job_id`、不重複的 `student_ids` 與 `expect`。新名單整份取代現有指派，空陣列會全部清掉。
@@ -78,9 +81,9 @@
 
 兩種發薪可撤銷。規則存檔及停用、職務存檔及停用、村民指派、值日名單及設定只能更正。單筆撤銷回 `NOT_UNDOABLE`，整批撤銷會逐筆跳過。職務停用成立時另回 `result.duty_job_cleared`。發薪結果列出 `paid` 及 `skipped`。七種更正操作版本不符時，`current` 回目標鍵、`rev`、`last_op_id`，職務和規則另回現有的 `value.disabled`。可用相應的讀取工具取得原值再送。
 
-讀到的舊資料若超過現行長度或範圍（例如公告正文空白、角度超過 360 度），原樣送回會被拒，要先改成合法值再送。
+啟用中的職務與規則用現行版本原樣送回時會成立，資料與版本維持原樣。
 
-這十一種村莊操作只能更正。單筆撤銷回 `NOT_UNDOABLE`，整批撤銷會逐筆跳過。封存後以同一操作取消封存，移除公告後以存檔重新貼回。
+讀到的舊資料若超過現行長度或範圍（例如公告正文空白、角度超過 360 度），原樣送回會被拒，要先改成合法值再送。
 
 村莊操作成立時回 `op_id`、`status`、`code`、`class_seq`、`replayed`。版本衝突的 `current` 含版本與末筆操作 ID。村莊另回班級 ID 與狀態，村民另回學生 ID、座號、在學狀態與小隊鍵，調組逐位回學生 ID 與小隊鍵，小隊另回小隊鍵與組長 ID，公告另回公告 ID 與移除狀態，座位表只回版本與末筆操作 ID。其他拒絕只有錯誤碼與基本收據欄位。
 
