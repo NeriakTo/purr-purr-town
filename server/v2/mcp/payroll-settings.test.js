@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto'
+import { IDBFactory } from 'fake-indexeddb'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { createUndoOperation } from '../../../src/revamp/ops/undo.js'
+import { openQueueDatabase, saveLocalLogin } from '../../../src/revamp/storage/queue-storage.js'
 import { addAgentClass, setAgentLimits } from '../../db-v2/test-support/agent-fixtures.js'
 import { withViewRole } from '../../db-v2/test-support/agent-views.js'
+import { submit } from '../../db-v2/test-support/operations.js'
 import { agentSubmitAs } from '../../db-v2/test-support/roles.js'
+import { queryAgentBatches } from '../read/agent-batches.js'
 import { openWebTestDatabase } from '../test-support/database.js'
 import { buildMcpApp } from './endpoint.js'
 import { runTokenCommand } from './token-cli.js'
@@ -60,10 +65,10 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
       return result.structuredContent.receipts
     }
 
-    async function sql(ops) {
+    async function sql(ops, callId = randomUUID()) {
       const { rows: [{ receipt }] } = await pool.query(
         'SELECT ppt_agent.mcp_submit_operations($1, $2, $3, NULL, $4::jsonb) AS receipt',
-        [hashMcpToken(token), classId, randomUUID(), JSON.stringify(ops)],
+        [hashMcpToken(token), classId, callId, JSON.stringify(ops)],
       )
       return receipt.receipts
     }
@@ -304,5 +309,146 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('小野的規則、職務、
         ][index], index === 3 || index === 8)),
       },
     ] })
+  })
+
+  test('摘要顯示職務規則值日與設定的清空、前後值及逐人薪資', async () => {
+    const f = await fixture()
+    const student = { id: f.studentId, seat: 1, name: '測試01' }
+    const job = { job_id: randomUUID(), title: '合成職務', salary: 11, cycle: 'daily', icon: '合成圖示', category: '合成類別' }
+    const rule = { rule_id: randomUUID(), kind: 'manual', name: '合成規則', amount: 3, icon: '合成圖示', category: '合成類別' }
+    const seed = [
+      op('job.save', job, 0), op('job.set_assignees', { job_id: job.job_id, student_ids: [student.id] }, 1),
+      op('payroll.run', { job_ids: [job.job_id], pay_date: date }),
+      op('rule.save', rule, 0), op('setting.set', { key: 'dutyJobId', value: job.job_id }, 0),
+      op('duty.set', { date, student_ids: [student.id] }, 0), op('duty.pay', { date }),
+      op('setting.set', { key: 'shopMeta', value: { name: '合成商店', note: '合成商店備註' } }, 0),
+      op('setting.set', { key: 'semesterPeriods', value: { '115-1': {}, '115-2': {} } }, 0),
+    ]
+    const jobWithoutDecoration = { job_id: job.job_id, title: job.title, salary: job.salary, cycle: job.cycle }
+    const ruleWithoutDecoration = { rule_id: rule.rule_id, kind: rule.kind, name: rule.name, amount: rule.amount }
+    const corrections = [
+      op('job.save', jobWithoutDecoration, 2),
+      op('job.set_assignees', { job_id: job.job_id, student_ids: [] }, 3),
+      op('duty.set', { date, student_ids: [] }, 1),
+      op('rule.save', ruleWithoutDecoration, 1),
+      op('rule.retire', { rule_id: rule.rule_id }, 2),
+      op('setting.set', { key: 'shopMeta', value: { name: '合成商店' } }, 1),
+      op('setting.set', { key: 'semesterPeriods', value: { '115-1': {} } }, 1),
+      op('job.retire', { job_id: job.job_id }, 4),
+    ]
+    const originalBatch = randomUUID()
+    const correctionBatch = randomUUID()
+    expect(outcomes(await f.sql(seed, originalBatch))).toEqual(seed.map(operation => outcome(operation)))
+    expect(outcomes(await f.sql(corrections, correctionBatch))).toEqual(corrections.map(operation => outcome(operation)))
+    const batches = await queryAgentBatches(f.client, f.classId, new Date())
+    const first = batches.find(batch => batch.batch_id === originalBatch)
+    const second = batches.find(batch => batch.batch_id === correctionBatch)
+    expect(first.seats).toEqual([1])
+    expect(second.seats).toEqual([1])
+    const jobRef = { id: job.job_id, title: job.title }
+    const ruleRef = { id: rule.rule_id, name: rule.name }
+    const added = (field, after) => ({ field, after })
+    const modified = (field, before, after) => ({ field, before, after })
+    const cleared = [modified('icon', '合成圖示', null), modified('category', '合成類別', null)]
+    expect(first.members[0].changes).toEqual([
+      ...['title', 'salary', 'icon', 'cycle', 'category', 'disabled'].filter(field => field !== 'disabled')
+        .map(field => added(field, job[field])), added('disabled', false),
+    ])
+    expect(first.members[3].changes).toEqual([
+      ...['name', 'amount', 'icon', 'category'].map(field => added(field, rule[field])), added('disabled', false),
+      added('kind', 'manual'), added('event', null),
+    ])
+    expect(first.members[4].changes).toEqual([added('dutyJobId', jobRef)])
+    expect(second.members.map(({ result, can_undo, changes }) => ({ result, can_undo, changes }))).toEqual([
+      cleared, [modified('assignees', [student], [])], [modified('roster', [student], [])], cleared,
+      [modified('disabled', false, true)],
+      [modified('shopMeta', seed[7].payload.value, corrections[5].payload.value)],
+      [modified('semesterPeriods', seed[8].payload.value, corrections[6].payload.value)],
+      [modified('disabled', false, true), modified('duty_job', jobRef, null)],
+    ].map(changes => ({ result: 'correctable', can_undo: false, changes })))
+    expect(second.members.map(({ job, rule, date, setting, students }) => ({ job, rule, date, setting, students }))).toEqual([
+      { job: jobRef }, { job: jobRef, students: [student] }, { date, students: [student] },
+      { rule: ruleRef }, { rule: ruleRef }, { setting: { key: 'shopMeta' } },
+      { setting: { key: 'semesterPeriods' } }, { job: jobRef },
+    ].map(fields => ({ job: undefined, rule: undefined, date: undefined, setting: undefined, students: undefined, ...fields })))
+    const { amount, can_undo, changes, paid, skipped_counts, students, jobs } = first.members[2]
+    expect({ amount, can_undo, changes, paid, skipped_counts, students, jobs }).toEqual({
+      amount: null, can_undo: true, changes: [{ entity: 'account', key: { student_id: student.id }, prev_rev: 1, rev: 2 }],
+      paid: [{ student, job: jobRef, period: date, amount: 11 }],
+      skipped_counts: { already_paid: 0, legacy_period: 0, duty_job: 0 }, students: [student], jobs: [jobRef],
+    })
+  })
+
+  test.each(['payroll.run', 'duty.pay'])('網站用摘要的 %s 收據建立單筆撤銷並還原帳戶', async type => {
+    const f = await fixture()
+    const batchId = randomUUID()
+    const operationsForType = operations(f.studentId)
+    const setup = type === 'payroll.run' ? operationsForType.slice(0, 4) : operationsForType.slice(5, 9)
+    expect(outcomes(await f.sql(setup, batchId))).toEqual(setup.map(operation => outcome(operation)))
+    const target = setup.at(-1)
+    const [batch] = await queryAgentBatches(f.client, f.classId, new Date())
+    const original = batch.members.find(member => member.op_id === target.op_id)
+    expect(original.can_undo).toBe(true)
+    expect(original.changes).toEqual([
+      { entity: 'account', key: { student_id: f.studentId }, prev_rev: 1, rev: 2 },
+    ])
+    const queue = await openQueueDatabase({ factory: new IDBFactory() })
+    onTestFinished(() => queue.close())
+    const scope = { classId: f.classId, accountId: '合成老師' }
+    await saveLocalLogin(queue, { accountId: scope.accountId })
+    const reversal = await createUndoOperation(queue, scope, original, { randomUUID, now: Date.now }, {
+      status: 'committed', changes: original.changes,
+    })
+    expect(reversal.kind).toBe('created')
+    expect(outcomes([await submit(f.client, reversal.operation)])).toEqual([outcome(reversal.operation)])
+    const { rows } = await f.client.query(
+      'SELECT balance FROM ppt.accounts WHERE class_id = $1 AND student_id = $2', [f.classId, f.studentId],
+    )
+    expect(rows.map(({ balance }) => Number(balance))).toEqual([0])
+    const replay = { ...target, op_id: randomUUID() }
+    expect((await f.write([replay]))[0].result.paid).toHaveLength(1)
+  })
+
+  test('只能更正的七種操作不接受單筆撤銷，混合批次只撤銷薪資與加扣分', async () => {
+    const f = await fixture()
+    const seed = operations(f.studentId)
+    const seedBatch = randomUUID()
+    expect(outcomes(await f.sql(seed, seedBatch))).toEqual(seed.map(operation => outcome(operation)))
+    const correctables = [0, 2, 4, 7, 9, 12, 13].map(index => op('op.undo', { target_op_id: seed[index].op_id }))
+    const disallowed = correctables.map(operation => outcome(operation, 'NOT_UNDOABLE'))
+    expect(outcomes(await f.sql(correctables))).toEqual(disallowed)
+    expect(await f.stored(correctables)).toEqual(disallowed)
+
+    for (const useTool of [false, true]) {
+      const newJob = randomUUID()
+      const newRule = randomUUID()
+      const prepared = [
+        op('job.save', { job_id: newJob, title: '合成可撤薪資', salary: 9, cycle: 'daily' }, 0),
+        op('job.set_assignees', { job_id: newJob, student_ids: [f.studentId] }, 1),
+        op('rule.save', { rule_id: newRule, kind: 'manual', name: '合成可更正規則', amount: 1 }, 0),
+      ]
+      expect(outcomes(await f.sql(prepared))).toEqual(prepared.map(operation => outcome(operation)))
+      const [rule, pay, points] = [
+        op('rule.save', { ...prepared[2].payload, amount: 2 }, 1),
+        op('payroll.run', { job_ids: [newJob], pay_date: date }),
+        op('points.adjust', { student_id: f.studentId, amount: 4 }),
+      ]
+      const batch_id = randomUUID()
+      await f.sql([rule, pay, points], batch_id)
+      const undo = op('batch.undo', { batch_id, expect_op_count: 3 })
+      const [receipt] = await (useTool ? f.write([undo]) : f.sql([undo]))
+      const { items } = receipt.result
+      if (useTool) expect(items).toEqual([
+        { target_op_id: points.op_id, code: 'OK' }, { target_op_id: pay.op_id, code: 'OK' },
+        { target_op_id: rule.op_id, code: 'NOT_UNDOABLE' },
+      ])
+      else expect(items.map(({ target_op_id, outcome, code }) => ({ target_op_id, outcome, ...(code && { code }) }))).toEqual([
+        { target_op_id: points.op_id, outcome: 'undone' }, { target_op_id: pay.op_id, outcome: 'undone' },
+        { target_op_id: rule.op_id, outcome: 'skipped', code: 'NOT_UNDOABLE' },
+      ])
+      const batches = await queryAgentBatches(f.client, f.classId, new Date())
+      const batch = batches.find(batch => batch.batch_id === batch_id)
+      expect(batch.members.map(({ result }) => result)).toEqual(['correctable', 'undone', 'undone'])
+    }
   })
 })
