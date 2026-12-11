@@ -8,7 +8,7 @@ import LineIcon from './LineIcon.jsx'
 import PlazaCounts from './PlazaCounts.jsx'
 import { openAddVillager, openPassport } from './plaza-entries.js'
 import { PLAZA_ICON } from './plaza-icons.js'
-import { hasAssignedStatus } from '../read/task-assignments.js'
+import { ALL_ASSIGNED, hasAssignedStatus } from '../read/task-assignments.js'
 import { plazaTaskIsQueued, plazaTaskStatus } from './plaza-model.js'
 import { ratePercent } from '../work/completion-rate.js'
 import { taskName } from '../today/today-model.js'
@@ -77,7 +77,7 @@ export default function Plaza({ resultRound, overview, children } = {}) {
       <div className="ppt-plaza__title ppt-look-panel__head">
         <h2 className="ppt-plaza__heading ppt-look-panel__title"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
         {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{currentTask ? taskName(currentTask.value) : task.title}</strong>
-          {date && <span>{overview ? [`截止 ${date}`, plaza?.assignment].filter(Boolean).join('｜') : date}</span>}</div> :
+          {date && <span>{overview ? [`截止 ${date}`, plaza?.assignment === ALL_ASSIGNED ? null : plaza?.assignment].filter(Boolean).join('｜') : date}</span>}</div> :
           plaza !== undefined && <PlazaCounts counts={plaza.counts} />}
         {overview && <button type="button" className="ppt-button" onClick={overview.close}>關掉</button>}
       </div>
