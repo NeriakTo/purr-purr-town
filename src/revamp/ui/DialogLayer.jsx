@@ -51,9 +51,10 @@ function DialogFrame({ entry, isTop, depth }) {
     if (!initialFocus || !tryFocus(panel?.querySelector(initialFocus), FALLBACK_FOCUS)) panel?.focus()
   }, [initialFocus])
 
-  // 巢狀確認小框（variant 'compact'）：role 是 alertdialog，沒有頂端標題列與關閉鈕，標題放在小框最上面，接著放內容。
+  // 精簡小框使用 alertdialog，採用共用外觀時加上含關閉鈕的標題列。
   // 遮罩、層級、inert、data-ppt-dialog 與開啟時的焦點都和一般視窗相同。
   if (entry.variant === 'compact') {
+    const title = <h2 id={titleId} className="ppt-dialog--compact__title">{entry.title}</h2>
     return (
       <div className={`ppt-dialog-backdrop${look ? ' ppt-look-dialog-scrim' : ''}`} inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
         <section
@@ -65,7 +66,11 @@ function DialogFrame({ entry, isTop, depth }) {
           data-ppt-dialog={entry.id}
           className={`ppt-dialog ppt-dialog--compact${look ? ' ppt-look-dialog-compact' : ''}`}
         >
-          <h2 id={titleId} className="ppt-dialog--compact__title">{entry.title}</h2>
+          {look ? <header className="ppt-look-dialog-compact__head">
+            {title}
+            <button type="button" className="ppt-look-icon-btn ppt-look-dialog-compact__close" aria-label="關閉"
+              onClick={() => dialogStack.requestClose(entry.id)}><span aria-hidden="true">×</span></button>
+          </header> : title}
           {entry.content !== null && <div className="ppt-dialog--compact__body">{entry.content}</div>}
         </section>
       </div>

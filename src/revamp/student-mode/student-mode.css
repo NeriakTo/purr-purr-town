@@ -183,13 +183,16 @@
 .ppt-student-mode__announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .ppt-look-dialog-compact:has(.ppt-student-exit) { padding: 0; }
-.ppt-look-dialog-compact:has(.ppt-student-exit) .ppt-dialog--compact__title {
-  display: flex; align-items: center; min-height: 64px; margin: 0; padding: 0 24px;
+.ppt-look-dialog-compact:has(.ppt-student-exit) .ppt-look-dialog-compact__head {
+  min-height: 64px; margin: 0; padding: 0 16px 0 24px;
 }
 .ppt-student-exit.ppt-entry-form { padding: 4px 24px 22px; gap: 16px; }
 .ppt-student-exit .ppt-look-input { font: 700 20px/22px var(--ppt-look-font); letter-spacing: .5em; }
 .ppt-student-exit > .ppt-look-btn { justify-self: start; }
-.ppt-student-exit .ppt-entry-form-actions { justify-content: end; gap: 12px; }
+.ppt-student-exit .ppt-entry-form-actions {
+  justify-content: end; gap: 12px; margin-inline: -24px; padding: 14px 24px 0;
+  border-top: 1px solid var(--ppt-look-line);
+}
 .ppt-student-exit .ppt-entry-form-actions > button { flex: none; }
 .ppt-student-exit .ppt-look-btn { --ppt-hit-start: 6px; --ppt-hit-end: 6px; }
 
