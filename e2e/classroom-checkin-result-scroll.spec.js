@@ -15,7 +15,8 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [820, 118
     const card = column.locator(`.ppt-plaza-card--result[data-ppt-student="${studentIdOf(25)}"]`)
     const bounds = await card.evaluate(node => {
       const panelScroll = node.closest('.ppt-plaza__scroll')
-      const pageScrolls = getComputedStyle(panelScroll).overflowY === 'visible'
+      const work = node.closest('.ppt-work-page')
+      const pageScrolls = getComputedStyle(work).flexDirection === 'column'
       const scroll = pageScrolls ? document.scrollingElement : panelScroll
       scroll.scrollTop = scroll.scrollHeight
       const { top, bottom, left, width, height } = node.getBoundingClientRect()
