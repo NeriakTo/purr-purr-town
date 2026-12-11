@@ -168,7 +168,9 @@
   margin-top: 8px;
 }
 
-.ppt-passport-enrollment .ppt-look-seg { gap: 2px; }
+.ppt-passport-enrollment { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 10px; }
+.ppt-passport-enrollment > span { padding-block-start: 7px; color: var(--ppt-look-text-2); font: var(--ppt-look-label); }
+.ppt-passport-enrollment .ppt-look-seg { min-width: 0; max-width: 100%; gap: 2px; }
 .ppt-passport-enrollment .ppt-look-seg__item.ppt-button {
   min-height: 30px; padding: 0 14px; border: 0; background: transparent; box-shadow: none;
   font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text);
