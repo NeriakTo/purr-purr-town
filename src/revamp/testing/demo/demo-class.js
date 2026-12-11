@@ -69,6 +69,7 @@ const studentRows = seats.map(seat => ({
     group_key: groupOf(seat),
     enrollment_status: 'enrolled',
     exempt_rules: [],
+    exempt_subjects: [],
   },
 }))
 

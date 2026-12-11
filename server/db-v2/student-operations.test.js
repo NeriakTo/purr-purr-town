@@ -156,6 +156,7 @@ describeDatabase('學生資料與在學狀態', () => {
     )
     expect(stale.current.value).toEqual({
       name: '1號村民', seat_number: 1, avatar: null, group_key: null, enrollment_status: 'enrolled', exempt_rules: [],
+      exempt_subjects: [],
     })
     await expectStudentRejection(
       client, updateStudentProfile({ ...target, studentId: randomUUID() }, { name: '2號村民' }), 'NOT_FOUND',

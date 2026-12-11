@@ -94,7 +94,7 @@ function projectClass({ payload }, readValue) {
         entity: 'student', key,
         value: {
           seat_number: index + 1, name: (index + 1) + '號村民', group_key: null,
-          enrollment_status: 'enrolled', avatar: null, exempt_rules: [],
+          enrollment_status: 'enrolled', avatar: null, exempt_rules: [], exempt_subjects: [],
         },
       })
     }

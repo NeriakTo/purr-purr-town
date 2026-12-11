@@ -15,7 +15,8 @@ export function queryStudentRows(client, classId, sinceSeq) {
     key: "'student_id', e.student_id",
     value: `jsonb_build_object(
       'name', e.name, 'seat_number', e.seat_number, 'avatar', e.avatar,
-      'group_key', e.group_key, 'enrollment_status', e.enrollment_status, 'exempt_rules', e.exempt_rules
+      'group_key', e.group_key, 'enrollment_status', e.enrollment_status,
+      'exempt_rules', e.exempt_rules, 'exempt_subjects', e.exempt_subjects
     )`,
   })
 }

@@ -143,7 +143,7 @@ function projectStudentAdd({ payload: { student_id, seat_number, name, group_key
   if (!readValue(entity, key)) {
     rows.push({
       entity, key,
-      value: { name, seat_number, group_key, enrollment_status: 'enrolled', avatar: null, exempt_rules: [] },
+      value: { name, seat_number, group_key, enrollment_status: 'enrolled', avatar: null, exempt_rules: [], exempt_subjects: [] },
     })
   }
   if (!readValue('account', key)) {

@@ -36,7 +36,7 @@ export const verifiedColumns = {
     'legacy_link_rulings', 'source_snapshot',
   ],
   students: [
-    'class_id', 'student_id', 'seat_number', 'name', 'avatar', 'group_key', 'exempt_rules',
+    'class_id', 'student_id', 'seat_number', 'name', 'avatar', 'group_key', 'exempt_rules', 'exempt_subjects',
     'enrollment_status', 'rev', 'last_op_id',
   ],
   accounts: ['class_id', 'student_id', 'balance', 'total_earned', 'rev', 'last_op_id'],
@@ -54,7 +54,7 @@ export const verifiedColumns = {
     'generation_status', 'generation_error', 'analysis', 'model', 'suggestion', 'rev', 'last_op_id',
   ],
   tasks: [
-    'class_id', 'task_id', 'title', 'task_type', 'page_text', 'published_on', 'due_on',
+    'class_id', 'task_id', 'title', 'task_type', 'page_text', 'subject', 'published_on', 'due_on',
     'semester', 'voided', 'rev', 'last_op_id',
   ],
   submissions: [

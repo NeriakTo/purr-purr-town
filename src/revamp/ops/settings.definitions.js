@@ -50,10 +50,11 @@ export function validNewSetting(key, value) {
 }
 
 function prepare({ key, value }) {
-  if (key === 'taskTypes') {
+  if (key === 'taskTypes' || key === 'subjects') {
     if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length ||
         value.some(type => typeof type !== 'string' || !type.trim())) {
-      throw new InvalidOperationInput('value', '任務類型須為不重複的非空文字')
+      const label = key === 'taskTypes' ? '任務類型' : '科目'
+      throw new InvalidOperationInput('value', label + '須為不重複的非空文字')
     }
     for (const type of value) requireText(type, 'value', 1, Infinity)
   } else if (key === 'semesterPeriods') {
