@@ -78,8 +78,8 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844
       const card = await expand(root, '合成管理批次')
       for (const [action, stage] of [
         ['發放薪資', '發薪-有跳過'], ['發放值日薪資', '值日薪資'],
-        ['新增職務', '展開-職務'], ['指派村民', '展開-指派與值日'],
-        ['新增規則', '展開-新增與修改規則'], ['停用規則', '展開-停用規則與設定'],
+        ['新增職務', '展開-職務'], ['改職務', '展開-改職務'], ['指派村民', '展開-指派與值日'],
+        ['新增規則', '展開-新增與修改規則'], ['停用規則', '展開-停用規則與設定'], ['改任務類型', '展開-設定'],
       ]) {
         await details(actionRow(card, action).first()).scrollIntoViewIfNeeded()
         await check(page, root, stage, width)
