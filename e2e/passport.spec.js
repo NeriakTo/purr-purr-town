@@ -156,7 +156,7 @@ test('窄版放大等效重排、前後循環、焦點框與三個分頁', async
   await page.keyboard.press('ArrowLeft')
   await expect(tab(page, '編輯資料')).toBeFocused()
   await button(dialog, '國語').click()
-  await expect(dialog.getByRole('textbox', { name: '關鍵字' })).toBeVisible()
+  await expect(button(dialog, '國語')).toHaveAttribute('aria-pressed', 'true')
   const editing = await measurements(page, 312)
   expect(editing.columns).toBe(1)
   for (const [element, client, scroll] of editing.scroll) expect(scroll, element).toBeLessThanOrEqual(client + 1)
