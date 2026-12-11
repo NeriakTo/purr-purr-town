@@ -4,6 +4,7 @@ import {
   actionRow, agentRows, button, expand, firstJob, managementBatch, managementRows, roster, settingMember, student, today, yesterday,
 } from './agent-history-management-fixture.js'
 import { boardQueue, dutyCard, enterDutyBoard, sentPayloads } from './board-duty-fixture.js'
+import { checkDutyLayout, dutyViewports } from './board-duty-layout.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
@@ -115,3 +116,19 @@ test('午夜即時擋下舊按鈕，一分鐘內移除更正入口', async ({ pa
   await expect(row.locator('td').nth(2)).toHaveText('可更正')
   await expect(row.getByRole('button')).toHaveCount(0)
 })
+
+for (const [width, height] of dutyViewports) {
+  for (const empty of [false, true]) {
+    const stage = empty ? '更正落點空名單' : '更正落點有名單'
+    test(`${width}×${height} ${stage}符合外觀基準`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      const { batch } = await openDutyHistory(page, {
+        rows: dutyDestinationRows({ empty }), records: [empty ? priorEmpty : roster(today)], section: 'map',
+      })
+      await forward(batch).click()
+      const card = await expectDestination(page, empty ? field : reset,
+        '小野修改前：值日生 ' + (empty ? '未設定' : '5號 測試05'))
+      await checkDutyLayout(page, card, stage, width, true)
+    })
+  }
+}

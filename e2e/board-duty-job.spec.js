@@ -3,6 +3,7 @@ import {
   actionRow, button, dutyJob, expand, firstJob, managementBatch, managementRows, retiredJob, thirdJob, today,
 } from './agent-history-management-fixture.js'
 import { boardQueue, dutyCard, enterDutyBoard, sentPayloads } from './board-duty-fixture.js'
+import { checkDutyLayout, dutyViewports } from './board-duty-layout.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
@@ -103,3 +104,24 @@ test('停用職務經確認重新啟用後可選回，重整保留名單與發�
   await button(card, '發薪').click()
   await expect.poll(() => sentPayloads(sent)).toEqual([reopenedJob, selected, ['duty.pay', { date: today }]])
 })
+
+for (const [width, height] of dutyViewports) {
+  test(`${width}×${height} 選擇職務、待送與遭拒符合外觀基準`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const rows = managementRows({ extraRows: [
+      { entity: 'duty', key: { date: today }, rev: 2, value: { student_ids: [] } },
+    ] })
+    const { release } = await enterDutyBoard(page, { rows, hold: true, rejectSelection: true })
+    const card = dutyCard(page)
+    await choose(card).click()
+    await expect(card.locator('.ppt-board__jobs button')).toHaveText([firstJob.title, thirdJob.title])
+    await checkDutyLayout(page, card, '從現有選擇', width)
+    await button(card, firstJob.title).click()
+    await expect(card.getByRole('status')).toHaveText('待送')
+    await expect(card.getByRole('textbox', { name: '值日生座號', exact: true })).toBeVisible()
+    await checkDutyLayout(page, card, '值日職務待送', width)
+    release()
+    await expect(card.getByRole('alert')).toHaveText('值日職務沒有存')
+    await checkDutyLayout(page, card, '值日職務沒有存', width)
+  })
+}
