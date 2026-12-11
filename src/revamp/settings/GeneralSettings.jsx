@@ -3,6 +3,8 @@ import { openNestedDialog } from '../nested/nested-dialog.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { schoolCommentClassFields, schoolCommentClassKey } from '../ops/settings.definitions.js'
 import { taskTypeCardTones } from '../ui/task-type-tone.js'
+import { SettingsHistoryOriginal } from './settings-history-destination.jsx'
+import { useSettingsHistoryDestination } from './settings-history-destination.js'
 
 import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
 
@@ -64,12 +66,15 @@ function MaintenanceCode({ value }) {
 }
 
 export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onPeriods,
-  entryPage, onEntry, entryFailed, disabled, affected, classField, originalText }) {
+  entryPage, onEntry, entryFailed, disabled, affected, classField, originalText, destination: historyDestination }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
   const typeInput = useRef(null)
   const infoSection = useRef(null)
   const destination = useRef(null)
+  const destinationProps = useSettingsHistoryDestination(historyDestination)
+  const typesDestination = historyDestination?.key === 'taskTypes' ? historyDestination : undefined
+  const periodsDestination = historyDestination?.key === 'semesterPeriods' ? historyDestination : undefined
   const hasInfo = Boolean(info)
   useLayoutEffect(() => {
     if (!hasInfo || !classField) return
@@ -124,7 +129,8 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
               onChange={event => onInfo({ ...info, [key]: event.target.value })} />
           </label>)}
           {Object.entries(schoolCommentClassFields).map(([key, { label }]) => <label key={key}>{label}
-            <input inputMode="numeric" value={schoolClass[key] ?? ''} disabled={disabled || schoolClassLocked}
+            <input ref={key === classField ? destination : undefined} inputMode="numeric"
+              value={schoolClass[key] ?? ''} disabled={disabled || schoolClassLocked}
               aria-invalid={affected.has(schoolCommentClassKey) || undefined}
               onChange={event => onSchoolClass({ ...schoolClass, [key]: event.target.value })} />
           </label>)}
@@ -136,8 +142,10 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
         </div>
         {!classField && <MaintenanceCode value={classId} />}
       </section>
-      <section className="ppt-settings__section ppt-settings__types" data-affected={affected.has('taskTypes') || undefined}>
+      <section className="ppt-settings__section ppt-settings__types" data-affected={affected.has('taskTypes') || undefined}
+        {...(typesDestination && destinationProps)}>
         <h3>任務類型</h3>
+        <SettingsHistoryOriginal destination={typesDestination} />
         <div className="ppt-settings__actions">
           {taskTypes.map(name => <span className="ppt-look-pill ppt-settings__chip" key={name} style={taskTypeCardTones(name)}><span>{name}</span>
             <button type="button" disabled={disabled} aria-label={`刪除任務類型：${name}`}
@@ -146,17 +154,21 @@ export function GeneralSettings({ info, taskTypes, periods, classId, schoolClass
         </div>
         <form className="ppt-settings__add" onSubmit={add}>
           <input ref={typeInput} aria-label="新任務類型" value={newType} disabled={disabled}
+            data-history-field={typesDestination ? 'newType' : undefined}
             aria-invalid={affected.has('taskTypes') || undefined}
             onChange={event => { setNewType(event.target.value); setProblem('') }} />
           <button type="submit" className="ppt-look-btn" disabled={disabled || !newType.trim()}><AppearanceIcon><path d="M12 5v14M5 12h14"/></AppearanceIcon>新增</button>
         </form>
         {problem && <p role="alert">{problem}</p>}
       </section>
-      <section className="ppt-settings__section ppt-settings__periods" data-affected={affected.has('semesterPeriods') || undefined}>
+      <section className="ppt-settings__section ppt-settings__periods" data-affected={affected.has('semesterPeriods') || undefined}
+        {...(periodsDestination && destinationProps)}>
         <h3>學期區間</h3>
+        <SettingsHistoryOriginal destination={periodsDestination} />
         <div className="ppt-settings__fields">
           {dateFields.map(([key, field, label]) => <label key={label}>{label}
             <input type="date" disabled={disabled} value={periods[key]?.[field] ?? ''}
+              data-history-field={periodsDestination ? key + '.' + field : undefined}
               aria-invalid={affected.has('semesterPeriods') || undefined}
               onChange={event => onPeriods({
                 ...periods, [key]: { ...periods[key], [field]: event.target.value || null },

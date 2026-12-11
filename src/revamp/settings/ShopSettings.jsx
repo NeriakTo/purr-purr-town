@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
 import { PRODUCT_UNITS } from '../ops/product-settings.definitions.js'
 import { SettingsIcon } from './BehaviorSettings.jsx'
+import { SettingsHistoryOriginal } from './settings-history-destination.jsx'
+import { useSettingsHistoryDestination } from './settings-history-destination.js'
 
 const boundedStock = value => Number.isInteger(value) && value >= 0 && value <= 100000
 
@@ -47,14 +49,18 @@ function ProductRow({ product, currency, disabled, affected, stockPending, setPr
 }
 
 export function ShopSettings({ meta, products, currency, disabled, metaLocked, affected, pendingStock, setMeta, setProduct,
-  productId, originalText }) {
+  productId, originalText, destination }) {
+  const destinationProps = useSettingsHistoryDestination(destination)
   return <div className="ppt-settings__v26">
-    <section className="ppt-settings__section" data-affected={affected.has('shopMeta') || undefined}>
+    <section className="ppt-settings__section" data-affected={affected.has('shopMeta') || undefined} {...destinationProps}>
       <h3>商店資訊</h3>
+      <SettingsHistoryOriginal destination={destination} />
       <div className="ppt-settings__fields">
         <label>商店名稱<input value={meta.name ?? ''} disabled={disabled || metaLocked}
+          data-history-field={destination ? 'name' : undefined}
           onChange={event => setMeta({ ...meta, name: event.target.value })} /></label>
-        <SettingsIcon icon={meta.icon} disabled={disabled || metaLocked} onSelect={icon => setMeta({ ...meta, icon })} />
+        <SettingsIcon icon={meta.icon} disabled={disabled || metaLocked} historyField={destination ? 'icon' : undefined}
+          onSelect={icon => setMeta({ ...meta, icon })} />
       </div>
     </section>
     <section className="ppt-settings__section">
