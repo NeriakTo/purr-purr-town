@@ -19,7 +19,7 @@ const studentFilter = ({ student_id = null }) => [student_id]
 
 const pages = {
   get_comments: {
-    sql: 'SELECT * FROM ppt_agent.mcp_read_comments($1, $2, $3, $4, $5, $6, $7)',
+    sql: 'SELECT * FROM ppt_agent.mcp_read_comments_with_assessments($1, $2, $3, $4, $5, $6, $7)',
     resultKey: 'comments',
     marker: studentMarker,
     filters: ({ semester, student_id = null }) => [semester, student_id],
@@ -322,7 +322,7 @@ const tools = [
   },
   {
     name: 'get_comments',
-    description: '讀取已同步的單人評語或全班在籍名冊與評語。',
+    description: '讀取已同步的單人評語或全班在籍名冊、評語、鎖定、評量與兩組版本。',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
