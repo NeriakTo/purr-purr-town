@@ -398,6 +398,34 @@ function projectClassroomState(scope, payload, current) {
   }
 }
 
+const managementTargetKeys = { job: 'job_id', rule: 'rule_id', duty: 'date', setting: 'key' }
+const paidKeys = ['job_id', 'period', 'date', 'student_id', 'transaction_id', 'amount']
+const skippedKeys = ['job_id', 'period', 'date', 'student_id', 'reason']
+const selectKeys = (row, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]))
+
+function projectManagementReceipt(projected, receipt, type, payload, scope) {
+  const { code, current, status } = receipt
+  if (status === 'committed') {
+    if (type === 'payroll.run' || type === 'duty.pay') {
+      projected.result = {
+        paid: receipt.result.paid.map(row => selectKeys(row, paidKeys)),
+        skipped: receipt.result.skipped.map(row => selectKeys(row, skippedKeys)),
+      }
+    } else if (type === 'job.retire') {
+      projected.result = { duty_job_cleared: receipt.changes.some(({ entity, key }) =>
+        entity === 'setting' && key.key === 'dutyJobId') }
+    }
+  } else if (code === 'STALE_STATE' && current) {
+    const { rev, last_op_id, value } = current
+    const key = managementTargetKeys[scope]
+    projected.current = {
+      [key]: payload[key], rev, last_op_id,
+      ...((scope === 'job' || scope === 'rule') && value && { value: { disabled: value.disabled } }),
+    }
+  }
+  return projected
+}
+
 function projectReceipt(receipt, { type, payload }, class_id) {
   const { op_id, status, code, class_seq, replayed, current } = receipt
   const projected = { op_id, status, code, class_seq, replayed }
@@ -460,6 +488,9 @@ function projectReceipt(receipt, { type, payload }, class_id) {
   }
   if (type === 'shop.purchase' || type === 'inventory.use') return projected
   const scope = type.split('.')[0]
+  if (Object.hasOwn(managementTargetKeys, scope) || type === 'payroll.run') {
+    return projectManagementReceipt(projected, receipt, type, payload, scope)
+  }
   if (['class', 'student', 'group', 'announcement', 'seating'].includes(scope)) {
     if (code === 'STALE_STATE' && current) {
       projected.current = projectClassroomState(scope, { ...payload, class_id }, current)
