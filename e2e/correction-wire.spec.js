@@ -979,3 +979,130 @@ for (const canViewRound of [true, false]) {
     await expect(toggle(page, 7)).toContainText('要訂正')
   })
 }
+
+test.describe('空座號學生的訂正畫面', () => {
+  test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
+
+  async function openSeatTracking(page, context, makeRounds = () => []) {
+    const server = await wire(context)
+    const { enterCorrectionCheckin, todayCard, title } = await import('./correction-checkin-fixture.js')
+    const { taskId } = await enterCorrectionCheckin(page)
+    const rounds = makeRounds(taskId)
+    for (const row of rounds) server.seed(row)
+    await page.evaluate(async rows => {
+      const { plaza, board } = window.__pptTest
+      await plaza.updateStudent(7, { seat_number: null })
+      await board.loadConfirmed({ rows, token: 'a'.repeat(64) })
+    }, rounds)
+    const more = button(todayCard(page), '更多')
+    await more.click()
+    await page.getByRole('menuitemcheckbox', { name: '訂正追蹤', exact: true }).click()
+    return { server, taskId, title, more }
+  }
+
+  const seatRows = page => tracking(page).locator('.ppt-correction-group .ppt-correction-round')
+  const selectSeat = row => row.locator('.ppt-correction-select')
+  const moreRound = row => row.locator('.ppt-correction-round-actions > button')
+  const duo = (taskId, status) => [3, 7].map(number => sampleRound(taskId, number, status))
+
+  async function seatRoundAction(row, action) {
+    await moreRound(row).click()
+    const page = row.page()
+    await page.getByRole('menuitem', { name: action, exact: true }).click()
+    return page.getByRole('dialog', { name: action, exact: true })
+  }
+
+  test('改期限與退回重訂表單省略空座號，保留有座號人名行', async ({ page, context }) => {
+    await openSeatTracking(page, context, taskId => duo(taskId, 'returned'))
+    const rows = seatRows(page)
+    await expect(rows).toHaveCount(2)
+    for (const action of ['改期限', '退回重訂']) {
+      for (const [index, name] of [[0, '03　測試03'], [1, '測試07']]) {
+        const form = await seatRoundAction(rows.nth(index), action)
+        const line = form.locator('.ppt-correction-round-form p').nth(1)
+        await expect(line).toBeVisible()
+        expect(await line.textContent()).toBe(name + '｜第 1 輪，已交回')
+        await button(form, '取消').click()
+      }
+    }
+  })
+
+  test('訂正追蹤更多鈕只為有座號的學生顯示座號', async ({ page, context }) => {
+    const { title } = await openSeatTracking(page, context, taskId => duo(taskId, 'required'))
+    const rows = seatRows(page)
+    await expect(rows).toHaveCount(2)
+    await expect(moreRound(rows.first())).toHaveAccessibleName(`更多，03 測試03，${title}，第 1 輪`)
+    await expect(moreRound(rows.last())).toHaveAccessibleName(`更多，測試07，${title}，第 1 輪`)
+  })
+
+  test('記錄後的追蹤空座號列在末端，保留座號格與有座號的名稱及 Tab 順序', async ({ page, context }) => {
+    const { more, server } = await openSeatTracking(page, context)
+    await more.click()
+    await page.getByRole('menuitem', { name: '標記要訂正', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '標記要訂正', exact: true })
+    await button(dialog, '反向全選').click()
+    for (const name of ['3 號 測試03，未交', '測試07，未交']) await button(dialog, name).click()
+    await button(dialog, '送出 2 人').click()
+    await expect(result(page).getByText('已成立 2 筆', { exact: true })).toBeVisible()
+    expect(server.operations.map(op => op.payload.student_id)).toEqual([studentIdOf(3), studentIdOf(7)])
+    const rows = seatRows(page)
+    await expect(rows).toHaveCount(2)
+    await expect(selectSeat(rows.first())).toHaveAccessibleName('03 測試03 要訂正')
+    await expect(selectSeat(rows.last())).toHaveAccessibleName('測試07 要訂正')
+    await expect(rows.first().locator('.ppt-correction-seat')).toHaveText('03')
+    await expect(rows.last().locator('.ppt-correction-seat')).toHaveText('')
+    await selectSeat(rows.first()).focus()
+    await page.keyboard.press('Tab')
+    await expect(moreRound(rows.first())).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(selectSeat(rows.last())).toBeFocused()
+    expect(await tracking(page).innerText()).not.toMatch(/null|undefined/)
+  })
+
+  test('訂正完成落點、護照標題與已結束不能點的姓名省略空座號', async ({ page, context }) => {
+    await openSeatTracking(page, context, taskId => duo(taskId, 'required'))
+    const rows = seatRows(page)
+    await expect(rows).toHaveCount(2)
+    for (const row of await rows.all()) await selectSeat(row).click()
+    await button(tracking(page), '送出 2 人').click()
+    await expect(result(page).getByText('已成立 2 筆', { exact: true })).toBeVisible()
+    const destinations = tracking(page).locator('nav').getByRole('button')
+    await expect(destinations).toHaveText(['03 測試03｜訂正完成', '測試07｜訂正完成'])
+    for (const [index, name] of [[0, '3 號 測試03'], [1, '測試07']]) {
+      await destinations.nth(index).click()
+      const passport = page.getByRole('dialog', { name, exact: true })
+      await expect(passport).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(passport).toHaveCount(0)
+    }
+    await button(result(page), '關掉').click()
+    await expect(tracking(page).locator('.ppt-correction-ended > div > span:first-child'))
+      .toHaveText(['03 測試03', '測試07'])
+  })
+
+  test('已結束可點姓名與護照標題省略空座號', async ({ page, context }) => {
+    await openSeatTracking(page, context, taskId => duo(taskId, 'cancelled'))
+    const nameButtons = tracking(page).locator('.ppt-correction-ended > div:first-child > button')
+    await expect(nameButtons).toHaveText(['3 號 測試03', '測試07'])
+    for (const [index, name] of [[0, '3 號 測試03'], [1, '測試07']]) {
+      await nameButtons.nth(index).click()
+      const passport = page.getByRole('dialog', { name, exact: true })
+      await expect(passport).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(passport).toHaveCount(0)
+    }
+  })
+
+  test('退回復原受阻按鈕省略空座號並保留有座號的名稱', async ({ page, context }) => {
+    const { server } = await openSeatTracking(page, context, taskId => duo(taskId, 'returned'))
+    for (const [number, name] of [[3, '03 測試03'], [7, '測試07']]) {
+      const redo = await seatRoundAction(seatRows(page).filter({ hasText: '測試0' + number }), '退回重訂')
+      await button(redo, '退回重訂').click()
+      await expect(result(page).getByText('已成立 1 筆', { exact: true })).toBeVisible()
+      server.blockUndo(number)
+      await button(result(page), '復原退回重訂').click()
+      await expect(result(page).locator('.ppt-correction-conflict')).toHaveAccessibleName(name + '｜這一筆撤不了')
+      await button(result(page), '關掉').click()
+    }
+  })
+})

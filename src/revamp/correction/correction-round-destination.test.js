@@ -1,0 +1,21 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test } from 'vitest'
+import { CorrectionRoundDestination } from './CorrectionRoundForm.jsx'
+
+function destination(seat, dueOn = null) {
+  return renderToStaticMarkup(createElement(CorrectionRoundDestination, {
+    title: '合成作業',
+    entry: { person: { seat, name: '測試07' }, status: 'required', round: 1, dueOn },
+  }))
+}
+
+const paragraphs = markup => Array.from(markup.matchAll(/<p>([^<]*)<\/p>/g), match => match[1])
+
+test('輪次落點省略空座號，保留有座號的全形空格與零座號', () => {
+  expect(paragraphs(destination(7))).toEqual(['07　測試07｜第 1 輪，要訂正'])
+  expect(paragraphs(destination(0))).toEqual(['00　測試07｜第 1 輪，要訂正'])
+  for (const seat of [null, undefined]) {
+    expect(paragraphs(destination(seat))).toEqual(['測試07｜第 1 輪，要訂正'])
+  }
+})
