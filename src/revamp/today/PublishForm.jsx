@@ -4,13 +4,13 @@ import { useAppState } from '../app/use-app.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
 import { publishScopeKey, setPublishResult } from './publish-result.js'
 import { publishTask, validPublishDate } from './publish-task.js'
-import { nextDay, taskName } from './today-model.js'
-import AssignmentPicker from './AssignmentPicker.jsx'
+import { exemptStudentsOf, nextDay, taskName } from './today-model.js'
+import { PublishExemptions, PublishSubjects } from './PublishSubjects.jsx'
 import Field from './TaskField.jsx'
 
-// 發布新任務的表單：在「發布新任務」正下方就地展開，只在第二欄。欄位依序是任務名稱、任務類型、頁碼、截止日、指派對象，
+// 發布新任務的表單：在「發布新任務」正下方就地展開，只在第二欄。欄位依序是任務名稱、任務類型、頁碼、截止日、科目，
 // 每一欄標籤在上、輸入框整欄寬；底部靠右「取消」「發布」。
-// 預設值由使用的畫面給（defaults 是 buildTodayTasks 的 form）：任務類型預設第一項、截止日是隔天、指派對象是全班。
+// 預設值由使用的畫面給（defaults 是 buildTodayTasks 的 form）：任務類型預設第一項、截止日是隔天、科目不選。
 // 任務類型與截止日沒動過時跟著預設值走；收起後再展開（元件重新掛上）全部回到預設值。
 const FAILURE = {
   not_created: '這個班沒有建成，不能再記',
@@ -29,7 +29,7 @@ function ClassPublishForm({ id, defaults, writeReason, onCancel, db, scope, acco
   const [page, setPage] = useState('')
   const [typeChoice, setTypeChoice] = useState(null)
   const [dueChoice, setDueChoice] = useState(null)
-  const [selectedIds, setSelectedIds] = useState(null)
+  const [subjectChoice, setSubjectChoice] = useState(null)
   const [knownTaskIds] = useState(() => new Set(defaults.knownTaskIds))
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -40,9 +40,10 @@ function ClassPublishForm({ id, defaults, writeReason, onCancel, db, scope, acco
     return () => { mounted.current = false }
   }, [])
   const type = defaults.taskTypes.includes(typeChoice) ? typeChoice : defaults.taskType
+  const subject = defaults.subjects.includes(subjectChoice) ? subjectChoice : null
   const dueOn = dueChoice ?? defaults.dueOn
   const canPublish = !writeReason && db && scope && scope.accountId === accountId &&
-    (selectedIds === null ? defaults.assigneeCount > 0 : selectedIds.length > 0) &&
+    defaults.assigneeCount > 0 &&
     title.trim() !== '' && validPublishDate(dueOn) && failure !== 'not_created'
 
   async function submit(event) {
@@ -61,11 +62,12 @@ function ClassPublishForm({ id, defaults, writeReason, onCancel, db, scope, acco
       page_text: page.trim() || null,
       published_on: publishedOn,
       due_on: dueChoice ?? nextDay(publishedOn),
+      ...(subject ? { subject } : {}),
     }
     writing.current = true
     setBusy(true)
     setFailure(null)
-    const result = await publishTask({ db, scope, input, selectedIds, knownTaskIds, isCurrent: () => mounted.current && isCurrent() })
+    const result = await publishTask({ db, scope, input, knownTaskIds, isCurrent: () => mounted.current && isCurrent() })
     if (result.kind === 'created') {
       const { op_id: opId, payload } = result.operation
       setPublishResult(db, scope, { opId, taskId: payload.task_id, name: taskName(payload), dueOn: payload.due_on, status: 'pending' })
@@ -93,7 +95,8 @@ function ClassPublishForm({ id, defaults, writeReason, onCancel, db, scope, acco
       <Field label="截止日">
         <input className="ppt-today-form__input" type="date" disabled={Boolean(writeReason)} value={dueOn} onChange={event => setDueChoice(event.target.value)} />
       </Field>
-      <AssignmentPicker roster={defaults.roster} selectedIds={selectedIds} onChange={setSelectedIds} disabled={busy || Boolean(writeReason)} />
+      <PublishSubjects subjects={defaults.subjects} subject={subject} onChange={setSubjectChoice} disabled={busy || Boolean(writeReason)} />
+      <PublishExemptions students={exemptStudentsOf(defaults.exemptionRoster, subject)} />
       {(writeReason || failure) && <div role="alert">{writeReason || FAILURE[failure] || failure}</div>}
       <div className="ppt-today-form__actions">
         <button type="button" className="ppt-today-btn" onClick={onCancel} disabled={busy}>取消</button>

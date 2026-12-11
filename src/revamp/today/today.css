@@ -69,32 +69,36 @@
   font-weight: 700;
 }
 
-.ppt-assignment-picker__summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px;
+.ppt-publish-subjects {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(46px, 1fr)); gap: 8px;
+  padding-block: 4px;
 }
 
-.ppt-assignment-picker__seats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
-  gap: 6px;
-  max-height: min(28dvh, 220px);
-  overflow: auto;
-  padding: 4px;
+.ppt-publish-subjects .ppt-publish-subject { min-width: 0; padding: 0 6px; }
+.ppt-publish-subject > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 1279px) {
+  .ppt-publish-subjects { grid-template-columns: repeat(auto-fit, minmax(38px, 1fr)); gap: 6px; }
+  .ppt-publish-subjects:has(> :nth-child(6)) { --ppt-hit-top: 3px; --ppt-hit-bottom: 3px; }
+  .ppt-publish-subjects .ppt-publish-subject { padding: 0 4px; }
 }
 
-.ppt-assignment-picker__seats .ppt-today-btn {
-  min-height: 36px;
-  padding-inline: 0;
+.ppt-publish-exemptions { display: grid; gap: 8px; margin-top: 8px; }
+.ppt-publish-exemptions ul {
+  display: grid; gap: 6px; margin: 0; padding: 12px; list-style: none;
+  border: 1px solid var(--ppt-look-line); border-radius: 12px; background: var(--ppt-look-card);
 }
-
-.ppt-assignment-picker__seats [aria-pressed="true"] {
-  --button-face: var(--ppt-ocean-tint);
-  --button-edge: var(--ppt-button-focus);
-  --button-shadow-base: var(--ppt-button-selected-base);
+.ppt-publish-exemptions li {
+  display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 10px;
+  border-radius: 8px; background: var(--ppt-look-gray-tint); font: 600 14px/20px var(--ppt-look-font);
+}
+.ppt-publish-exemptions li b {
+  flex: none; font: 700 13px/18px var(--ppt-look-font); font-variant-numeric: tabular-nums;
+  color: var(--ppt-look-text-2);
+}
+.ppt-publish-exemptions li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ppt-publish-exemptions li span:last-child {
+  margin-left: auto; flex: 0 1 auto; font: 600 13px/18px var(--ppt-look-font); color: var(--ppt-look-text-2);
 }
 
 .ppt-today-form__actions {
