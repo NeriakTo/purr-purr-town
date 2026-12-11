@@ -30,7 +30,7 @@ const pages = {
     marker: studentMarker,
   },
   get_rules: {
-    sql: 'SELECT * FROM ppt_agent.mcp_get_rules($1, $2, $3, $4)',
+    sql: 'SELECT * FROM ppt_agent.mcp_get_rule_catalog($1, $2, $3, $4)',
     resultKey: 'rules',
     marker: row => [row.rule_id],
   },
@@ -71,11 +71,23 @@ const pages = {
     resultKey: 'announcements',
     marker: row => [row.announcement_id],
   },
+  get_jobs: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_jobs($1, $2, $3, $4)',
+    resultKey: 'jobs',
+    marker: row => [row.job_id],
+  },
+  get_duties: {
+    sql: 'SELECT * FROM ppt_agent.mcp_get_duties($1, $2, $3, $4, $5)',
+    resultKey: 'duties',
+    marker: row => [row.date],
+    filters: ({ date = null }) => [date],
+  },
 }
 
 const classReads = {
   get_class_info: { sql: 'SELECT * FROM ppt_agent.mcp_get_class_info($1, $2)', resultKey: 'class_info' },
   get_seating: { sql: 'SELECT * FROM ppt_agent.mcp_get_seating($1, $2)', resultKey: 'seating' },
+  get_settings: { sql: 'SELECT * FROM ppt_agent.mcp_get_settings($1, $2)', resultKey: 'settings' },
 }
 
 const uuidV4 = {
@@ -286,7 +298,7 @@ const tools = [
     },
   },
   { name: 'get_students', description: '按座號讀取班級名冊、分組、免交規則與版本。', inputSchema: pageSchema },
-  { name: 'get_rules', description: '讀取手動點數規則、點數與現行版本。', inputSchema: pageSchema },
+  { name: 'get_rules', description: '讀取手動與事件規則、點數、圖示、類別、啟用狀態與版本；套規則加扣分只能用手動規則。', inputSchema: pageSchema },
   { name: 'get_tasks_and_submissions', description: '逐列讀取作業、學生繳交與訂正狀態及版本。', inputSchema: pageSchema },
   { name: 'get_agent_batches', description: '讀取最近七天及待確認的小野批次、成立筆數與逐筆撤銷資格。', inputSchema: pageSchema },
   { name: 'get_transactions', description: '讀取原始交易、有效金額與更正資格。', inputSchema: studentPageSchema },
@@ -296,6 +308,10 @@ const tools = [
   { name: 'get_groups', description: '讀取小隊名稱、組長編號與版本。', inputSchema: pageSchema },
   { name: 'get_announcements', description: '讀取本班公告、移除狀態與版本。', inputSchema: pageSchema },
   { name: 'get_seating', description: '讀取本班座位表與版本。', inputSchema: classSchema },
+  { name: 'get_jobs', description: '讀取本班職務、薪資、村民指派、值日職務與版本。', inputSchema: pageSchema },
+  { name: 'get_duties', description: '由新到舊讀取本班值日名單及版本，可指定日期。',
+    inputSchema: { ...pageSchema, properties: { ...pageProperties, date: calendarDay } } },
+  { name: 'get_settings', description: '讀取本班村莊設定的原值及版本。', inputSchema: classSchema },
   submitTool,
 ]
 
