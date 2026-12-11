@@ -44,6 +44,8 @@ export const agentHistorySummaryTypes = new Set([
   'class.update_info', 'class.set_status', 'student.add', 'student.update_profile', 'student.set_enrollment',
   'student.set_exempt_rules', 'group.assign_students', 'group.save', 'announcement.save',
   'announcement.remove', 'seating.save',
+  'payroll.run', 'duty.set', 'duty.pay', 'job.save', 'job.retire', 'job.set_assignees',
+  'rule.save', 'rule.retire', 'setting.set',
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
 export const signed = amount => amount > 0 ? '+' + amount : String(amount)
@@ -144,6 +146,17 @@ const classroomActions = {
   'announcement.remove': '移除公告',
   'seating.save': '調整座位表',
 }
+const managementActions = {
+  'duty.set': '設定值日生',
+  'job.retire': '停用職務',
+  'job.set_assignees': '指派村民',
+  'rule.retire': '停用規則',
+}
+const villageSettingLabels = {
+  taskTypes: '任務類型', semesterPeriods: '學期區間', ruleCategories: '類別管理',
+  shopMeta: '商店資訊', currency: '貨幣設定', correctionOverdueGraceDays: '逾期寬限天數',
+  currentSemester: '當前學期', dutyJobId: '值日職務', schoolCommentClass: '評語設定',
+}
 
 function action(member) {
   if (isCheckIn(member)) return '點收'
@@ -162,6 +175,15 @@ function action(member) {
     if (member.type === 'group.save') return edited ? '改小隊名稱與組長' : '新增小隊'
     return edited ? '改公告' : '新增公告'
   }
+  if (member.type === 'job.save' || member.type === 'rule.save') {
+    const edited = !member.changes?.length || member.changes.some(change => Object.hasOwn(change, 'before'))
+    return (edited ? '改' : '新增') + (member.type === 'job.save' ? '職務' : '規則')
+  }
+  if (member.type === 'setting.set') {
+    const key = member.setting?.key
+    return '改' + (Object.hasOwn(villageSettingLabels, key) ? villageSettingLabels[key] : '村莊設定')
+  }
+  if (Object.hasOwn(managementActions, member.type)) return managementActions[member.type]
   return classroomActions[member.type] ?? taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
     productActions[member.type] ?? teacherUndoActions[member.type] ?? '記錄'
 }
