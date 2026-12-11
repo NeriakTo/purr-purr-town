@@ -693,3 +693,37 @@ test.describe('空座號的總覽訂正逾期列', () => {
     await expect(labels).toHaveText(['3 號 測試03 · 逾期', '測試07 · 逾期'])
   })
 })
+
+test.describe('總覽訂正逾期逐人分行', () => {
+  test.use({ deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
+
+  for (const [width, height] of [[1920, 1080], [1180, 820]]) {
+    test(width + ' 寬兩位逾期學生分行、切齊並保留順序與文字', async ({ page }) => {
+      const { enterCorrectionCheckin } = await import('./correction-checkin-fixture.js')
+      await page.setViewportSize({ width, height })
+      const { taskId: sampleTaskId } = await enterCorrectionCheckin(page)
+      const overdue = [3, 7].map(number => {
+        const row = correctionRow('synthetic-overdue-' + number, number, 'required', 1)
+        return { ...row, value: { ...row.value, task_id: sampleTaskId, overdue_on: '2026-12-10' } }
+      })
+      await page.evaluate(async rows => {
+        const { plaza, board } = window.__pptTest
+        await plaza.updateStudent(7, { seat_number: null })
+        await board.loadConfirmed({ rows })
+      }, overdue)
+      const root = await open(page)
+      await root.getByRole('tab', { name: '訂正', exact: true }).click()
+      const group = root.locator('.ppt-task-overview__corrections > div')
+      const labels = group.locator(':scope > small')
+      const names = ['3 號 測試03 · 逾期', '測試07 · 逾期']
+      await expect(labels).toHaveText(names)
+      const layout = await labels.evaluateAll(nodes => nodes.map(node => {
+        const { top, bottom, left } = node.getBoundingClientRect()
+        return { top, bottom, left }
+      }))
+      expect(layout[1].top).toBeGreaterThanOrEqual(layout[0].bottom)
+      expect(layout[1].left).toBe(layout[0].left)
+      expect((await group.innerText()).split('\n').slice(-2)).toEqual(names)
+    })
+  }
+})
