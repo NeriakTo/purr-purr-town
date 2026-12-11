@@ -27,7 +27,7 @@ function openPassport({ studentId, title }, opener, options) {
   let requestClose = close => close()
   const children = new Set()
   const id = openDialog({
-    title, size: 'L', key,
+    title, size: 'L', key, look: true,
     returnFocus: opener, backLabel: options.backLabel, onRequestClose: (close, viaEscape) => requestClose(close, viaEscape),
     content: passportContent({
       scope, db, studentId, transactionId: options.transactionId, taskId: options.taskId, correctionId: options.correctionId,

@@ -400,3 +400,4 @@
   margin-top: 4px;
   white-space: nowrap;
 }
+.ppt-dialog.ppt-look-dialog-frame:has(.ppt-passport) { box-shadow: var(--ppt-look-shadow-3); }

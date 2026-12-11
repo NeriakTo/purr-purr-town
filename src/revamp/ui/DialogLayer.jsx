@@ -2,9 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { dialogStack } from '../app/dialog-stack.js'
 import { useDialogStack } from '../app/use-app.js'
 import { installDialogGuards } from './dialog-guards.js'
-import Icon from './Icon.jsx'
 import { AppearanceIcon } from './AppearanceIcon.jsx'
-import { FUNCTION_ICONS } from '../map/map-icons.js'
 import './ui.css'
 
 // 視窗層：照堆疊畫出每一層。只有最上層可以操作，下層與背景都加 inert。
@@ -47,7 +45,7 @@ function DialogFrame({ entry, isTop, depth }) {
   const titleId = useId()
 
   // 預設聚焦視窗，只有明確指定安全操作時才直接聚焦該控制項。
-  const { initialFocus } = entry
+  const { initialFocus, look } = entry
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (!initialFocus || !tryFocus(panel?.querySelector(initialFocus), FALLBACK_FOCUS)) panel?.focus()
@@ -57,7 +55,7 @@ function DialogFrame({ entry, isTop, depth }) {
   // 遮罩、層級、inert、data-ppt-dialog 與開啟時的焦點都和一般視窗相同。
   if (entry.variant === 'compact') {
     return (
-      <div className="ppt-dialog-backdrop" inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
+      <div className={`ppt-dialog-backdrop${look ? ' ppt-look-dialog-scrim' : ''}`} inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
         <section
           ref={panelRef}
           role="alertdialog"
@@ -65,7 +63,7 @@ function DialogFrame({ entry, isTop, depth }) {
           aria-labelledby={titleId}
           tabIndex={-1}
           data-ppt-dialog={entry.id}
-          className="ppt-dialog ppt-dialog--compact"
+          className={`ppt-dialog ppt-dialog--compact${look ? ' ppt-look-dialog-compact' : ''}`}
         >
           <h2 id={titleId} className="ppt-dialog--compact__title">{entry.title}</h2>
           {entry.content !== null && <div className="ppt-dialog--compact__body">{entry.content}</div>}
@@ -75,9 +73,8 @@ function DialogFrame({ entry, isTop, depth }) {
   }
 
   const fullscreen = entry.variant === 'fullscreen'
-  const settings = entry.key === 'function:settings'
   return (
-    <div className={['ppt-dialog-backdrop', fullscreen && 'ppt-dialog-backdrop--fullscreen', settings && 'ppt-look-dialog-scrim'].filter(Boolean).join(' ')}
+    <div className={['ppt-dialog-backdrop', fullscreen && 'ppt-dialog-backdrop--fullscreen', look && 'ppt-look-dialog-scrim'].filter(Boolean).join(' ')}
       inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
       <section
         ref={panelRef}
@@ -86,14 +83,14 @@ function DialogFrame({ entry, isTop, depth }) {
         aria-labelledby={titleId}
         tabIndex={-1}
         data-ppt-dialog={entry.id}
-        className={`ppt-dialog ppt-dialog--${fullscreen ? 'fullscreen' : entry.size.toLowerCase()}${settings ? ' ppt-look-dialog-frame' : ''}`}
+        className={`ppt-dialog ppt-dialog--${fullscreen ? 'fullscreen' : entry.size.toLowerCase()}${look ? ' ppt-look-dialog-frame' : ''}`}
       >
         <header className="ppt-dialog__header">
           <h2 id={titleId} className="ppt-dialog__title">
-            {settings && <span className="ppt-settings__dialog-icon"><Icon {...FUNCTION_ICONS.settings} width={30} height={22} /></span>}
+            {entry.titleIcon}
             {entry.title}
           </h2>
-          <button type="button" className={settings ? "ppt-dialog__close ppt-look-icon-btn" : "ppt-dialog__close"} aria-label={entry.closeLabel ?? '關閉'} onClick={() => dialogStack.requestClose(entry.id)}>
+          <button type="button" className={look ? "ppt-dialog__close ppt-look-icon-btn" : "ppt-dialog__close"} aria-label={entry.closeLabel ?? '關閉'} onClick={() => dialogStack.requestClose(entry.id)}>
             <span aria-hidden="true">×</span>
             {fullscreen && <span className="ppt-dialog__close-label">關閉</span>}
           </button>
