@@ -20,6 +20,7 @@ export default function DateField({
   const [text, setText] = useState(() => shownDate(value))
   const [showInvalid, setShowInvalid] = useState(false)
   const [month, setMonth] = useState('')
+  const [calendarInput, setCalendarInput] = useState(null)
   const calendarId = React.useId()
   const today = machineDate(useDeviceDate())
   const open = Boolean(month) && !disabled
@@ -74,7 +75,10 @@ export default function DateField({
     if (open && moveFocus) {
       document.getElementById(calendarId)?.querySelector('[data-initial-day]')?.focus({ preventScroll: true })
       focusDay.current = false
-    } else if (!open) setMonth((value || today).slice(0, 7))
+    } else if (!open) {
+      setCalendarInput(input.current)
+      setMonth((value || today).slice(0, 7))
+    }
   }
 
   const closeCalendar = useCallback((restoreFocus = false) => {
@@ -132,7 +136,7 @@ export default function DateField({
       <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
       <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
     </svg>}
-    {open && <DateCalendar id={calendarId} input={input.current} month={month} today={today}
+    {open && <DateCalendar id={calendarId} input={calendarInput} month={month} today={today}
       selected={value} focusDay={focusDay} onMonth={setMonth} onClose={closeCalendar} onSelect={select} />}
   </span>
 }
