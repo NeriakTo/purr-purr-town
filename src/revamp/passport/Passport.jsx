@@ -681,15 +681,14 @@ export default function Passport({ scope, db, studentId, bindClose, trackChild, 
 
   return (
     <div className="ppt-passport" data-checkin-task={model?.checkinTask?.id}>
-      <p className="ppt-passport-subtitle">村民護照</p>
       {model ? (
         <div className="ppt-passport-columns">
           <PassportBackpack model={model} date={date} today={today} locked={locked} offline={offline} onUse={onUse}
             book={book} passbook={passbook} destination={backpackDestination} onRestore={restoreUse} />
           <div className="ppt-passport-main">
-            <div role="tablist" aria-label="村民護照" className="ppt-passport-tabs">
+            <div role="tablist" aria-label="村民護照" className="ppt-passport-tabs ppt-look-tabs">
               {TABS.map(([key, label]) => (
-                <button key={key} type="button" className="ppt-button" role="tab"
+                <button key={key} type="button" className="ppt-button ppt-look-tab" role="tab"
                   ref={element => { tabs.current[key] = element }}
                   id={tabId + key}
                   aria-controls={key === tab ? tabId + '-panel' : undefined}

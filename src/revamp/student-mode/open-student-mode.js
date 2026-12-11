@@ -7,11 +7,11 @@ import { AccountExitDialog, EntryDialog, ExitDialog } from './StudentModeDialogs
 import { sameScope } from './student-mode-model.js'
 import { readMode } from './student-mode-session.js'
 
-function openStudentDialog({ key, title, opener, render, parent, initialFocus }) {
+function openStudentDialog({ key, title, opener, render, parent, initialFocus, look }) {
   if (dialogStack.getStack().some(entry => entry.key === key)) return
   const controller = new AbortController()
   const id = openDialog({
-    key, title, variant: 'compact', parent, returnFocus: opener, initialFocus,
+    key, title, variant: 'compact', parent, returnFocus: opener, initialFocus, look,
     content: render({ signal: controller.signal, close: () => closeDialog(id), id: () => id }),
   })
   const unsubscribe = dialogStack.subscribe(() => {
@@ -56,7 +56,7 @@ function openAccountExit({ mode, opener, parent }) {
 
 export function openStudentExit(mode, opener) {
   openStudentDialog({
-    key: 'student-mode-pin-exit', title: '退出學生點收', opener,
+    key: 'student-mode-pin-exit', title: '退出學生點收', opener, look: true,
     render: life => createElement(ExitDialog, {
       mode, ...life, onOpenAccount: (button, parent) => openAccountExit({ mode, opener: button, parent }),
     }),

@@ -216,3 +216,139 @@
 @media (max-width: 349px) {
   .ppt-checkin-choice > span { display: none; }
 }
+
+.ppt-checkin .ppt-look-btn { --ppt-hit-start: 3px; --ppt-hit-end: 3px; }
+.ppt-checkin-head > .ppt-look-btn { --ppt-hit-end: 0px; --ppt-hit-top: 0px; }
+.ppt-checkin-choice .ppt-look-choice .ppt-line-icon { width: 16px; height: 16px; }
+.ppt-checkin-choice [data-ppt-status="missing"] .ppt-line-icon { color: var(--ppt-look-pink-deep); }
+.ppt-checkin-choice [data-ppt-status="late"] .ppt-line-icon { color: var(--ppt-look-apricot-deep); }
+.ppt-checkin-choice [data-ppt-status="leave"] .ppt-line-icon { color: var(--ppt-look-text); }
+.ppt-checkin-footer__summary span { color: var(--ppt-look-pink-deep); }
+.ppt-checkin-areas { display: grid; gap: 10px; }
+
+@media (min-width: 761px) {
+  .ppt-checkin.ppt-look-panel { display: flex; gap: 0; }
+  .ppt-checkin-head { min-height: 32px; margin-bottom: 14px; padding: 0; }
+  .ppt-checkin-head__plaza { font: var(--ppt-look-title); white-space: nowrap; }
+  .ppt-checkin-head__plaza img { width: 20px; height: 20px; }
+  .ppt-checkin-head__identity { gap: 8px 16px; }
+  .ppt-checkin-head__identity > div { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 10px; min-width: 0; }
+  .ppt-checkin-head h2 { font: var(--ppt-look-strong); }
+  .ppt-checkin-head p { color: var(--ppt-look-text-2); }
+  .ppt-checkin-areas { gap: 12px; align-items: start; }
+  .ppt-checkin-area {
+    padding: 10px; border: 0; border-radius: 14px;
+    background: var(--ppt-look-squad-bg); container-type: inline-size;
+  }
+  .ppt-checkin-area--unassigned {
+    border: 1px dashed var(--ppt-look-line-strong); padding: 9px; background: transparent;
+  }
+  .ppt-checkin-area__head {
+    min-height: 24px; margin-bottom: 10px; padding: 0; gap: 8px;
+    background: transparent; box-shadow: none;
+  }
+  .ppt-checkin-area__head h3 { font: var(--ppt-look-strong); }
+  .ppt-checkin-area__leader, .ppt-checkin-area__rate { font: var(--ppt-look-label); color: var(--ppt-look-text); }
+  .ppt-checkin-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0; }
+  .ppt-checkin-card {
+    --checkin-status-bg: var(--ppt-look-card);
+    --checkin-status-fg: var(--ppt-look-text-2);
+    grid-template-columns: minmax(0, 1fr) 44px;
+    height: 106px; border-radius: 14px; border-color: var(--ppt-look-line); box-shadow: var(--ppt-look-shadow-1);
+  }
+  .ppt-checkin-card[data-status="pending"] { border: 1px solid var(--ppt-look-line); }
+  .ppt-checkin-card[data-status="on_time"] { --checkin-status-bg: var(--ppt-look-mint-tint); --checkin-status-fg: var(--ppt-look-mint-deep); }
+  .ppt-checkin-card[data-status="late"] { --checkin-status-bg: var(--ppt-look-apricot-tint); --checkin-status-fg: var(--ppt-look-apricot-deep); }
+  .ppt-checkin-card[data-status="missing"] { --checkin-status-bg: var(--ppt-look-pink-tint); --checkin-status-fg: var(--ppt-look-pink-deep); }
+  .ppt-checkin-card:is([data-status="leave"], [data-status="exempt"], [data-status="unavailable"]) {
+    --checkin-status-bg: var(--ppt-look-gray-tint); --checkin-status-fg: var(--ppt-look-text);
+  }
+  .ppt-checkin-card[data-status="makeup"] { --checkin-status-bg: var(--ppt-look-teal-tint); --checkin-status-fg: var(--ppt-look-teal-deep); }
+  .ppt-checkin-card[data-marked="true"] {
+    border: 2px solid var(--checkin-status-fg); box-shadow: var(--ppt-look-shadow-1);
+  }
+  .ppt-checkin-card[data-locked="true"]:not([data-status="pending"], [data-marked="true"]) {
+    border-color: color-mix(in srgb, var(--checkin-status-fg) 22%, var(--ppt-look-card)); box-shadow: none;
+  }
+  .ppt-checkin .ppt-checkin-card__mark {
+    min-width: 0; min-height: 0; padding: 8px 3px 10px 6px; gap: 0;
+    border: 0; border-radius: 13px 0 0 13px; background: transparent;
+    font: var(--ppt-look-label); color: var(--ppt-look-text);
+  }
+  .ppt-checkin .ppt-checkin-card__mark[aria-disabled="true"] { --button-floor: none; }
+  .ppt-checkin .ppt-checkin-card__mark:enabled:not([aria-disabled="true"]):hover { background: var(--ppt-look-hover); }
+  .ppt-checkin .ppt-checkin-card__passport {
+    min-height: 0; padding: 0; gap: 4px;
+    border: 0; border-left: 1px solid var(--ppt-look-line-strong); border-radius: 0 13px 13px 0;
+    --button-face: color-mix(in srgb, var(--ppt-look-bg) 85%, transparent);
+    --button-hover: var(--ppt-look-hover); --button-travel: 0px;
+    color: var(--ppt-look-text); font: var(--ppt-look-label);
+  }
+  .ppt-checkin-card__passport .ppt-avatar { border-radius: 50%; overflow: hidden; }
+  .ppt-checkin-card__row { width: 100%; }
+  .ppt-checkin-card__seat {
+    display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--ppt-look-mint-tint); color: var(--ppt-look-mint-deep); font: 700 12px/16px var(--ppt-look-font);
+  }
+  .ppt-checkin-card__dot {
+    position: absolute; top: 7px; right: 3px; display: grid; place-items: center;
+    width: 20px; height: 20px; border-radius: 50%; background: var(--ppt-look-card);
+  }
+  .ppt-checkin-card[data-status="pending"] .ppt-checkin-card__dot { border: 1px dashed var(--ppt-look-line-strong); }
+  .ppt-checkin-card[data-status="pending"] .ppt-checkin-card__dot .ppt-line-icon { visibility: hidden; }
+  .ppt-checkin-card[data-marked="true"] .ppt-checkin-card__dot {
+    background: var(--checkin-status-fg); color: var(--ppt-look-white);
+  }
+  .ppt-checkin-card__status {
+    display: contents;
+    font: 700 13px/18px var(--ppt-look-font);
+  }
+  .ppt-checkin-card__status-text { position: absolute; inset: auto 0 31px 6px; }
+  .ppt-checkin-card__name {
+    display: block; white-space: nowrap; text-overflow: ellipsis; font: var(--ppt-look-strong);
+  }
+  .ppt-checkin-card__tag, .ppt-checkin-card__queued { font: var(--ppt-look-label); }
+  .ppt-checkin-footer__summary { display: flex; flex-wrap: wrap; column-gap: 20px; font: var(--ppt-look-body); }
+  .ppt-checkin-footer { gap: 10px; font: var(--ppt-look-body); }
+  .ppt-checkin-choice, .ppt-checkin-controls { gap: 10px; }
+  .ppt-checkin-choice > span { font: 600 14px/20px var(--ppt-look-font); }
+  .ppt-checkin-footer .ppt-look-btn { padding-inline: 14px; }
+}
+
+@media (min-width: 1600px) {
+  .ppt-checkin-areas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 479px) {
+  .ppt-checkin-card__name { font-size: 14px; }
+  .ppt-checkin .ppt-checkin-card__mark { padding-inline-end: 0; }
+}
+@media (min-width: 761px) and (max-width: 1279px) {
+  .ppt-checkin-head__identity > div { flex-basis: 100%; }
+}
+@container ppt-shell (width >= 1024px) {
+  .ppt-checkin.ppt-look-panel { height: 100%; padding-bottom: 0; }
+  .ppt-checkin .ppt-checkin-people { flex: 1 1 auto; }
+  .ppt-checkin :focus { scroll-margin-block: 4px; }
+  .ppt-checkin-footer {
+    position: static; min-height: auto; margin: 14px -20px 0; padding: 14px 20px 16px;
+    border: 0; border-top: 1px solid var(--ppt-look-line); border-radius: 0 0 16px 16px;
+    background: var(--ppt-look-card); color: var(--ppt-look-text);
+    box-shadow: 0 -6px 14px color-mix(in srgb, var(--ppt-look-text) 5%, transparent);
+  }
+}
+@container ppt-shell (1024px <= width < 1280px) {
+  .ppt-work-page .ppt-checkin.ppt-look-panel { padding-bottom: 0; }
+  .ppt-checkin-footer { margin-inline: -16px; padding-inline: 16px; }
+}
+@container ppt-shell (width < 1024px) {
+  .ppt-work-page .ppt-checkin.ppt-look-panel { padding-bottom: var(--checkin-footer-space); }
+  .ppt-checkin .ppt-checkin-people { overflow: visible; }
+}
+@media (max-width: 760px) {
+  .ppt-work-page .ppt-checkin.ppt-look-panel { display: grid; padding: 0 0 var(--checkin-footer-space); background: transparent; box-shadow: none; }
+  .ppt-checkin .ppt-button.ppt-look-btn { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 610px) {
+  .ppt-checkin-choice .ppt-look-choice .ppt-line-icon { width: 12px; height: 12px; }
+  .ppt-checkin-footer .ppt-look-btn { font-size: inherit; }
+}

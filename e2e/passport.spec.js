@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import {
   button, compact, enter, FIRST, itemButton, openCard, passport, queue, revealBackpack, SAMPLE,
   SIZE, student, tab, taskRow, DAY, DEMO_SCOPE, SECOND, NOW,
@@ -34,9 +35,11 @@ async function fullShot(page, name) {
 }
 
 async function measurements(page, width) {
-  return passport(page).evaluate((dialog, width) => {
-    const targets = [...dialog.querySelectorAll('button, input:not([type=radio]), select, label:has(input[type=radio])')]
-      .filter(element => element.getClientRects().length)
+  const dialog = passport(page)
+  const selector = 'button, input:not([type=radio]), select, label:has(input[type=radio])'
+  const undersized = await dialog.locator(selector).evaluateAll(undersizedControls)
+  return dialog.evaluate((dialog, { selector, undersized, width }) => {
+    const targets = [...dialog.querySelectorAll(selector)].filter(element => element.getClientRects().length)
     const controls = targets.map(element => {
       const computed = getComputedStyle(element)
       const { width, height } = element.getBoundingClientRect()
@@ -52,7 +55,8 @@ async function measurements(page, width) {
       const ls = [luminance(background), luminance(computed.color)].sort((a, b) => b - a)
       return { name: element.getAttribute('aria-label') ?? element.textContent.trim(), width, height,
         font: parseFloat(computed.fontSize), contrast: (ls[0] + 0.05) / (ls[1] + 0.05),
-        disabled: element.matches(':disabled, label:has(input:disabled)'), border: computed.borderStyle }
+        disabled: element.matches(':disabled, label:has(input:disabled)'), border: computed.borderStyle,
+        opacity: Number(computed.opacity), buttonLike: element.matches('button, label:has(input[type=radio])') }
     })
     const containers = [dialog, ...dialog.querySelectorAll('.ppt-dialog__body, .ppt-passport-columns, .ppt-passport-side, .ppt-passport-main')]
     const body = dialog.querySelector('.ppt-dialog__body')
@@ -61,8 +65,8 @@ async function measurements(page, width) {
       contentWidth: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       columns: getComputedStyle(dialog.querySelector('.ppt-passport-columns')).display === 'grid' ? 2 : 1,
       scroll: containers.map(element => [element.className, element.clientWidth, element.scrollWidth]),
-      controls }
-  }, width)
+      controls, undersized }
+  }, { selector, undersized, width })
 }
 
 for (const [width, height] of SIZE) {
@@ -86,12 +90,15 @@ for (const [width, height] of SIZE) {
       for (const part of [tasks, editing, locked, lockedTasks]) {
         expect(part.columns).toBe(width === 390 ? 1 : 2)
         for (const [element, client, scroll] of part.scroll) expect(scroll, element).toBeLessThanOrEqual(client + 1)
+        expect(part.undersized).toEqual([])
+        expect(part.controls.find(control => control.name === '關閉')).toMatchObject({ width: 32, height: 32 })
         for (const control of part.controls) {
-          expect(control.width, control.name).toBeGreaterThanOrEqual(44)
-          expect(control.height, control.name).toBeGreaterThanOrEqual(44)
           expect(control.font, control.name).toBeGreaterThanOrEqual(12)
           expect(control.contrast, JSON.stringify(control)).toBeGreaterThanOrEqual(4.5)
-          if (control.disabled) expect(control.border, control.name).toBe('dashed')
+          if (control.disabled) {
+            expect(control.border, control.name).not.toContain('dashed')
+            if (control.buttonLike) expect(control.opacity, control.name).toBe(0.45)
+          }
         }
       }
       data.push({ scrollbar, tasks, editing, locked, lockedTasks })
@@ -100,14 +107,15 @@ for (const [width, height] of SIZE) {
   })
 }
 
-test('負積分照實顯示，兩種資產顯示為零', async ({ page }) => {
+test('負積分照實顯示且沒有資產拆分', async ({ page }) => {
   await enter(page, { rows: [...SAMPLE, bank(-13)] })
   await openCard(page)
   await revealBackpack(page)
 
   const assets = passport(page).locator('.ppt-passport-assets')
   await expect(assets).toBeVisible()
-  await expect(assets.locator('dt, dd')).toHaveText(['積分', '-13', '小魚乾', '0', '貓餅乾', '0'])
+  await expect(assets.locator('.ppt-passport-assets__total :is(dt, dd)')).toHaveText(['積分', '-13'])
+  await expect(assets.locator('.ppt-passport-assets__breakdown')).toHaveCount(0)
   await expect(assets).not.toContainText(/[-−](?:0|1)(?!\d)/)
 })
 

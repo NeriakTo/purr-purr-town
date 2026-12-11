@@ -1,5 +1,6 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useLayoutEffect, useRef } from 'react'
+import { formatDeviceDate, machineDate } from '../map/today.js'
 import Icon from '../ui/Icon.jsx'
 import { openVillagerPassport } from '../passport/open-passport.js'
 import Fold from './Fold.jsx'
@@ -41,12 +42,14 @@ function Unassigned({ cards, onOpenCard, showAdd, writePolicy, addGroups }) {
   )
 }
 
-export default function Plaza({ resultRound, overview } = {}) {
+export default function Plaza({ resultRound, overview, children } = {}) {
   const writePolicy = useClassWritePolicy()
   const plaza = usePlaza(overview?.taskId)
   const currentTask = overview && plaza?.taskStatuses.tasks.get(overview.taskId)
   const task = overview ?? resultRound
-  const date = task?.date?.slice(5).split('-').map(Number).join('/')
+  const roundDay = !task?.date && !overview && Number.isFinite(resultRound?.createdAt)
+    ? machineDate(formatDeviceDate(new Date(resultRound.createdAt))) : null
+  const date = (task?.date ?? roundDay)?.slice(5).split('-').map(Number).join('/')
   const root = useRef(null)
   const mobileFocus = overview?.taskId ?? (resultRound?.registeredSeq ? resultRound.roundId : null)
   useLayoutEffect(() => {
@@ -56,7 +59,7 @@ export default function Plaza({ resultRound, overview } = {}) {
   }, [mobileFocus])
   function resultCard(card) {
     const status = plazaTaskStatus(plaza.taskStatuses, task.taskId, card.studentId)
-    return { ...card, taskStatus: status,
+    return { ...card, taskStatus: status, checkinResult: Boolean(resultRound && !overview),
       taskQueued: overview && plazaTaskIsQueued(plaza.taskStatuses, task.taskId, card.studentId) }
   }
   function resultSquad(squad) {
@@ -74,7 +77,7 @@ export default function Plaza({ resultRound, overview } = {}) {
       <div className="ppt-plaza__title ppt-look-panel__head">
         <h2 className="ppt-plaza__heading ppt-look-panel__title"><Icon src={PLAZA_ICON.src} src2x={PLAZA_ICON.src2x} size={PLAZA_ICON.size} />村民廣場</h2>
         {task ? <div className="ppt-plaza__result-task"><strong>{overview && '現況｜'}{currentTask ? taskName(currentTask.value) : task.title}</strong>
-          {date && <span>{overview ? [`截止 ${date}`, plaza?.assignment].filter(Boolean).join('｜') : `${date}｜全班`}</span>}</div> :
+          {date && <span>{overview ? [`截止 ${date}`, plaza?.assignment].filter(Boolean).join('｜') : date}</span>}</div> :
           plaza !== undefined && <PlazaCounts counts={plaza.counts} />}
         {overview && <button type="button" className="ppt-button" onClick={overview.close}>關掉</button>}
       </div>
@@ -97,6 +100,7 @@ export default function Plaza({ resultRound, overview } = {}) {
           </div>
         </>
       )}
+      {children}
     </div>
   )
 }

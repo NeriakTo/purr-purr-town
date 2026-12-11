@@ -178,6 +178,49 @@
   margin: 0; line-height: 20px; overflow-wrap: anywhere; white-space: normal; text-align: start;
 }
 
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task {
+  display: flex; align-items: baseline; gap: 10px;
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task strong { font: var(--ppt-look-strong); }
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza__result-task span {
+  flex: none; color: var(--ppt-look-text-2); font: 400 13px/18px var(--ppt-look-font);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card.ppt-plaza-card--result {
+  height: 148px; padding: 12px 10px 10px; text-align: center;
+  background: var(--result-tint, var(--ppt-look-card)); border-color: var(--result-edge, var(--ppt-look-line));
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card--result[data-result-status="miss"] {
+  --result-tint: var(--ppt-look-pink-tint); --result-status-ink: var(--ppt-look-pink-deep);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card--result[data-result-status="late"] {
+  --result-tint: var(--ppt-look-apricot-tint); --result-status-ink: var(--ppt-look-apricot-deep);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card--result:is([data-result-status="leave"], [data-result-status="ex"]) {
+  --result-tint: var(--ppt-look-gray-tint); --result-status-ink: var(--ppt-look-text-2);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card--result[data-result-status="re"] {
+  --result-tint: var(--ppt-look-teal-tint); --result-status-ink: var(--ppt-look-teal-deep);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card--result[data-result-status="ok"] {
+  --result-status-ink: var(--ppt-look-mint-deep);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card--result:not([data-result-status="ok"]) {
+  --result-edge: color-mix(in srgb, var(--result-status-ink, var(--ppt-look-line-strong)) 45%, var(--ppt-look-card));
+  background: var(--result-tint, var(--ppt-look-bg));
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card__result-person {
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 6px;
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card__name {
+  display: block; font: var(--ppt-look-strong); text-align: center; white-space: nowrap;
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card__result-status {
+  order: 1; margin-top: auto; gap: 4px; white-space: nowrap;
+  font: 700 13px/18px var(--ppt-look-font);
+}
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card__result-status .ppt-plaza-card__seat { position: absolute; }
+.ppt-plaza[data-checkin-round]:not([data-task-overview]) .ppt-plaza-card__result-status > svg { width: 15px; height: 15px; }
+
 @container ppt-shell (width < 611px) {
   .ppt-plaza-card.ppt-plaza-card--result { --result-avatar-size: 28px; height: 70px; }
 }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { undersizedControls } from './appearance-hit-area.js'
 import { expectCheckinReturn } from './checkin-fixture.js'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,6 +12,7 @@ const evidence = process.env.PPT_CHECKIN_RESULT_SCREENSHOTS
 const title = '數學習作 p.12'
 const otherTitle = '閱讀習作 第三課'
 const footer = '.ppt-checkin-result'
+const resultButtons = 'button:not([disabled])'
 const dimensions = [[1180, 820], [1440, 900], [390, 844]]
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const task = (page, label) => page.locator('.ppt-today-card').filter({ hasText: label })
@@ -91,11 +93,12 @@ async function fullDetail(page, width, label) {
 }
 
 async function measure(page, selector) {
-  return page.evaluate(selector => {
+  return page.evaluate(({ selector, resultButtons }) => {
     const bar = document.querySelector(selector)
     const plaza = document.querySelector('.ppt-work-col--plaza').getBoundingClientRect()
+    const panel = bar.closest('.ppt-plaza')
     const rect = bar.getBoundingClientRect()
-    const inputs = [...bar.querySelectorAll('button:not([disabled])')].map(node => {
+    const inputs = [...bar.querySelectorAll(resultButtons)].map(node => {
       const { width, height } = node.getBoundingClientRect()
       return { name: node.textContent.trim(), width, height }
     })
@@ -109,7 +112,10 @@ async function measure(page, selector) {
       viewport: [innerWidth, innerHeight],
       shellWidth: document.querySelector('.ppt-shell').getBoundingClientRect().width,
       clientWidth: document.documentElement.clientWidth,
-      height: rect.height, width: rect.width, left: rect.left, bottom: innerHeight - rect.bottom,
+      height: rect.height, width: rect.width, left: rect.left,
+      bottom: innerHeight - rect.bottom,
+      panelBottomGap: panel && panel.getBoundingClientRect().bottom - rect.bottom,
+      withinViewport: rect.top >= 0 && rect.bottom <= innerHeight,
       plazaWidth: plaza.width, plazaLeft: plaza.left,
       columnDirection: getComputedStyle(document.querySelector('.ppt-work-page')).flexDirection,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -117,7 +123,7 @@ async function measure(page, selector) {
       hidden: getComputedStyle(bar).visibility === 'hidden',
       minText: Math.min(...sizes), inputs,
     }
-  }, selector)
+  }, { selector, resultButtons })
 }
 
 async function measureResult(page) {
@@ -125,19 +131,36 @@ async function measureResult(page) {
     const { width, left, plazaWidth, plazaLeft } = await measure(page, footer)
     return Math.max(Math.abs(plazaWidth - width), Math.abs(plazaLeft - left))
   }).toBeLessThan(0.05)
-  return measure(page, footer)
+  const measured = await measure(page, footer)
+  if (measured.columnDirection === 'row') {
+    measured.undersized = await result(page).locator(resultButtons).evaluateAll(undersizedControls)
+  }
+  return measured
 }
 
 function expectGeometry(value, width) {
   expect(value.overflow).toBe(0)
   expect(value.width).toBeCloseTo(value.plazaWidth, 1)
   expect(value.left).toBeCloseTo(value.plazaLeft, 1)
-  expect(value.bottom).toBe(0)
-  expect(value.minText).toBeGreaterThanOrEqual(12)
-  for (const input of value.inputs) {
-    expect(Math.min(input.width, input.height), input.name).toBeGreaterThanOrEqual(44)
+  if (value.columnDirection === 'row') {
+    expect(value.panelBottomGap).not.toBeNull()
+    expect(Math.abs(value.panelBottomGap)).toBeLessThanOrEqual(0.5)
+    expect(value.withinViewport).toBe(true)
+  } else {
+    expect(value.columnDirection).toBe('column')
+    expect(value.bottom).toBe(0)
   }
-  if (width !== 390) expect(value.height).toBeLessThanOrEqual(width === 1440 ? 72 : 120)
+  expect(value.minText).toBeGreaterThanOrEqual(12)
+  if (value.columnDirection === 'row') {
+    expect(value.undersized).toEqual([])
+    for (const input of value.inputs) expect(input.height, input.name).toBe(36)
+    expect(value.height).toBeLessThanOrEqual(128)
+  } else {
+    for (const input of value.inputs) {
+      expect(Math.min(input.width, input.height), input.name).toBeGreaterThanOrEqual(44)
+    }
+    if (width !== 390) expect(value.height).toBeLessThanOrEqual(width === 1440 ? 72 : 120)
+  }
 }
 
 async function expectCenterHit(locator) {

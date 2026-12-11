@@ -159,7 +159,7 @@ export async function startStudent(page, initial = true) {
 export async function stopStudent(page) {
   await button(screen(page), '退出').click()
   const exit = page.getByRole('alertdialog', { name: '退出學生點收' })
-  await exit.getByLabel('老師密碼', { exact: true }).fill('2468')
+  await exit.getByLabel('老師密碼（4 位數）', { exact: true }).fill('2468')
   await button(exit, '確認').click()
   await expect(page.locator('[data-page="work"]')).toBeVisible()
 }

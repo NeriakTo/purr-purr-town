@@ -155,7 +155,7 @@ for (const width of [1180, 1163, 1440]) {
       'background-color': 'rgba(0, 0, 0, 0)', 'border-top-width': '0px', 'box-shadow': 'none', 'row-gap': '4px',
     }, '主體')
     await expectStyle(page, CARD + ' .ppt-today-card__type', {
-      height: '22px', 'border-top-left-radius': '6px', 'font-size': '12px', 'font-weight': '600',
+      height: '22px', 'border-top-left-radius': '6px', 'font-size': '13px', 'font-weight': '600',
     }, '類型標籤')
     await expectStyle(page, CARD + ' .ppt-today-card__name', { 'font-size': '15px', 'font-weight': '700', color: 'var(--ppt-look-text)' }, '作業名')
     await expectStyle(page, CARD + ' .ppt-today-card__detail', { 'font-size': '13px', 'font-weight': '400', color: 'var(--ppt-look-text-2)' }, '第二行')

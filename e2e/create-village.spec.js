@@ -259,7 +259,7 @@ test('未建成標記擋舊學生點收頁直接送出', async ({ page }) => {
   await photo(page, '未建成學生點收')
   await button(screen, '退出').click()
   const exit = page.getByRole('alertdialog', { name: '退出學生點收', exact: true })
-  await exit.getByLabel('老師密碼', { exact: true }).fill(digits)
+  await exit.getByLabel('老師密碼（4 位數）', { exact: true }).fill(digits)
   await button(exit, '確認').click()
   await expect(screen).toHaveCount(0)
   expect(await queue(page)).toEqual(previous)

@@ -4,7 +4,7 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { revealWorkFunctions } from './work-menu-fixture.js'
 import { enter, openCard, passport, task, DAY } from './passport-fixture.js'
-import { controlHitArea } from './appearance-hit-area.js'
+import { controlHitArea, undersizedControls } from './appearance-hit-area.js'
 
 const title = '測試作業'
 const screenshots = process.env.PPT_BUTTON_SCREENSHOTS
@@ -25,7 +25,7 @@ const look = locator => locator.evaluate(element => {
   const style = getComputedStyle(element)
   const { width, height } = element.getBoundingClientRect()
   return {
-    width, height, radius: style.borderBottomLeftRadius, border: style.borderBottomStyle,
+    width, height, radius: style.borderBottomLeftRadius, border: style.borderBottomStyle, opacity: Number(style.opacity),
     edge: style.borderBottomColor, shadow: style.boxShadow, color: style.color, face: style.backgroundColor,
     font: parseFloat(style.fontSize), focus: element.matches(':focus-visible'),
     outline: style.outlineStyle, outlineWidth: style.outlineWidth,
@@ -84,6 +84,51 @@ async function verifyTab(page, target) {
   expect(appearance.shadow).toMatch(/0px 4px 0px 0px(?:,|$)/)
 }
 
+const surface = 'rgb(255, 255, 255)'
+const shadow = 'rgba(62, 50, 35, 0.06) 0px 1px 2px 0px'
+const classroomButton = { height: 36, radius: '10px', border: 'solid', shadow, color: 'rgb(62, 74, 82)', face: surface, font: 14 }
+
+async function verifyClassroom(locator, info, expected = {}, disabled = false) {
+  await expect(locator).toBeVisible()
+  if (disabled) await expect(locator).toBeDisabled()
+  else await expect(locator).toBeEnabled()
+  const { height, radius, border, shadow, color, face, font } = await look(locator)
+  const appearance = { height, radius, border, shadow, color, face, font }
+  await info.attach(await locator.getAttribute('aria-label') || await locator.innerText(), {
+    body: JSON.stringify({ ...appearance, area: await locator.evaluate(controlHitArea) }), contentType: 'application/json',
+  })
+  expect(appearance).toEqual({ ...classroomButton, ...expected })
+  expect(contrast(color, face === 'rgba(0, 0, 0, 0)' ? surface : face)).toBeGreaterThanOrEqual(4.5)
+  expect(await locator.evaluateAll(undersizedControls)).toEqual([])
+}
+
+async function verifyClassroomTab(page, target, expectedShadow) {
+  await target.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(target).not.toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(target).toBeFocused()
+  const { focus, outline, outlineWidth, outlineOffset, outlineColor, shadow } = await look(target)
+  expect({ focus, outline, outlineWidth, outlineOffset, shadow })
+    .toEqual({ focus: true, outline: 'solid', outlineWidth: '2px', outlineOffset: '3px', shadow: expectedShadow })
+  expect(contrast(outlineColor, surface)).toBeGreaterThanOrEqual(3)
+}
+
+async function verifyClassroomSelection(locator, info, height) {
+  await verifyClassroom(locator, info, {
+    height, face: 'rgb(234, 246, 238)', shadow: 'rgba(47, 125, 82, 0.16) 0px 0px 0px 4px, ' + shadow,
+  })
+  await expect(locator.locator('.ppt-look-sel-check')).toHaveCount(1)
+  expect(await locator.evaluate(element => {
+    const style = getComputedStyle(element)
+    const mark = element.querySelector('.ppt-look-sel-check').getBoundingClientRect()
+    const hit = getComputedStyle(element, '::after')
+    return { border: style.borderWidth, edge: style.borderColor, weight: style.fontWeight,
+      mark: [mark.width, mark.height], hit: [hit.backgroundColor, hit.transform] }
+  })).toEqual({ border: '2px', edge: 'rgb(47, 125, 82)', weight: '700',
+    mark: [16, 16], hit: ['rgba(0, 0, 0, 0)', 'none'] })
+}
+
 async function snapshot(page, name) {
   if (!screenshots) return
   const { width } = page.viewportSize()
@@ -117,15 +162,11 @@ for (const width of [1180, 390]) {
       const leave = button(page.locator('.ppt-checkin-head'), '離開')
       const selected = footer.locator('button[data-ppt-status][aria-pressed="true"]')
       await page.locator('.ppt-checkin-card__mark').first().click()
-      await verify(complete, '主要', info)
-      await verify(leave, '一般', info)
-      await verify(selected, '已選狀態', info)
-      const marker = await selected.evaluate(element => {
-        const style = getComputedStyle(element, '::after')
-        return { width: style.width, height: style.height, content: style.content }
-      })
-      expect(marker).toEqual({ width: '7px', height: '7px', content: '""' })
-      await verifyTab(page, complete)
+      const height = width === 390 ? 44 : 36
+      await verifyClassroom(complete, info, { height, shadow: 'none', color: surface, face: 'rgb(47, 125, 82)' })
+      await verifyClassroom(leave, info, { height })
+      await verifyClassroomSelection(selected, info, height)
+      await verifyClassroomTab(page, complete, 'rgb(22, 82, 120) 0px 0px 0px 0px')
       await snapshot(page, '點收')
     })
 
@@ -136,16 +177,17 @@ for (const width of [1180, 390]) {
       }), title)
       const result = page.locator('.ppt-checkin-result')
       const undo = button(result, '復原這次點收')
-      await verify(result.getByRole('button', { name: /^展開逐筆/ }), '一般', info)
-      await verify(undo, '慎用入口', info)
+      const height = width === 390 ? 44 : 36
+      await verifyClassroom(result.getByRole('button', { name: /^展開逐筆/ }), info, { height })
+      await verifyClassroom(undo, info, { height, color: 'rgb(185, 56, 58)' })
       await snapshot(page, '點收結果')
       await undo.click()
       const dialog = page.getByRole('alertdialog', { name: '復原這次點收？' })
       const cancel = button(dialog, '取消')
       const confirm = button(dialog, '確認復原')
-      await verify(cancel, '一般', info)
-      await verify(confirm, '慎用確認', info)
-      await verifyTab(page, cancel)
+      await verifyClassroom(cancel, info)
+      await verifyClassroom(confirm, info, { shadow: 'none', color: surface, face: 'rgb(185, 56, 58)' })
+      await verifyClassroomTab(page, cancel, 'rgb(185, 200, 210) 0px 0px 0px 0px')
       await snapshot(page, '復原小框')
     })
 
@@ -154,14 +196,25 @@ for (const width of [1180, 390]) {
       await openCard(page)
       const dialog = passport(page)
       const row = dialog.locator('[data-task-id="button-sample"]')
-      await verify(button(row, '缺交'), '繳交狀態', info)
-      await verify(button(dialog, '批次請假'), '一般', info)
+      await verifyClassroom(button(row, '缺交'), info)
+      await verifyClassroomSelection(button(row, '待收'), info, 36)
+      await verifyClassroom(button(dialog, '批次請假'), info, { height: 44 })
       const close = button(dialog, '關閉')
-      await verify(close, '共用關閉', info)
-      await verifyTab(page, dialog.getByRole('tab', { name: '任務' }))
+      await verifyClassroom(close, info, {
+        height: 32, radius: '8px', border: 'none', shadow: 'none', color: 'rgb(107, 116, 123)', face: 'rgba(0, 0, 0, 0)', font: 26,
+      })
+      await verifyClassroomTab(page, dialog.getByRole('tab', { name: '任務' }), 'none')
       await snapshot(page, '護照任務')
       await dialog.getByRole('tab', { name: '編輯資料' }).click()
-      await verify(button(dialog, '儲存變更'), '停用', info)
+      const save = button(dialog, '儲存變更')
+      const name = dialog.getByLabel('村民姓名')
+      const originalName = await name.inputValue()
+      await name.fill(originalName + '改')
+      await expect(save).toBeEnabled()
+      const { border, face, color, height } = await look(save)
+      await name.fill(originalName)
+      await verifyClassroom(save, info, { border, face, color, height, shadow: 'none' }, true)
+      expect((await look(save)).opacity).toBe(0.45)
       await snapshot(page, '護照編輯')
       await dialog.getByRole('tab', { name: '存摺與操作' }).click()
       await snapshot(page, '護照存摺')

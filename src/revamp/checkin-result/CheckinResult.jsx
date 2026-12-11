@@ -210,8 +210,8 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
     </ul>
     <p><strong>復原之後不能再取消，要重收請再點收一次。</strong></p></>}
     <NestedActions>
-      <ResultButton buttonRef={cancel} className="ppt-checkin-result-confirm__cancel" onClick={close}>取消</ResultButton>
-      <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
+      <ResultButton buttonRef={cancel} className="ppt-checkin-result-confirm__cancel ppt-look-btn" onClick={close}>取消</ResultButton>
+      <NestedButton className="ppt-button--danger ppt-look-btn ppt-look-btn--danger-solid" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
     </NestedActions>
   </div>
 }
@@ -349,12 +349,13 @@ export default function CheckinResult({ result }) {
     const node = root.current
     const bar = footer.current
     const column = node.closest('.ppt-work-col--plaza')
+    const shell = column.closest('.ppt-shell')
     const viewport = document.documentElement
     function measure() {
       const rect = column.getBoundingClientRect()
       node.style.setProperty('--checkin-result-left', `${rect.left}px`)
       node.style.setProperty('--checkin-result-width', `${rect.width}px`)
-      viewport.style.setProperty('--checkin-result-space', `${bar.offsetHeight + 16}px`)
+      viewport.style.setProperty('--checkin-result-space', shell.clientWidth < 1024 ? `${bar.offsetHeight + 16}px` : '0px')
     }
     const observer = new ResizeObserver(measure)
     observer.observe(column)
@@ -391,23 +392,23 @@ export default function CheckinResult({ result }) {
             <p><strong>點收完成</strong><span title={model.round.title}>{model.round.title}</span></p>
           </div>
           <div className="ppt-checkin-receipt__counts">
-            <span><b>{buckets.established}</b> 筆已成立</span>
-            <span><b>{buckets.pending}</b> 筆待送</span>
-            {buckets.failed > 0 && <span><b>{buckets.failed}</b> 筆沒送成</span>}
-            {model.unconfirmed > 0 && <span><b>{model.unconfirmed}</b> 筆尚未確認</span>}
+            <span className="ppt-look-pill ppt-look-pill--mint"><b>{buckets.established}</b> 筆已成立</span>
+            <span className="ppt-look-pill ppt-look-pill--sky"><b>{buckets.pending}</b> 筆待送</span>
+            {buckets.failed > 0 && <span className="ppt-look-pill ppt-look-pill--pink"><b>{buckets.failed}</b> 筆沒送成</span>}
+            {model.unconfirmed > 0 && <span className="ppt-look-pill ppt-look-pill--gray"><b>{model.unconfirmed}</b> 筆尚未確認</span>}
           </div>
         </div>}
       {writeReason && <div className="ppt-checkin-result__summary"><p>{writeReason}</p></div>}
       <div className="ppt-checkin-result__actions">
-        <ResultButton buttonRef={expandButton} label={attention ? `展開逐筆，${attention}` : undefined}
+        <ResultButton className="ppt-look-btn" buttonRef={expandButton} label={attention ? `展開逐筆，${attention}` : undefined}
           onClick={event => showDetail(event.currentTarget)}>
           <span className="ppt-checkin-result__action-label"><LineIcon name="chevD" />展開逐筆</span>
           {attention && <span className="ppt-checkin-result__attention">{attention}</span>}
         </ResultButton>
-        {model.canOpenConfirm && <ResultButton className="ppt-button--caution" onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
+        {model.canOpenConfirm && <ResultButton className="ppt-button--caution ppt-look-btn ppt-look-btn--danger" onClick={event => openConfirm(identity, event.currentTarget, { fallback })}>
           <span className="ppt-checkin-result__action-label"><LineIcon name="re" />復原這次點收</span>
         </ResultButton>}
-        <ResultButton onClick={async event => {
+        <ResultButton className="ppt-look-btn" onClick={async event => {
           const page = event.currentTarget.closest('.ppt-page')
           if (await setHidden(true)) focusTask(model.round.taskId, page)
         }}>關掉</ResultButton>

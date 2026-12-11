@@ -46,8 +46,8 @@ for (const width of [1440, 1180, 1024, 820, 390]) {
     await checkStyle(dateRow(page), { display: 'flex', gap: '8px' })
     await checkStyle(dateRow(page).locator('time'), { 'font-size': '16px', 'font-weight': '700', color: 'var(--ppt-look-text)' })
     await checkStyle(dateRow(page).getByText('今天', { exact: true }), {
-      height: '22px', 'font-size': '12px', 'font-weight': '600', color: 'var(--ppt-look-mint-deep)', 'border-radius': '6px',
-      'background-color': 'var(--ppt-look-mint-tint)', 'line-height': '16px', 'padding-left': '8px', 'padding-right': '8px',
+      height: '22px', 'font-size': '13px', 'font-weight': '600', color: 'var(--ppt-look-mint-deep)', 'border-radius': '6px',
+      'background-color': 'var(--ppt-look-mint-tint)', 'line-height': '18px', 'padding-left': '8px', 'padding-right': '8px',
     })
     expect(await first.evaluate(element => element.closest(".ppt-work-scroll"))).toBeNull()
     await expect(page.locator(`${column} .ppt-board .ppt-work-scroll`)).toHaveCount(1)
