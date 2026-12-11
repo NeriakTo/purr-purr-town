@@ -1130,4 +1130,59 @@ test.describe('空座號學生的訂正畫面', () => {
     await expect.soft(root.locator('.ppt-correction-select .ppt-correction-meta'))
       .toHaveText(['2026/12/09｜測試備註', '2026/12/10｜測試備註'])
   })
+
+  test('退回復原受阻使用裝置時間，沒有時間時保留姓名', async ({ page, context }) => {
+    const { server } = await openSeatTracking(page, context, taskId => duo(taskId, 'returned'))
+    const actor = { name: '測試老師' }
+    for (const [index, number] of [3, 7].entries()) {
+      const redo = await seatRoundAction(seatRows(page).filter({ hasText: '測試0' + number }), '退回重訂')
+      await button(redo, '退回重訂').click()
+      await expect(result(page).getByText('已成立 1 筆', { exact: true })).toBeVisible()
+      const op = server.operations.filter(item => item.type === 'correction.redo').at(-1)
+      const committedAt = server.receipt(op.op_id).committed_at
+      if (index === 0) server.blockUndo(number)
+      else server.blockUndo(number, {
+        reason: 'basis_changed', correction_id: op.payload.next_correction_id, rev: 2,
+        value: { status: 'required' }, actor,
+      })
+      const localTime = await page.evaluate(iso => {
+        const date = new Date(iso)
+        const hour = String(date.getHours()).padStart(2, '0')
+        const minute = String(date.getMinutes()).padStart(2, '0')
+        return `${date.getMonth() + 1}/${date.getDate()} ${hour}:${minute}`
+      }, committedAt)
+      await button(result(page), '復原退回重訂').click()
+      await result(page).locator('.ppt-correction-conflict').click()
+      const issue = page.getByRole('alertdialog', { name: '這一筆撤不了', exact: true })
+      await expect(issue.locator('dt').last()).toHaveText('誰改的')
+      await expect.soft(issue.locator('dd').last()).toHaveText(index === 0 ? actor.name + ' ' + localTime : actor.name)
+      await button(issue, '關掉').click()
+      await button(result(page), '關掉').click()
+    }
+  })
+
+  test('訂正完成的復原受阻只顯示名字', async ({ page, context }) => {
+    await openSeatTracking(page, context, taskId => duo(taskId, 'required'))
+    await selectSeat(seatRows(page).last()).click()
+    await button(tracking(page), '送出 1 人').click()
+    await expect(result(page).getByText('已成立 1 筆', { exact: true })).toBeVisible()
+    const committedAt = '2026-12-01T14:05:09.000Z'
+    await page.route(`${origin}/api/v2/ops`, async route => {
+      const ops = route.request().postDataJSON()?.ops
+      if (!ops?.length || ops.some(op => op.type !== 'op.undo')) return route.fallback()
+      await route.fulfill({ json: {
+        server_time: committedAt, class_seq: 3, receipts: ops.map(op => ({
+          op_id: op.op_id, replayed: false, status: 'rejected', code: 'UNDO_CONFLICT',
+          class_seq: null, committed_at: null, changes: [], warnings: [],
+          result: { noop: false, transactions: [], effects_added: [], effects_reversed: [] },
+          current: { reason: 'basis_changed', actor: { name: '測試老師' }, committed_at: committedAt },
+        })),
+      } })
+    })
+    await button(result(page), '復原').click()
+    await result(page).locator('.ppt-correction-conflict').click()
+    const issue = page.getByRole('alertdialog', { name: '這一筆撤不了', exact: true })
+    await expect(issue.locator('dt').last()).toHaveText('誰改的')
+    await expect(issue.locator('dd').last()).toHaveText('測試老師')
+  })
 })
