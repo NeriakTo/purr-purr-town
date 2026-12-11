@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { shownDate } from './date-field-fixture.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -543,7 +544,7 @@ test.describe('訂正退回與改期', () => {
       await expect(tracking(page).getByText('已退回', { exact: true })).toBeVisible()
       const due = await roundAction(page, 2, '改期限', 2)
       const date = due.getByLabel('期限（可空白）', { exact: true })
-      await expect(date).toHaveValue(nextDue)
+      await expect(date).toHaveValue(shownDate(nextDue))
       await expect(date).toBeFocused()
       await date.fill('2026-12-20')
       await screenshot(page, `L12-${width}-改期`)
@@ -553,7 +554,7 @@ test.describe('訂正退回與改期', () => {
       expect(server.operations.at(-1)).toMatchObject({ type: 'correction.set_due', expect: { rev: 1 },
         payload: { correction_id: nextId, due_on: '2026-12-20' } })
       await roundAction(page, 2, '改期限', 2)
-      await expect(date).toHaveValue('2026-12-20')
+      await expect(date).toHaveValue('2026/12/20')
       await button(due, '清空期限').click()
       expect(server.operations).toHaveLength(4)
       await expect(date).toHaveValue('')
@@ -760,7 +761,7 @@ test.describe('訂正退回與改期', () => {
       await context.setOffline(true)
       server.unavailable(true)
       const form = await roundAction(page, 7, label)
-      await form.locator('input[type=date]').fill('2026-12-20')
+      await form.locator('[data-date-field] input').fill('2026-12-20')
       await button(form, submit).click()
       await expect(result(page).getByText(label + '待送')).toBeVisible()
       const [queued] = (await inspect(page)).queue
@@ -810,7 +811,7 @@ test('普通示範冷開可退回及清空並重載確認，沒有後端請求',
   await expect(result(page).getByText('已成立 1 筆')).toBeVisible()
   const due = await roundAction(page, 7, '改期限', 2)
   const date = due.getByLabel('期限（可空白）', { exact: true })
-  await expect(date).toHaveValue('2026-12-20')
+  await expect(date).toHaveValue('2026/12/20')
   await button(due, '清空期限').click()
   await button(due, '儲存變更').click()
   await expect(result(page).getByText('改期限', { exact: true })).toBeVisible()
@@ -860,7 +861,7 @@ for (const [type, action, submit] of [
     await start(page, server, 7)
     await openTracking(page)
     const form = await roundAction(page, 7, action)
-    await form.locator('input[type=date]').fill('2026-12-20')
+    await form.locator('[data-date-field] input').fill('2026-12-20')
     server.unavailable(true)
     await context.setOffline(true)
     await button(form, submit).click()
@@ -906,7 +907,7 @@ for (const [state, reason] of [
     const original = await inspect(page)
     await page.evaluate(({ state, scope }) => window.__pptTest.studentMode.setClassState(state, scope), { state, scope: DEMO_SCOPE })
     await expect(form.getByText(reason, { exact: true })).toBeVisible()
-    await expect(date).toHaveValue('2026-12-20')
+    await expect(date).toHaveValue('2026/12/20')
     await expect(date).toBeDisabled()
     await expect(button(form, '儲存變更')).toBeDisabled()
     await date.press('Enter')
@@ -933,12 +934,12 @@ test('另一分頁先改輪次版本及切班時，未送出的改期表單零�
   await page.evaluate(row => window.__pptTest.board.loadConfirmed({ rows: [row], class_seq: 2 }), external)
   await button(form, '儲存變更').click()
   await expect(form.getByRole('alert')).toHaveText('訂正狀態已更新。')
-  await expect(date).toHaveValue('2026-12-20')
+  await expect(date).toHaveValue('2026/12/20')
   expect((await inspect(page)).queue).toEqual([])
   expect(server.operations).toEqual([])
   await page.keyboard.press('Escape')
   await roundAction(page, 7, '改期限')
-  await expect(date).toHaveValue('2026-12-28')
+  await expect(date).toHaveValue('2026/12/28')
   await page.evaluate(scope => window.__pptTest.board.enterScope(scope),
     { ...DEMO_SCOPE, classId: 'b4c91230-3a45-4e3f-b894-d265901ac8be' })
   await expect(form).toHaveCount(0)

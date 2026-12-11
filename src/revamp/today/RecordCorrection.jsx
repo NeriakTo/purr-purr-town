@@ -4,6 +4,7 @@ import { recordCorrectionSeats } from '../correction/record-correction-seats.js'
 import { correctionSendError, isCurrentCorrectionClass, sendCorrectionBatch } from '../correction/work-correction.js'
 import { projectors } from '../ops/index.js'
 import { useAssignmentRows } from '../read/use-assignment-rows.js'
+import DateField from '../ui/DateField.jsx'
 import LookChoice from '../ui/LookChoice.jsx'
 import '../correction/correction.css'
 
@@ -97,8 +98,12 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
           </div>
         </section>
         <section className="ppt-correction-entry__panel ppt-correction-entry__fields">
-      <label>期限（選填）<input type="date" value={dueOn} onChange={event => setDueOn(event.target.value)} disabled={busy || !current} /></label>
-      <label>備註（選填）<input value={note} onChange={event => setNote(event.target.value)} maxLength={100} disabled={busy || !current} /></label>
+          <label className="ppt-correction-entry__field">期限（選填）
+            <DateField className="ppt-correction-entry__input" value={dueOn} onChange={setDueOn} disabled={busy || !current} />
+          </label>
+          <label className="ppt-correction-entry__field">備註（選填）
+            <input className="ppt-correction-entry__input" value={note} onChange={event => setNote(event.target.value)} maxLength={100} disabled={busy || !current} />
+          </label>
         </section>
       </div>
       <div className="ppt-correction-actions ppt-correction-entry__footer">

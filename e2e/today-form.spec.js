@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { controlHitArea } from './appearance-hit-area.js'
+import { shownDate } from './date-field-fixture.js'
 import process from 'node:process'
 import { join } from 'node:path'
 import { DEFAULT_SUBJECTS, DEFAULT_TASK_TYPES, nextDay } from '../src/revamp/today/today-model.js'
@@ -158,7 +159,7 @@ for (const width of [1180, 1440, 390]) {
       { label: '任務名稱', kind: 'text', value: '', hint: null, name: '任務名稱', described: null },
       { label: '任務類型', kind: 'select', value: '作業', hint: null, name: '任務類型', described: null },
       { label: '頁碼', kind: 'text', value: '', hint: null, name: '頁碼', described: null },
-      { label: '截止日', kind: 'date', value: nextDay(today), hint: null, name: '截止日', described: null },
+      { label: '截止日', kind: 'text', value: shownDate(nextDay(today)), hint: null, name: '截止日', described: null },
       { label: '科目（選填）', kind: 'radiogroup', value: '', hint: null, name: null, described: null },
     ])
     const subjects = page.getByRole('radiogroup', { name: '科目（選填）', exact: true })
@@ -183,12 +184,16 @@ for (const width of [1180, 1440, 390]) {
     }, '表單外框')
     await expectStyle(page, `${FORM} .ppt-today-form__label`, { 'font-size': '12px', 'font-weight': '700', color: 'var(--ppt-text)' }, '標籤')
     await expect(page.locator(`${FORM} .ppt-today-form__hint`)).toHaveCount(0)
-    for (const selector of [`${FORM} input[type="text"]`, `${FORM} select`, `${FORM} input[type="date"]`]) {
+    for (const selector of [`${FORM} input[type="text"]`, `${FORM} select`]) {
       await expectStyle(page, selector, {
         'min-height': '44px', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-left-radius': 'var(--ppt-r-2)',
         'padding-left': '10px', 'padding-right': '10px', color: 'var(--ppt-text)',
       }, selector)
     }
+    await expectStyle(page, `${FORM} [data-date-field] input`, {
+      'min-height': '44px', 'border-top-width': '1px', 'border-top-color': 'var(--ppt-btn-line)', 'border-top-left-radius': 'var(--ppt-r-2)',
+      'padding-left': '10px', 'padding-right': '38px', color: 'var(--ppt-text)',
+    }, `${FORM} [data-date-field] input`)
 
     // 底部靠右「取消」「發布」，間距 6；空表單不能發布
     const cancel = page.locator(FORM).getByRole('button', { name: '取消', exact: true })
@@ -238,14 +243,14 @@ for (const width of [1180, 1440, 390]) {
     // 改過之後按「取消」：收起、焦點回到鈕；再展開時欄位是預設值
     await page.locator(`${FORM} select`).selectOption('通知單')
     await page.locator(`${FORM} input[type="text"]`).nth(1).fill('p.14')
-    await page.locator(`${FORM} input[type="date"]`).fill(today)
+    await page.locator(`${FORM} [data-date-field] input`).fill(today)
     await cancel.click()
     await expect(page.locator(FORM)).toHaveCount(0)
     await expect(publish).toBeFocused()
     await expect(publish).toHaveAttribute('aria-expanded', 'false')
     expect(await firstVillager(), '取消後第三欄第一張村民卡').toEqual(villagerBefore)
     await publish.click()
-    expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', nextDay(today), ''])
+    expect((await formFields(page)).map(field => field.value)).toEqual(['', '考試', '', shownDate(nextDay(today)), ''])
     await expect(exemptions).toHaveAttribute('aria-expanded', 'false')
     await expect(subjects.getByRole('radio', { checked: false })).toHaveCount(5)
 

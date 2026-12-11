@@ -1,0 +1,150 @@
+.ppt-date-field {
+  display: block;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.ppt-date-field > .ppt-date-field__input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ppt-date-field:not(.ppt-date-field--icon) > .ppt-date-field__input {
+  display: block;
+  cursor: default;
+}
+
+.ppt-date-field.ppt-date-field--icon > .ppt-date-field__input {
+  padding-right: 38px;
+}
+
+.ppt-date-field__icon {
+  position: absolute;
+  top: 13px;
+  right: 12px;
+  width: 18px;
+  height: 18px;
+  color: var(--ppt-look-text-3);
+  pointer-events: none;
+}
+
+.ppt-date-field.ppt-date-field--icon > .ppt-date-field__input:is(:focus, [aria-expanded="true"]) {
+  outline: none;
+  border-color: var(--ppt-look-mint-deep);
+  box-shadow: var(--ppt-look-focus);
+}
+
+.ppt-date-field[data-date-field] > .ppt-date-field__input[data-date-invalid="true"] {
+  border-color: var(--ppt-look-pink-deep);
+}
+
+.ppt-date-calendar {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+  width: 340px;
+  padding: 12px;
+  border: 1px solid var(--ppt-look-line);
+  border-radius: 14px;
+  background: var(--ppt-look-card);
+  box-shadow: var(--ppt-look-shadow-3);
+  color: var(--ppt-look-text);
+  font-family: var(--ppt-look-font);
+}
+
+.ppt-date-calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.ppt-date-calendar button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ppt-date-calendar button:focus-visible {
+  outline: 0;
+}
+
+.ppt-date-calendar__header > button {
+  color: var(--ppt-look-text-2);
+  border-radius: 10px;
+}
+
+.ppt-date-calendar__header > button:hover {
+  background: var(--ppt-look-gray-tint);
+  color: var(--ppt-look-text);
+}
+
+.ppt-date-calendar__header > button:focus-visible {
+  box-shadow: var(--ppt-look-focus);
+}
+
+.ppt-date-calendar__header > button > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ppt-date-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 44px);
+  justify-content: center;
+  gap: 1px;
+  text-align: center;
+}
+
+.ppt-date-calendar__grid > span {
+  color: var(--ppt-look-text-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.ppt-date-calendar__grid > button {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.ppt-date-calendar__grid > button > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+
+.ppt-date-calendar__grid > [data-weekend] { color: var(--ppt-look-pink-deep); }
+.ppt-date-calendar__grid > [data-adjacent] { color: var(--ppt-look-text-3); }
+.ppt-date-calendar__grid > button:hover:not([data-today], [aria-pressed="true"], :disabled) > span {
+  background: var(--ppt-look-gray-tint);
+}
+.ppt-date-calendar__grid > [aria-pressed="true"] > span {
+  background: var(--ppt-look-mint-tint);
+  box-shadow: var(--ppt-look-select-halo);
+  font-weight: 700;
+}
+.ppt-date-calendar__grid > [data-today] > span {
+  background: var(--ppt-look-mint-deep);
+  color: var(--ppt-look-card);
+  font-weight: 700;
+}
+.ppt-date-calendar__grid > button:focus-visible > span { box-shadow: var(--ppt-look-focus); }

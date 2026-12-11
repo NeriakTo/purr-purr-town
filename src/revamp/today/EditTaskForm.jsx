@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { appStore, PAGES } from '../app/app-store.js'
 import { useProjectedRows } from '../app/use-app.js'
 import { projectors } from '../ops/index.js'
+import DateField from '../ui/DateField.jsx'
 import { changedTaskFields, editSnapshot, saveTaskEdit, TASK_EDIT_LABELS } from './edit-task.js'
 import { validPublishDate } from './publish-task.js'
 import { taskName } from './today-model.js'
@@ -78,7 +79,7 @@ export default function EditTaskForm({ card, db, scope, beginWrite, finishWrite,
           value={values.page_text} onChange={change('page_text')} disabled={busy || Boolean(reason)} />
       </TaskField>
       <TaskField label={TASK_EDIT_LABELS.due_on} explicit>
-        <input type="date" className={control} value={values.due_on} onChange={change('due_on')} disabled={busy || Boolean(reason)} />
+        <DateField className={control} value={values.due_on} onChange={due_on => setValues(previous => ({ ...previous, due_on }))} disabled={busy || Boolean(reason)} />
       </TaskField>
       {(reason || failure) && <div role="alert">{reason || messages[failure] || failure}</div>}
       <div className="ppt-today-form__actions">

@@ -220,5 +220,25 @@ for (const [width, height] of sizes) {
       await home.scrollIntoViewIfNeeded()
       await check(page, '老師點收在家自學卡', width)
     })
+
+    test('日期欄位月曆', async ({ page }) => {
+      const { calendar, enterDatePage, field, openEdit, openPublish } = await import('./date-field-fixture.js')
+      const { openCorrection } = await import('./correction-checkin-fixture.js')
+      await enterDatePage(page, { width, height })
+      for (const [name, openForm, label] of [
+        ['發布', openPublish, '截止日'],
+        ['編輯', openEdit, '截止日'],
+        ['記訂正', openCorrection, '期限（選填）'],
+      ]) {
+        const root = await openForm(page)
+        const input = field(root, label)
+        await input.click()
+        await expect(calendar(page)).toBeVisible()
+        await check(page, name + ' 日期欄位月曆', width)
+        await input.press('Escape')
+        if (name === '發布') await button(root, '取消').click()
+        else await page.keyboard.press('Escape')
+      }
+    })
   })
 }

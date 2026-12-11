@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import process from 'node:process'
+import { shownDate } from './date-field-fixture.js'
 import { active, boot, button, cardButton, intercept, readLogin, signIn, storage } from './teacher-entry-fixture.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 
@@ -51,7 +52,7 @@ for (const [width, key] of [[1180, 'click'], [820, 'Enter'], [390, 'Space']]) {
     await expect(field(page, '任務類型')).toHaveValue('作業')
     await expect(field(page, '任務類型').locator('option')).toHaveText(['作業', '考試'])
     await expect(field(page, '頁碼')).toHaveValue('p.12')
-    await expect(field(page, '截止日')).toHaveValue(date)
+    await expect(field(page, '截止日')).toHaveValue(shownDate(date))
     await expect(box.getByText('指派對象')).toHaveCount(0)
     expect(await box.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
     await page.keyboard.press('Tab')

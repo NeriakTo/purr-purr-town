@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { useAppState } from '../app/use-app.js'
 import { formatDeviceDate, machineDate } from '../map/today.js'
+import DateField from '../ui/DateField.jsx'
 import { publishScopeKey, setPublishResult } from './publish-result.js'
 import { publishTask, validPublishDate } from './publish-task.js'
 import { exemptStudentsOf, nextDay, taskName } from './today-model.js'
@@ -93,7 +94,7 @@ function ClassPublishForm({ id, defaults, writeReason, onCancel, db, scope, acco
         <input className="ppt-today-form__input" type="text" disabled={Boolean(writeReason)} value={page} onChange={event => setPage(event.target.value)} />
       </Field>
       <Field label="截止日">
-        <input className="ppt-today-form__input" type="date" disabled={Boolean(writeReason)} value={dueOn} onChange={event => setDueChoice(event.target.value)} />
+        <DateField className="ppt-today-form__input" disabled={Boolean(writeReason)} value={dueOn} onChange={setDueChoice} />
       </Field>
       <PublishSubjects subjects={defaults.subjects} subject={subject} onChange={setSubjectChoice} disabled={busy || Boolean(writeReason)} />
       <PublishExemptions students={exemptStudentsOf(defaults.exemptionRoster, subject)} />

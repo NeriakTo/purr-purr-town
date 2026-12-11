@@ -297,8 +297,43 @@
 
 .ppt-correction-entry .ppt-correction-entry__fields {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 16px;
+}
+
+@media (max-width: 760px) {
+  .ppt-correction-entry .ppt-correction-entry__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ppt-correction-entry .ppt-correction-entry__field {
+  display: grid;
+  gap: 6px;
+  font: 600 13px/18px var(--ppt-look-font);
+  color: var(--ppt-look-text-2);
+}
+
+.ppt-correction-entry .ppt-correction-entry__input {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--ppt-look-line-strong);
+  border-radius: 10px;
+  background: var(--ppt-look-card);
+  font: 400 14px/22px var(--ppt-look-font);
+  color: var(--ppt-look-text);
+}
+
+.ppt-correction-entry .ppt-correction-entry__input:focus {
+  outline: none;
+  border-color: var(--ppt-look-mint-deep);
+  box-shadow: var(--ppt-look-focus);
+}
+
+.ppt-correction-entry .ppt-correction-entry__input:disabled {
+  opacity: .45;
+  cursor: not-allowed;
 }
 
 .ppt-correction-entry .ppt-correction-entry__head {

@@ -415,7 +415,7 @@ test('所看日期切換今日任務卡與第二行，發布表單仍用裝置�
     if (args.date === otherKey) {
       expect(cards.map(card => card.detail)).toEqual(['截止 11/18｜待收 14｜完成 10/24'])
       await page.getByRole('button', { name: '發布新任務', exact: true }).click()
-      await expect(page.getByLabel('截止日', { exact: true })).toHaveValue('2026-11-16')
+      await expect(page.getByLabel('截止日', { exact: true })).toHaveValue('2026/11/16')
       await expect(page.getByText('今日發布，可調整截止日期', { exact: true })).toHaveCount(0)
       await page.getByRole('button', { name: '取消', exact: true }).click()
     } else {

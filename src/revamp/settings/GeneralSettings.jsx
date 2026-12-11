@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { openNestedDialog } from '../nested/nested-dialog.js'
 import { NestedActions, NestedButton } from '../nested/NestedActions.jsx'
 import { schoolCommentClassFields, schoolCommentClassKey } from '../ops/settings.definitions.js'
+import DateField from '../ui/DateField.jsx'
 import { taskTypeCardTones } from '../ui/task-type-tone.js'
 import { SettingsHistoryOriginal } from './settings-history-destination.jsx'
 import { useSettingsHistoryDestination } from './settings-history-destination.js'
@@ -67,7 +68,7 @@ function MaintenanceCode({ value }) {
 }
 
 export function GeneralSettings({ info, taskTypes, subjects, periods, classId, schoolClass, schoolClassLocked, onSchoolClass, onInfo, onTypes, onSubjects, onPeriods,
-  entryPage, onEntry, entryFailed, disabled, affected, classField, originalText, destination: historyDestination }) {
+  onPeriodInvalid, entryPage, onEntry, entryFailed, disabled, affected, classField, originalText, destination: historyDestination }) {
   const [newType, setNewType] = useState('')
   const [problem, setProblem] = useState('')
   const typeInput = useRef(null)
@@ -168,11 +169,12 @@ export function GeneralSettings({ info, taskTypes, subjects, periods, classId, s
         <SettingsHistoryOriginal destination={periodsDestination} />
         <div className="ppt-settings__fields">
           {dateFields.map(([key, field, label]) => <label key={label}>{label}
-            <input type="date" disabled={disabled} value={periods[key]?.[field] ?? ''}
+            <DateField disabled={disabled} value={periods[key]?.[field] ?? ''}
               data-history-field={periodsDestination ? key + '.' + field : undefined}
               aria-invalid={affected.has('semesterPeriods') || undefined}
-              onChange={event => onPeriods({
-                ...periods, [key]: { ...periods[key], [field]: event.target.value || null },
+              onInvalidChange={invalid => onPeriodInvalid(key + '.' + field, invalid)}
+              onChange={value => onPeriods({
+                ...periods, [key]: { ...periods[key], [field]: value || null },
               })} />
           </label>)}
         </div>

@@ -10,7 +10,7 @@ import { DEMO_SCOPE } from '../demo/demo-class.js'
 // 改既有的列時版本加 1。每次寫完發一次資料變更通知。今天與過去截止的作業用 workPage.seedTodayTasks（有 dueOn）。
 export const name = 'plaza'
 
-const STUDENT_FIELDS = new Set(['enrollment_status', 'group_key', 'name', 'exempt_subjects'])
+const STUDENT_FIELDS = new Set(['enrollment_status', 'group_key', 'name', 'exempt_subjects', 'seat_number'])
 
 // 純函式：既有的列改幾個欄位，版本加 1（讀取同步只收版本比較新的列）。
 export function updatedRow(row, changes) {

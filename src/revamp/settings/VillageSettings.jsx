@@ -146,6 +146,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
   const { dataVersion } = useAppState()
   const [data, setData] = useState()
   const [draft, setDraft] = useState(() => new Map())
+  const [invalidPeriods, setInvalidPeriods] = useState(() => new Set())
   const [readFailed, setReadFailed] = useState(false)
   const [notice, setNotice] = useState('')
   const [conflicts, setConflicts] = useState(() => new Set())
@@ -273,6 +274,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
         return setNotice('學年度須為 1 到 20 字')
       }
     }
+    if (invalidPeriods.size) return setNotice('請輸入有效日期。')
     const plan = draftOperations(draft, scope.classId)
     if (plan.problem) return setNotice(plan.problem)
     if (!plan.items.length) {
@@ -362,6 +364,7 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
   }
 
   return <VillageSettings pin={pin} initialTab={initialTab} destination={destination}
+    canSave={draft.size > 0 || invalidPeriods.size > 0}
     backup={<ClassBackup db={db} scope={scope} metadata={data?.backup} isActive={isActive} readFailed={readFailed} />}
     clearSection={<ClearLocalClassSection db={db} scope={scope} />} panels={snapshot && {
     general: {
@@ -371,6 +374,12 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
       onInfo: value => update('class', () => value), onTypes: value => update('taskTypes', () => value),
       onSubjects: value => update('subjects', () => value),
       onPeriods: value => update('semesterPeriods', () => value), entryPage, onEntry: updateEntry, entryFailed, classField, originalText,
+      onPeriodInvalid: (field, invalid) => setInvalidPeriods(previous => {
+        const next = new Set(previous)
+        if (invalid) next.add(field)
+        else next.delete(field)
+        return next
+      }),
     },
     jobs: {
       jobs, affected, students: snapshot.students, dutyId: valueOf(jobAddress(snapshot.dutyId))?.disabled ? null : snapshot.dutyId,
@@ -415,6 +424,6 @@ export function ConnectedVillageSettings({ db, scope, activeScope, parent, pin, 
       setSemester: value => update('currentSemester', () => value || null),
     },
   }} close={() => dialogStack.closeTree(parent())} save={save} readFailed={readFailed} notCreated={data?.notCreated} writeReason={data?.writeReason}
-    busy={busy} canSave={draft.size > 0} pending={data?.pendingSettings}
+    busy={busy} pending={data?.pendingSettings}
     notice={notice || (rejected.length > 0 ? '有設定變更沒送成' : '')} />
 }

@@ -173,7 +173,7 @@ test('一般差異儲存送三個版本，部分拒絕只回退該鍵', async ({
   await expect(dialog.getByText('有設定變更沒送成')).toBeVisible()
   await expect(dialog.getByLabel('村莊名稱')).toHaveValue('測試新村莊')
   await expect(dialog.getByText('通知單', { exact: true })).toHaveCount(0)
-  await expect(dialog.getByLabel('期中 迄')).toHaveValue('2026-11-14')
+  await expect(dialog.getByLabel('期中 迄')).toHaveValue('2026/11/14')
 })
 
 test('同列過期保留其他鍵的草稿，第一次不入列', async ({ page }) => {
