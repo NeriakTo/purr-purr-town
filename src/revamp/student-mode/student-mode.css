@@ -41,7 +41,14 @@
 .ppt-student-mode__pick { gap: 12px 32px; padding: 14px 20px; border-radius: 16px; }
 .ppt-student-mode__choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .ppt-student-mode__choices > span { font: var(--ppt-look-label); color: var(--ppt-look-text-2); }
-.ppt-student-mode__choices .ppt-look-seg { flex-wrap: wrap; row-gap: 14px; max-width: 100%; }
+.ppt-student-mode__choices .ppt-look-seg {
+  position: relative; isolation: isolate; flex-wrap: wrap; row-gap: 0; max-width: 100%;
+  margin-block: -7px; background: transparent;
+}
+.ppt-student-mode__choices .ppt-look-seg::before {
+  content: ""; position: absolute; z-index: -1; inset: 7px 0; border-radius: inherit;
+  background: var(--ppt-look-gray-tint);
+}
 .ppt-student-mode__choice {
   position: relative; max-width: 100%; text-align: center; white-space: normal; overflow-wrap: anywhere;
 }
@@ -51,15 +58,14 @@
 .ppt-student-mode__choice:has(input:focus-visible) { outline: 2px solid var(--ppt-look-mint-deep); outline-offset: 2px; }
 .ppt-student-mode__choice:has(input:disabled) { cursor: not-allowed; opacity: .45; }
 .ppt-student-mode__choice.ppt-look-seg__item {
-  height: auto; min-height: 30px; min-width: 0; border: 0; box-shadow: none; background: transparent;
-  font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); padding-block: 5px; white-space: normal;
-}
-.ppt-student-mode__choice.ppt-look-seg__item input {
-  inset-block: 50% auto; min-height: 44px; transform: translateY(-50%);
+  isolation: isolate; height: auto; min-height: 44px; min-width: 0; border: 0; box-shadow: none; background: transparent;
+  font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); padding-block: 12px; white-space: normal;
 }
 .ppt-student-mode__choice > span:not(.ppt-look-sel-check) { min-width: 0; overflow-wrap: anywhere; }
-.ppt-student-mode__choice.ppt-look-seg__item:has(input:checked) {
-  background: var(--ppt-look-card); color: var(--ppt-look-text); box-shadow: var(--ppt-look-shadow-1);
+.ppt-student-mode__choice.ppt-look-seg__item:has(input:checked) { color: var(--ppt-look-text); }
+.ppt-student-mode__choice.ppt-look-seg__item:has(input:checked)::before {
+  content: ""; position: absolute; z-index: -1; inset: 7px 0; border-radius: inherit;
+  background: var(--ppt-look-card); box-shadow: var(--ppt-look-shadow-1);
 }
 .ppt-student-mode__empty {
   margin: 0; padding: 16px; border: 1px dashed var(--ppt-look-line-strong); border-radius: 14px;
@@ -169,7 +175,10 @@
 .ppt-student-mode__footer > span { flex: none; font: 600 14px/20px var(--ppt-look-font); color: var(--ppt-look-text-2); }
 .ppt-student-mode__intents { display: block; flex: 1; }
 .ppt-student-mode__intent-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.ppt-student-mode__intents .ppt-button.ppt-look-btn { height: 56px; padding: 0 4px; border-radius: 12px; font: 700 18px/24px var(--ppt-look-font); }
+.ppt-student-mode__intents .ppt-button.ppt-look-btn {
+  height: 56px; padding: 0 4px; border-radius: 12px; font: 700 18px/24px var(--ppt-look-font);
+  transition-property: background-color;
+}
 .ppt-student-mode__intents .ppt-look-sel-check { pointer-events: none; }
 .ppt-student-mode__announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
