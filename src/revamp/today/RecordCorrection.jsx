@@ -1,27 +1,26 @@
 import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useRef, useState } from 'react'
-import { useProjectedRows } from '../app/use-app.js'
-import { blockedCorrectionStudents, correctionRoster } from '../correction/correction-model.js'
+import { recordCorrectionSeats } from '../correction/record-correction-seats.js'
 import { correctionSendError, isCurrentCorrectionClass, sendCorrectionBatch } from '../correction/work-correction.js'
 import { projectors } from '../ops/index.js'
+import { useAssignmentRows } from '../read/use-assignment-rows.js'
 import '../correction/correction.css'
 
 export default function RecordCorrection({ card, db, scope, onClose }) {
   const reason = useClassWritePolicy(scope)?.reason
-  const projected = useProjectedRows(projectors)
-  const [selected, setSelected] = useState(new Set())
+  const projected = useAssignmentRows(projectors)
+  const [selected, setSelected] = useState(null)
   const [dueOn, setDueOn] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState(null)
   const writing = useRef(false)
-  const rows = projected?.rows ?? []
-  const roster = correctionRoster(rows)
-  const blocked = blockedCorrectionStudents(rows, card.taskId)
   const current = !reason && isCurrentCorrectionClass(db, scope)
-  const eligible = person => current && ['enrolled', 'home_study'].includes(person.status) && !blocked.has(person.id)
-  const selectable = roster.filter(eligible)
-  const chosen = selectable.filter(person => selected.has(person.id))
+  const { seats, preselected } = recordCorrectionSeats(projected?.rows ?? [], card.taskId, current)
+  if (projected && selected === null) setSelected(preselected)
+  const selection = selected ?? preselected
+  const selectable = seats.filter(person => person.eligible)
+  const chosen = selectable.filter(person => selection.has(person.id))
 
   function toggle(id) {
     setSelected(previous => {
@@ -74,10 +73,11 @@ export default function RecordCorrection({ card, db, scope, onClose }) {
           onClick={() => selectSeats(true)}>反向全選</button>
       </div>
       <div className="ppt-correction-seats">
-        {roster.map(person => (
-          <button type="button" className="ppt-button" key={person.id} aria-label={`${person.seat} 號 ${person.name}`}
-            aria-pressed={selected.has(person.id) && eligible(person)} disabled={busy || !eligible(person)}
-            onClick={() => toggle(person.id)}>{String(person.seat).padStart(2, '0')}</button>
+        {seats.map(person => (
+          <button type="button" className="ppt-button" key={person.id}
+            aria-label={`${person.seat} 號 ${person.name}${person.label ? '，' + person.label : ''}`}
+            aria-pressed={selection.has(person.id) && person.eligible} disabled={busy || !person.eligible}
+            onClick={() => toggle(person.id)}>{String(person.seat).padStart(2, '0')}{person.label && <span>{person.label}</span>}</button>
         ))}
       </div>
       <label>期限（選填）<input type="date" value={dueOn} onChange={event => setDueOn(event.target.value)} disabled={busy || !current} /></label>
