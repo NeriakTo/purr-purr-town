@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { expectedKeys } from '../../../src/revamp/comments/comment-assessment.test-helper.js'
 import { addAgentClass } from '../../db-v2/test-support/agent-fixtures.js'
 import { withViewRole } from '../../db-v2/test-support/agent-views.js'
 import { commentRow } from '../../db-v2/test-support/comments.js'
@@ -203,6 +204,16 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
     expect(await f.write(ops, { call_id })).toEqual({
       call_id, receipts: [receipt(ops[0], 'OK', 3), receipt(ops[1], 'OK', 4)],
     })
+    const allFields = Object.fromEntries(expectedKeys.map((key, index) => [key, /_[1-5]$/.test(key)
+      ? ['', '完全符合', '大部分符合', '部分符合', '待改進'][index % 5]
+      : `合成評量 ${index + 1}`]))
+    const fill = f.op('comment_assessment.save', allFields, row.assessment_rev)
+    expect((await f.write([fill])).receipts).toEqual([receipt(fill, 'OK', 5)])
+    const full = await f.call('get_comments', f.key)
+    const [withAllFields] = full.structuredContent.comments
+    expect(withAllFields.assessment).toEqual(allFields)
+    const resend = f.op('comment_assessment.save', withAllFields.assessment, withAllFields.assessment_rev)
+    expect((await f.write([resend])).receipts).toEqual([receipt(resend, 'OK', 6)])
   })
 
   test('新評語讀取函式驗雜湊狀態與雙重班級授權', async () => {
