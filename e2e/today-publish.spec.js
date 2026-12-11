@@ -86,7 +86,6 @@ test('空白、無效日期、未讀取及空名冊都不建立操作', async ({
   if (!(await form(page).count())) await opener(page).click()
   await expect(field(page, '任務名稱')).toHaveValue('')
   await field(page, '任務名稱').fill('測試作業')
-  await expect(form(page)).toContainText('全班 0 人')
   await expect(submit(page)).toBeDisabled()
   expect((await inspect(page, empty)).queue).toEqual([])
 })
@@ -98,12 +97,13 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
     const { rows } = await window.__pptTest.studentMode.inspect()
     const student = rows.find(row => row.entity === 'student' && row.key.student_id === studentId)
     await window.__pptTest.studentMode.writeRows([{ ...student, rev: student.rev + 1, value: {
-      ...student.value, exempt_rules: [{ keyword: '測試', taskType: '作業' }],
+      ...student.value, exempt_subjects: ['國語'],
     } }])
   }, studentIdOf(25))
   await context.setOffline(true)
   await fillForm(page, '測試習作', '2026-11-28', 'p.14')
-  await expect(form(page)).toContainText('全班 24 人')
+  await form(page).getByRole('radio', { name: '國語', exact: true }).click()
+  await expect(form(page).getByRole('button', { name: '不用交 2 人', exact: true })).toHaveAttribute('aria-expanded', 'false')
   await form(page).evaluate(node => {
     node.addEventListener('submit', () => node.requestSubmit(), { once: true })
   })
@@ -111,11 +111,11 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   await expect(result(page)).toContainText('發布待送：測試習作 p.14')
   await expect(form(page)).toHaveCount(0)
   await expect(opener(page)).toBeFocused()
-  await expect(task(page, '測試習作')).toContainText('待收 24 完成 0/24')
+  await expect(task(page, '測試習作')).toContainText('待收 23 完成 0/23')
   const { queue: [operation] } = await inspect(page)
   expect((await inspect(page)).queue).toHaveLength(1)
   expect(operation).toMatchObject({ type: 'task.create', payload: {
-    title: '測試習作', task_type: '作業', page_text: 'p.14', published_on: '2026-11-28', due_on: '2026-11-28',
+    title: '測試習作', task_type: '作業', page_text: 'p.14', subject: '國語', published_on: '2026-11-28', due_on: '2026-11-28',
     assignee_ids: [...Array.from({ length: 23 }, (_, index) => studentIdOf(index + 1)), studentIdOf(25)],
   } })
 
@@ -126,7 +126,7 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   await expect(page.locator('.ppt-checkin')).toHaveCount(0)
   await expectCheckinReturn(page, task(page, '測試習作'))
   const { queue } = await inspect(page)
-  expect(queue).toHaveLength(25)
+  expect(queue).toHaveLength(24)
   for (const checkin of queue.slice(1)) {
     expect(checkin).toMatchObject({
       type: 'submission.set_status', expect: { after_op: operation.op_id }, payload: { task_id: operation.payload.task_id },
