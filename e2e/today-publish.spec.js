@@ -111,7 +111,7 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   await expect(result(page)).toContainText('發布待送：測試習作 p.14')
   await expect(form(page)).toHaveCount(0)
   await expect(opener(page)).toBeFocused()
-  await expect(task(page, '測試習作')).toContainText('待收 23 完成 0/23')
+  await expect(task(page, '測試習作')).toContainText('待收 24 完成 0/24')
   const { queue: [operation] } = await inspect(page)
   expect((await inspect(page)).queue).toHaveLength(1)
   expect(operation).toMatchObject({ type: 'task.create', payload: {
@@ -126,7 +126,7 @@ test('今天截止立即投影，連按與 Enter 只存一筆，離線點收接�
   await expect(page.locator('.ppt-checkin')).toHaveCount(0)
   await expectCheckinReturn(page, task(page, '測試習作'))
   const { queue } = await inspect(page)
-  expect(queue).toHaveLength(24)
+  expect(queue).toHaveLength(25)
   for (const checkin of queue.slice(1)) {
     expect(checkin).toMatchObject({
       type: 'submission.set_status', expect: { after_op: operation.op_id }, payload: { task_id: operation.payload.task_id },
@@ -540,7 +540,7 @@ test('部分指派預覽、確認及學生正式繳交，讀取端使用同一�
     await fillForm(page, '測試指定', '2026-11-28', 'p.1')
     await chooseSeats(page, [1, 3, 7])
     await submit(page).click()
-    await expect(task(page, '測試指定 p.1')).toContainText('待收 2 完成 0/2')
+    await expect(task(page, '測試指定 p.1')).toContainText('待收 3 完成 0/3')
     await expect.poll(() => backend.operations.length).toBe(1)
     const publish = backend.operations[0]
     expect(publish.payload.assignee_ids).toEqual([1, 3, 7].map(studentIdOf))

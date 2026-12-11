@@ -73,7 +73,7 @@ describeDatabase('OP-10 與 OP-11', () => {
     expect(rows).toEqual([{ receipt }])
   })
 
-  test('自動免交比對標題大小寫、類型與非空關鍵字', async () => {
+  test('舊關鍵字規則不再自動免交', async () => {
     const { client } = database()
     const { classId, studentIds } = await addClass(client, { students: ['enrolled', 'enrolled', 'enrolled'] })
     const rules = [
@@ -86,7 +86,7 @@ describeDatabase('OP-10 與 OP-11', () => {
         [classId, studentId, JSON.stringify(rules[index])])
     }
     const receipt = await commitOperation(client, createTask(classId, { title: 'math 練習' }))
-    expect(receipt.changes.slice(1).map(change => change.value.status)).toEqual(['exempt', 'pending', 'pending'])
+    expect(receipt.changes.slice(1).map(change => change.value.status)).toEqual(['pending', 'pending', 'pending'])
     expect(receipt.result).toMatchObject({ transactions: [], effects_added: [], effects_reversed: [] })
   })
 

@@ -209,7 +209,7 @@ it.each([
   }
 })
 
-it('預估免交同時比對類型與非空關鍵字，標題比對忽略大小寫', async () => {
+it('預估不再套用舊關鍵字免交', async () => {
   const taskType = createInput.task_type
   await seed(
     student('學生甲', { exempt_rules: [{ keyword: '不符合', taskType }, { keyword: 'AbC', taskType }] }),
@@ -221,7 +221,7 @@ it('預估免交同時比對類型與非空關鍵字，標題比對忽略大小�
   const { rows } = await projected()
   const statuses = rows.filter(row => row.entity === 'submission').map(row => [row.key.student_id, row.value.status])
   expect(Object.fromEntries(statuses)).toEqual({
-    學生甲: 'exempt', 學生乙: 'pending', 學生丙: 'pending', 學生丁: 'pending', 學生戊: 'pending',
+    學生甲: 'pending', 學生乙: 'pending', 學生丙: 'pending', 學生丁: 'pending', 學生戊: 'pending',
   })
 })
 
