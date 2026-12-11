@@ -222,4 +222,29 @@ describe.skipIf(!process.env.PPT_TEST_DATABASE_URL)('MCP 正式評語與評量',
     )
     await expect(read(hash)).rejects.toThrow(regex)
   })
+
+  test('只靠批次中的目標鍵可在另一段對話查閱並更正評語', async () => {
+    const f = await fixture()
+    const ops = [
+      f.op('comment.save', { comment: '合成批次評語', observation: '合成批次觀察', motto: '合成批次箴言' }),
+      f.op('comment.set_lock', { comment_locked: false, motto_locked: true }, 1),
+      f.op('comment_assessment.save', { school_service: '合成批次評量' }),
+    ]
+    await f.write(ops, { note: '合成批次備註' })
+    const batches = await f.call('get_agent_batches', {})
+    const [batch] = batches.structuredContent.batches
+    expect(batch.members).toEqual(ops.map(({ op_id, type }) => ({
+      op_id, type, status: 'committed', code: 'OK', can_undo: false, ...f.key,
+    })))
+    for (const marker of ['合成批次評語', '合成批次觀察', '合成批次箴言', '合成批次評量', '合成批次備註', '測試01']) {
+      expect(JSON.stringify(batches)).not.toContain(marker)
+    }
+    const { student_id, semester } = batch.members.find(({ type }) => type === 'comment.save')
+    const { structuredContent: { comments: [row] } } = await f.call('get_comments', { student_id, semester })
+    const correction = f.op('comment.save', { student_id, semester, comment: '合成更正評語' }, row.rev)
+    const call_id = randomUUID()
+    expect(await f.write([correction], { call_id })).toEqual({
+      call_id, receipts: [receipt(correction, 'OK', 4)],
+    })
+  })
 })
