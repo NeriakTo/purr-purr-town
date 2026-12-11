@@ -25,7 +25,7 @@ test('過期任務卡片與三種日期篩選標頭顯示斜線，保留日期�
       historyTask('03', '2026-11-28'), historyTask('04', '2026-11-29')],
   })
   const due = root.locator('[data-history-card="04"] time')
-  const period = root.locator('.ppt-history > .ppt-history__scroll > .ppt-history__period')
+  const period = root.locator('.ppt-history__period:not(.ppt-agent-history__scope)')
   const cards = () => root.locator('[data-history-card]').evaluateAll(items => items.map(item => item.dataset.historyCard))
   await expect(due).toHaveAttribute('datetime', '2026-11-29')
   await expect.soft(due).toHaveText('截止 2026/11/29')
