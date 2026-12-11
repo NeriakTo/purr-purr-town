@@ -13,11 +13,13 @@ export default function DateField({
 }) {
   const value = inputValue ?? ''
   const input = useRef(null)
-  const lastSent = useRef(value)
   const wasInvalid = useRef(false)
   const pointerType = useRef('')
   const focusDay = useRef(false)
   const [text, setText] = useState(() => shownDate(value))
+  const [previousValue, setPreviousValue] = useState(value)
+  const [lastSent, setLastSent] = useState(value)
+  const [invalid, setInvalid] = useState(false)
   const [showInvalid, setShowInvalid] = useState(false)
   const [month, setMonth] = useState('')
   const [calendarInput, setCalendarInput] = useState(null)
@@ -25,29 +27,31 @@ export default function DateField({
   const today = machineDate(useDeviceDate())
   const open = Boolean(month) && !disabled
 
-  const validate = useCallback(invalid => {
-    input.current?.setCustomValidity(invalid ? DATE_ERROR : '')
-    if (wasInvalid.current !== invalid) {
-      wasInvalid.current = invalid
-      onInvalidChange?.(invalid)
+  if (value !== previousValue) {
+    setPreviousValue(value)
+    if (value !== lastSent) {
+      setLastSent(value)
+      setText(shownDate(value))
+      setShowInvalid(false)
+      setInvalid(false)
+      if (open && value) setMonth(value.slice(0, 7))
     }
+  }
+  if (disabled && month) setMonth('')
+
+  const validate = useCallback(nextInvalid => {
+    if (wasInvalid.current === nextInvalid) return
+    input.current?.setCustomValidity(nextInvalid ? DATE_ERROR : '')
+    wasInvalid.current = nextInvalid
+    onInvalidChange?.(nextInvalid)
   }, [onInvalidChange])
 
   useLayoutEffect(() => {
-    if (value === lastSent.current) return
-    lastSent.current = value
-    setText(shownDate(value))
-    setShowInvalid(false)
-    validate(false)
-    if (value) setMonth(previous => previous && value.slice(0, 7))
-  }, [value, validate])
-
-  useLayoutEffect(() => {
-    if (disabled) setMonth('')
-  }, [disabled])
+    validate(invalid)
+  }, [invalid, validate])
 
   function write(next) {
-    lastSent.current = next
+    setLastSent(next)
     onChange(next)
   }
 
@@ -56,7 +60,9 @@ export default function DateField({
     const parsed = readDateText(raw)
     const next = parsed.value ?? ''
     setText(next && COMPLETE_DATE.test(raw.normalize('NFKC')) ? shownDate(next) : raw)
-    validate(parsed.kind === 'invalid')
+    const nextInvalid = parsed.kind === 'invalid'
+    setInvalid(nextInvalid)
+    validate(nextInvalid)
     setShowInvalid(false)
     if (open && next) setMonth(next.slice(0, 7))
     write(next)
@@ -89,6 +95,7 @@ export default function DateField({
   function select(next) {
     setText(shownDate(next))
     setShowInvalid(false)
+    setInvalid(false)
     validate(false)
     write(next)
     closeCalendar(true)
