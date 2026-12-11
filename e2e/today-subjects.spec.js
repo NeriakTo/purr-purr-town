@@ -125,8 +125,11 @@ for (const [width, height] of [[1180, 820], [820, 820], [390, 844]]) {
     const first = subject(page, '國語')
     const second = subject(page, '數學')
     const fold = button(form(page), '不用交 1 人')
+    // Chromium 會逐一停在日期欄位內的年、月、日與日曆按鈕。
     await field(page, '截止日').focus()
-    await page.keyboard.press('Tab')
+    for (let step = 0; step < 5 && !(await first.evaluate(node => node === document.activeElement)); step++) {
+      await page.keyboard.press('Tab')
+    }
     await expect(first).toBeFocused()
     await first.press('ArrowRight')
     await expect(second).toBeFocused()
