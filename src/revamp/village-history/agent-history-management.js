@@ -57,7 +57,8 @@ export function managementSubject(member, rows) {
   return null
 }
 
-export function managementCorrectionSubject(member) {
+export function managementCorrectionSubject(member, deviceDate) {
+  if (member.type === 'duty.set' && member.date && member.date === deviceDate) return '今日值日生'
   if (jobTypes.has(member.type)) return ['職務', member.job?.title].filter(Boolean).join(' ')
   if (ruleTypes.has(member.type)) return ['規則', member.rule?.name].filter(Boolean).join(' ')
   if (member.type === 'setting.set' && member.setting?.key !== 'dutyJobId') return settingLabel(member.setting?.key)
@@ -217,13 +218,15 @@ function managementDestination(member, rows, changes) {
   return { tab: settingTabs[key], destination: { key, field } }
 }
 
+export const managementOriginalText = changes => changes.length ?
+  '小野修改前：' + changes.map(({ label, before }) => label + ' ' + before).join('、') : ''
+
 export function openManagementCorrection(member, rows, currencyNames, returnFocus, backLabel) {
   const changes = managementChanges(member, rows, currencyNames)
   const { tab, destination, error } = managementDestination(member, rows, changes)
   if (error || !destination) return error
   const created = (member.type === 'job.save' || member.type === 'rule.save') && isNew(member)
-  const originalText = !created && changes.length ?
-    '小野修改前：' + changes.map(({ label, before }) => label + ' ' + before).join('、') : ''
+  const originalText = created ? '' : managementOriginalText(changes)
   const classField = destination.key === 'schoolCommentClass' ? destination.field : undefined
   void openFunction('settings', {
     returnFocus, backLabel, tab, classField, destination: { ...destination, originalText },

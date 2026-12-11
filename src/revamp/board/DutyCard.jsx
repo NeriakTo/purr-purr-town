@@ -1,11 +1,12 @@
 import { useId, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import LineIcon from '../plaza/LineIcon.jsx'
+import { SettingsHistoryOriginal } from '../settings/settings-history-destination.jsx'
 import { parseSeats, payState, validSeat } from './board-model.js'
 
-export default function DutyCard({ board, actions, payButton, onPay, writeReason }) {
+export default function DutyCard({ board, actions, payButton, onPay, writeReason, destination }) {
   const { students, jobs, jobId, roster, paid = {}, pendingPay = false, pendingRoster = false,
-    rosterRejected, payRejected, payReceipt } = board
+    pendingJob, jobRejected, rosterRejected, payRejected, payReceipt } = board
   const [selecting, setSelecting] = useState(false)
   const [draft, setDraft] = useState(null)
   const [invalid, setInvalid] = useState(false)
@@ -31,14 +32,17 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
     if (result?.kind === 'created') {
       setDraft(current => current === draft ? null : current)
       setInvalid(false)
+      destination?.complete()
     }
   }
 
   if (!jobId) {
     return (
-      <div className="ppt-board__duty">
+      <div className="ppt-board__duty" {...destination?.cardProps}>
         <div className="ppt-board__duty-head"><strong>值日生設定</strong></div>
+        <SettingsHistoryOriginal destination={destination} />
         {writeReason && <p role="status">{writeReason}</p>}
+        {jobRejected && !pendingJob && <p role="alert">值日職務沒有存</p>}
         <div className="ppt-board__choices">
           <button className="ppt-look-btn" type="button" disabled={Boolean(writeReason) || !actions?.createJob} onClick={actions?.createJob}>一鍵建立</button>
           <button className="ppt-look-btn" type="button" disabled={Boolean(writeReason) || !actions?.selectJob} aria-expanded={selecting}
@@ -54,7 +58,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
   }
 
   return (
-    <form id={formId} className="ppt-board__duty" onSubmit={submit}>
+    <form id={formId} className="ppt-board__duty" onSubmit={submit} {...destination?.cardProps}>
       <div className="ppt-board__duty-head">
         <strong>今日值日生</strong>
         {showInput ? (
@@ -68,6 +72,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
           </button>
         )}
       </div>
+      <SettingsHistoryOriginal destination={destination} />
       {writeReason && <p role="status">{writeReason}</p>}
       {members.length > 0 && (
         <ul className="ppt-board__members">
@@ -77,7 +82,7 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
           </li>)}
         </ul>
       )}
-      {pendingRoster && <p role="status">待送</p>}
+      {(pendingRoster || pendingJob) && <p role="status">待送</p>}
       {rosterRejected && <p role="alert">值日名單沒有存</p>}
       {payRejected && <p role="alert">發薪沒成功</p>}
       {payReceipt && (
@@ -96,12 +101,14 @@ export default function DutyCard({ board, actions, payButton, onPay, writeReason
       {showInput ? (
         <>
           <input aria-label="值日生座號" placeholder="輸入座號（如 3 12）" autoComplete="off"
+            data-history-field={destination ? '' : undefined}
             disabled={Boolean(writeReason) || !actions || pendingPay || pendingRoster} aria-invalid={invalid} aria-describedby={showRange ? rangeId : undefined}
             value={draft ?? ''} onChange={event => { setDraft(event.target.value); setInvalid(false) }} />
           {showRange && <p id={rangeId}>座號範圍 {Math.min(...seats)}~{Math.max(...seats)}，空格或逗號分隔</p>}
         </>
       ) : (
         <button className="ppt-look-pill ppt-look-pill--gray ppt-board__reset" type="button" disabled={Boolean(writeReason) || !actions || pendingPay || pendingRoster}
+          data-history-field={destination ? '' : undefined}
           onClick={() => setDraft(members.map(member => member.seat).join(' '))}>重新設定</button>
       )}
     </form>

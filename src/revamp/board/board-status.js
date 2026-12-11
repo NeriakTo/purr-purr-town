@@ -1,4 +1,5 @@
 import { sameBoardScope } from './board-write.js'
+import { dutyJobTarget } from './board-duty-job.js'
 
 export function operationTarget(operation) {
   const { type, payload } = operation
@@ -6,6 +7,7 @@ export function operationTarget(operation) {
   if (type === 'announcement.save' || type === 'announcement.remove') {
     return JSON.stringify(['announcement', payload.announcement_id])
   }
+  return dutyJobTarget(type, payload)
 }
 
 export function latestBoardOperations(scope, operations, attention, submitted = []) {
