@@ -62,7 +62,7 @@ test('退出用 440 寬小框，保留老師密碼、取消與還焦', async ({ 
   await expect(exit).toHaveAttribute('title', '退出要輸入老師密碼')
   await exit.click()
   const dialog = page.getByRole('alertdialog', { name: '退出學生點收', exact: true })
-  await expect(dialog.getByLabel('老師密碼', { exact: true })).toBeVisible()
+  await expect(dialog.getByLabel('老師密碼（4 位數）', { exact: true })).toBeVisible()
   await expect(dialog.getByText('請輸入老師密碼', { exact: true })).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: '老師帳號退出', exact: true })).toBeVisible()
   expect(await dialog.evaluate(node => [node.getBoundingClientRect().width, getComputedStyle(node).borderRadius,

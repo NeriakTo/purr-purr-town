@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openClassroomPassport, startCheckin } from './classroom-fixture.js'
+import { openClassroomPassport, openStudentCheckin, startCheckin } from './classroom-fixture.js'
 import { button, passport, tab } from './passport-fixture.js'
 
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' })
@@ -85,4 +85,21 @@ test('自動免交規則的移除鈕與新增規則使用相同外觀', async ({
     return { border: style.border, face: style.backgroundColor, radius: style.borderRadius, shadow: style.boxShadow }
   })
   expect(await face(remove)).toEqual(await face(add))
+})
+
+test('退出學生點收有四位數提示及分隔線，關閉鈕和 Esc 都會還焦', async ({ page }) => {
+  await openStudentCheckin(page, { useEntry: true })
+  const exit = button(page.locator('.ppt-student-mode'), '退出')
+  await exit.click()
+  const dialog = page.getByRole('alertdialog', { name: '退出學生點收', exact: true })
+  await expect.soft(dialog.getByLabel('老師密碼（4 位數）', { exact: true })).toBeVisible()
+  const actions = dialog.locator('.ppt-entry-form-actions')
+  expect.soft(await actions.evaluate(node => getComputedStyle(node).borderTop)).toBe('1px solid rgb(236, 229, 217)')
+  await button(dialog, '關閉').click({ timeout: 5000 })
+  await expect(dialog).toHaveCount(0)
+  await expect(exit).toBeFocused()
+  await exit.click()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(exit).toBeFocused()
 })
