@@ -43,7 +43,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   const restoreResults = passbook.results.filter(row => row.itemId)
   const progress = (date === today ? '今日' : monthDay(date)) + ' ' + done + '/' + total
   const point = currencyNames?.base?.name || '積分'
-  const assetNames = { tier2: currencyNames?.tier2?.name || '貓餅乾', tier1: currencyNames?.tier1?.name || '小魚乾', base: '剩餘 ' + point }
+  const assetNames = { tier2: currencyNames?.tier2?.name || '貓餅乾', tier1: currencyNames?.tier1?.name || '小魚乾', base: '剩餘' + point }
   const assetIcons = { tier2: currency.tier2Icon, tier1: currency.tier1Icon, base: currency.baseIcon }
   const digits = value => Number.isFinite(value) ? number.format(value) : '—'
   const breakdown = passportAssetBreakdown(balance, currency)
@@ -51,7 +51,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   return (
     <aside className="ppt-passport-side" data-expanded={expanded}>
       <div className="ppt-passport-identity">
-        <Avatar value={student.avatar} />
+        <Avatar value={student.avatar} displaySize={64} />
         <div>
           <strong>{student.name}</strong>
           <div className="ppt-passport-tags">
@@ -82,9 +82,9 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
         <section className="ppt-passport-card">
           <h3 ref={heading} tabIndex={-1}>道具背包（{held.length}）</h3>
           {offline && !locked && <p>離線時不能核銷，連線後再按</p>}
-          <div className="ppt-passport-actions" ref={heldList}>
+          <div className="ppt-passport-actions ppt-passport-held" ref={heldList}>
             {held.map(item => (
-              <button type="button" className="ppt-button" key={item.key.item_id} data-item-id={item.key.item_id}
+              <button type="button" className="ppt-button ppt-look-btn" key={item.key.item_id} data-item-id={item.key.item_id}
                 disabled={locked || offline} onClick={event => onUse(item, event.currentTarget, heading.current)}>
                 {item.value.product_icon && <span aria-hidden="true">{item.value.product_icon}</span>}
                 {item.value.product_name}
@@ -106,7 +106,7 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
           {passbook.failure?.action.itemId && <p role="alert">復原使用 · 沒存成</p>}
           {used.length > 0 && (
             <div className="ppt-passport-used">
-              <button type="button" className="ppt-button" aria-expanded={usedOpen}
+              <button type="button" className="ppt-button ppt-look-btn" aria-expanded={usedOpen}
                 aria-label={usedOpen ? '收起已使用的道具' : '展開已使用的道具'} onClick={() => setUsedOpen(!usedOpen)}>
                 已使用 {used.length} 項 <span aria-hidden="true">{usedOpen ? '▾' : '▸'}</span>
               </button>

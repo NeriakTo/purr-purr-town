@@ -12,7 +12,7 @@ for (const [width, height, left] of [[1920, 1080, 300], [1830, 974, 300], [1180,
     const job = taskRow(page, 'synthetic')
     await expect(dialog.locator('.ppt-passport-assets__total')).toHaveText('1,520 星星幣')
     await expect(dialog.locator('.ppt-passport-assets dt, .ppt-passport-assets dd'))
-      .toHaveText(['🍪貓餅乾', '1', '🐟小魚乾', '5', '💎剩餘 星星幣', '20'])
+      .toHaveText(['🍪貓餅乾', '1', '🐟小魚乾', '5', '💎剩餘星星幣', '20'])
     await expect(job.getByRole('heading', { name: assignment, exact: true })).toHaveCSS('font-size', '15px')
     await expect(job.locator('.ppt-look-tag')).toHaveCSS('font-size', '13px')
     const selected = job.getByRole('button', { name: '準時', pressed: true, exact: true })

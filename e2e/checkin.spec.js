@@ -370,11 +370,15 @@ for (const { width, height, columns } of layout) {
     })
     const avatarSize = width === 390 ? 29 : 32
     const cardHeight = width === 390 ? 67 : 106
-    expect(measures).toMatchObject({ overflow: 0, card: { height: cardHeight }, avatar: { width: avatarSize, height: avatarSize }, columns, motion: 'none' })
+    expect({
+      overflow: measures.overflow, cardHeight: measures.card.height,
+      avatar: [measures.avatar.width, measures.avatar.height], columns: measures.columns, motion: measures.motion,
+    }).toEqual({ overflow: 0, cardHeight, avatar: [avatarSize, avatarSize], columns, motion: 'none' })
     expect(measures.minimumTarget).toBeGreaterThanOrEqual(44)
-    expect(parseFloat(measures.reserved)).toBe(measures.bar.height + 16)
-    expect(measures.firstScreen).toBeGreaterThanOrEqual(width === 390 ? 3 : width === 1180 ? 8 : 12)
-    expect(measures.bar.height).toBe(116)
+    expect(parseFloat(measures.reserved)).toBe(width === 390 ? measures.bar.height + 16 : 0)
+    if (width === 390) expect(measures.firstScreen).toBeGreaterThanOrEqual(3)
+    else expect(measures.firstScreen).toBe(12)
+    expect(measures.bar.height).toBe(width === 390 ? 116 : 99)
     expect(await positions(page)).toEqual(before)
     await page.evaluate(async ({ taskId, submissions }) => {
       const { studentMode, plaza, workPage } = window.__pptTest

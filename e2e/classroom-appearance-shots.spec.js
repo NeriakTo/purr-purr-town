@@ -115,7 +115,7 @@ for (const [width, height] of dimensions) {
     })
 
     test('護照四態截圖及量測', async ({ page }, info) => {
-      await openClassroomPassport(page)
+      await openClassroomPassport(page, 1, { forScreenshots: true })
       const dialog = passport(page)
       const tabs = dialog.getByRole('tablist')
       await expect(tabs).toBeInViewport()

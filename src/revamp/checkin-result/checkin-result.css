@@ -267,6 +267,7 @@
 .ppt-checkin-result-confirm:has(.ppt-checkin-result-confirm__cancel) { line-height: 1.55; }
 .ppt-checkin-result-confirm:has(.ppt-checkin-result-confirm__cancel) .ppt-nested-actions { margin-top: 18px; }
 .ppt-checkin-result-confirm:has(.ppt-checkin-result-confirm__cancel) .ppt-button { padding-inline: 10px; font-size: 14px; }
+.ppt-checkin-result-confirm .ppt-look-btn { --ppt-hit-start: 4px; --ppt-hit-end: 4px; }
 
 .ppt-checkin-result-confirm ul {
   display: grid;

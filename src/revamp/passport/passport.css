@@ -72,6 +72,7 @@
   display: block;
   font: var(--ppt-look-title);
 }
+.ppt-passport-identity .ppt-avatar { border-radius: 50%; overflow: hidden; }
 .ppt-passport-tags { margin-top: 4px; }
 .ppt-passport-tag:not(.ppt-look-tag) { font: var(--ppt-look-label); }
 
@@ -142,6 +143,10 @@
 }
 .ppt-passport .ppt-look-choice:not(.ppt-look-is-selected):enabled { border-style: solid; }
 .ppt-passport .ppt-look-choice:disabled { border-style: dashed; }
+.ppt-passport-edit .ppt-button.ppt-look-btn:disabled {
+  opacity: 1; border: 1px dashed var(--ppt-dis-line);
+  background: var(--ppt-dis-bg); color: var(--ppt-dis-fg); box-shadow: none;
+}
 
 .ppt-passport .ppt-passport-notice {
   border-left: 3px solid var(--ppt-ocean-press);
@@ -282,7 +287,14 @@
   justify-content: flex-end; gap: 10px; margin-top: 22px; padding-top: 16px;
   border-top: 1px solid var(--ppt-look-line);
 }
-.ppt-passport-used { margin-top: 6px; }
+.ppt-passport-held { gap: 8px; }
+.ppt-passport-held .ppt-button.ppt-look-btn { min-height: 36px; --ppt-hit-start: 4px; --ppt-hit-end: 4px; }
+.ppt-passport-used { margin-top: 10px; }
+.ppt-passport-used > .ppt-button.ppt-look-btn {
+  width: 100%; height: 40px; min-height: 40px; justify-content: space-between; padding: 0 14px;
+  background: var(--ppt-look-squad-bg); box-shadow: none;
+  --ppt-hit-bottom: 2px;
+}
 .ppt-passport-used ul { padding-inline-start: 20px; }
 .ppt-passport-used small { display: block; }
 .ppt-passport-results { padding-inline-start: 22px; }

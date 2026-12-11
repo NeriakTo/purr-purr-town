@@ -53,7 +53,7 @@ export async function openStudentCheckin(page, { useEntry = false } = {}) {
   await expect(screen(page).getByRole('heading', { name: '學生點收', exact: true })).toBeVisible()
 }
 
-export async function openClassroomPassport(page, seat = 1) {
+export async function openClassroomPassport(page, seat = 1, { forScreenshots = false } = {}) {
   const rows = [
     ...seed.rows.map(entry => {
       const { title, name, product_name: product } = entry.value
@@ -66,7 +66,18 @@ export async function openClassroomPassport(page, seat = 1) {
     student(1, { name: pupil }), bank(1520, 3), task('synthetic', assignment, DAY), submission('synthetic', 'on_time'),
     row('setting', { key: 'currency' }, { value: { base: { name: '星星幣' } } }, 3),
   ]
-  const transactions = seed.transactions.map(entry => ({ ...entry, reason: '合成' + entry.reason }))
+  const screenshotNotes = {
+    'buy-unmatched': '道具交易', manual: '觀察紀錄', change: '核對', opening: '期初調整',
+    unmatched: '作業扣分', indirect: '社會習作', hidden: '歷史扣分',
+  }
+  const transactions = seed.transactions
+    .filter(entry => !forScreenshots || Object.hasOwn(screenshotNotes, entry.transaction_id))
+    .map(entry => ({ ...entry, reason: '合成' + (forScreenshots ? screenshotNotes[entry.transaction_id] : entry.reason) }))
+  if (forScreenshots) {
+    const opening = transactions.find(entry => entry.transaction_id === 'opening')
+    opening.amount = 1520 - transactions.reduce((sum, entry) => sum + (entry === opening ? 0 : entry.amount), 0)
+    transactions.find(entry => entry.transaction_id === 'indirect').chain_broken = true
+  }
   await enter(page, { rows, effects: [], operations: [] })
   await loadPassbook(page, { rows, transactions })
   await openCard(page, seat)

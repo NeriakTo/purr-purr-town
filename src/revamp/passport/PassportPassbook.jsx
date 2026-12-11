@@ -160,7 +160,7 @@ function Ledger({ section, book, periodControls, ...actions }) {
       </div> : (
         <div role="table" aria-label="交易紀錄" className="ppt-passbook-table">
           <div role="row" className="ppt-passbook-row ppt-passbook-table-head">
-            <span role="columnheader">日期</span><span role="columnheader">摘要</span><span role="columnheader">收支</span>
+            <span role="columnheader">日期</span><span role="columnheader">摘要</span><span role="columnheader" className="ppt-passbook-amount">收支</span>
             <span role="columnheader" className="ppt-passbook-balance">結餘</span>
             <span role="columnheader" className="ppt-passbook-action">處理</span>
           </div>
@@ -177,7 +177,7 @@ function Ledger({ section, book, periodControls, ...actions }) {
                       {child && <span aria-hidden="true">↳ </span>}
                       {child ? book.childSummaries.get(row.transaction_id) : row.reason}
                       {row.voided && <del>（已作廢）</del>}
-                      {!child && group.entries.some(entry => entry.kind === 'correction') && <small>已更正</small>}
+                      {!child && group.entries.some(entry => entry.kind === 'correction') && <small className="ppt-look-tag ppt-look-tag--gray">已更正</small>}
                     </span>
                     <span role="cell" className="ppt-passbook-amount" data-amount-tone={amountTone(row.amount)}>{signed(row.amount)}</span>
                     <span role="cell" className="ppt-passbook-balance">{digits(book.balances?.get(row.transaction_id))}</span>

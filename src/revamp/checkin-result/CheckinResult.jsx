@@ -210,8 +210,8 @@ function ConfirmBody({ identity, retryId, failed, close, onFailure, result }) {
     </ul>
     <p><strong>復原之後不能再取消，要重收請再點收一次。</strong></p></>}
     <NestedActions>
-      <ResultButton buttonRef={cancel} className="ppt-checkin-result-confirm__cancel" onClick={close}>取消</ResultButton>
-      <NestedButton className="ppt-button--danger" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
+      <ResultButton buttonRef={cancel} className="ppt-checkin-result-confirm__cancel ppt-look-btn" onClick={close}>取消</ResultButton>
+      <NestedButton className="ppt-button--danger ppt-look-btn ppt-look-btn--danger-solid" disabled={!canConfirm} onClick={confirm}>確認復原</NestedButton>
     </NestedActions>
   </div>
 }

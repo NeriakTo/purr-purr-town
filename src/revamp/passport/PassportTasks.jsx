@@ -16,7 +16,7 @@ function TaskRows({ tasks, history, disabled, onStatus, canAsk }) {
       <div className="ppt-passport-line">
         <h4 tabIndex={-1}>{task.title}</h4>
         <span>截止 {monthDay(task.date)}</span>
-        {task.restricted && <span className="ppt-passport-tag">舊資料</span>}
+        {task.restricted && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--gray">舊資料</span>}
         <span className={`ppt-passport-tag ppt-look-tag ppt-look-tag--${TONES[task.status]}`}>{STATUS[task.status]}</span>
         {task.pending && <span>待送</span>}
       </div>
@@ -51,7 +51,7 @@ function CheckinTask({ task, disabled, onSave, feedback, canAsk, result }) {
     <h4 tabIndex={-1}>{task.title}</h4>
     <p className="ppt-passport-line">點收
       <span className="ppt-passport-checkin__status" data-status={icon}><LineIcon name={icon} />{STATUS[task.status]}</span>
-      {task.restricted && <span className="ppt-passport-tag">舊資料</span>}
+      {task.restricted && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--gray">舊資料</span>}
       {task.pending && !feedback && <span>待送</span>}
     </p>
     <label htmlFor={id}>改狀態</label>
@@ -86,7 +86,7 @@ export default function PassportTasks({ model, date, today, supplement, disabled
       {correction && <PassportCorrection {...correction} disabled={disabled || correction.disabled} />}
       <div className="ppt-passport-line">
         <h3>{date === today ? '今日任務' : monthDay(date) + ' 任務'}</h3>
-        <button type="button" className="ppt-button" disabled={disabled || batchDisabled}
+        <button type="button" className="ppt-button ppt-look-btn" disabled={disabled || batchDisabled}
           onClick={event => onBatch(event.currentTarget)}>批次請假</button>
       </div>
       {!model.current.length && <p>{date === today ? '今日暫無任務' : '這一天暫無任務'}</p>}
