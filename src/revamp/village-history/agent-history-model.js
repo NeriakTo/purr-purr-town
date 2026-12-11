@@ -315,11 +315,36 @@ function classroomSummaryTargets(member, unit) {
   return [member.student?.id]
 }
 
+const managementSummaryUnits = {
+  '發放薪資': '人', '發放值日薪資': '人', '設定值日生': '天',
+  '新增職務': '項', '改職務': '項', '停用職務': '項', '指派村民': '人',
+  '新增規則': '條', '改規則': '條', '停用規則': '條',
+  '改任務類型': '', '改學期區間': '', '改當前學期': '', '改年級和班序': '',
+  '改類別管理': '', '改商店資訊': '', '改貨幣設定': '', '改逾期寬限天數': '', '改值日職務': '',
+}
+
+function managementSummaryTargets(member, unit) {
+  if (unit === '人') return (member.students ?? []).map(student => student.id)
+  if (unit === '天') return [member.date]
+  if (unit === '項') return [member.job?.id]
+  if (unit === '條') return [member.rule?.id]
+  return []
+}
+
 function summarizeMembers(members, reversal = false) {
   const groups = new Map()
   for (const member of members) {
     if (!member.committed) continue
-    const key = action(member)
+    const key = !reversal && member.type === 'setting.set' && member.setting?.key === 'schoolCommentClass' ?
+      '改年級和班序' : action(member)
+    if (!reversal && Object.hasOwn(managementSummaryUnits, key)) {
+      const targets = groups.get(key) ?? new Set()
+      for (const id of managementSummaryTargets(member, managementSummaryUnits[key])) {
+        if (id) targets.add(id)
+      }
+      groups.set(key, targets)
+      continue
+    }
     const unit = reversal ? undefined : classroomSummaryUnits[key]
     if (unit !== undefined) {
       const targets = groups.get(key) ?? new Set()
@@ -345,12 +370,13 @@ function summarizeMembers(members, reversal = false) {
     ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions),
       ...Object.values(teacherUndoActions), '記錄'] :
     ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions),
-      ...Object.values(ledgerActions), ...productLabels, ...Object.keys(classroomSummaryUnits)]
+      ...Object.values(ledgerActions), ...productLabels, ...Object.keys(classroomSummaryUnits), ...Object.keys(managementSummaryUnits)]
   const summary = labels.flatMap(label => {
     if (!groups.has(label)) return []
-    const unit = classroomSummaryUnits[label] ?? (productLabels.includes(label) ? '項' :
+    const unit = (!reversal ? managementSummaryUnits[label] : undefined) ?? classroomSummaryUnits[label] ?? (productLabels.includes(label) ? '項' :
       !reversal && taskLabels.includes(label) ? '份' : '人')
-    return [unit ? label + ' ' + groups.get(label).size + ' ' + unit : label]
+    const count = groups.get(label).size
+    return [unit && (reversal || count || !Object.hasOwn(managementSummaryUnits, label)) ? label + ' ' + count + ' ' + unit : label]
   }).join('、')
   if (!summary) return '沒有記錄成立'
   if (!reversal) return summary
