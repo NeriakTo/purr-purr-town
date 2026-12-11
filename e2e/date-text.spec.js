@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { enterPublish, field, openHistory } from './date-field-fixture.js'
+import { studentIdOf } from '../src/revamp/testing/demo/demo-class.js'
+import { button, enterPublish, field, openHistory } from './date-field-fixture.js'
 import { skipDefaultDemoTasks } from './demo-fixture.js'
 
 test.use({ timezoneId: 'America/Los_Angeles', reducedMotion: 'reduce' })
@@ -43,4 +44,27 @@ test('過期任務卡片與三種日期篩選標頭顯示斜線，保留日期�
   await start.fill('')
   await expect.soft(period).toHaveText('截至2026/11/28的作業，共3份')
   expect(await cards()).toEqual(['03', '02', '01'])
+})
+
+test('舊版扣分候選顯示台北日期並保留資料日期屬性', async ({ page }) => {
+  const taskId = 'legacy-question-date'
+  const studentId = studentIdOf(1)
+  const root = await historyWith(page, {
+    rows: [
+      historyTask(taskId, '2026-11-29'),
+      { entity: 'submission', key: { task_id: taskId, student_id: studentId }, rev: 1,
+        value: { status: 'missing', assignment_active: true } },
+    ],
+    legacyEffects: [{
+      effect_id: 'synthetic-date-effect', task_id: taskId, student_id: studentId, status: 'legacy_unresolved',
+      candidates: [{ transaction_id: 'synthetic-date-deduction', reason: '合成扣分', effective_amount: -7,
+        effective_at: '2026-11-27T16:00:00Z', default_listed: true }],
+    }],
+  })
+  await button(root, '展開').click()
+  await button(root, /測試01.*記成準時/).click()
+  const question = page.getByRole('alertdialog', { name: '這是舊版留下的紀錄', exact: true })
+  const candidateTime = question.locator('.ppt-history__candidates time')
+  await expect(candidateTime).toHaveAttribute('datetime', '2026-11-28')
+  await expect(candidateTime).toHaveText('2026/11/28')
 })
