@@ -21,7 +21,8 @@ AS $$
          ('announcement.remove', true), ('seating.save', true),
          ('payroll.run', true), ('duty.set', true), ('duty.pay', true),
          ('job.save', true), ('job.retire', true), ('job.set_assignees', true),
-         ('rule.save', true), ('rule.retire', true), ('setting.set', true);
+         ('rule.save', true), ('rule.retire', true), ('setting.set', true),
+         ('comment.save', true), ('comment.set_lock', true), ('comment_assessment.save', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
