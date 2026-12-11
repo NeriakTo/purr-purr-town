@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openCorrection, seat } from './correction-checkin-fixture.js'
 import {
   button, calendar, calendarCorners, enterDatePage, enterPublish, field, inspect, isoDate,
-  openEdit, openFunction, openPublish, openRound, shownDate,
+  openEdit, openFunction, openHistory, openPublish, openRound, shownDate,
 } from './date-field-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
@@ -320,6 +320,32 @@ for (const locale of ['en-US', 'zh-TW']) {
       const date = field(root, '期限（選填）')
       await date.fill(isoDate)
       await expect(date).toHaveValue(shownDate(isoDate))
+    })
+    test('村莊歷史起迄同樣顯示斜線，不合法視為沒有起日限制', async ({ page }) => {
+      await enterDatePage(page)
+      const root = await openHistory(page)
+      const date = field(root, '起')
+      const end = field(root, '迄')
+      const card = root.locator('[data-history-card="synthetic-date-history"]')
+      await expect(card).toBeVisible()
+      await date.fill(isoDate)
+      await end.fill(isoDate)
+      await expect(date).toHaveValue(shownDate(isoDate))
+      await expect(end).toHaveValue(shownDate(isoDate))
+      await expect(date).toHaveCSS('padding-right', '38px')
+      await expect(card).toHaveCount(0)
+      for (const input of invalidDates) {
+        await date.fill(input)
+        await end.focus()
+        await expect(date).toHaveValue(input)
+        await expect(date).toHaveAttribute('aria-invalid', 'true')
+        await expect(card).toBeVisible()
+      }
+      await date.fill('')
+      await date.press('ArrowDown')
+      await expect(calendar(page)).toBeVisible()
+      await expect(date).toHaveAccessibleName('起')
+      await expect(end).toHaveAccessibleName('迄')
     })
   })
 }
