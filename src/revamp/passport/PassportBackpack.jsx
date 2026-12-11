@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import { formatDeviceDate, machineDate } from '../map/today.js'
-import { ENROLLMENT, monthDay, passportAssetAmount } from './passport-model.js'
+import { ENROLLMENT, monthDay, passportAssetBreakdown } from './passport-model.js'
 import { undoUseTarget } from './passbook-model.js'
 
 const number = new Intl.NumberFormat('zh-TW')
@@ -43,10 +43,10 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
   const restoreResults = passbook.results.filter(row => row.itemId)
   const progress = (date === today ? '今日' : monthDay(date)) + ' ' + done + '/' + total
   const point = currencyNames?.base?.name || '積分'
-  const fish = currencyNames?.tier1?.name || '小魚乾'
-  const cookie = currencyNames?.tier2?.name || '貓餅乾'
+  const assetNames = { tier2: currencyNames?.tier2?.name || '貓餅乾', tier1: currencyNames?.tier1?.name || '小魚乾', base: '剩餘 ' + point }
+  const assetIcons = { tier2: currency.tier2Icon, tier1: currency.tier1Icon, base: currency.baseIcon }
   const digits = value => Number.isFinite(value) ? number.format(value) : '—'
-  const tier = rate => digits(passportAssetAmount(balance, rate))
+  const breakdown = passportAssetBreakdown(balance, currency)
 
   return (
     <aside className="ppt-passport-side" data-expanded={expanded}>
@@ -55,26 +55,29 @@ export default function PassportBackpack({ model, date, today, locked, offline, 
         <div>
           <strong>{student.name}</strong>
           <div className="ppt-passport-tags">
-            {student.seat_number != null && <span className="ppt-passport-tag">{student.seat_number} 號</span>}
-            <span className="ppt-passport-tag">{group}</span>
-            {ENROLLMENT[student.enrollment_status] && <span className="ppt-passport-tag">{ENROLLMENT[student.enrollment_status]}</span>}
+            {student.seat_number != null && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--gray">{student.seat_number} 號</span>}
+            <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--sky">{group}</span>
+            {ENROLLMENT[student.enrollment_status] && <span className="ppt-passport-tag ppt-look-tag ppt-look-tag--mint">{ENROLLMENT[student.enrollment_status]}</span>}
           </div>
         </div>
       </div>
       <button type="button" className="ppt-button ppt-passport-summary" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>
-        <span>{progress}</span><span>{point} {digits(balance)}</span><span>背包 {held.length} <span aria-hidden="true">{expanded ? '▾' : '▸'}</span></span>
+        <span>{progress}</span><span>{digits(balance)} {point}</span><span>背包 {held.length} <span aria-hidden="true">{expanded ? '▾' : '▸'}</span></span>
       </button>
       <div className="ppt-passport-details">
-        <div className="ppt-passport-card"><strong>{date === today ? '今日完成' : monthDay(date) + ' 完成'}</strong> {done}/{total}</div>
-        <div className="ppt-passport-card"><strong>職務</strong> {jobs.length ? jobs.join('、') : '尚未指派職務'}</div>
+        <div className="ppt-passport-card ppt-passport-fact"><strong>{date === today ? '今日完成' : monthDay(date) + ' 完成'}</strong>{' '}<b>{done}/{total}</b></div>
+        <div className="ppt-passport-card ppt-passport-fact"><strong>職務</strong>{' '}<span>{jobs.length ? jobs.join('、') : '尚未指派職務'}</span></div>
         <section className="ppt-passport-card">
           <h3>資產</h3>
-          <dl className="ppt-passport-assets">
-            <dt>{point}</dt><dd>{digits(balance)}</dd>
-            <dt>{fish}</dt><dd>{tier(currency.tier1Rate)}</dd>
-            <dt>{cookie}</dt><dd>{tier(currency.tier2Rate)}</dd>
-          </dl>
+          <div className="ppt-passport-assets">
+            <p className="ppt-passport-assets__total"><b>{digits(balance)}</b>{' '}<span>{point}</span></p>
+            {breakdown.length > 0 && <dl className="ppt-passport-assets__breakdown">
+              {breakdown.map(([tier, amount]) => <div key={tier}>
+                <dt><span aria-hidden="true">{assetIcons[tier]}</span>{assetNames[tier]}</dt><dd>{digits(amount)}</dd>
+              </div>)}
+            </dl>}
+          </div>
         </section>
         <section className="ppt-passport-card">
           <h3 ref={heading} tabIndex={-1}>道具背包（{held.length}）</h3>

@@ -65,9 +65,9 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
       <fieldset disabled={disabled}>
         <fieldset className="ppt-passport-enrollment">
           <legend>在學狀態</legend>
-          <div className="ppt-passport-actions">
+          <div className="ppt-passport-actions ppt-look-seg">
             {Object.entries(ENROLLMENT).map(([value, text]) => (
-              <label className="ppt-button" key={value}>
+              <label className="ppt-button ppt-look-seg__item" key={value}>
                 <input type="radio" name="enrollment" value={value} checked={draft.enrollment_status === value}
                   onChange={() => set('enrollment_status', value)} />
                 {text}
@@ -96,8 +96,8 @@ export default function PassportEdit({ model, draft, setDraft, disabled, conflic
         </section>
       </fieldset>
       <div className="ppt-passport-actions ppt-passport-footer">
-        <button type="button" className="ppt-button" onClick={event => onCancel(event.currentTarget)}>取消</button>
-        <button className="ppt-button ppt-nested-button--primary" disabled={!canSave}>儲存變更</button>
+        <button type="button" className="ppt-button ppt-look-btn" onClick={event => onCancel(event.currentTarget)}>取消</button>
+        <button className="ppt-button ppt-nested-button--primary ppt-look-btn ppt-look-btn--primary" disabled={!canSave}>儲存變更</button>
       </div>
     </form>
   )

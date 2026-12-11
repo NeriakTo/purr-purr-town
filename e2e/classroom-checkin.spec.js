@@ -1,32 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { enter, studentIdOf } from './passport-fixture.js'
+import { studentIdOf } from './passport-fixture.js'
+import { assignment, startCheckin } from './classroom-fixture.js'
 
-const assignment = '合成自然觀察記錄練習作業'
-const pupil = '晨曦松果'
 const card = (page, seat) => page.locator(`[data-checkin-student="${studentIdOf(seat)}"]`)
 const mark = locator => locator.locator('.ppt-checkin-card__mark')
 
 test.use({ timezoneId: 'Asia/Taipei', reducedMotion: 'reduce' })
-
-export async function startCheckin(page) {
-  await enter(page, { rows: [], effects: [], operations: [] })
-  const taskId = await page.evaluate(async ({ assignment, pupil }) => {
-    const { studentMode, plaza, workPage } = window.__pptTest
-    await plaza.updateStudent(1, { name: pupil })
-    const { submissions, tasks } = await workPage.seedTodayTasks([{ title: assignment }])
-    await studentMode.writeRows([
-      { ...submissions[5], rev: submissions[5].rev + 1, value: { ...submissions[5].value, status: 'on_time' } },
-      { entity: 'setting', key: { key: 'currency' }, rev: 3, value: { value: { base: { name: '星星幣' } } } },
-      { entity: 'rule', key: { rule_id: '合成缺交扣分' }, rev: 3,
-        value: { kind: 'event', event: 'submission.missing', disabled: false, amount: -10 } },
-      { entity: 'rule', key: { rule_id: '合成遲交扣分' }, rev: 3,
-        value: { kind: 'event', event: 'submission.late', disabled: false, amount: -5 } },
-    ])
-    return tasks[0].key.task_id
-  }, { assignment, pupil })
-  await page.locator('.ppt-today-card__body').filter({ hasText: assignment }).click()
-  return taskId
-}
 
 for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820]]) {
   test(`${width}×${height} 老師點收卡與完成列依第三欄排版`, async ({ page }) => {

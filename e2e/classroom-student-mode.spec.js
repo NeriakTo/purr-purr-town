@@ -1,34 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { NOW } from './passport-fixture.js'
+import { assignment, openStudentCheckin } from './classroom-fixture.js'
 
-const title = '合成自然觀察記錄練習作業'
 const screen = page => page.locator('.ppt-student-mode')
-
-export async function openStudentCheckin(page, { useEntry = false } = {}) {
-  await page.clock.setFixedTime(new Date(NOW))
-  await page.goto('./?demo=1')
-  await page.locator('.ppt-map-topbar').getByRole('button', { name: '進入小鎮', exact: true }).click()
-  await page.evaluate(async title => {
-    const { plaza, workPage } = window.__pptTest
-    await plaza.updateStudent(1, { name: '晨曦松果' })
-    await workPage.seedTodayTasks([{ title }])
-  }, title)
-  if (useEntry) {
-    await page.getByRole('button', { name: '學生點收', exact: true }).click()
-    const setup = page.getByRole('alertdialog', { name: '先設一組老師密碼', exact: true })
-    await setup.getByLabel('老師密碼', { exact: true }).fill('2468')
-    await setup.getByLabel('再輸入一次', { exact: true }).fill('2468')
-    await setup.getByRole('button', { name: '設好並進入', exact: true }).click()
-  } else await page.evaluate(() => window.__pptTest.studentMode.enter())
-  await expect(screen(page).getByRole('heading', { name: '學生點收', exact: true })).toBeVisible()
-}
 
 for (const [width, height, teams] of [[1920, 1080, 3], [1180, 820, 2]]) {
   test(`${width} 寬學生點收的卡片、隊伍與選取`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await openStudentCheckin(page)
     const root = screen(page)
-    await expect(root.getByRole('radio', { name: title, exact: true })).toBeChecked()
+    await expect(root.getByRole('radio', { name: assignment, exact: true })).toBeChecked()
     await expect(root.getByRole('radio', { name: '缺交', exact: true })).toBeChecked()
     expect(await root.evaluate(node => {
       const groups = [...node.querySelectorAll('.ppt-student-mode__team')]

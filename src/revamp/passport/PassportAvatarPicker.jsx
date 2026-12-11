@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import Avatar from '../avatar/Avatar.jsx'
 import { AVATAR_CATALOG, avatarName, parseAvatarKey } from '../avatar/catalog.js'
 import { occupiedAvatarKeys } from '../avatar/roster-avatars.js'
+import LookChoice from '../ui/LookChoice.jsx'
 
 const avatarText = value => avatarName(parseAvatarKey(value)) ?? '沒有頭像'
 
@@ -82,13 +83,13 @@ export default function PassportAvatarPicker({ current, value, students, student
         {AVATAR_CATALOG.map(({ name, key }) => {
           const taken = occupied.has(key)
           const checked = selectedKey === key
-          return <div key={key} className="ppt-passport-avatar-option" role="radio" aria-checked={checked}
+          return <LookChoice as="div" key={key} className="ppt-passport-avatar-option" role="radio" aria-checked={checked} selected={checked}
             aria-disabled={disabled} tabIndex={!disabled && key === tabKey ? 0 : -1}
             data-avatar-option={key} onClick={() => select(key)} onKeyDown={event => onKey(event, key)}>
             <Avatar value={'v2:' + key} /><span>{name}</span>
             {key === currentKey && <span>目前頭像</span>}
             {taken && <span>同班已使用</span>}
-          </div>
+          </LookChoice>
         })}
       </div>
       <button type="button" className="ppt-button ppt-passport-avatar-cancel" ref={cancelButton} onClick={cancel}>取消選圖</button>

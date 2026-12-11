@@ -73,6 +73,7 @@ function DialogFrame({ entry, isTop, depth }) {
   }
 
   const fullscreen = entry.variant === 'fullscreen'
+  const title = <h2 id={titleId} className="ppt-dialog__title">{entry.titleIcon}{entry.title}</h2>
   return (
     <div className={['ppt-dialog-backdrop', fullscreen && 'ppt-dialog-backdrop--fullscreen', look && 'ppt-look-dialog-scrim'].filter(Boolean).join(' ')}
       inert={!isTop} style={{ zIndex: BASE_LAYER + depth }}>
@@ -86,10 +87,7 @@ function DialogFrame({ entry, isTop, depth }) {
         className={`ppt-dialog ppt-dialog--${fullscreen ? 'fullscreen' : entry.size.toLowerCase()}${look ? ' ppt-look-dialog-frame' : ''}`}
       >
         <header className="ppt-dialog__header">
-          <h2 id={titleId} className="ppt-dialog__title">
-            {entry.titleIcon}
-            {entry.title}
-          </h2>
+          {entry.titleDetail ? <div className="ppt-dialog__headline">{title}{entry.titleDetail}</div> : title}
           <button type="button" className={look ? "ppt-dialog__close ppt-look-icon-btn" : "ppt-dialog__close"} aria-label={entry.closeLabel ?? '關閉'} onClick={() => dialogStack.requestClose(entry.id)}>
             <span aria-hidden="true">×</span>
             {fullscreen && <span className="ppt-dialog__close-label">關閉</span>}

@@ -1,25 +1,19 @@
 import { expect, test } from '@playwright/test'
-import { bank, loadPassbook, seed } from './passbook-fixture.js'
-import { DAY, enter, openCard, passport, row, student, submission, tab, task, taskRow } from './passport-fixture.js'
-
-const title = '合成自然觀察記錄練習作業'
-const rows = [
-  student(1, { name: '晨曦松果' }), bank(1520, 3), task('synthetic', title, DAY), submission('synthetic', 'on_time'),
-  row('setting', { key: 'currency' }, { value: { base: { name: '星星幣' } } }, 3),
-]
+import { assignment, openClassroomPassport } from './classroom-fixture.js'
+import { passport, tab, taskRow } from './passport-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei' })
 
 for (const [width, height, left] of [[1920, 1080, 300], [1830, 974, 300], [1180, 820, 270]]) {
   test(`${width} 寬護照任務、存摺與編輯沿用共用外觀`, async ({ page }) => {
     await page.setViewportSize({ width, height })
-    await enter(page, { rows, effects: [], operations: [] })
-    await loadPassbook(page, { rows: [...seed.rows, ...rows] })
-    await openCard(page)
+    await openClassroomPassport(page)
     const dialog = passport(page)
     const job = taskRow(page, 'synthetic')
-    await expect(dialog.locator('.ppt-passport-assets')).toHaveText('1,520 星星幣貓餅乾1小魚乾5剩餘 星星幣20')
-    await expect(job.getByRole('heading', { name: title, exact: true })).toHaveCSS('font-size', '15px')
+    await expect(dialog.locator('.ppt-passport-assets__total')).toHaveText('1,520 星星幣')
+    await expect(dialog.locator('.ppt-passport-assets dt, .ppt-passport-assets dd'))
+      .toHaveText(['🍪貓餅乾', '1', '🐟小魚乾', '5', '💎剩餘 星星幣', '20'])
+    await expect(job.getByRole('heading', { name: assignment, exact: true })).toHaveCSS('font-size', '15px')
     await expect(job.locator('.ppt-look-tag')).toHaveCSS('font-size', '13px')
     const selected = job.getByRole('button', { name: '準時', pressed: true, exact: true })
     await expect(selected).toHaveCSS('background-color', 'rgb(234, 246, 238)')
@@ -57,8 +51,7 @@ for (const [width, height, left] of [[1920, 1080, 300], [1830, 974, 300], [1180,
 }
 
 test('存摺空白保留原標題及核准的第一筆提示', async ({ page }) => {
-  await enter(page, { rows, effects: [], operations: [] })
-  await openCard(page, 2)
+  await openClassroomPassport(page, 2)
   await tab(page, '存摺與操作').click()
   await expect(passport(page).getByText('尚無交易紀錄', { exact: true })).toBeVisible()
   await expect(passport(page).getByText('從上方「快速操作」或「手動調整」記第一筆', { exact: true })).toBeVisible()

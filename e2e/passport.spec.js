@@ -100,14 +100,15 @@ for (const [width, height] of SIZE) {
   })
 }
 
-test('負積分照實顯示，兩種資產顯示為零', async ({ page }) => {
+test('負積分照實顯示且沒有資產拆分', async ({ page }) => {
   await enter(page, { rows: [...SAMPLE, bank(-13)] })
   await openCard(page)
   await revealBackpack(page)
 
   const assets = passport(page).locator('.ppt-passport-assets')
   await expect(assets).toBeVisible()
-  await expect(assets.locator('dt, dd')).toHaveText(['積分', '-13', '小魚乾', '0', '貓餅乾', '0'])
+  await expect(assets).toHaveText('-13 積分')
+  await expect(assets.locator('dt, dd')).toHaveCount(0)
   await expect(assets).not.toContainText(/[-−](?:0|1)(?!\d)/)
 })
 
