@@ -36,7 +36,7 @@
 
 `get_transactions` 與老師存摺一樣保留舊資料作廢或斷鏈的根交易。這些交易的 `can_correct` 為 `false`。有效金額包含根交易與其更正、沖回差額。`amount`、`effective_amount`、`price`、`price_points` 及 `balance` 為十進位字串。將 `effective_amount` 或 `price_points` 帶回寫入工具時，轉成 JSON 數字。
 
-有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
+有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。在家自學的學生不能記訂正。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。
 
 - `submission.set_status` 帶 `task_id`、`student_id`、`status` 和 `expect: { "rev": 版本 }` 或 `expect: { "after_op": "前一筆操作 ID" }`。建立尚無有效繳交的資料可用 `rev: 0`。可帶 `only_if_no_proposal: true`，有待確認提議時回 `STALE_STATE`。同值點收保留待確認提議，改動狀態會取代提議。
 - `points.adjust` 帶 `student_id`、非零整數 `amount`、選填 `reason`。
@@ -46,7 +46,7 @@
 - `batch.undo` 帶 `batch_id`、`expect_op_count`（1～50），可撤銷本班由小野成立的批次，包含舊入口成立的批次。兩種撤銷皆省略 `expect`。
 - `task.create` 帶作業 ID、名稱、類型、發布日及截止日，可帶頁碼範圍、指派學生與科目 `subject`（1～50 字）。作業帶科目時，不用交這一科的學生記成免交。省略科目就是不分科。省略 `expect`。
 - `task.update`、`task.void`、`task.restore` 帶作業 ID 及 `expect`。改作業另帶至少一項要改的欄位。作業發布後不能改科目。作廢另帶 `reverse_effects`。
-- `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。已有繳交列且為免交、請假或沒被指派的學生，記訂正會被拒。沒有繳交列仍可記訂正。
+- `correction.require` 帶訂正、作業與學生 ID，可帶期限與備註。省略 `expect`。在家自學的學生不論有沒有繳交列都會被拒，收據 `current.reason` 是 `home_study`。其他學生已有繳交列且為免交、請假或沒被指派時也會被拒。在學學生沒有繳交列仍可記訂正。
 - `correction.mark_returned`、`correction.confirm`、`correction.redo`、`correction.cancel`、`correction.set_due` 帶訂正 ID 及 `expect`。退回重訂另帶新訂正 ID，可帶新期限。取消另帶 `reverse_effects`。改期限另帶 `due_on`。
 - `tx.correct` 帶 `transaction_id`、`expect_effective_amount`、整數 `new_amount`（−100000～100000），可帶 `reason`（最多 100 字）。省略 `expect`。要把一筆交易歸零，帶 `new_amount: 0`。`tx.reverse` 回 `FORBIDDEN_ROLE`。
 - `shop.purchase` 帶 `student_id`、`product_id`、新 UUID v4 `item_id`、非負的 `expect_price_points`。省略 `expect`。
@@ -107,7 +107,7 @@
 
 `task.void` 成立的收據與 `get_agent_batches` 的作廢成員都帶 `result.reversal_amounts`（逐生的 `{ student_id, amount }`，`amount` 是帳戶餘額的帶號差額，格式同 `points.adjust` 的 JSON 數字）及 `result.cancelled_proposal_count`（取代的待審提議數）。沒有變動時分別回空陣列與 0。作廢時連帶沖回的點數，恢復作業不會補回；要補時依這份清單送加扣分。
 
-收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，可撤銷的操作可由老師用既有撤銷入口處理。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
+收到回應前若斷線，沿用原 `call_id`、各筆 `op_id`、內容與順序重送。回應依輸入順序回 `receipts`，每筆有 `status`、`code`，已保存的收據另帶 `class_seq` 與 `replayed`。版本不符時帶有限的 `current`。作業及訂正的現況僅含目標鍵、版本、末筆操作 ID、狀態及期限，訂正另含輪次。記訂正因在家自學被拒時，`current` 只帶 `reason`。整批無法受理時回 `call_id`、`status`、`code`。成立操作歸 `agent/agent`，可撤銷的操作可由老師用既有撤銷入口處理。MCP 直接成立的操作略過舊 `agentLimits`，歷史暫緩照原流程結清。
 
 五種交易與商店操作成立時回 `op_id`、`status`、`code`、`class_seq`、`replayed`。交易更正遇 `STALE_STATE` 時，`current` 帶 `transaction_id` 及 `effective_amount`。商品存檔或停用遇 `STALE_STATE` 時，`current` 帶 `product_id`、`rev`、`last_op_id` 及 `value` 的停用狀態、價格、價格單位、庫存。在本班找不到該商品版本時，`value` 為 `null`。重送前可用 `get_transactions` 或 `get_products` 重讀現況。其他拒絕只有錯誤碼與基本收據欄位。
 
@@ -183,3 +183,11 @@ SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更�
 1. `091-operation-execution.sql`
 2. `999-zc-mcp-agent-batches.sql`
 3. `999-zj-mcp-comment-assessments.sql`
+
+### 從 `fa61d49b` 換版
+
+由 `ppt_owner` 依序套用 `server/db-v2/sql/` 下列檔案。提交後更新網站並重新載入小野工具。
+
+1. `999-zi-subject-exemptions.sql`
+
+這支檔自帶交易，既有庫可直接重套。

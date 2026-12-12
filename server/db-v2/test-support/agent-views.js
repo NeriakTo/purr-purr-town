@@ -4,7 +4,7 @@ import { authorizeAgent } from './agent.js'
 import { addManualRule, agentApplyRule, setAgentLimits } from './agent-fixtures.js'
 import { assignStudentGroups, saveGroup } from './class-student-group.js'
 import { propose } from './confirmations.js'
-import { createRound, requireRound } from './correction-rounds.js'
+import { createRound, requireRound, setEnrollment } from './correction-rounds.js'
 import { addImportedEffect, resolveLegacyEffect } from './legacy-effects.js'
 import { addClass, adjustment } from './operations.js'
 import { addPayrollJob, saveJob, setDuty } from './payroll.js'
@@ -139,10 +139,12 @@ async function seedViewCorrections(database, { classId, studentIds }, taskId) {
   const note = '請測試01重寫'
   const teacherRound = await createRound(client, { classId, taskId, studentId: first }, { note })
   const agentOp = requireRound({ classId, taskId, studentId: second }, { note })
+  await setEnrollment(client, { classId, studentId: second }, 'enrolled')
   const { receipts } = await withViewRole(database, 'ppt_agent', agent =>
     agentSubmitAs(agent, classId, [agentViewEntry(agentOp)]),
   )
   expect(receipts).toMatchObject([{ status: 'committed', code: 'OK' }])
+  await setEnrollment(client, { classId, studentId: second }, 'home_study')
   const imported = randomUUID()
   await client.query(`
     INSERT INTO ppt.corrections (class_id, correction_id, task_id, student_id, round, status, note)

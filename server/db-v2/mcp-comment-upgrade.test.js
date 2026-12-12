@@ -50,12 +50,16 @@ describeDatabase('正式評語與評量換版', () => {
     const files = Array.from(section.matchAll(/^\d+\. `([^`]+\.sql)`/gm), ([, file]) => file)
     expect(files).toEqual(migrations)
     expect(section).toContain('由 `ppt_owner` 在同一交易依序')
+    const subjectSection = content.split('### 從 `fa61d49b` 換版')[1]?.split('\n##')[0] ?? ''
+    const subjectFiles = Array.from(subjectSection.matchAll(/^\d+\. `([^`]+\.sql)`/gm), ([, file]) => file)
+    expect(subjectFiles).toEqual(['999-zi-subject-exemptions.sql'])
 
     const installed = await catalog(database().client)
     const baseline = await openTestDatabase(undefined, installBaseline)
     try {
       expect(await catalog(baseline.client)).not.toEqual(installed)
       const scripts = await Promise.all(files.map(file => readFile(new URL(directory + file, repository), 'utf8')))
+      const subjectScripts = await Promise.all(subjectFiles.map(file => readFile(new URL(directory + file, repository), 'utf8')))
       for (const _ of [1, 2]) {
         await baseline.client.query('BEGIN')
         try {
@@ -65,6 +69,12 @@ describeDatabase('正式評語與評量換版', () => {
         } catch (error) {
           await baseline.client.query('ROLLBACK')
           throw error
+        }
+        await baseline.client.query('SET ROLE ppt_owner')
+        try {
+          for (const script of subjectScripts) await baseline.client.query(script)
+        } finally {
+          await baseline.client.query('RESET ROLE')
         }
         expect(await catalog(baseline.client)).toEqual(installed)
       }
