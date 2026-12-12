@@ -152,7 +152,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。在家自學的學生不能記訂正。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -489,6 +489,8 @@ function projectReceipt(receipt, { type, payload }, class_id) {
     if (type === 'task.void' && status === 'committed') {
       const { reversal_amounts, cancelled_proposal_count } = receipt.result
       projected.result = { reversal_amounts, cancelled_proposal_count }
+    } else if (type === 'correction.require' && code === 'INVALID_TRANSITION' && current?.reason === 'home_study') {
+      projected.current = { reason: 'home_study' }
     } else if (code === 'STALE_STATE' && current) {
       const { rev, last_op_id, value } = current
       projected.current = isTask ? {
@@ -568,7 +570,11 @@ async function submitOperations(pool, hash, { class_id, call_id, note = null, op
         messages.push(`操作 ${operation.op_id}：同一格不能同時放學生和物件。`)
       }
     }
-    return projectReceipt(item, operation, class_id)
+    const projected = projectReceipt(item, operation, class_id)
+    if (operation.type === 'correction.require' && projected.current?.reason === 'home_study') {
+      messages.push(`操作 ${operation.op_id}：學生 ${operation.payload.student_id} 在家自學，不能記訂正。`)
+    }
+    return projected
   })
   return boundedResult({ call_id: receipt.call_id, receipts }, id, messages)
 }
