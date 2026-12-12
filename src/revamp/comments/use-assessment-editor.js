@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { saveAssessmentType } from '../ops/comment-assessment.definitions.js'
 import { defaultRating, ratingFields, sameAssessmentBasis } from './assessment-editor-fields.js'
-import { queueComment } from './comment-data.js'
+import { focusLocalAssessmentIssue } from './assessment-stale.js'
+import { localAssessmentStale, queueComment } from './comment-data.js'
 
 // 這些控制項會走 saveAll，離焦時交給同一次切換處理。
-const viewTargets = '[role="tab"], .ppt-comments__person, .ppt-comments__toolbar select, .ppt-dialog__close'
+const viewTargets = '[role="tab"], .ppt-comments__person, .ppt-comments__toolbar select, .ppt-dialog__close, .ppt-dialog__back'
 
 export function useAssessmentEditor({ db, scope, person, semester, notCreated, active, refresh }) {
   const [drafts, setDrafts] = useState({})
@@ -45,14 +46,18 @@ export function useAssessmentEditor({ db, scope, person, semester, notCreated, a
     return write
   }, [])
 
-  const commit = useCallback(async ({ key, expect }, fields) => {
+  const commit = useCallback(async ({ key, expect }, fields, { field, retry } = {}) => {
     if (!active()) return false
     const queued = await queueComment(db, scope, saveAssessmentType, {
       ...key, ...fields, expect,
-    }, active).catch(() => null)
+    }, active, { reportAssessmentStale: Boolean(field) }).catch(() => null)
     if (!active()) return false
-    if (!queued) {
-      setError(true)
+    if (!queued || queued === localAssessmentStale) {
+      if (retry) return false
+      if (queued === localAssessmentStale) {
+        updateDrafts({ ...draftRef.current, [field]: { ...draftRef.current[field], stale: true } })
+        setError(false)
+      } else setError(true)
       return false
     }
 
@@ -75,24 +80,37 @@ export function useAssessmentEditor({ db, scope, person, semester, notCreated, a
     return true
   }, [active, db, refresh, scope, updateDrafts])
 
+  const clearDraft = useCallback(field => {
+    const next = { ...draftRef.current }
+    delete next[field]
+    updateDrafts(next)
+  }, [updateDrafts])
+
   const save = useCallback(field => {
     if (writing.current.has(field)) return writing.current.get(field)
     const run = serialize(async () => {
       let draft = draftRef.current[field]
+      if (draft?.stale) return false
       while (draft && draft.value !== draft.base) {
-        if (!await commit(draft, { [field]: draft.value })) return false
+        if (!await commit(draft, { [field]: draft.value }, { field })) return false
         draft = draftRef.current[field]
       }
-      if (draft) {
-        const next = { ...draftRef.current }
-        delete next[field]
-        updateDrafts(next)
-      }
+      if (draft) clearDraft(field)
       return true
     }).finally(() => { writing.current.delete(field) })
     writing.current.set(field, run)
     return run
-  }, [commit, serialize, updateDrafts])
+  }, [clearDraft, commit, serialize])
+
+  function resolveStale(field, retry, reviewed) {
+    return serialize(async () => {
+      const draft = draftRef.current[field]
+      if (!active() || !draft?.stale) return false
+      if (retry && (!reviewed || !await commit({ ...draft, expect: reviewed }, { [field]: draft.value }, { field, retry }))) return false
+      clearDraft(field)
+      return true
+    })
+  }
 
   function blur(field, target) {
     delete focused.current[field]
@@ -105,7 +123,11 @@ export function useAssessmentEditor({ db, scope, person, semester, notCreated, a
       const [field] = Object.keys(draftRef.current)
       if (!field) return active()
       if (!await save(field)) {
-        if (active()) draftRef.current[field]?.element.focus()
+        const draft = draftRef.current[field]
+        if (active() && draft) {
+          if (draft.stale) focusLocalAssessmentIssue(draft)
+          else draft.element.focus()
+        }
         return false
       }
     }
@@ -114,6 +136,8 @@ export function useAssessmentEditor({ db, scope, person, semester, notCreated, a
 
   function preset() {
     if (presetWrite.current || !person?.assessment.expect || notCreated) return
+    const stale = Object.values(draftRef.current).find(draft => draft.stale)
+    if (stale) return focusLocalAssessmentIssue(stale)
     const { expect, projected } = person.assessment
     presetIntent.current = { key: { student_id: person.id, semester }, expect, projected, before: draftRef.current }
     presetWrite.current = serialize(async () => {
@@ -143,5 +167,5 @@ export function useAssessmentEditor({ db, scope, person, semester, notCreated, a
     setError(false)
   }
 
-  return { drafts, error, capture, change, blur, save, saveAll, preset, reset }
+  return { drafts, error, capture, change, blur, save, saveAll, preset, reset, resolveStale }
 }

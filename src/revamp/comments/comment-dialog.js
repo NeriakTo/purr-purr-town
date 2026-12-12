@@ -3,10 +3,10 @@ import { createDeferredDialog } from '../ui/DeferredDialog.jsx'
 
 const commentContent = createDeferredDialog(() => import('./Comments.jsx'), () => import.meta.resolve('./Comments.jsx'))
 
-export function commentDialog({ db, scope, parent }) {
+export function commentDialog({ db, scope, parent, destination }) {
   let save
   return {
-    content: commentContent({ db, scope, parent, registerSave: callback => { save = callback } },
+    content: commentContent({ db, scope, parent, destination, registerSave: callback => { save = callback } },
       () => dialogStack.requestClose(parent())),
     onRequestClose(close) {
       if (!save) close()

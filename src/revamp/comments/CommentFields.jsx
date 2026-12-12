@@ -2,8 +2,9 @@ import { useRef, useState } from 'react'
 
 import { fieldLabels, commentFields } from './comment-model.js'
 import CommentQuickTags from './CommentQuickTags.jsx'
+import CommentHistoryOriginal from './CommentHistoryOriginal.jsx'
 
-export default function CommentFields({ person, drafts, disabled, change, capture, save, lock, errors, quickTags, canUndo, canRedo, moveHistory, children }) {
+export default function CommentFields({ person, drafts, disabled, change, capture, save, lock, errors, quickTags, canUndo, canRedo, moveHistory, children, originals }) {
   const [copyFeedback, setCopyFeedback] = useState(null)
   const copyNumber = useRef(0)
   const observation = drafts.observation?.value ?? person.projected.observation ?? ''
@@ -24,9 +25,11 @@ export default function CommentFields({ person, drafts, disabled, change, captur
       const label = fieldLabels[field]
       const value = drafts[field]?.value ?? person.projected[field] ?? ''
       const locked = field !== 'observation' && Boolean(person.projected[field + '_locked'])
+      const lockField = field + '_locked'
       const status = errors[field] ? '' : drafts[field] ? '編輯中' : pending?.has(field) ? '待送' :
         Object.hasOwn(person.confirmed, field) ? '已儲存' : ''
       const lockButton = field !== 'observation' && <button type="button" className="ppt-button"
+        data-history-destination={originals?.has(lockField) || undefined}
         aria-label={(locked ? '解除鎖定' : '鎖定') + label} disabled={disabled}
         onClick={() => void lock(field, !locked)}>{locked ? '解除鎖定' : '鎖定'}</button>
       return <div className="ppt-comments__field" key={field}>
@@ -43,9 +46,12 @@ export default function CommentFields({ person, drafts, disabled, change, captur
           </div> : lockButton}
         </div>
         <textarea id={'ppt-comment-' + field} rows={field === 'motto' ? 1 : 3} disabled={disabled || locked}
+          data-history-destination={originals?.has(field) || undefined}
           value={value}
           onFocus={() => capture(field)} onChange={event => change(field, event.target.value)}
           onBlur={() => void save(field)} />
+        {originals?.has(field) && <CommentHistoryOriginal originals={originals} field={field} label={label} />}
+        {originals?.has(lockField) && <CommentHistoryOriginal originals={originals} field={lockField} />}
         {errors[field] && <div role="alert">{errors[field]}</div>}
         {field === 'comment' && <div role="status" className="ppt-comments__copy-feedback">
           {value !== '' && copyFeedback?.value === value ? copyFeedback.message : null}

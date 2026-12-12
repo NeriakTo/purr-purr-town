@@ -8,6 +8,7 @@ export function commentVersion(row, knownMissing) {
 }
 
 export const hasCommentText = value => typeof value === 'string' && value.trim().length > 0
+export const commentRoster = rows => rosterOf(rows).filter(person => !person.incomplete && hasCommentText(person.name))
 const commentRows = rows => rows.filter(row => row.entity === 'comment' && validCommentSemester(row.key?.semester))
 const indexFor = (rows, semester) => new Map(rows.filter(row => row.key.semester === semester).map(row => [row.key.student_id, row]))
 const assessmentRows = rows => rows.filter(row => row.entity === assessmentEntity && validCommentSemester(row.key?.semester))
@@ -50,7 +51,7 @@ export function buildComments({ confirmed, rows, knownMissing, semester: selecte
   const verifiedAssessments = indexFor(savedAssessments, semester)
   const pendingAssessments = indexFor(assessmentRows(rows), semester)
   const avatars = new Map(rows.filter(row => row.entity === 'student').map(row => [row.key.student_id, row.value?.avatar]))
-  const students = rosterOf(rows).filter(person => !person.incomplete && hasCommentText(person.name)).map(person => {
+  const students = commentRoster(rows).map(person => {
     const confirmedRow = verified.get(person.id)
     const projectedRow = pending.get(person.id)
     const visible = confirmedRow?.incomplete ? {} : confirmedRow?.value ?? {}

@@ -15,6 +15,7 @@ import { publishOverviewChange } from '../task-overview/task-overview-write.js'
 import { editSnapshot } from '../today/edit-task.js'
 import { openEditTask } from '../today/today-entries.js'
 import { taskTypesOf } from '../today/today-model.js'
+import { commentCorrectionLabel, isCommentCorrection, openCommentCorrection } from './agent-history-comments.js'
 import {
   announcementFullText, announcementPreview, classroomChanges, classroomCorrectionSubject, classroomSubject, isClassroom,
   openClassroomCorrection,
@@ -73,7 +74,8 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
   const management = !reversal && isManagement(member)
   const managementTarget = !reversal && (management || isPayroll(member)) && managementSubject(member, rows)
   const managementCorrection = management && managementCorrectionSubject(member, deviceDate)
-  const canCorrect = !reversal && (isSchoolwork(member) || product || classroom || managementCorrection) && member.result === 'correctable'
+  const comment = isCommentCorrection(member)
+  const canCorrect = !reversal && (isSchoolwork(member) || product || classroom || managementCorrection || comment) && member.result === 'correctable'
   const label = actionLabel(member, reversal)
   return <><tr data-agent-result={member.result}>
     <td>{studentLabel(student)}</td>
@@ -89,7 +91,7 @@ function MemberRow({ member, reversal, disabled, onUndo, onCorrect, currencyName
       {canView && <button type="button" className="ppt-button"
         onClick={event => openCurrent(member, event.currentTarget)}>查看現況</button>}
       {canCorrect && <button type="button" className="ppt-button"
-        aria-label={'前往更正：' + (classroom ? classroomCorrectionSubject(member) :
+        aria-label={comment ? commentCorrectionLabel(member) : '前往更正：' + (classroom ? classroomCorrectionSubject(member) :
           product ? member.product?.name ?? '商品' : managementCorrection || schoolworkSubject(member))}
         onClick={event => onCorrect(member, event.currentTarget)}>前往更正</button>}
     </td>
@@ -227,6 +229,10 @@ export default function AgentHistory({ context, data, writeDisabled, hidden }) {
     }
     if (isClassroom(member)) {
       setLocalError(openClassroomCorrection(member, data.rows, scope, opener, backLabel) ?? '')
+      return
+    }
+    if (isCommentCorrection(member)) {
+      setLocalError(openCommentCorrection(member, data.rows, opener, backLabel) ?? '')
       return
     }
     if (isProduct(member)) {

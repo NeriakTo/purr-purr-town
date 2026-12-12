@@ -552,7 +552,7 @@ test('評語與評量批次列出動作與欄名，展開明細不呈現正文',
   await expect(detail.getByText('可更正', { exact: true })).toHaveCount(3)
   await expect(detail.getByText('記錄', { exact: true })).toHaveCount(0)
   await expect(detail.getByRole('table', { name: '前後值' })).toHaveCount(0)
-  await expect(detail.getByRole('button', { name: /^前往更正|^撤銷/ })).toHaveCount(0)
+  expect(await card.getByRole('button', { name: /^前往更正|^撤銷/ }).evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))).toEqual(['前往更正：1號 測試01 評語', '前往更正：1號 測試01 評語', '前往更正：1號 測試01 評量'])
   for (const { before, after } of [...changes[0], ...changes[2]]) {
     await expect(root).not.toContainText(before)
     await expect(root).not.toContainText(after)

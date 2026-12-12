@@ -355,3 +355,36 @@
 .ppt-dialog--compact:has(.ppt-comments__quick-tags-confirm) .ppt-dialog--compact__title {
   overflow-wrap: anywhere;
 }
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-comments__original {
+  min-width: 0;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-comments__original-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-comments__original-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-comments__original-toggle {
+  flex: none;
+  min-height: 28px;
+  --ppt-hit-top: 3px;
+  --ppt-hit-bottom: 3px;
+  --ppt-hit-start: 0px;
+  --ppt-hit-end: 0px;
+}
+
+.ppt-dialog:has(.ppt-dialog__back) .ppt-comments__rating > .ppt-history-original {
+  grid-column: -2 / -1;
+}
