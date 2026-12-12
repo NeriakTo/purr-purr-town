@@ -14,7 +14,8 @@ import CommentStudentTabs from './CommentStudentTabs.jsx'
 import { useAssessmentEditor } from './use-assessment-editor.js'
 import { useCommentDestination } from './comment-destination.js'
 import { openAssessmentConflict } from './assessment-stale.js'
-import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
+import { buildComments, commentFields, hasCommentText } from './comment-model.js'
+import { statusIcons, termLabel, rowStatus, rowKey, sameKey, matchesSearch } from './comment-row.js'
 import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
 import { exportComments, exportSchoolComments } from './comment-export.js'
 import { openCommentImport } from './open-comment-import.js'
@@ -30,30 +31,7 @@ import { useCommentGeneration } from './use-comment-generation.js'
 import './comments.css'
 
 const localFailure = '沒有存進這台裝置'
-const statusIcons = { 已完成: '✓', 已鎖定: '▣', 待送: '◷', 生成中: '◌', 還沒輪到: '◷', 有建議稿: '▤', 未填: '○' }
-const termLabel = semester => {
-  const [year, period] = semester.split('-')
-  return year + '學年 第' + period + '學期'
-}
-
-function rowStatus(person, attention, suggestion, waiting) {
-  const { projected } = person
-  if (attention.length) return conflictMessage(attention.at(-1).code)
-  if (suggestion) return '有建議稿'
-  if (projected.generation_status === 'generating') return '生成中'
-  if (waiting) return '還沒輪到'
-  if (person.projectedRow?.pendingOperations?.length) return '待送'
-  if (person.completed) return '已完成'
-  if (projected.comment_locked || projected.motto_locked) return '已鎖定'
-  return hasCommentText(projected.observation) ? '' : '未填'
-}
-
-const rowKey = (person, semester) => ({ student_id: person.id, semester })
-const sameKey = (payload, person, semester) => payload.student_id === person.id && payload.semester === semester
 const locks = ({ comment_locked, motto_locked }) => ({ comment_locked: Boolean(comment_locked), motto_locked: Boolean(motto_locked) })
-const matchesSearch = (student, query) => student.name.includes(query) ||
-  (student.seat != null && String(student.seat).includes(query))
-
 function currentStudent(data, target) {
   const view = data && buildComments({ ...data, semester: target.semester })
   return view?.semester === target.semester ? view.students.find(student => student.id === target.student_id) : null
