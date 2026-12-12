@@ -335,14 +335,14 @@ OP-14 與 OP-16 真的改動繳交時，在同一交易判定這位學生於作�
 
 | 操作 | `expect` | `payload` | 來源狀態與成立結果 |
 |---|---|---|---|
-| OP-18 `correction.require` | 禁帶 | `correction_id`、`task_id`、`student_id`，選填 `due_on`、`note` | 作業與學生有效，且同一組尚無未結束輪次。已有繳交列且為免交、請假或未指派時回 `INVALID_TRANSITION` 並保存收據。沒有繳交列仍可記訂正。成立時建立 `required`，版本與基準都是 1。 |
+| OP-18 `correction.require` | 禁帶 | `correction_id`、`task_id`、`student_id`，選填 `due_on`、`note` | 作業與學生有效，且同一組尚無未結束輪次。在家自學學生一律回 `INVALID_TRANSITION`，收據的 `current.reason` 為 `home_study`。其他學生已有繳交列且為免交、請假或未指派時，也回 `INVALID_TRANSITION` 並保存收據。在學學生沒有繳交列仍可記訂正。成立時建立 `required`，版本與基準都是 1。 |
 | OP-19 `correction.mark_returned` | 必帶 | `correction_id` | `required` → `returned`。 |
 | OP-20 `correction.confirm` | 必帶 | `correction_id` | `required` 或 `returned` → `confirmed`。依現行 `correction.confirmed` 事件規則發獎勵，規則缺少、停用或金額為 0 時只更新訂正。 |
 | OP-21 `correction.redo` | 必帶 | `correction_id`、`next_correction_id`，選填 `next_due_on` | `returned` → `redo`，再建立下一輪 `required`，版本與基準都是 1，備註空白。收據依序列舊輪、新輪。更新下一輪時可用這筆操作的 `after_op`。 |
 | OP-22 `correction.cancel` | 必帶 | `correction_id`、布林 `reverse_effects` | `required` 或 `returned` → `cancelled`。選沖回時，依事件排序，把這一輪仍有效的效果按各根交易有效金額沖回，包含 0 元，並保存快照。選保留時，效果和餘額照原值保留。 |
 | OP-23 `correction.set_due` | 必帶 | `correction_id`、可為 JSON null 的 `due_on` | `required` 或 `returned` 可改期限，逾期日期與效果保留。新舊值相同時成立並取得序號，`result.noop` 為 true，收據列當時的版本與同值的期限。 |
 
-OP-18 先驗輸入，再查作業與學生，並依序擋下無效目標、繳交資格不符、已有未結束的一輪、本班已使用的新編號。OP-19 至 OP-23 先驗輸入，再查本班輪次。OP-20、OP-21 接著驗作業未作廢且學生未轉出或封存。這五種最後依序檢查來源狀態、版本條件，以及 OP-21 的新編號衝突。老師查不到回 `NOT_FOUND`，小野回 `SCOPE_FORBIDDEN`。來源狀態不符回 `INVALID_TRANSITION`，包含狀態已是目標值。
+OP-18 先驗輸入，再查作業與學生，並依序擋下無效目標、在家自學學生、繳交資格不符、已有未結束的一輪、本班已使用的新編號。OP-19 至 OP-23 先驗輸入，再查本班輪次。OP-20、OP-21 接著驗作業未作廢且學生未轉出或封存。這五種最後依序檢查來源狀態、版本條件，以及 OP-21 的新編號衝突。老師查不到回 `NOT_FOUND`，小野回 `SCOPE_FORBIDDEN`。來源狀態不符回 `INVALID_TRANSITION`，包含狀態已是目標值。
 
 `changes` 以 `entity: correction`、`key: {correction_id}` 識別資料列，含 `prev_basis_rev`、`basis_rev`。新增列的 `prev_rev` 與 `prev_basis_rev` 為 0，`prev_value` 為 null，`value` 有 `task_id`、`student_id`、`round`、`status`、`due_on`、`note`、`overdue_on`。既有列只回本次欄位的前後值，OP-19 至 OP-22 更新 `status`，OP-23 更新 `due_on`。有交易時，帳戶變更列在訂正變更之後，交易及效果沿用既有 `result` 欄位。
 
