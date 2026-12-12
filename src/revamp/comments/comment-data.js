@@ -114,7 +114,9 @@ async function requireAssessmentBasis(tx, scope, { payload, op_id, expect }) {
   if (!sameBasis) throw new StorageError('ASSESSMENT_STALE', '評量資料已有更新')
 }
 
-export async function queueComment(db, scope, type, input, active, { replacement, suggestion } = {}) {
+export const localAssessmentStale = Symbol('ASSESSMENT_STALE')
+
+export async function queueComment(db, scope, type, input, active, { replacement, suggestion, reportAssessmentStale } = {}) {
   if (!active()) return null
   const result = await createOperationBatch(db, scope, [{ type, input }], {
     randomUUID() {
@@ -133,6 +135,7 @@ export async function queueComment(db, scope, type, input, active, { replacement
       if (suggestion) await adoptSuggestionInTransaction(tx, scope, operation, suggestion)
     },
   })
+  if (reportAssessmentStale && result.code === 'ASSESSMENT_STALE') return localAssessmentStale
   if (result.kind !== 'created') return result.code === 'COMMENT_ADOPTION_EXISTS' ? false : null
   publishCommentChange()
   return result.operations[0]

@@ -13,6 +13,7 @@ import CommentAssessment from './CommentAssessment.jsx'
 import CommentStudentTabs from './CommentStudentTabs.jsx'
 import { useAssessmentEditor } from './use-assessment-editor.js'
 import { useCommentDestination } from './comment-destination.js'
+import { openAssessmentConflict } from './assessment-stale.js'
 import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
 import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
 import { exportComments, exportSchoolComments } from './comment-export.js'
@@ -523,10 +524,9 @@ export default function Comments({ db, scope, parent, registerSave, destination 
               notCreated={(data.writeReason || data.state.notCreated)}
               attention={data.assessmentAttention.filter(({ operation }) => sameKey(operation.payload, student, semester) &&
                 assessmentPanels[kind].fields.some(({ key }) => Object.hasOwn(operation.payload, key)))}
-              openIssue={(entry, returnFocus) => openCommentConflict({
+              openIssue={(entry, returnFocus) => openAssessmentConflict({
                 entry, person: student, parent: parent(), returnFocus,
-                retry: () => issueAction(entry, true, student.assessment.expect), discard: () => issueAction(entry, false),
-                readOnly: (data.writeReason || data.state.notCreated),
+                editor: assessmentEditor, issueAction, readOnly: (data.writeReason || data.state.notCreated),
               })} />}
           />}
         </section>
