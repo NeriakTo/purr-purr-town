@@ -1,4 +1,5 @@
 import { openFunction } from '../app/functions.js'
+import { destinationChanges } from '../comments/comment-destination.js'
 import { commentRoster } from '../comments/comment-model.js'
 import { studentLabel } from './agent-history-model.js'
 
@@ -17,8 +18,7 @@ export function commentCorrectionLabel(member) {
 export function openCommentCorrection(member, rows, returnFocus, backLabel) {
   const studentId = member.student_id
   if (!commentRoster(rows).some(student => student.id === studentId)) return '暫時找不到這位學生。'
-  const changes = (member.changes ?? []).filter(({ before, after }) => before !== after)
-    .map(({ field, before }) => ({ field, before }))
+  const changes = destinationChanges(member.changes)
   void openFunction('comments', {
     returnFocus, backLabel,
     destination: { studentId, semester: member.semester, kind: kinds[member.type], changes },

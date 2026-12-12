@@ -12,6 +12,7 @@ import { assessmentPanels, sameAssessmentBasis } from './assessment-editor-field
 import CommentAssessment from './CommentAssessment.jsx'
 import CommentStudentTabs from './CommentStudentTabs.jsx'
 import { useAssessmentEditor } from './use-assessment-editor.js'
+import { useCommentDestination } from './comment-destination.js'
 import { buildComments, commentFields, conflictMessage, hasCommentText } from './comment-model.js'
 import { activeCommentClass, queueComment, readCommentData, subscribeDataChanged, watchCommentClass } from './comment-data.js'
 import { exportComments, exportSchoolComments } from './comment-export.js'
@@ -65,11 +66,11 @@ function showStopped({ finished, remaining, person, sent }, parent, returnFocus)
   })
 }
 
-export default function Comments({ db, scope, parent, registerSave }) {
+export default function Comments({ db, scope, parent, registerSave, destination }) {
   const [data, setData] = useState()
-  const [selected, setSelected] = useState()
+  const [selected, setSelected] = useState(destination?.semester)
   const [showExportOptions, setShowExportOptions] = useState(false)
-  const [expanded, setExpanded] = useState(null)
+  const [expanded, setExpanded] = useState(destination?.studentId ?? null)
   const [query, setQuery] = useState('')
   const [searchText, setSearchText] = useState('')
   const [drafts, setDrafts] = useState({})
@@ -132,6 +133,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
   const model = data && buildComments({ ...data, semester: selected })
   const person = model?.students.find(student => student.id === expanded)
   const semester = model?.semester
+  const { originals, initialPanel, focus, semesterMissing, clearInitial } = useCommentDestination(destination, model, person)
   const targetKey = person ? commentHistoryKey(rowKey(person, semester)) : null
   useLayoutEffect(() => { currentTarget.current = targetKey }, [targetKey])
   const assessmentEditor = useAssessmentEditor({
@@ -313,6 +315,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     currentTarget.current = null
     focused.current = {}
     assessmentEditor.reset()
+    clearInitial()
     setErrors({})
     setNotice('')
     run()
@@ -473,6 +476,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
     {showGeneration && generation.message && <p role="status">{generation.message}</p>}
     {showGeneration && offline && !generation.disabled && batchAvailable && <p role="status">連線後才能產生評語</p>}
     {notice && <p role="alert">{notice}</p>}
+    {semesterMissing && <p role="alert">暫時找不到這個學期的評語。</p>}
     {issues.map(entry => {
       const student = model.students.find(item => sameKey(entry.operation.payload, item, semester))
       return <button key={entry.operation.op_id} className="ppt-button ppt-comments__issue" type="button" onClick={event =>
@@ -492,7 +496,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
           suggestion, progress?.remaining.some(item => item.id === student.id))
         const pendingFields = new Set(data.queued.filter(op => op.type === 'comment.save' && sameKey(op.payload, student, semester))
           .flatMap(op => commentFields.filter(field => Object.hasOwn(op.payload, field))))
-        return <section key={student.id} className="ppt-comments__student">
+        return <section key={student.id} className="ppt-comments__student" ref={open ? focus : undefined}>
           <button type="button" className="ppt-comments__person" aria-expanded={open}
             onClick={() => void switchView(() => setExpanded(open ? null : student.id),
               () => matchesSearch(student, appliedQuery.current))}>
@@ -502,8 +506,8 @@ export default function Comments({ db, scope, parent, registerSave }) {
             {status && <span className="ppt-comments__status"><span aria-hidden="true">{statusIcons[status] ?? '!'}</span> {status}</span>}
             <span aria-hidden="true">{open ? '▴' : '▾'}</span>
           </button>
-          {open && <CommentStudentTabs key={student.id + semester} studentName={student.name} beforeChange={saveAll}
-            comment={<CommentFields person={{ ...student, pendingFields }} drafts={drafts}
+          {open && <CommentStudentTabs key={student.id + semester} studentName={student.name} beforeChange={saveAll} initialPanel={initialPanel}
+            comment={<CommentFields person={{ ...student, pendingFields }} drafts={drafts} originals={originals}
               quickTags={{ db, scope, parent, active, data: data.quickTags, demo: demoQuickTags,
                 readError: quickTagsReadError || (offline && !data.quickTags?.known), refresh: refreshQuickTags }}
               disabled={!student.expect || (data.writeReason || data.state.notCreated)} errors={errors} change={change} capture={capture} save={save} lock={lock}
@@ -515,7 +519,7 @@ export default function Comments({ db, scope, parent, registerSave }) {
                 onClick={() => void generation.launch(student, draftRef.current.observation?.value ?? student.projected.observation)}>幫我寫</button>}
               <CommentSuggestion person={student} suggestion={suggestion} disabled={!student.expect || (data.writeReason || data.state.notCreated)} adopt={adopt} />
             </CommentFields>}
-            renderAssessment={kind => <CommentAssessment kind={kind} assessment={student.assessment} editor={assessmentEditor}
+            renderAssessment={kind => <CommentAssessment kind={kind} assessment={student.assessment} editor={assessmentEditor} originals={originals}
               notCreated={(data.writeReason || data.state.notCreated)}
               attention={data.assessmentAttention.filter(({ operation }) => sameKey(operation.payload, student, semester) &&
                 assessmentPanels[kind].fields.some(({ key }) => Object.hasOwn(operation.payload, key)))}

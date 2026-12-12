@@ -1,11 +1,11 @@
 import process from 'node:process'
 import { expect } from '@playwright/test'
 import { readE2eSettings } from '../scripts/e2e/settings.js'
+import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 import { DEMO_ROWS, DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { batch, diff, instant, member, student } from './agent-history-classroom-fixture.js'
 import { assessmentRow, historicalTerm } from './comment-assessment-editor-fixture.js'
-import { button, commentRow, semester } from './comments-fixture.js'
-import { saveTestPin } from './pin-fixture.js'
+import { commentRow, semester } from './comments-fixture.js'
 
 const { apiOrigin } = readE2eSettings(process.env)
 export const batchId = '合成正式紀錄'
@@ -96,10 +96,23 @@ export async function enterCommentHistory(page, { members = standardMembers, bat
     shell.navigate(section)
   }, { section, rows: [...snapshot.values()], connected })
   await expect(page.locator('.ppt-class-name')).toHaveText('測試班')
-  if (pin) {
-    await saveTestPin(page)
-    await button(page.locator('.ppt-work-topbar'), '已解鎖').click()
-  }
+  if (pin) await page.evaluate(async ({ accountId, verifier }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('ppt-revamp')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('accountSettings', 'readwrite')
+        tx.objectStore('accountSettings').put({ status: 'set', ...verifier }, [accountId, 'teacherPin'])
+        tx.oncomplete = resolve
+        tx.onerror = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  }, { accountId: DEMO_SCOPE.accountId, verifier: await createPinVerifier('2468') })
   return { sent, rejectNext: type => reject.add(type), offline: value => { offline = value },
     update: (type, fields, seat = 1) => update(type, student(seat).id, fields),
     sync: row => page.evaluate(row => window.__pptTest.studentMode.writeRows([row]), row),

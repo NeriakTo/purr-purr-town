@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { DEMO_ROWS } from '../src/revamp/testing/demo/demo-class.js'
 import { batchId, behaviorChanges, commentMember, enterCommentHistory, longComment, longObservation,
   recordsChanges, standardMembers } from './agent-history-comments-fixture.js'
 import { button, diff, expand, openClassroomHistory, student } from './agent-history-classroom-fixture.js'
@@ -8,6 +9,7 @@ import { pinPrompt, typeTestPin } from './pin-fixture.js'
 
 const panel = (dialog, name) => dialog.getByRole('tab', { name, exact: true })
 const labeled = (root, name) => root.getByLabel(name, { exact: true })
+const termPicker = root => root.getByRole('combobox', { name: '學期', exact: true })
 const target = '[data-history-destination]'
 const original = '.ppt-history-original'
 const back = '回到小野摘要'
@@ -52,7 +54,7 @@ test('PIN 可取消，通過後展開正確學生並只框住改過的評語輸�
   await flow.go().click()
   await typeTestPin(page)
   const dialog = dialogOf(page)
-  await expect(labeled(dialog, '學期')).toHaveValue(semester)
+  await expect(termPicker(dialog)).toHaveValue(semester)
   await expect(panel(dialog, '評語')).toHaveAttribute('aria-selected', 'true')
   await expect(dialog.getByRole('tabpanel', { name: '評語 測試01', exact: true })).toBeVisible()
   const observation = labeled(dialog, '觀察紀錄')
@@ -136,27 +138,32 @@ test('可切不同學期，查無學期顯示一行錯誤且保留預設', async
     commentMember('comment.save', standardMembers[0].changes, 1, '109-1'),
   ] })
   const known = await flow.openAt()
-  await expect(labeled(known, '學期')).toHaveValue(historicalTerm)
+  await expect(termPicker(known)).toHaveValue(historicalTerm)
   await expect(known.locator(target)).toHaveCount(2)
-  await labeled(known, '學期').selectOption(semester)
+  await termPicker(known).selectOption(semester)
   await expandStudent(known)
   await expect(known.locator(target)).toHaveCount(0)
-  await labeled(known, '學期').selectOption(historicalTerm)
+  await termPicker(known).selectOption(historicalTerm)
   await expandStudent(known)
   await expect(known.locator(target)).toHaveCount(2)
   await returnToSummary(known, flow)
   const unknown = await flow.openAt(1)
-  await expect(labeled(unknown, '學期')).toHaveValue(semester)
-  await expect(unknown.getByRole('alert')).toHaveText('暫時找不到這個學期的評語。')
+  await expect(termPicker(unknown)).toHaveValue(semester)
+  await expect(unknown.getByRole('alert').and(unknown.getByText('暫時找不到這個學期的評語。', { exact: true }))).toBeVisible()
   await expect(unknown.locator(target)).toHaveCount(0)
 })
 
 test('查無學生留在摘要且不開 PIN', async ({ page }) => {
-  const flow = await setup(page, { pin: true, members: [commentMember('comment.save', [], 99)] })
-  await flow.go().click()
-  await expect(flow.root.getByRole('alert')).toHaveText('暫時找不到這位學生。')
-  await expect(pinPrompt(page)).toHaveCount(0)
-  await expect(dialogOf(page)).toHaveCount(0)
+  const roster = DEMO_ROWS.map(row => row.entity === 'student' && row.key.student_id === student(1).id
+    ? { ...row, rev: row.rev + 1, value: { ...row.value, enrollment_status: 'archived' } } : row)
+  const flow = await setup(page, { pin: true, roster,
+    members: [commentMember('comment.save', []), commentMember('comment.save', [], 99)] })
+  for (const index of [0, 1]) {
+    await flow.go(index).click()
+    await expect(flow.root.getByRole('alert')).toHaveText('暫時找不到這位學生。')
+    await expect(pinPrompt(page)).toHaveCount(0)
+    await expect(dialogOf(page)).toHaveCount(0)
+  }
 })
 
 test('同值重送仍開到學生與分頁，無外框或原值', async ({ page }) => {
@@ -249,7 +256,20 @@ test('本機寫入失敗會留在落點並保留尚未存檔的文字', async ({
   const field = labeled(dialog, '評語')
   await field.fill('合成未存草稿')
   await button(dialog, back).click()
-  await expect(dialog.getByRole('alert')).toHaveText('沒有存進這台裝置')
+  await expect(field.locator('..').getByRole('alert')).toHaveText('沒有存進這台裝置')
   await expect(field).toHaveValue('合成未存草稿')
   expect(flow.sent).toEqual([])
+})
+
+test('封存班的外框與原值保留，焦點落在停用欄位外層', async ({ page }) => {
+  const roster = DEMO_ROWS.map(row => row.entity === 'class'
+    ? { ...row, rev: 2, value: { ...row.value, status: 'archived' } } : row)
+  const flow = await setup(page, { roster })
+  const dialog = await flow.openAt()
+  await expect(dialog.getByText('這個班已封存，不能再記', { exact: true })).toBeVisible()
+  const field = labeled(dialog, '觀察紀錄')
+  await expect(field).toBeDisabled()
+  await exactTarget(field)
+  await expect(field.locator('..')).toBeFocused()
+  await expect(field.locator('..').locator(original)).toBeVisible()
 })

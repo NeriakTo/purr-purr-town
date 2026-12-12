@@ -84,7 +84,10 @@ export function openFunction(code, options) {
           destination: options?.destination,
           pin: createElement(PinSettings, { db, scope: request.scope, parent: () => id }),
         }),
-      } : commentDialog({ db, scope, parent: () => id })),
+      } : {
+        backLabel: options?.backLabel,
+        ...commentDialog({ db, scope, parent: () => id, destination: options?.destination }),
+      }),
     })
     const onLock = pinGate.subscribeLocked(accountId => {
       if (scope.accountId === accountId) dialogStack.closeTree(id)

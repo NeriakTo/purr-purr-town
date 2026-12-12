@@ -2,8 +2,9 @@ import { useId } from 'react'
 import { compareAttentionOrder } from '../attention/groups.js'
 import { behaviorGroups, behaviorRatings } from './comment-assessment-fields.js'
 import { assessmentLabels, assessmentPanels, defaultRating } from './assessment-editor-fields.js'
+import CommentHistoryOriginal from './CommentHistoryOriginal.jsx'
 
-export default function CommentAssessment({ kind, assessment, editor, notCreated, attention, openIssue }) {
+export default function CommentAssessment({ kind, assessment, editor, notCreated, attention, openIssue, originals }) {
   const id = useId()
   const disabled = notCreated || !assessment.expect
   const firstIssue = attention.reduce((first, entry) =>
@@ -12,9 +13,11 @@ export default function CommentAssessment({ kind, assessment, editor, notCreated
   const textField = (key, label) => <div key={key} className="ppt-comments__assessment-text">
     <label htmlFor={id + key}>{label}</label>
     <textarea id={id + key} aria-label={assessmentLabels[key]} rows={2} value={value(key)} disabled={disabled}
+      data-history-destination={originals?.has(key) || undefined}
       onFocus={event => editor.capture(key, event.currentTarget)}
       onChange={event => editor.change(key, event.currentTarget)}
       onBlur={event => editor.blur(key, event.relatedTarget)} />
+    {originals?.has(key) && <CommentHistoryOriginal originals={originals} field={key} />}
   </div>
 
   return <div className="ppt-comments__assessment">
@@ -30,6 +33,7 @@ export default function CommentAssessment({ kind, assessment, editor, notCreated
         {items.map(({ key, label: question }) => <div key={key} className="ppt-comments__rating">
           <label htmlFor={id + key}>{question}</label>
           <select id={id + key} value={value(key)} disabled={disabled}
+            data-history-destination={originals?.has(key) || undefined}
             onFocus={event => editor.capture(key, event.currentTarget)}
             onBlur={event => editor.blur(key, event.relatedTarget)}
             onChange={event => {
@@ -39,6 +43,7 @@ export default function CommentAssessment({ kind, assessment, editor, notCreated
             <option value="">請選擇</option>
             {behaviorRatings.map(rating => <option key={rating}>{rating}</option>)}
           </select>
+          {originals?.has(key) && <CommentHistoryOriginal originals={originals} field={key} />}
         </div>)}
         {textField(suggestionKey, '具體建議')}
       </fieldset>) : assessmentPanels.records.fields.map(({ key, label }) => textField(key, label))}

@@ -3,9 +3,9 @@ import { assessmentPanels } from './assessment-editor-fields.js'
 
 const tabs = [['comment', '評語'], ...Object.entries(assessmentPanels).map(([key, { label }]) => [key, label])]
 
-export default function CommentStudentTabs({ studentName, beforeChange, comment, renderAssessment }) {
+export default function CommentStudentTabs({ studentName, beforeChange, comment, renderAssessment, initialPanel = 'comment' }) {
   const id = useId()
-  const [selected, setSelected] = useState('comment')
+  const [selected, setSelected] = useState(initialPanel)
   const tabList = useRef(null)
   const activate = async key => {
     if (key !== selected && await beforeChange()) setSelected(key)
