@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { DEMO_ROWS } from '../src/revamp/testing/demo/demo-class.js'
 import { batchId, behaviorChanges, commentMember, enterCommentHistory, longComment, longObservation,
   recordsChanges, standardMembers } from './agent-history-comments-fixture.js'
-import { button, diff, expand, openClassroomHistory, student } from './agent-history-classroom-fixture.js'
+import { batch, button, diff, expand, openClassroomHistory, student } from './agent-history-classroom-fixture.js'
 import { historicalTerm } from './comment-assessment-editor-fixture.js'
 import { dialogOf, open, expand as expandStudent, semester } from './comments-fixture.js'
 import { pinPrompt, typeTestPin } from './pin-fixture.js'
@@ -272,4 +272,37 @@ test('封存班的外框與原值保留，焦點落在停用欄位外層', async
   await exactTarget(field)
   await expect(field.locator('..')).toBeFocused()
   await expect(field.locator('..').locator(original)).toBeVisible()
+})
+
+test('摘要捲離頂端後，返回仍保留原列的焦點與捲動位置', async ({ page }) => {
+  const members = [commentMember('comment.save', standardMembers[0].changes)]
+  const batches = Array.from({ length: 15 }, (_, index) => batch('合成評語批次' + index, members))
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await enterCommentHistory(page, { batches })
+  const root = await openClassroomHistory(page)
+  const card = await expand(root, batches.at(-1).batch_id)
+  const go = button(card, '前往更正：1號 測試01 評語')
+  await go.scrollIntoViewIfNeeded()
+  const scroll = root.locator('.ppt-agent-history')
+  const top = await scroll.evaluate(node => node.scrollTop)
+  expect(top).toBeGreaterThan(0)
+  await go.click()
+  const dialog = dialogOf(page)
+  await button(dialog, back).click()
+  await expect(go).toBeFocused()
+  await expect(root.getByRole('combobox', { name: '日期', exact: true })).toHaveValue('2026-12-07')
+  await expect(card.getByRole('button', { name: /^收起/ })).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(top)
+})
+
+test('沒有換行的長原文超過欄寬時才出現展開鈕', async ({ page }) => {
+  const previous = '合成' + '評'.repeat(298)
+  const flow = await setup(page, { members: [commentMember('comment.save', [
+    diff('comment', previous, '合成新評語'),
+    diff('motto', '合成短箴言', '合成新箴言'),
+  ])] })
+  const dialog = await flow.openAt()
+  await expect(button(dialog, '展開小野修改前的八字箴言')).toHaveCount(0)
+  await button(dialog, '展開小野修改前的評語').click()
+  await expect(dialog.locator('[data-comment-history-full]')).toHaveJSProperty('textContent', previous)
 })

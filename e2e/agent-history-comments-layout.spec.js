@@ -118,6 +118,8 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844
         await checkHeader(dialog)
       }
       await check(page, dialog, '05-長文捲底', width)
+      await scroll.evaluate(node => { node.scrollTop = 0 })
+      await button(dialog, back).focus()
       await check(page, dialog, '11-評語助手頁首', width)
       await button(dialog, back).click()
 
@@ -133,6 +135,10 @@ for (const [width, height] of [[1920, 1080], [1830, 974], [1180, 820], [390, 844
       const suggestion = dialog.getByLabel(assessmentLabels.respect_suggestion, { exact: true })
       await expect(rate).toHaveAttribute('data-history-destination', 'true')
       if (width === 1830) await onFirstScreen(dialog, rate)
+      await rate.evaluate(node => {
+        const zone = node.closest('[data-comments-scroll]')
+        zone.scrollTop += node.closest('fieldset').getBoundingClientRect().top - zone.getBoundingClientRect().top
+      })
       await check(page, dialog, '07-行為', width)
 
       await suggestion.fill('合成老師的建議草稿')

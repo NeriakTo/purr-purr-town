@@ -61,7 +61,7 @@ export async function enterCommentHistory(page, { members = standardMembers, bat
     const path = new URL(route.request().url()).pathname
     const body = route.request().postDataJSON()
     const reply = json => route.fulfill({ json: { server_time: instant, ...json } })
-    if (path.endsWith('/read/classes')) return reply({ classes: [] })
+    if (path.endsWith('/read/classes')) return reply({ classes: [], comment_quick_tags: [] })
     if (/\/read\/(state|changes)$/.test(path)) {
       return reply({
         class_id: body.class_id, class_seq: seq, rows: [...snapshot.values()], payroll: [], legacy_effects: [],
