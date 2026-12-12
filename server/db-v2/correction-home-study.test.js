@@ -40,10 +40,10 @@ async function expectOnlyEnrolledRounds(client, { classId, taskId, studentIds })
   expect(rows).toEqual([{ student_id: studentIds[0] }, { student_id: studentIds[2] }])
 }
 
-async function expectRound(client, target, status, rev, round = 1) {
+async function expectRound(client, target, status, rev, { round = 1, basis = rev } = {}) {
   const row = await correctionRow(client, target)
   expect({ status: row.status, rev: row.rev, basis_rev: row.basis_rev, round: row.round })
-    .toEqual({ status, rev, basis_rev: rev, round })
+    .toEqual({ status, rev, basis_rev: basis, round })
 }
 
 describeDatabase('在家自學與記訂正', () => {
@@ -135,8 +135,8 @@ describeDatabase('在家自學與記訂正', () => {
     const next = { ...first, correctionId: randomUUID() }
     await commitOperation(client, changeRound(first, 'redo', { rev: 4 }, { next_correction_id: next.correctionId }))
     await expectRound(client, first, 'redo', 5)
-    await expectRound(client, next, 'required', 1, 2)
+    await expectRound(client, next, 'required', 1, { round: 2 })
     await commitOperation(client, undo(second.classId, second.created.op_id))
-    await expectRound(client, second, 'cancelled', 2)
+    await expectRound(client, second, 'cancelled', 2, { basis: 0 })
   })
 })
