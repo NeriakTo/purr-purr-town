@@ -186,6 +186,8 @@ SQL 切換會移除原本接班級陣列的兩支讀取簽名，需和 API 更�
 
 ### 從 `fa61d49b` 換版
 
-由 `ppt_owner` 在同一交易套用 `server/db-v2/sql/999-zk-correction-home-study.sql`。提交後更新網站並重新載入小野工具。
+由 `ppt_owner` 依序套用 `server/db-v2/sql/` 下列檔案。提交後更新網站並重新載入小野工具。
 
-重套 `999-zi-subject-exemptions.sql` 後，必須在同一交易再套用 `999-zk-correction-home-study.sql`，否則在家自學規則會被蓋回去。
+1. `999-zi-subject-exemptions.sql`
+
+這支檔自帶交易，既有庫可直接重套。

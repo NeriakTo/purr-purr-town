@@ -305,6 +305,13 @@ BEGIN
 
   PERFORM require_submission_targets(class_key, task_key, student_key, p_actor);
   IF EXISTS (
+    SELECT 1 FROM students
+    WHERE class_id = class_key AND student_id = student_key
+      AND enrollment_status = 'home_study'
+  ) THEN
+    PERFORM reject_operation('INVALID_TRANSITION', jsonb_build_object('reason', 'home_study'));
+  END IF;
+  IF EXISTS (
     SELECT 1 FROM submissions
     WHERE class_id = class_key AND task_id = task_key AND student_id = student_key
       AND (NOT assignment_active OR status IN ('exempt', 'leave'))
