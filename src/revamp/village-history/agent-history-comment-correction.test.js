@@ -34,7 +34,8 @@ describe('評語摘要前往更正', () => {
     const opener = {}
     expect(openCommentCorrection(member, [row({ enrollment_status: 'enrolled', name: '測試01' })],
       opener, '回到小野摘要')).toBeUndefined()
-    expect(openFunction).toHaveBeenCalledExactlyOnceWith('comments', {
+    expect(openFunction).toHaveBeenCalledTimes(1)
+    expect(openFunction).toHaveBeenCalledWith('comments', {
       returnFocus: opener, backLabel: '回到小野摘要',
       destination: { studentId: member.student_id, semester: member.semester, kind: 'comment',
         changes: [{ field: 'comment', before: '合成原文' }] },
