@@ -5,7 +5,7 @@ import { button, clickCommentEntry, commentRow, dialogOf, enter, expand, inspect
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Asia/Taipei' })
 
-const guidance = '評語可以請小野寫，寫好後從小野的對話複製，貼進學生的評語欄存檔。'
+const removedGuidance = '評語可以請小野寫，寫好後從小野的對話複製，貼進學生的評語欄存檔。'
 const disabledMessage = '評語產生功能尚未啟用'
 const classRow = DEMO_ROWS.find(row => row.entity === 'class')
 
@@ -17,7 +17,7 @@ async function expectGenerationHidden(root) {
 }
 
 for (const width of [1180, 820, 390]) {
-  test(`${width} 預設只提示貼回評語，展開學生不溢出`, async ({ page }) => {
+  test(`${width} 預設省略貼回評語提示，展開學生不溢出`, async ({ page }) => {
     await enter(page, { width, connected: true, comments: [
       commentRow(1, { observation: '測試觀察' }), commentRow(2, { generation_status: 'generating' }),
     ] })
@@ -30,10 +30,7 @@ for (const width of [1180, 820, 390]) {
     await expand(root)
     await expectGenerationHidden(root)
     await expect(button(root, /測試02/)).toContainText('生成中')
-    const hint = root.getByText(guidance, { exact: true })
-    await expect(hint).toHaveCount(1)
-    await expect(hint).toBeVisible()
-    expect(await hint.textContent()).toBe(guidance)
+    await expect(root.getByText(removedGuidance, { exact: true })).toHaveCount(0)
     await expect(button(root, '編輯')).toBeEnabled()
     await shot(page, root, '過渡展開')
   })
@@ -59,11 +56,10 @@ test('展開、編輯、存檔和切學期都不送出或排隊生成', async ({
   expect((await inspect(page)).queue.map(op => op.type)).not.toContain('comment.request_generation')
 })
 
-test('依提示貼入兩行評語，只送一次且逐字存檔', async ({ page }) => {
+test('貼入兩行評語，只送一次且逐字存檔', async ({ page }) => {
   const initial = commentRow(1, { observation: '測試觀察' })
   const api = await enter(page, { connected: true, comments: [initial, commentRow(1, {}, '114-1')] })
   const root = await open(page)
-  await expect(root.getByText(guidance, { exact: true })).toBeVisible()
   await expand(root)
   const comment = root.getByLabel('評語', { exact: true })
   const draft = '能清楚說明小組的做法。\n願意聽同學把話說完。'
@@ -122,8 +118,8 @@ test('示範保留建議稿與採用按鈕，隱藏生成停用訊息', async ({
 test('未建班有學生時省略貼回評語提示', async ({ page }) => {
   await enter(page)
   const root = await open(page)
-  const hint = root.getByText(guidance, { exact: true })
-  await expect(hint).toBeVisible()
+  const hint = root.getByText(removedGuidance, { exact: true })
+  await expect(hint).toHaveCount(0)
   await page.evaluate(() => window.__pptTest.studentMode.setClassState({ notCreated: true }))
   await expect(root.getByText('這個班沒有建成，不能再記')).toBeVisible()
   await expect(hint).toHaveCount(0)
@@ -132,8 +128,8 @@ test('未建班有學生時省略貼回評語提示', async ({ page }) => {
 test('已建班的空名冊省略貼回評語提示', async ({ page }) => {
   await enter(page)
   const root = await open(page)
-  const hint = root.getByText(guidance, { exact: true })
-  await expect(hint).toBeVisible()
+  const hint = root.getByText(removedGuidance, { exact: true })
+  await expect(hint).toHaveCount(0)
   const { rows } = await inspect(page)
   const transferred = rows.filter(row => row.entity === 'student').map(row => ({
     ...row, rev: row.rev + 1, value: { ...row.value, enrollment_status: 'transferred' },
