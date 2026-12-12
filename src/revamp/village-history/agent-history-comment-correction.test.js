@@ -23,7 +23,8 @@ describe('評語摘要前往更正', () => {
   })
 
   it('名冊缺少、轉出、空姓名與不完整都拒絕開啟', () => {
-    for (const rows of [[], [row({ enrollment_status: 'archived', name: '測試01' })],
+    for (const rows of [[], [row({ enrollment_status: 'transferred', name: '測試01' })],
+      [row({ enrollment_status: 'archived', name: '測試01' })],
       [row({ enrollment_status: 'enrolled', name: ' ' })], [row({ enrollment_status: 'enrolled', name: '測試01' }, true)]]) {
       expect(openCommentCorrection(member, rows, null, '回到小野摘要')).toBe('暫時找不到這位學生。')
     }

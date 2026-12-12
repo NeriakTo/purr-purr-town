@@ -155,7 +155,7 @@ test('可切不同學期，查無學期顯示一行錯誤且保留預設', async
 
 test('查無學生留在摘要且不開 PIN', async ({ page }) => {
   const roster = DEMO_ROWS.map(row => row.entity === 'student' && row.key.student_id === student(1).id
-    ? { ...row, rev: row.rev + 1, value: { ...row.value, enrollment_status: 'archived' } } : row)
+    ? { ...row, rev: row.rev + 1, value: { ...row.value, enrollment_status: 'transferred' } } : row)
   const flow = await setup(page, { pin: true, roster,
     members: [commentMember('comment.save', []), commentMember('comment.save', [], 99)] })
   for (const index of [0, 1]) {
