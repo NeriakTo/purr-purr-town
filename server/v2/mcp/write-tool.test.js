@@ -74,14 +74,14 @@ function mockApp(receipts) {
   return { app, queries, phases, logger }
 }
 
-test('公告嚴格分流的四十一種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
+test('公告嚴格分流的四十四種 payload，也拒絕未知欄位、非第四版編號及超過 50 筆', async () => {
   const { app, queries } = mockApp([])
   const list = (await call(app)).json().result.tools
   const write = list.find(tool => tool.name === 'submit_operations')
   expect(write?.inputSchema.properties.ops).toMatchObject({ minItems: 1, maxItems: 50, items: {
     oneOf: expect.any(Array),
   } })
-  expect(write.description).toBe('有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。')
+  expect(write.description).toBe('有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。')
   const variants = write.inputSchema.properties.ops.items.oneOf
   expect(variants.map(variant => variant.properties.type.const)).toEqual([
     'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
@@ -93,6 +93,7 @@ test('公告嚴格分流的四十一種 payload，也拒絕未知欄位、非第
     'announcement.remove', 'seating.save',
     'payroll.run', 'duty.set', 'duty.pay', 'job.save', 'job.retire', 'job.set_assignees',
     'rule.save', 'rule.retire', 'setting.set',
+    'comment.save', 'comment.set_lock', 'comment_assessment.save',
   ])
   for (const variant of variants) {
     expect(variant.additionalProperties).toBe(false)

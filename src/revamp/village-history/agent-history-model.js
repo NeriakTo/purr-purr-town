@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
+import { behaviorGroups, recordFields } from '../comments/comment-assessment-fields.js'
 import { formatJournalDate } from '../journal/calendar-model.js'
 import { STATUS } from '../passport/passport-model.js'
 import { settingsSnapshot } from '../settings/settings-data.js'
@@ -36,6 +37,7 @@ export function useAgentHistoryDate() {
 }
 
 const undoTypes = new Set(['op.undo', 'batch.undo'])
+const commentTypes = new Set(['comment.save', 'comment.set_lock', 'comment_assessment.save'])
 export const agentHistorySummaryTypes = new Set([
   'submission.set_status', 'points.adjust', 'points.apply_rule', ...undoTypes,
   'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
@@ -46,6 +48,7 @@ export const agentHistorySummaryTypes = new Set([
   'announcement.remove', 'seating.save',
   'payroll.run', 'duty.set', 'duty.pay', 'job.save', 'job.retire', 'job.set_assignees',
   'rule.save', 'rule.retire', 'setting.set',
+  ...commentTypes,
 ])
 export const isCheckIn = member => member.type === 'submission.set_status'
 export const signed = amount => amount > 0 ? '+' + amount : String(amount)
@@ -163,6 +166,28 @@ const villageSettingLabels = {
   currentSemester: '當前學期', dutyJobId: '值日職務', schoolCommentClass: '年級和班序',
 }
 
+const commentFieldLabels = { observation: '觀察紀錄', comment: '評語', motto: '箴言' }
+const assessmentBehaviorFields = new Set(behaviorGroups.flatMap(({ items, suggestionKey }) => [
+  ...items.map(({ key }) => key), suggestionKey,
+]))
+const assessmentRecordFields = new Set(recordFields.map(({ key }) => key))
+const commentSummaryLabels = [
+  '改評語', '鎖定評語', '解除鎖定評語', '鎖定箴言', '解除鎖定箴言', '改評語鎖定', '改評量',
+]
+
+export function commentSubject(member) {
+  if (!commentTypes.has(member.type)) return ''
+  const fields = new Set(member.changes?.map(({ field }) => field))
+  let labels = []
+  if (member.type === 'comment.save') {
+    labels = Object.entries(commentFieldLabels).filter(([field]) => fields.has(field)).map(([, label]) => label)
+  } else if (member.type === 'comment_assessment.save') {
+    if ([...fields].some(field => assessmentBehaviorFields.has(field))) labels.push('行為')
+    if ([...fields].some(field => assessmentRecordFields.has(field))) labels.push('多元表現')
+  }
+  return [labels.join('、'), member.semester].filter(Boolean).join(' · ')
+}
+
 function action(member) {
   if (isCheckIn(member)) return '點收'
   if (member.type === 'points.adjust' || member.type === 'points.apply_rule') {
@@ -187,6 +212,13 @@ function action(member) {
   if (member.type === 'setting.set') {
     const key = member.setting?.key
     return '改' + (Object.hasOwn(villageSettingLabels, key) ? villageSettingLabels[key] : '村莊設定')
+  }
+  if (member.type === 'comment.save') return '改評語'
+  if (member.type === 'comment_assessment.save') return '改評量'
+  if (member.type === 'comment.set_lock') {
+    if (member.changes?.length !== 1) return '改評語鎖定'
+    const [{ field, after }] = member.changes
+    return (after ? '鎖定' : '解除鎖定') + (field === 'comment_locked' ? '評語' : '箴言')
   }
   if (Object.hasOwn(managementActions, member.type)) return managementActions[member.type]
   return classroomActions[member.type] ?? taskActions[member.type] ?? correctionActions[member.type] ?? ledgerActions[member.type] ??
@@ -376,7 +408,8 @@ function summarizeMembers(members, reversal = false) {
     ['加分', '扣分', '調整點數', '點收', ...Object.values(correctionActions), ...Object.values(ledgerActions),
       ...Object.values(teacherUndoActions), '記錄'] :
     ['點收', '加分', '扣分', '調整點數', ...taskLabels, ...Object.values(correctionActions),
-      ...Object.values(ledgerActions), ...productLabels, ...Object.keys(classroomSummaryUnits), ...Object.keys(managementSummaryUnits)]
+      ...Object.values(ledgerActions), ...productLabels, ...Object.keys(classroomSummaryUnits),
+      ...Object.keys(managementSummaryUnits), ...commentSummaryLabels]
   const summary = labels.flatMap(label => {
     if (!groups.has(label)) return []
     const unit = (!reversal ? managementSummaryUnits[label] : undefined) ?? classroomSummaryUnits[label] ?? (productLabels.includes(label) ? '項' :

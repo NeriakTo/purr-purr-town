@@ -151,13 +151,15 @@ OP-40 至 OP-42 只接受老師，皆不可撤銷。三種操作都必須帶 `ex
 
 ## 評語與系統身分
 
-OP-44 至 OP-46 只接受老師，必須帶 `expect`，新建用 `rev: 0`。這三種操作依序驗輸入、查本班學生、比版本。目標由非空的 `student_id` 和 `semester` 定位，學期格式是兩至三位數年份加 `-1` 或 `-2`。
+OP-44 至 OP-46 的一般提交入口只接受老師，必須帶 `expect`，新建用 `rev: 0`。這三種操作依序驗輸入、查本班學生、比版本。目標由非空的 `student_id` 和 `semester` 定位，學期格式是兩至三位數年份加 `-1` 或 `-2`。
 
 | 操作 | `payload` 除目標外的欄位 | 成立結果 |
 |---|---|---|
 | OP-44 `comment.save` | 至少帶一欄，`observation` 至多 5000 字、`comment` 至多 2000 字、`motto` 至多 200 字，均可為空字串。 | 手動存檔可改鎖定的文字。只套用送來的文字。 |
 | OP-45 `comment.set_lock` | 必帶布林 `comment_locked`、`motto_locked`。 | 整份更新鎖定旗標。 |
 | OP-46 `comment.request_generation` | 只帶目標。 | 版本相符後，兩欄都鎖定回 `COMMENT_LOCKED`。其餘進入 `generating` 並清除上次錯誤。已在產生中時成立並保留版本。 |
+
+MCP 也可送 OP-44、OP-45 與 OP-54 `comment_assessment.save`，都須帶 `expect`。OP-44 在輸入、學生及版本驗證後，若送來的評語或箴言已鎖定且新舊值不同，整筆回 `COMMENT_LOCKED` 並保存拒絕收據。先送 OP-45 解鎖即可改文字。同值及省略欄位不觸發鎖定檢查。OP-54 使用獨立的評量版本，只更新送來的評量鍵，接受覆寫及以空字串清空現有值。
 
 `STALE_STATE` 的 `current.value` 有 `observation`、`comment`、`motto`、`comment_locked`、`motto_locked`、`generation_status` 六欄。四種評語操作都不可撤銷，`changes` 的 `entity` 為 `comment`，鍵為 `{student_id, semester}`。新建回完整的評語列值，OP-44、OP-45 更新回送來的欄位，OP-46、OP-47 更新列出實際變動。成立但保留版本的 OP-46 也會回目標列及成立後版本。
 

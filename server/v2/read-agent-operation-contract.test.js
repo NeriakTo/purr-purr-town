@@ -7,7 +7,7 @@ import * as read from './read/agent-batches.js'
 describeDatabase('小野寫入與摘要類型', () => {
   const db = useTestDatabase()
 
-  test('SQL、MCP 公告及前後端摘要皆為同一組四十一種類型', async () => {
+  test('SQL、MCP 公告及前後端摘要皆為同一組四十四種類型', async () => {
     const expected = new Set([
       'submission.set_status', 'points.adjust', 'points.apply_rule', 'op.undo', 'batch.undo',
       'task.create', 'task.update', 'task.void', 'task.restore', 'correction.require',
@@ -18,6 +18,7 @@ describeDatabase('小野寫入與摘要類型', () => {
       'announcement.remove', 'seating.save',
       'payroll.run', 'duty.set', 'duty.pay', 'job.save', 'job.retire', 'job.set_assignees',
       'rule.save', 'rule.retire', 'setting.set',
+      'comment.save', 'comment.set_lock', 'comment_assessment.save',
     ])
     const { rows } = await db().client.query('SELECT type FROM ppt.mcp_operation_registry()')
     expect(rows.map(({ type }) => type).sort(), 'SQL 登記').toEqual([...expected].sort())

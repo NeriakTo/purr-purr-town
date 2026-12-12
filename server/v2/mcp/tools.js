@@ -19,7 +19,7 @@ const studentFilter = ({ student_id = null }) => [student_id]
 
 const pages = {
   get_comments: {
-    sql: 'SELECT * FROM ppt_agent.mcp_read_comments($1, $2, $3, $4, $5, $6, $7)',
+    sql: 'SELECT * FROM ppt_agent.mcp_read_comments_with_assessments($1, $2, $3, $4, $5, $6, $7)',
     resultKey: 'comments',
     marker: studentMarker,
     filters: ({ semester, student_id = null }) => [semester, student_id],
@@ -128,6 +128,19 @@ const studentIds = { type: 'array', minItems: 0, uniqueItems: true, items: text 
 const includeLegacyPeriods = { type: 'boolean' }
 const jobTarget = { job_id: text }
 const ruleTarget = { rule_id: text }
+const commentTarget = { student_id: text, semester: { ...text, pattern: '^[0-9]{2,3}-[12]$' } }
+const assessmentScore = { enum: ['', '完全符合', '大部分符合', '部分符合', '待改進'] }
+const assessmentScoreKeys = [
+  'respect_1', 'respect_2', 'respect_3', 'respect_4', 'respect_5',
+  'cleanliness_1', 'cleanliness_2', 'cleanliness_3', 'cleanliness_4', 'cleanliness_5',
+  'order_1', 'order_2', 'order_3', 'order_4', 'order_5',
+  'courtesy_1', 'courtesy_2', 'courtesy_3', 'courtesy_4', 'courtesy_5',
+  'environment_1', 'environment_2', 'environment_3', 'environment_4', 'environment_5',
+]
+const assessmentTextKeys = [
+  'respect_suggestion', 'cleanliness_suggestion', 'order_suggestion', 'courtesy_suggestion', 'environment_suggestion',
+  'group_activity', 'school_service', 'community_service', 'school_performance', 'external_performance',
+]
 const businessSettingKeys = [
   'currency', 'correctionOverdueGraceDays', 'currentSemester', 'taskTypes', 'ruleCategories',
   'semesterPeriods', 'shopMeta', 'dutyJobId', 'schoolCommentClass', 'subjects',
@@ -139,7 +152,7 @@ function operationSchema(type, payload, expect) {
 }
 const submitTool = {
   name: 'submit_operations',
-  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資與村莊設定。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
+  description: '有序提交點收、加扣分、規則、作業、訂正、點數更正、購買商品、使用道具、商品設定、村莊資料與封存、村民名冊、不用交的科目、小隊、公告與座位表、規則與職務設定、值日生、發放薪資、村莊設定、評語與評量。改鎖定的欄位要先解鎖。座位表同一格不能同時放學生和物件。可撤銷本班的單筆操作或小野的整批，回傳逐筆收據。',
   inputSchema: objectSchema({
     class_id: text,
     call_id: uuidV4,
@@ -278,6 +291,23 @@ const submitTool = {
           operationSchema('setting.set', objectSchema({
             key: { enum: businessSettingKeys }, value: true,
           }, ['key', 'value']), expectSchema),
+          operationSchema('comment.save', {
+            ...objectSchema({
+              ...commentTarget, observation: optionalText(5000), comment: optionalText(2000), motto: optionalText(200),
+            }, Object.keys(commentTarget)),
+            minProperties: 3,
+          }, expectSchema),
+          operationSchema('comment.set_lock', objectSchema({
+            ...commentTarget, comment_locked: { type: 'boolean' }, motto_locked: { type: 'boolean' },
+          }, [...Object.keys(commentTarget), 'comment_locked', 'motto_locked']), expectSchema),
+          operationSchema('comment_assessment.save', {
+            ...objectSchema({
+              ...commentTarget,
+              ...Object.fromEntries(assessmentScoreKeys.map(key => [key, assessmentScore])),
+              ...Object.fromEntries(assessmentTextKeys.map(key => [key, optionalText()])),
+            }, Object.keys(commentTarget)),
+            minProperties: 3,
+          }, expectSchema),
         ],
       },
     },
@@ -292,7 +322,7 @@ const tools = [
   },
   {
     name: 'get_comments',
-    description: '讀取已同步的單人評語或全班在籍名冊與評語。',
+    description: '讀取已同步的單人評語或全班在籍名冊、評語、鎖定、評量與兩組版本。',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -490,6 +520,14 @@ function projectReceipt(receipt, { type, payload }, class_id) {
     return projected
   }
   if (type === 'shop.purchase' || type === 'inventory.use') return projected
+  if (['comment.save', 'comment.set_lock', 'comment_assessment.save'].includes(type)) {
+    if (code === 'STALE_STATE' && current) {
+      const { student_id, semester } = payload
+      const { rev, last_op_id } = current
+      projected.current = { student_id, semester, rev, last_op_id }
+    }
+    return projected
+  }
   const scope = type.split('.')[0]
   if (Object.hasOwn(managementTargetKeys, scope) || type === 'payroll.run') {
     return projectManagementReceipt(projected, receipt, type, payload, scope)

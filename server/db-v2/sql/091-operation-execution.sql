@@ -21,7 +21,8 @@ AS $$
          ('announcement.remove', true), ('seating.save', true),
          ('payroll.run', true), ('duty.set', true), ('duty.pay', true),
          ('job.save', true), ('job.retire', true), ('job.set_assignees', true),
-         ('rule.save', true), ('rule.retire', true), ('setting.set', true);
+         ('rule.save', true), ('rule.retire', true), ('setting.set', true),
+         ('comment.save', true), ('comment.set_lock', true), ('comment_assessment.save', true);
 $$;
 
 CREATE OR REPLACE FUNCTION ppt.mcp_operation_allowed(p_type text)
@@ -47,6 +48,8 @@ DECLARE
   rejection_detail text;
   receipt jsonb;
   bypass_role boolean := false;
+  prior_comment comments;
+  payload jsonb := p_op->'payload';
 BEGIN
   BEGIN
     -- Steps 4 and 5: apply role checks before operation input and target checks.
@@ -76,6 +79,15 @@ BEGIN
     IF p_mcp AND p_op->>'type' = 'points.apply_rule' THEN
       IF p_rule_repeated OR mcp_rule_already_applied(p_op, p_time) THEN
         PERFORM reject_operation('INVALID_TRANSITION');
+      END IF;
+    END IF;
+    IF p_mcp AND p_op->>'type' = 'comment.save' THEN
+      prior_comment := find_comment(p_op);
+      IF (prior_comment.locked_comment = 'true'::jsonb AND payload ? 'comment'
+          AND payload->>'comment' IS DISTINCT FROM prior_comment.comment)
+        OR (prior_comment.locked_motto = 'true'::jsonb AND payload ? 'motto'
+          AND payload->>'motto' IS DISTINCT FROM prior_comment.motto) THEN
+        PERFORM reject_operation('COMMENT_LOCKED');
       END IF;
     END IF;
 

@@ -134,6 +134,9 @@ BEGIN
             'pay_date', CASE WHEN jsonb_typeof(op.payload->'pay_date') = 'string' THEN op.payload->'pay_date' END))
           WHEN 'setting.set' THEN jsonb_strip_nulls(jsonb_build_object(
             'key', CASE WHEN jsonb_typeof(op.payload->'key') = 'string' THEN op.payload->'key' END))
+          WHEN 'comment.save' THEN fields.comment_target
+          WHEN 'comment.set_lock' THEN fields.comment_target
+          WHEN 'comment_assessment.save' THEN fields.comment_target
           ELSE '{}'::jsonb
         END || CASE WHEN op.status = 'committed' AND op.type IN ('payroll.run', 'duty.pay') THEN
           jsonb_build_object('paid_amounts', coalesce((
@@ -158,7 +161,11 @@ BEGIN
                CASE WHEN jsonb_typeof(op.payload->'announcement_id') = 'string' THEN op.payload->'announcement_id' END AS announcement_id,
                CASE WHEN jsonb_typeof(op.payload->'rule_id') = 'string' THEN op.payload->'rule_id' END AS rule_id,
                CASE WHEN jsonb_typeof(op.payload->'job_id') = 'string' THEN op.payload->'job_id' END AS job_id,
-               CASE WHEN jsonb_typeof(op.payload->'date') = 'string' THEN op.payload->'date' END AS duty_date
+               CASE WHEN jsonb_typeof(op.payload->'date') = 'string' THEN op.payload->'date' END AS duty_date,
+               jsonb_strip_nulls(jsonb_build_object(
+                 'student_id', CASE WHEN jsonb_typeof(op.payload->'student_id') = 'string' THEN op.payload->'student_id' END,
+                 'semester', CASE WHEN jsonb_typeof(op.payload->'semester') = 'string' THEN op.payload->'semester' END
+               )) AS comment_target
       ) AS fields
     ) AS detail
     ORDER BY b.effective DESC, b.call_id COLLATE "C";
