@@ -467,8 +467,6 @@ export default function Comments({ db, scope, parent, registerSave, destination 
         : <button type="button" className="ppt-button ppt-button--primary" ref={batchButton}
           disabled={generationUnavailable || generation.busy || !batchAvailable}
           onClick={() => void generation.launch()}>全班一鍵生成</button>)}
-      {!showGeneration && !(data.writeReason || data.state.notCreated) && model.students.length > 0 &&
-        <p>評語可以請小野寫，寫好後從小野的對話複製，貼進學生的評語欄存檔。</p>}
     </div>
     {showGeneration && progress && <div className="ppt-comments__stats" role="status" aria-label="生成進度">
       <span>已完成 {progress.finished}</span><span>生成中 {progress.current ? 1 : 0}</span><span>還沒輪到 {progress.remaining.length}</span>
