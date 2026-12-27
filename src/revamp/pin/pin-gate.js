@@ -9,6 +9,8 @@ import {
 import { createPinVerifier, parsePin, PIN_FAILURES, PIN_PERMISSION, PIN_SETTING, pinPermission, pinPermissionMatches,
   pinState, verifyPin } from './pin-data.js'
 
+export const PIN_ALREADY_SET = '這個帳號已在別台裝置設過老師密碼，請關閉後再試一次。'
+
 const maxAttempts = 5
 const cooldown = 30_000
 const emptyAttempts = { failedAttempts: 0, lockedUntil: 0 }
@@ -122,7 +124,7 @@ export async function readPinAccess(db, scope, { sync = false } = {}) {
   const read = () => runStorageTransaction(db, stores, 'readonly', tx => readAccess(tx, scope.accountId))
   const access = await read()
   if (!access.login || (scope.login && !sameWorkspace(scope.login, access.login))) return { state: 'unknown' }
-  if (access.pin || !sync) return access
+  if (access.pin?.status === 'set' || !sync) return access
   await syncMissingPin(db, scope.accountId, access.login)
   const checked = await read()
   return sameLogin(checked.login, access.login) ? checked : { state: 'unknown' }
@@ -178,6 +180,10 @@ export async function storeTeacherPin(db, scope, digits, passcode, stillOpen) {
   if (demo && previousPin?.status === 'set' && passcode !== 'demo') return { kind: 'login_failed' }
   const result = demo ? { kind: 'success', pin: { status: 'set', ...input } }
     : await updateTeacherPin({ db, transport: getSyncRuntime()?.getTransport() }, accountId, input, passcode, expected)
+  if (result.kind === 'login_failed' && previousPin?.status === 'unset' && passcode === undefined) {
+    await syncMissingPin(db, accountId, expected)
+    return { kind: 'already_set' }
+  }
   if (result.kind !== 'success') return result
   const applied = await runStorageTransaction(db, stores, 'readwrite', async tx => {
     const { login, pin, epoch } = await readAccess(tx, accountId)

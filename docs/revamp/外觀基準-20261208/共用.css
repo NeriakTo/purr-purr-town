@@ -402,6 +402,7 @@ button.pill:hover { filter: brightness(.97); }
 .squad__pct { min-width: 38px; text-align: right; font: 600 13px/18px var(--font); color: var(--text-2); }
 .squad__allok { height: 22px; }
 /* 一隊一列 4 人：卡片最寬 112，空間不夠時縮到 104；小隊寬度放不下 4 張 104 才改一列 3 張（1830×974 實測，12/8） */
+/* 例外（12/27 改）：一般工作頁的小隊寬度達 600 以上時依寬度自動排，卡片仍是 112；點收進行中與任務總覽不套用。這份基準樣式各頁共用，規則本身不在這裡加，見外觀基準.md 學生卡一條 */
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; justify-items: center; }
 @container (max-width: 439px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .squad--open { background: transparent; border: 1.5px dashed var(--line-strong); padding: 10.5px; }

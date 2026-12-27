@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { closeDialog, dialogStack, openDialog } from '../app/dialog-stack.js'
 import { PIN_PATTERN } from '../../../server/v2/auth/pin-format.js'
 import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
-import { readAttempts, readPinAccess, storeTeacherPin, tryPin, verifyPinResetPassword } from './pin-gate.js'
+import { PIN_ALREADY_SET, readAttempts, readPinAccess, storeTeacherPin, tryPin, verifyPinResetPassword } from './pin-gate.js'
 import { usePinState } from './use-pin-state.js'
 import './pin.css'
 
@@ -155,6 +155,11 @@ export function PinSettings({ db, scope, parent, reset = false, passcode, onSave
     setError('')
     try {
       const result = await storeTeacherPin(db, scope, first, passcode, active)
+      if (result.kind === 'already_set') {
+        // 同步後鎖定會關閉設定視窗，提示須獨立保留。
+        openDialog({ title: PIN_ALREADY_SET, variant: 'compact', look: true, parent: null })
+        return
+      }
       if (!active()) return
       if (result.kind === 'login_failed' && onPasswordError) onPasswordError()
       else if (result.kind !== 'success') setError(SAVE_FAILED)

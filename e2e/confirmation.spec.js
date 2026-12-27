@@ -3,9 +3,15 @@ import { DEMO_SCOPE, studentIdOf } from '../src/revamp/testing/demo/demo-class.j
 import { backend, inspect, member, proposalRow, record, scope, screen, startStudent,
   stopStudent, taskId, taskName, taskRows, villager, work } from './confirmation-fixture.js'
 import { passport, taskRow } from './passport-fixture.js'
-import { button, changeLogin, intercept } from './teacher-entry-fixture.js'
+import { button, changeLogin, intercept, response } from './teacher-entry-fixture.js'
 
 test.use({ timezoneId: 'Asia/Taipei', viewport: { width: 1180, height: 820 } })
+
+async function startSignedInStudent(page) {
+  // 只讓初設老師密碼前的查詢回傳有效登入。
+  await page.route('**/api/v2/auth/session', route => route.fulfill({ json: response() }), { times: 1 })
+  await startStudent(page)
+}
 
 const operations = wire => wire.batches.flatMap(batch => batch.ops)
 const submission = (snapshot, task, seat) => snapshot.rows.find(row => row.entity === 'submission' &&
@@ -34,7 +40,7 @@ test('正式學生改點及收回直接記錄，工作與地圖可讀，開護�
   const wire = await backend(context)
   await work(page)
   const before = await inspect(page)
-  await startStudent(page)
+  await startSignedInStudent(page)
   await record(page, 1)
   await record(page, 1, { mode: '遲交' })
   await record(page, 2)
@@ -66,7 +72,7 @@ test('兩份今日同名作業按 ID 直記，各自收據及逐筆帳務', asyn
   const wire = await backend(context, [...taskRows(1), ...taskRows(2), ...taskRows(3, { due: '2026-12-01' })])
   await work(page)
   const original = await inspect(page)
-  await startStudent(page)
+  await startSignedInStudent(page)
   await expect(taskRadio(page, taskName)).toHaveCount(2)
   await taskRadio(page, taskName).first().check()
   await record(page, 1)
@@ -95,7 +101,7 @@ test('兩份今日同名作業按 ID 直記，各自收據及逐筆帳務', asyn
 test('護照取消零寫入，以顯示版本保存，另處覆寫時刷新', async ({ page, context }) => {
   const wire = await backend(context)
   await work(page)
-  await startStudent(page)
+  await startSignedInStudent(page)
   for (const seat of [1, 2, 3]) await record(page, seat)
   await stopStudent(page)
   await checkin(page)
@@ -153,7 +159,7 @@ for (const limit of [50, 51]) {
 test('離線直記、跨頁回讀及復線按原編號結算', async ({ page, context }) => {
   const wire = await backend(context)
   await work(page)
-  await startStudent(page)
+  await startSignedInStudent(page)
   const other = await context.newPage()
   await other.goto('./')
   await expect(screen(other)).toBeVisible()
@@ -183,7 +189,7 @@ test('快速重按同一意圖與回應遺失只沿原操作編號', async ({ pa
   const wire = await backend(context)
   await work(page)
   const original = await inspect(page)
-  await startStudent(page)
+  await startSignedInStudent(page)
   wire.loseNext()
   await member(page, 1).evaluate(target => { target.click(); target.click() })
   await expect.poll(() => operations(wire).length).toBe(1)
@@ -258,7 +264,7 @@ for (const [next, width] of [['leave', 1180], ['late', 390], ['on_time', 1180]])
       await expect.poll(async () => (await inspect(page)).queue.length).toBe(5)
       const first = (await inspect(page)).queue[0]
       expect(first.payload.only_if_no_proposal).toBe(true)
-      await startStudent(tablet)
+      await startSignedInStudent(tablet)
       await record(tablet, 1)
       await record(tablet, 2)
       releaseTeacher()
