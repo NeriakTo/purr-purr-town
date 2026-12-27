@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { createPinVerifier } from '../src/revamp/pin/pin-data.js'
 import { DEMO_SCOPE } from '../src/revamp/testing/demo/demo-class.js'
 import { expand as expandComment } from './comments-fixture.js'
 import { openCard, passport, tab as passportTab, taskRow } from './passport-fixture.js'
@@ -134,6 +135,42 @@ for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
     } finally {
       await context.close()
     }
+  })
+}
+
+for (const source of ['學生點收', '村莊設定', '直接確認']) {
+  test(`別台裝置已設老師密碼，${source}`, async ({ page }) => {
+    const remote = { status: 'set', ...await createPinVerifier('1357') }
+    let configured = false
+    const calls = await intercept(page.context(), async ({ route, path }) => {
+      if (path.endsWith('/session')) {
+        await route.fulfill({ json: configured ? { ...response(), pin: remote } : response() })
+      } else if (path.endsWith('/pin')) {
+        await denied(route, 401, 'LOGIN_FAILED')
+      } else return false
+      return true
+    })
+    await realWork(page)
+    if (source === '直接確認') {
+      configured = true
+      await entry(page).click()
+      await expect(confirm(page)).toBeVisible()
+      await expect(confirm(page).locator('input')).toHaveCount(0)
+      expect(calls.some(call => call.path.endsWith('/pin'))).toBe(false)
+      return
+    }
+    const settings = source === '村莊設定'
+    const root = settings ? page.getByRole('dialog', { name: '村莊設定' }) : setup(page)
+    if (settings && await menu(page).isVisible()) await menu(page).click()
+    if (settings) await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
+    else await entry(page).click()
+    await root.getByLabel(settings ? '四位數 PIN' : '老師密碼', { exact: true }).fill(pin)
+    await root.getByLabel('再輸入一次').fill(pin)
+    configured = true
+    await button(root, settings ? '儲存 PIN' : '設好並進入').click()
+    if (settings) await expect(button(root, '重設 PIN')).toBeVisible()
+    await expect(root.getByText('這個帳號已在別台裝置設過老師密碼，請關閉後再試一次。', { exact: true })).toBeVisible()
+    await expect(root).not.toContainText('儲存 PIN 失敗')
   })
 }
 
