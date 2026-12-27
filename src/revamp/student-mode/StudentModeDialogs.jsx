@@ -2,7 +2,7 @@ import { useClassWritePolicy } from '../app/use-class-write-policy.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { appStore } from '../app/app-store.js'
 import { useAppState } from '../app/use-app.js'
-import { storeTeacherPin } from '../pin/pin-gate.js'
+import { PIN_ALREADY_SET, storeTeacherPin } from '../pin/pin-gate.js'
 import AuthForm from '../teacher-entry/AuthForm.jsx'
 import { useOnline } from '../teacher-entry/use-online.js'
 import { AppearanceIcon } from '../ui/AppearanceIcon.jsx'
@@ -50,6 +50,7 @@ export function EntryDialog({ db, scope, expected, pin, signal, close }) {
       if (initial) {
         const result = await storeTeacherPin(db, scope, digits, undefined, () => !signal.aborted && sameScope(appStore.getCurrentClass(), scope))
         if (signal.aborted) return
+        if (result.kind === 'already_set') { setError(PIN_ALREADY_SET); return }
         if (result.kind !== 'success') { setError(SAVE_FAILED); return }
         activePin = result.pin
       }

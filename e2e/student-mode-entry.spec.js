@@ -168,9 +168,9 @@ for (const source of ['學生點收', '村莊設定', '直接確認']) {
     await root.getByLabel('再輸入一次').fill(pin)
     configured = true
     await button(root, settings ? '儲存 PIN' : '設好並進入').click()
-    if (settings) await expect(button(root, '重設 PIN')).toBeVisible()
-    await expect(root.getByText('這個帳號已在別台裝置設過老師密碼，請關閉後再試一次。', { exact: true })).toBeVisible()
-    await expect(root).not.toContainText('儲存 PIN 失敗')
+    if (settings) await expect(root).toBeHidden()
+    await expect(page.getByText('這個帳號已在別台裝置設過老師密碼，請關閉後再試一次。', { exact: true })).toBeVisible()
+    await expect(page.getByText('儲存 PIN 失敗', { exact: false })).toHaveCount(0)
   })
 }
 
