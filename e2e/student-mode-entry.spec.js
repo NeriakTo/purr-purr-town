@@ -138,14 +138,17 @@ for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
   })
 }
 
-for (const source of ['學生點收', '村莊設定', '直接確認']) {
+for (const source of ['學生點收', '村莊設定', '村莊設定已關閉', '直接確認']) {
   test(`別台裝置已設老師密碼，${source}`, async ({ page }) => {
     const remote = { status: 'set', ...await createPinVerifier('1357') }
+    const closeEarly = source === '村莊設定已關閉'
+    const gate = Promise.withResolvers()
     let configured = false
     const calls = await intercept(page.context(), async ({ route, path }) => {
       if (path.endsWith('/session')) {
         await route.fulfill({ json: configured ? { ...response(), pin: remote } : response() })
       } else if (path.endsWith('/pin')) {
+        if (closeEarly) await gate.promise
         await denied(route, 401, 'LOGIN_FAILED')
       } else return false
       return true
@@ -159,7 +162,7 @@ for (const source of ['學生點收', '村莊設定', '直接確認']) {
       expect(calls.some(call => call.path.endsWith('/pin'))).toBe(false)
       return
     }
-    const settings = source === '村莊設定'
+    const settings = source === '村莊設定' || closeEarly
     const root = settings ? page.getByRole('dialog', { name: '村莊設定' }) : setup(page)
     if (settings && await menu(page).isVisible()) await menu(page).click()
     if (settings) await button(page.locator('.ppt-work-topbar'), '村莊設定').click()
@@ -168,6 +171,15 @@ for (const source of ['學生點收', '村莊設定', '直接確認']) {
     await root.getByLabel('再輸入一次').fill(pin)
     configured = true
     await button(root, settings ? '儲存 PIN' : '設好並進入').click()
+    if (closeEarly) {
+      try {
+        await expect.poll(() => calls.some(call => call.path.endsWith('/pin'))).toBe(true)
+        await page.keyboard.press('Escape')
+        await expect(root).toBeHidden()
+      } finally {
+        gate.resolve()
+      }
+    }
     if (settings) await expect(root).toBeHidden()
     await expect(page.getByText('這個帳號已在別台裝置設過老師密碼，請關閉後再試一次。', { exact: true })).toBeVisible()
     await expect(page.getByText('儲存 PIN 失敗', { exact: false })).toHaveCount(0)

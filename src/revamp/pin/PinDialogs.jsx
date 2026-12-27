@@ -155,12 +155,14 @@ export function PinSettings({ db, scope, parent, reset = false, passcode, onSave
     setError('')
     try {
       const result = await storeTeacherPin(db, scope, first, passcode, active)
-      if (!active()) return
-      if (result.kind === 'login_failed' && onPasswordError) onPasswordError()
-      else if (result.kind === 'already_set') {
+      if (result.kind === 'already_set') {
         // 同步後鎖定會關閉設定視窗，提示須獨立保留。
         openDialog({ title: PIN_ALREADY_SET, variant: 'compact', look: true, parent: null })
-      } else if (result.kind !== 'success') setError(SAVE_FAILED)
+        return
+      }
+      if (!active()) return
+      if (result.kind === 'login_failed' && onPasswordError) onPasswordError()
+      else if (result.kind !== 'success') setError(SAVE_FAILED)
       else {
         form.reset()
         setSaved(true)
