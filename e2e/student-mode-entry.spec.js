@@ -63,6 +63,13 @@ async function noTeacher(page) {
   expect(await page.locator('body').ariaSnapshot()).not.toMatch(/返回列表|村莊設定|重新登入|放棄|連線與待送|通知/)
 }
 
+// 初設 PIN 前查詢時仍在登入中，避免共用攔截器提前模擬登入過期。
+async function activeSession({ route, path }) {
+  if (path !== '/api/v2/auth/session') return false
+  await route.fulfill({ json: response() })
+  return true
+}
+
 async function realWork(page) {
   await boot(page)
   await signIn(page)
@@ -534,7 +541,7 @@ test('老師帳號固定，限流、異帳、取消晚到及重新登入後回�
 
 test('雙頁確認與失序的重讀通知共用同一模式，舊帳號不復原班務', async ({ page, context }) => {
   const secondActive = { ...archived, value: { ...archived.value, status: 'active' } }
-  await intercept(context, undefined, { classes: [secondActive, active] })
+  await intercept(context, activeSession, { classes: [secondActive, active] })
   await realWork(page)
   await enter(page)
   await leave(page).click()
@@ -657,7 +664,7 @@ test('原班帳號退出沿原 OP-14 編號送出，待收據才結算', async (
       })) } })
       return true
     }
-    return false
+    return activeSession({ route, path })
   })
   const readings = () => page.evaluate(value => window.__pptTest.studentMode.inspect(value), scope)
   await realWork(page)
@@ -699,7 +706,7 @@ test('原班帳號退出沿原 OP-14 編號送出，待收據才結算', async (
   })
   expect(settled.transactions).toEqual(initial.transactions)
   expect(calls.filter(call => call.path.includes('/auth/')).map(call => call.path)).toEqual([
-    '/api/v2/auth/login', '/api/v2/auth/pin', '/api/v2/auth/login',
+    '/api/v2/auth/login', '/api/v2/auth/session', '/api/v2/auth/pin', '/api/v2/auth/login',
   ])
   const dir = process.env.PPT_STUDENT_MODE_SCREENSHOTS
   if (dir) await writeFile(join(dir, '原編號續送.json'), JSON.stringify({
@@ -713,7 +720,7 @@ test('舊模式的老師驗證晚到，不能退出下一次學生點收或更�
   const authReceived = Promise.withResolvers()
   let hold = false
   await intercept(context, async ({ route, path }) => {
-    if (!hold || !path.endsWith('/login')) return false
+    if (!hold || !path.endsWith('/login')) return activeSession({ route, path })
     authReceived.resolve()
     await oldResponse.promise
     await route.fulfill({ json: response(teacher, renewedToken) })
