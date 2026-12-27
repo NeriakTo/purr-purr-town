@@ -69,7 +69,7 @@ async function moveToSquadA(page, seats) {
   await expect(page.locator(squadCards('A'))).toHaveCount(4 + seats.length)
 }
 
-for (const [width, perRow] of [[1440, 4], [1180, 4], [1163, 4], [1024, 3]]) {
+for (const [width, perRow] of [[1536, 6], [1440, 5], [1180, 4], [1163, 4], [1024, 3]]) {
   test(`每列張數（寬度 ${width}）：A 隊排到 7 人，第一列 ${perRow} 張，其餘換到下一列；卡寬 104～112、同列相差不超過 1、格距 8`, async ({ page }) => {
     const pageErrors = await openWorkPage(page, width)
     await moveToSquadA(page, [5, 6, 7])
@@ -120,7 +120,9 @@ for (const width of [1000, 820, 390]) {
     const cards = await boxes(page, squadCards('A'))
     const row = firstRow(cards)
     const contentWidth = await page.locator('[data-ppt-squad="A"] .ppt-plaza-grid').evaluate(grid => grid.clientWidth)
-    expect(row).toHaveLength(contentWidth < 440 ? 3 : 4)
+    if (contentWidth >= 600 && width > 760) {
+      expect(row).toHaveLength(Math.min(cards.length, Math.floor((contentWidth + 8) / 120)))
+    } else expect(row).toHaveLength(contentWidth < 440 ? 3 : 4)
     for (const card of row) {
       expect(Math.abs(card.width - row[0].width)).toBeLessThanOrEqual(1)
       if (width === 390) expect(card.width).toBe(112)

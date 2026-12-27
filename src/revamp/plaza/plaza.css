@@ -42,6 +42,11 @@
 .ppt-plaza-unassigned .ppt-plaza-grid, .ppt-plaza-folded .ppt-plaza-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 112px)); justify-content: start;
 }
+@container (width >= 600px) {
+  :where(.ppt-work-page .ppt-plaza:not([data-checkin-round], [data-task-overview])) .ppt-plaza-squad .ppt-plaza-grid {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  }
+}
 @container (width < 440px) {
   .ppt-plaza-squad .ppt-plaza-grid { grid-template-columns: repeat(3, minmax(104px, 1fr)); overflow-x: auto; }
 }
