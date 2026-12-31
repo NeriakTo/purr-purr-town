@@ -13,7 +13,6 @@
 
 ### 1. Code Organization
 - Organize by feature/domain (`src/components/`, `src/components/modals/`, `src/utils/`, `src/views/`)
-- Keep files focused and manageable
 - Extract shared logic to `src/utils/helpers.js` or `src/utils/constants.js`
 
 ### 2. Code Style
@@ -154,5 +153,3 @@ npm run deploy     # 推到 GitHub Pages，屬於 deploy，要有 Kevin 的授�
 ## Git Workflow
 
 - Commit 訊息用繁體中文，格式 `{type}({scope}): {description}`；type 用 `feat`、`fix`、`refactor`、`docs`、`test`、`chore`、`merge`。標題不寫客戶名。
-- Review changes before committing
-- Keep commits focused and atomic
